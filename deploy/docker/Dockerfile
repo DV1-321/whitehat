@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # Build from the repository root:
-#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.3 .
+#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.4 .
 #
 # The image runs "feeds update" and "assess" only. The collector runs on each
 # host, not in a container, because it needs to see the host.
@@ -13,7 +13,7 @@ ARG GO_VERSION=1.25
 FROM golang:${GO_VERSION} AS build
 WORKDIR /src
 COPY . .
-ARG VERSION=0.3.3
+ARG VERSION=0.3.4
 # The tests run inside the build: an image is only produced if they pass.
 RUN CGO_ENABLED=0 go test ./... \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
