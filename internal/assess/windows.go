@@ -265,6 +265,23 @@ func overlaps(a, b []string) bool {
 	return false
 }
 
+// uacFromRegistry judges User Account Control from the collected registry
+// values. wrong is empty when it is on and asks before elevating. A value
+// that is not set counts as Windows' default, which is the safe one.
+func uacFromRegistry(s *snapshot.Snapshot) (state, wrong string) {
+	reg := map[string]string{}
+	for _, row := range s.Rows("uac_settings") {
+		reg[row["name"]] = strings.TrimSpace(row["data"])
+	}
+	switch {
+	case reg["EnableLUA"] == "0":
+		return "off", "it is switched off (EnableLUA is 0)"
+	case reg["ConsentPromptBehaviorAdmin"] == "0":
+		return "on, without a prompt", "administrators are elevated without being asked (ConsentPromptBehaviorAdmin is 0)"
+	}
+	return "on", ""
+}
+
 // windowsProtection checks Windows Security Center health and the kernel
 // protections recorded in the registry.
 func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostView) {
@@ -284,6 +301,23 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 		sev := ""
 		for _, it := range items {
 			val := row[it.col]
+			if it.col == "user_account_control" && s.Has("uac_settings") {
+				// Security Center answers "Poor" for User Account Control when
+				// it is asked from a session without a desktop (a collection
+				// started over SSH), whatever the settings are. The settings
+				// themselves do not depend on who asks, so they decide.
+				state, wrong := uacFromRegistry(s)
+				note := it.label + ": " + state + " (from its registry settings)"
+				if wrong == "" && val != "" && !strings.EqualFold(val, "Good") {
+					note += "; Security Center said " + strconvQuote(val) + ", which it also does when asked from a session without a desktop"
+				}
+				v.SecurityCenter = append(v.SecurityCenter, note)
+				if wrong != "" {
+					bad = append(bad, it.label+": "+wrong)
+					sev = maxSev(sev, it.sev)
+				}
+				continue
+			}
 			v.SecurityCenter = append(v.SecurityCenter, it.label+": "+orUnknown(val))
 			if val != "" && !strings.EqualFold(val, "Good") {
 				bad = append(bad, it.label+" is "+strconvQuote(val))

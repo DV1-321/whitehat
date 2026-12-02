@@ -68,7 +68,7 @@ var weights = map[string]struct {
 // protection is not what it was.
 var protectionTables = map[string]bool{
 	"security_center": true, "security_products": true, "firewall_profiles": true,
-	"kernel_guard": true, "secureboot": true, "bitlocker": true, "disk_encryption": true,
+	"kernel_guard": true, "uac_settings": true, "secureboot": true, "bitlocker": true, "disk_encryption": true,
 	"sip_config": true, "mac_firewall": true,
 }
 
