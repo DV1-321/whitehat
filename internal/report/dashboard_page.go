@@ -5,7 +5,8 @@ package report
 // no script, no font, image or style sheet from anywhere else. The side bar
 // switches between the page's sections, which are shown one at a time with
 // the CSS :target rule; a browser without :has() shows them all, one below
-// the other.
+// the other. A section's scroll margin is huge on purpose: opening one must
+// leave the window at the top, where the result of the last button is.
 const dashboardPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -35,7 +36,7 @@ body:has(.page:not(.home):target,.page:not(.home) :target) .side a.n-home svg{ba
 body:has(#findings:target) .side a[href="#findings"] svg,body:has(#changes:target) .side a[href="#changes"] svg,
 body:has(#tools:target,#tools :target) .side a[href="#tools"] svg,body:has(#about:target) .side a[href="#about"] svg{background:var(--raise)}
 }
-.page{scroll-margin-top:16px}
+.page{scroll-margin-top:9999px}
 .page>h2:first-child{margin-top:22px}
 details.card{border-top:0;margin-top:12px}
 details.first>summary span{display:block;font-weight:400}
