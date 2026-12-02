@@ -13,6 +13,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
+	"whitehat/internal/hunt"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
 )
@@ -25,6 +26,12 @@ type Input struct {
 	// not nil, each host's newest snapshot is compared with it. Nil turns the
 	// comparison off.
 	Previous map[string]*snapshot.Snapshot
+	// History holds, per host, every retained snapshot, oldest first. When it
+	// is not nil, each host's whole history (and Alerts) is searched for small
+	// signs that add up over days. Nil turns the look-back off.
+	History map[string][]*snapshot.Snapshot
+	// Alerts are the live watch's recorded alerts, for the look-back.
+	Alerts []hunt.Alert
 	// Scan is the newest network scan (whitehat scan), or nil when there is none.
 	Scan             *scan.Scan
 	SnapshotProblems []string
@@ -238,6 +245,7 @@ func Run(in Input) *Result {
 		r.changes(h, s)
 		r.outside(h, s, v)
 	}
+	r.patterns()
 	r.threatBrief()
 	r.finish()
 	return r.res

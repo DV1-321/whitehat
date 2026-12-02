@@ -29,8 +29,8 @@ show the current result.
 
 | Check | Result | How it is measured |
 |---|---|---|
-| Tests | 84 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
-| Test coverage | 64.2% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Tests | 91 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
+| Test coverage | 64.4% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
 | Coverage of the core logic | assess 89%, report 89%, ui 86%, watch 86%, llm 85%, charter 82%, remediate 79%, trim 78% | same run, per package |
 | Known vulnerabilities | 0 found in the 6 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
@@ -51,6 +51,7 @@ this has had an outside security review.
 | Assess | `whitehat assess` | anywhere (no internet needed) | Matches snapshots against the threat data with deterministic rules and writes the report, an environment model per host, and a knowledge note per CVE that matters. |
 | Outside view (optional) | `whitehat scan` | one host, started by you; needs nmap | A TCP connect scan of the charter's hosts with fixed arguments, to see which ports really answer through the firewalls. Ports that answer and are not in the charter become a finding. See HARDENING.md for the limits. |
 | Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port. `whitehat changes` prints the whole history. |
+| Look back | `whitehat assess`, `whitehat hunt` | anywhere | Catches what is spread too thinly for the checks above. Every kept snapshot and live-watch alert of a host goes on one timeline. Each kind of small sign has a fixed weight (a new administrator 3, a weaker protection 2, a new account 1, and so on); when two or more kinds within any 7 days add up to 5, the assessment raises one finding that lists them. Installing a program (service, port, account, firewall rule) stays below that. It sees only what was collected, only as often as you collect, and only as far back as `log_retention_days` keeps snapshots. |
 | Report | `whitehat assess -pdf`, `whitehat report -period daily\|weekly\|monthly -pdf` | anywhere | The first assessment of an environment is its **initial assessment**, the baseline, kept as `reports/initial-assessment.md`. A daily, weekly or monthly digest says what is open now, what is new and what was resolved in the period. `-pdf` writes a PDF copy beside the Markdown. `scripts/Schedule-Reports.ps1` registers the three as Windows scheduled tasks. |
 | Overview | `whitehat dashboard -open` | anywhere | Writes `reports/dashboard.html`, one page with the overall state, what to do first, a card per host, what changed since the last check and a trend. `assess` refreshes it on every run. It is a plain file: no server, no port, no script, nothing loaded from the network. |
 | Buttons | `whitehat ui` | the machine that holds the environment | The same overview with buttons: run doctor, re-assess, update threat data, write a daily, weekly or monthly report, show what changed, check the charter, show how to collect. Served on 127.0.0.1 only, behind a random token, until you stop it. Each button runs this program with a fixed argument list; none collects from, scans or changes a host. |

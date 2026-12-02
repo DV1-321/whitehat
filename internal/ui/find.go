@@ -38,6 +38,7 @@ var words = map[string]string{
 	"weekly":        "week summary digest pdf",
 	"monthly":       "month summary digest pdf",
 	"changes":       "difference diff new software installed added removed drift history since yesterday modified",
+	"hunt":          "look back slow subtle pattern intruder attacker stealth timeline week history threat",
 	"charter":       "rules hosts config configuration settings valid policy allowed",
 	"trim":          "delete clean cleanup clear old logs space disk retention purge housekeeping remove files",
 	"collect-help":  "inventory snapshot gather osquery ssh how commands instructions data host",

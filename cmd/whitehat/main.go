@@ -29,6 +29,7 @@ import (
 	"whitehat/internal/doctor"
 	"whitehat/internal/drift"
 	"whitehat/internal/feeds"
+	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
@@ -60,7 +61,8 @@ Usage:
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
-  whitehat trim     [-env dir] [-dry-run]                     remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
+  whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
+  whitehat trim     [-env dir] [-dry-run]                   remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir]                                check CHARTER.md
   whitehat init     -env dir                                  start a new environment from the template
   whitehat version
@@ -101,6 +103,8 @@ func main() {
 		err = cmdScan(ctx, os.Args[2:])
 	case "changes":
 		err = cmdChanges(os.Args[2:])
+	case "hunt":
+		err = cmdHunt(os.Args[2:])
 	case "trim":
 		err = cmdTrim(os.Args[2:])
 	case "charter":
@@ -241,7 +245,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	for _, p := range scanProblems {
 		fmt.Fprintln(os.Stderr, "scan file not used:", p)
 	}
-	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, Scan: sc, SnapshotProblems: problems, Feeds: fd, Now: at, Ctx: ctx})
+	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Feeds: fd, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {
@@ -821,6 +825,76 @@ func cmdChanges(args []string) error {
 				fmt.Printf("    not compared (missing in one snapshot): %s\n", feeds.Clean(strings.Join(notCompared, ", ")))
 			}
 		}
+	}
+	return nil
+}
+
+// watchAlerts returns the live watch's recorded alerts in the shape the
+// look-back reads.
+func watchAlerts(env string) []hunt.Alert {
+	var out []hunt.Alert
+	for _, a := range watch.Alerts(env, 100000) {
+		h := hunt.Alert{At: a.At, Host: a.Host, Level: a.Level}
+		for _, sg := range a.Signs {
+			h.Signs = append(h.Signs, hunt.Sign{Key: sg.Key, What: sg.What, Detail: sg.Detail})
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// cmdHunt prints the look-back: for each host, every small sign in the
+// retained snapshots and live-watch alerts, and whether different signs add
+// up within a week. It reads only; "whitehat assess" raises the finding.
+func cmdHunt(args []string) error {
+	fs := flag.NewFlagSet("hunt", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds inventory/)")
+	host := fs.String("host", "", "show only this host")
+	fs.Parse(args)
+	now := time.Now().UTC()
+	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), now)
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		fmt.Fprintln(os.Stderr, "not used:", p)
+	}
+	reports := hunt.Analyze(hist, watchAlerts(*env), hunt.Options{Now: now, Temp: assess.RunsFromTemp})
+	hosts := make([]string, 0, len(reports))
+	for h := range reports {
+		if *host == "" || strings.EqualFold(h, *host) {
+			hosts = append(hosts, h)
+		}
+	}
+	sort.Strings(hosts)
+	days := int(hunt.Window / (24 * time.Hour))
+	fmt.Printf("Looking back over every snapshot and live-watch alert still kept.\nRule: within any %d days each kind of sign counts once; two or more kinds adding up to %d are a pattern.\n\n", days, hunt.Threshold)
+	for _, h := range hosts {
+		rep := reports[h]
+		// Host names and row values come from files on disk, which are
+		// untrusted: control characters are removed before printing.
+		if rep.Snapshots > 0 {
+			fmt.Printf("%s: snapshots kept: %d (%s to %s)\n", feeds.Clean(h), rep.Snapshots, rep.First.Format("2006-01-02"), rep.Last.Format("2006-01-02"))
+		} else {
+			fmt.Printf("%s: no snapshots, live-watch alerts only\n", feeds.Clean(h))
+		}
+		if rep.Snapshots == 1 {
+			fmt.Println("  one snapshot: nothing to compare it with yet")
+		}
+		for _, sg := range rep.Signals {
+			fmt.Printf("  %s\n", feeds.Clean(sg.Line()))
+		}
+		switch p := rep.Pattern; {
+		case p == nil:
+			fmt.Printf("  -> no pattern (small signs: %d)\n", len(rep.Signals))
+		case rep.Current:
+			fmt.Printf("  -> PATTERN: %d different signs between %s and %s, score %d. Review the list above.\n", len(p.Kinds), p.From.Format("2006-01-02"), p.To.Format("2006-01-02"), p.Score)
+		default:
+			fmt.Printf("  -> an older pattern (%s to %s, score %d); its newest sign is more than %d days old, so it is no longer reported\n", p.From.Format("2006-01-02"), p.To.Format("2006-01-02"), p.Score, int(hunt.Recent/(24*time.Hour)))
+		}
+	}
+	if len(hosts) == 0 {
+		fmt.Println("No snapshots or alerts to look at.")
 	}
 	return nil
 }
