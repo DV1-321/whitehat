@@ -90,6 +90,15 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 	v.FormAction = "'none'"
 	if live != nil {
 		v.Live, v.FormAction = live, "'self'"
+		// The live page is also the answer to a button press, at /run/<id>.
+		// A relative link from there would point at /run/<file>, which does
+		// not exist, so the live page links from the root.
+		if v.Report != "" {
+			v.Report = "/" + v.Report
+		}
+		if v.PDF != "" {
+			v.PDF = "/" + v.PDF
+		}
 	}
 	var b bytes.Buffer
 	if err := dashboardTmpl.Execute(&b, v); err != nil {

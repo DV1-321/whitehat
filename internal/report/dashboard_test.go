@@ -63,4 +63,17 @@ func TestDashboard(t *testing.T) {
 			t.Errorf("dashboard contains %q", bad)
 		}
 	}
+
+	// The live page is also shown at /run/<button>, so its report links must
+	// start at the root or they break after any button press.
+	os.WriteFile(stem+"-report.pdf", []byte("%PDF-1.4\n"), 0o640)
+	live, err := DashboardHTML(env, now, &Live{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`href="/2026-11-22T1200Z-report.md"`, `href="/2026-11-22T1200Z-report.pdf"`} {
+		if !strings.Contains(string(live), want) {
+			t.Errorf("live page lacks %q", want)
+		}
+	}
 }
