@@ -56,6 +56,21 @@ type Live struct {
 	Result  *ActionResult
 	Notice  string // a standing message, e.g. that this computer is isolated
 	Search  *Search
+	Feeds   *FeedsAuto
+}
+
+// FeedsAuto describes the automatic threat-data updates of the live page.
+type FeedsAuto struct {
+	Every   string // the current interval in words, e.g. "5 minutes"
+	Last    string // what the last update did; empty before the first one
+	Choices []FeedsChoice
+}
+
+// FeedsChoice is one interval the person can pick.
+type FeedsChoice struct {
+	Minutes int
+	Label   string
+	Current bool
 }
 
 // Search is the answer to something typed into the live page's search box:
@@ -414,6 +429,9 @@ button.stop{border-color:var(--line);background-color:var(--card);color:var(--mu
 .result h2{margin:0 0 8px}
 button.danger{border-color:var(--bad);background-color:var(--bad);color:#fff}
 button.danger:hover,button.danger:focus-visible{background-color:var(--bad-bg);color:var(--bad)}
+.feeds{margin-top:12px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.feeds button{padding:6px 11px}
+button:disabled{cursor:default;background:var(--note);color:var(--card);box-shadow:none;transform:none}
 .notice{margin-top:12px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:12px;border-left:6px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:12px}
@@ -452,6 +470,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="grid actions">
 {{range .Actions}}<form class="card" method="post" action="/run/{{.ID}}"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
 {{end}}</div>
+{{with .Feeds}}<form class="card feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
+<div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
+<span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
 <p class="muted">The buttons run whitehat on this computer, as you. Only Fix protections, Emergency stop and Reconnect change this computer, and only if the charter allows it. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p>{{end}}
 {{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</div>{{end}}
 

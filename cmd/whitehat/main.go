@@ -728,6 +728,7 @@ func cmdUI(ctx context.Context, args []string) error {
 			return llm.Pick(ctx, opt, request, choices, 4)
 		}
 	}
+	go s.AutoFeeds(ctx)
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

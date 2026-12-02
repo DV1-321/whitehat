@@ -32,8 +32,7 @@ const (
 var words = map[string]string{
 	"doctor":        "health setup broken working problem diagnose install osquery missing wrong error self test",
 	"assess":        "scan check audit vulnerable vulnerabilities risk refresh update findings report now analyse analyze cve patch missing safe secure status",
-	"feeds":         "download kev epss cve advisories vulnerability database definitions latest internet microsoft patches",
-	"feeds-status":  "kev epss age stale old fresh last downloaded when",
+	"feeds-status":  "kev epss age stale old fresh last downloaded when download cve advisories vulnerability database definitions latest internet microsoft patches update",
 	"daily":         "today summary digest pdf yesterday",
 	"weekly":        "week summary digest pdf",
 	"monthly":       "month summary digest pdf",

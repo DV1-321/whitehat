@@ -9,6 +9,8 @@
 //   - a button runs this same whitehat program with a fixed argument list
 //     compiled in below. Nothing typed into a browser reaches a command line;
 //   - the search box only picks among those buttons (see find.go);
+//   - the threat data is downloaded by itself while the page runs, at one of
+//     a few fixed intervals the person picks (see feedsauto.go);
 //   - no button collects from a host or scans one. Those stay steps the
 //     person starts from a terminal;
 //   - one pair of buttons changes something: Emergency stop and Reconnect
@@ -59,6 +61,10 @@ type Server struct {
 	Model   string
 
 	busy sync.Mutex
+
+	feedMu   sync.Mutex // guards the two fields below (see feedsauto.go)
+	feedAt   time.Time  // when the last automatic threat-data update ended
+	feedNote string     // what it did, for the page
 }
 
 type action struct {
@@ -81,9 +87,7 @@ var actions = []action{
 		args: func(s *Server) []string { return []string{"doctor", "-env", s.Env, "-data", s.Data} }},
 	{Action: report.Action{ID: "assess", Label: "Re-assess now", Hint: "Assess the newest inventories again and write the full report with a PDF."},
 		args: func(s *Server) []string { return []string{"assess", "-env", s.Env, "-data", s.Data, "-pdf"} }},
-	{Action: report.Action{ID: "feeds", Label: "Update threat data", Hint: "Download CISA KEV, EPSS, OSV and Microsoft release data. Uses the internet; sends nothing about your hosts."},
-		args: func(s *Server) []string { return []string{"feeds", "update", "-data", s.Data} }},
-	{Action: report.Action{ID: "feeds-status", Label: "Threat data status", Hint: "Show when each source was last fetched."},
+	{Action: report.Action{ID: "feeds-status", Label: "Threat data status", Hint: "Show when each source was last fetched. The data is updated by itself while this page runs."},
 		args: func(s *Server) []string { return []string{"feeds", "status", "-data", s.Data} }},
 	digest("daily"), digest("weekly"), digest("monthly"),
 	{Action: report.Action{ID: "changes", Label: "What changed", Hint: "What differs between each host's two newest inventories."},
@@ -257,6 +261,12 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			s.run(w, r, strings.TrimPrefix(r.URL.Path, "/run/"))
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/feeds-every/"):
+			if r.Header.Get("Origin") != "http://"+s.Host {
+				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
+				return
+			}
+			s.page(w, s.feedsEveryPress(strings.TrimPrefix(r.URL.Path, "/feeds-every/")), nil)
 		case r.Method == http.MethodPost && r.URL.Path == "/find":
 			if r.Header.Get("Origin") != "http://"+s.Host {
 				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
@@ -284,7 +294,7 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
-	live := &report.Live{Actions: Actions(), Result: res, Search: search}
+	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView()}
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {

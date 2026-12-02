@@ -28,7 +28,7 @@ func TestByWords(t *testing.T) {
 		"I think I was hacked":           "watch-status",
 		"hacked, cut the network":        "emergency",
 		"what software was installed":    "changes",
-		"download the latest advisories": "feeds",
+		"download the latest advisories": "feeds-status",
 		"get back online":                "reconnect",
 		"is whitehat set up properly":    "doctor",
 		"weekly":                         "weekly",
