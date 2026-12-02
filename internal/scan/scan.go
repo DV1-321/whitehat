@@ -4,10 +4,12 @@
 //
 //   - The nmap arguments are compiled in (Args). There is no way to pass
 //     others: no scripts, no version probes, no UDP, no OS detection.
-//   - Targets are worked out, never typed in. An address is scanned only if a
-//     host in the charter reported it as its own in its newest snapshot, it is
-//     a private or tailnet IPv4 address, and this machine sits on the same
-//     network. Public addresses are never scanned.
+//   - Targets are worked out, never typed in on the command line. An address
+//     is scanned only if a host in the charter reported it as its own in its
+//     newest snapshot, or, for a host with no collector (a phone), the owner
+//     wrote it in the charter. Either way it must be a private or tailnet
+//     IPv4 address on a network this machine sits on. Public addresses are
+//     never scanned.
 //   - A person starts it (whitehat scan). Nothing schedules it.
 //
 // A TCP connect scan opens a connection to each port and closes it again. It
@@ -133,15 +135,28 @@ func Plan(c *charter.Charter, snaps map[string]*snapshot.Snapshot, local []*net.
 			continue
 		}
 		s := snaps[h.Name]
-		if s == nil {
+		// A host without a collector cannot report its addresses; the owner
+		// may have written one in the charter. It passes the same checks.
+		var reported []string
+		switch {
+		case s != nil:
+			for _, row := range s.Rows("interface_addresses") {
+				reported = append(reported, row["address"])
+			}
+		case h.Collector == "none" && h.Address != "":
+			reported = []string{h.Address}
+		case h.Collector == "none":
+			skipped = append(skipped, h.Name+": it has no collector and the charter gives no address for it (add an address column to the Hosts table)")
+			continue
+		default:
 			skipped = append(skipped, h.Name+": no snapshot, so its addresses are not known")
 			continue
 		}
 		seen := map[string]bool{}
 		n := 0
 		var own []string
-		for _, row := range s.Rows("interface_addresses") {
-			ip := net.ParseIP(strings.TrimSpace(row["address"]))
+		for _, addr := range reported {
+			ip := net.ParseIP(strings.TrimSpace(addr))
 			if ip == nil || ip.To4() == nil {
 				continue // IPv6 is not scanned in this version
 			}
@@ -172,7 +187,7 @@ func Plan(c *charter.Charter, snaps map[string]*snapshot.Snapshot, local []*net.
 		}
 		if n == 0 && len(own) > 0 {
 			skipped = append(skipped, h.Name+": its addresses ("+strings.Join(own, ", ")+") are this machine's own, and a machine cannot give an outside view of itself")
-		} else if n == 0 && !s.Has("interface_addresses") {
+		} else if n == 0 && s != nil && !s.Has("interface_addresses") {
 			skipped = append(skipped, h.Name+": its snapshot has no interface addresses")
 		}
 	}

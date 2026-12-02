@@ -103,3 +103,38 @@ func TestParseXML(t *testing.T) {
 		t.Error("a result for another address was accepted")
 	}
 }
+
+// A phone cannot report its addresses, so the one the owner wrote in the
+// charter is used, under the same limits as any other address.
+func TestPlanPhones(t *testing.T) {
+	c, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | address |\n|---|---|---|---|\n" +
+		"| phone1 | android | medium | 192.168.1.60 |\n| phone2 | ios | medium | 10.9.9.9 |\n| phone3 | ios | medium | |\n| tablet1 | android | low | 100.64.0.40 |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := c.Host("phone1"); h.Collector != "none" || !h.ScanOnly() {
+		t.Fatalf("phone1 = %+v", h)
+	}
+	targets, skipped := Plan(c, nil, nets(t, "192.168.1.25/24"), "")
+	if len(targets) != 1 || targets[0].Host != "phone1" || targets[0].Address != "192.168.1.60" || targets[0].Scope != "lan" {
+		t.Errorf("targets = %+v", targets)
+	}
+	all := strings.Join(skipped, "\n")
+	for _, s := range []string{"phone2 10.9.9.9: not on a network", "phone3: it has no collector and the charter gives no address", "tablet1 100.64.0.40: this machine is not on the tailnet"} {
+		if !strings.Contains(all, s) {
+			t.Errorf("skipped misses %q:\n%s", s, all)
+		}
+	}
+	for _, bad := range []string{
+		"| p | android | low | 8.8.8.8 |",             // public
+		"| p | ios | low | 192.168.1.60 -oN /tmp/x |", // not an address
+		"| p | windows | low | 192.168.1.60 |",        // has a collector, reports its own
+	} {
+		if _, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | address |\n|---|---|---|---|\n" + bad + "\n"); err == nil {
+			t.Errorf("charter accepted %s", bad)
+		}
+	}
+	if _, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | collector |\n|---|---|---|---|\n| p | ios | low | osquery |\n"); err == nil {
+		t.Error("charter accepted a collector on a phone")
+	}
+}

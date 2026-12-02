@@ -1,7 +1,7 @@
-# Builds whitehat for Windows and Linux into .\bin and writes SHA256SUMS.txt.
+# Builds whitehat for Windows, Linux and macOS into .\bin and writes SHA256SUMS.txt.
 # Run from the repository folder in PowerShell:  .\build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '0.3.0'
+$version = '0.3.1'
 Set-Location $PSScriptRoot
 
 # Secret scan: stop before building if a password, key or token is in the tree
@@ -24,7 +24,9 @@ Remove-Item -ErrorAction SilentlyContinue bin\SHA256SUMS.txt
 $targets = @(
   @{ os = 'windows'; arch = 'amd64'; ext = '.exe' },
   @{ os = 'linux';   arch = 'amd64'; ext = ''     },
-  @{ os = 'linux';   arch = 'arm64'; ext = ''     }
+  @{ os = 'linux';   arch = 'arm64'; ext = ''     },
+  @{ os = 'darwin';  arch = 'amd64'; ext = ''     },   # Intel Macs
+  @{ os = 'darwin';  arch = 'arm64'; ext = ''     }    # Apple silicon
 )
 foreach ($t in $targets) {
   $env:GOOS = $t.os; $env:GOARCH = $t.arch; $env:CGO_ENABLED = '0'
@@ -51,8 +53,10 @@ foreach ($t in $targets) {
   Copy-Item "bin\whitehat-$($t.os)-$($t.arch)$($t.ext)" (Join-Path $stage "whitehat$($t.ext)")
   foreach ($item in $shared) { Copy-Item -Recurse $item $stage }
   Get-ChildItem $stage -Recurse -Filter '*.go' | Remove-Item   # source files are not part of a release
-  $scripts = if ($t.os -eq 'windows') { 'scripts\*.ps1' } else { 'scripts\*.sh' }
-  Copy-Item $scripts (Join-Path $stage 'scripts')
+  # The shell script installs osquery for Linux; a Mac uses osquery's own installer (see README).
+  if ($t.os -eq 'windows') { Copy-Item 'scripts\*.ps1' (Join-Path $stage 'scripts') }
+  elseif ($t.os -eq 'linux') { Copy-Item 'scripts\*.sh' (Join-Path $stage 'scripts') }
+  else { Remove-Item (Join-Path $stage 'scripts') }
   Compress-Archive -Path $stage -DestinationPath "$stage.zip"
   Remove-Item -Recurse -Force $stage
   $h = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()

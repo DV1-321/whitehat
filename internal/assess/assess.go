@@ -196,6 +196,10 @@ func Run(in Input) *Result {
 		v := r.hostView(h, s)
 		r.res.Hosts[h.Name] = v
 		if s == nil {
+			// A host without a collector is still seen from outside.
+			if h.Collector == "none" {
+				r.outside(h, &snapshot.Snapshot{}, v)
+			}
 			continue
 		}
 		r.collectorIntegrity(h, s)

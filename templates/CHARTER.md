@@ -27,9 +27,14 @@ the evidence it rests on, and the report says what was not checked.
 
 ## Hosts
 
-<!-- os: windows, linux, debian, ubuntu, proxmox, macos
+<!-- os: windows, linux, debian, ubuntu, proxmox, macos, android, ios
      criticality: critical, high, medium, low
-     collector: osquery (default) or none -->
+     collector: osquery (default) or none
+     Phones and tablets (android, ios): nothing can be installed on them, so their collector is always none and
+     whitehat only checks, with "whitehat scan", which of their ports answer on your network. Add an "address"
+     column with the phone's IPv4 address on your network, and reserve that address for the phone in your router,
+     or the scan may reach whichever device has the address that day. Example row, with the extra column:
+     | phone1 | my phone | android | medium | none | | 192.168.1.60 | -->
 
 | host | role | os | criticality | collector | notes |
 |------|------|----|-------------|-----------|-------|

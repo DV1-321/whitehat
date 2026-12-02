@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"strconv"
@@ -30,11 +31,22 @@ type Charter struct {
 type Host struct {
 	Name        string
 	Role        string
-	OS          string // windows, linux, debian, ubuntu, proxmox, macos
+	OS          string // windows, linux, debian, ubuntu, proxmox, macos, android, ios
 	Criticality string // critical, high, medium, low
 	Collector   string // osquery, none
 	Notes       string
+	// Address is an IPv4 address the owner wrote in the charter. It is used
+	// only for hosts without a collector (phones, for one), which cannot
+	// report their own addresses: it tells "whitehat scan" where to look.
+	Address string
 }
+
+// tailnet4 is the carrier-grade NAT range Tailscale hands out.
+var tailnet4 = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
+
+// ScanOnly reports whether nothing can be installed on this kind of host, so
+// the only view of it is a network scan from another machine.
+func (h Host) ScanOnly() bool { return h.OS == "android" || h.OS == "ios" }
 
 // Jewel is something the owner asked the agent to guard closely.
 type Jewel struct {
@@ -81,7 +93,7 @@ func (r Rules) IsolationAllowed() bool {
 }
 
 var (
-	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos")
+	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos", "android", "ios")
 	validCrit        = set("critical", "high", "medium", "low")
 	validKinds       = set("kernel", "encrypted-volume", "tunnel", "key-files", "service", "data")
 	validCollectors  = set("osquery", "none")
@@ -231,9 +243,13 @@ func Parse(text string) (*Charter, error) {
 				Criticality: strings.ToLower(get(row, col, "criticality")),
 				Collector:   strings.ToLower(get(row, col, "collector")),
 				Notes:       get(row, col, "notes"),
+				Address:     strings.TrimSpace(get(row, col, "address")),
 			}
 			if h.Collector == "" {
 				h.Collector = "osquery"
+				if h.ScanOnly() {
+					h.Collector = "none"
+				}
 			}
 			ln := t.lines[r]
 			switch {
@@ -244,13 +260,29 @@ func Parse(text string) (*Charter, error) {
 			}
 			seen[h.Name] = true
 			if !validOS[h.OS] {
-				bad(ln, "host %q: os %q is not one of windows, linux, debian, ubuntu, proxmox, macos", h.Name, h.OS)
+				bad(ln, "host %q: os %q is not one of windows, linux, debian, ubuntu, proxmox, macos, android, ios", h.Name, h.OS)
 			}
 			if !validCrit[h.Criticality] {
 				bad(ln, "host %q: criticality %q is not one of critical, high, medium, low", h.Name, h.Criticality)
 			}
 			if !validCollectors[h.Collector] {
 				bad(ln, "host %q: collector %q is not one of osquery, none", h.Name, h.Collector)
+			}
+			if h.ScanOnly() && h.Collector != "none" {
+				bad(ln, "host %q: nothing can be installed on %s, so its collector must be none", h.Name, h.OS)
+			}
+			if h.Address != "" {
+				ip := net.ParseIP(h.Address).To4()
+				switch {
+				case ip == nil:
+					bad(ln, "host %q: address %q is not an IPv4 address", h.Name, h.Address)
+				case !ip.IsPrivate() && !tailnet4.Contains(ip):
+					bad(ln, "host %q: address %s is a public address; only private and tailnet addresses are allowed", h.Name, h.Address)
+				case h.Collector != "none":
+					bad(ln, "host %q: an address is only for hosts with collector none; other hosts report their own", h.Name)
+				default:
+					h.Address = ip.String()
+				}
 			}
 			c.Hosts = append(c.Hosts, h)
 		}

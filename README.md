@@ -23,23 +23,23 @@ This is Phase 1: *know the environment, know the threats*.
 
 ## Project health
 
-Measured on 2026-12-01 at release 0.3.0. The checks run again on every push;
+Measured on 2026-12-01 at release 0.3.1. The checks run again on every push;
 the badge above and the [Actions tab](https://github.com/DV1-321/whitehat/actions)
 show the current result.
 
 | Check | Result | How it is measured |
 |---|---|---|
-| Tests | 82 passing, 0 failing | `go test ./...` on Windows |
-| Test coverage | 64.1% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
-| Coverage of the core logic | assess 88%, report 89%, ui 86%, watch 86%, charter 85%, llm 85%, remediate 79%, trim 78% | same run, per package |
-| Known vulnerabilities | 0 found in the 4 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
+| Tests | 84 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
+| Test coverage | 64.2% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Coverage of the core logic | assess 89%, report 89%, ui 86%, watch 86%, llm 85%, charter 82%, remediate 79%, trim 78% | same run, per package |
+| Known vulnerabilities | 0 found in the 6 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
 | Secrets in the code or history | 0 found | `gitleaks`, run before every commit and every build |
 
 What the numbers do not say: the command-line entry points and the Windows
 setup program have no automated tests (0% coverage), the parts that talk to
 osquery, nmap and the network adapters are tested against recorded output
-rather than the real tools (collect 25%, scan 37%, isolate 54%), and none of
+rather than the real tools (collect 25%, scan 38%, isolate 54%), and none of
 this has had an outside security review.
 
 ## What it does
@@ -132,6 +132,35 @@ All commands from the repository folder in PowerShell unless noted. The examples
 
 Set `WHITEHAT_DATA=D:\whitehat-data` to skip the `-data` flag. To see every
 query the collector can run: `whitehat collect -list`.
+
+## Macs, phones and tablets
+
+**Mac.** Each release has builds for Intel (`darwin-amd64`) and Apple silicon
+(`darwin-arm64`). A Mac can be collected from and assessed: its inventory and
+its firewall state. Install osquery with osquery's own installer from
+https://osquery.io/downloads, then run
+`sudo ./whitehat collect -host <name> -o <name>.json` and copy the file into
+the environment's `inventory` folder. Remediation, isolation, the live watch
+and the setup program are Windows-only. The Mac builds are compiled and
+checked on every push but have not yet been run on a real Mac; reports of what
+works and what does not are welcome.
+
+**Android, iPhone and iPad.** Nothing can be installed on a phone that would
+let whitehat look inside it, so a phone is a scan-only host. List it in the
+charter with os `android` or `ios` and its address on your network, and
+`whitehat scan` (which needs nmap) checks from your computer which of its
+ports answer. A port that answers and is not in the charter becomes a finding;
+Android's wireless debugging port (5555) is rated high. whitehat does not see
+a phone's apps, updates or settings, and each report says so.
+
+```
+| host   | role     | os      | criticality | collector | address      |
+|--------|----------|---------|-------------|-----------|--------------|
+| phone1 | my phone | android | medium      | none      | 192.168.1.60 |
+```
+
+Reserve that address for the phone in your router. Otherwise the router may
+give it to another device, and the scan would describe that device instead.
 
 ## The charter
 

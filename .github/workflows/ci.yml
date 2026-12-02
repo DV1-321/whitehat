@@ -26,8 +26,10 @@ jobs:
           if ($unformatted) { Write-Error "gofmt: $unformatted"; exit 1 }
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $env:GOOS = 'linux'; go vet ./...
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($os in 'linux', 'darwin') {
+            $env:GOOS = $os; go vet ./...
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
       - name: Test with coverage
         shell: pwsh
         run: |

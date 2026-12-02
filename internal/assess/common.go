@@ -71,7 +71,12 @@ func (r *run) coverage() {
 	for _, h := range c.Hosts {
 		s, ok := r.in.Snapshots[h.Name]
 		if h.Collector == "none" {
-			r.check(h.Name, "inventory", "skip", "the charter says this host has no collector")
+			note := "the charter says this host has no collector"
+			if h.ScanOnly() {
+				note = "nothing can be installed on a phone or tablet; it is checked only from outside, with whitehat scan"
+				r.cover(h.Name + " is a phone or tablet: its software, updates and settings are not checked. Only the ports it answers on are, when a network scan has been run.")
+			}
+			r.check(h.Name, "inventory", "skip", note)
 			continue
 		}
 		if !ok {
@@ -234,6 +239,7 @@ var riskyPorts = map[string]risk{
 	"tcp/9200":  {"high", "Elasticsearch", "often runs without authentication"},
 	"tcp/10250": {"high", "kubelet", "can run commands in containers"},
 	"tcp/11434": {"high", "Ollama", "has no authentication: anyone who reaches it can run, pull and delete models"},
+	"tcp/62078": {"low", "iPhone/iPad sync service", "is normally open on Apple phones and tablets and accepts only paired computers; list it in the charter if this is one"},
 	"tcp/27017": {"high", "MongoDB", "often runs without authentication"},
 }
 
