@@ -1,0 +1,10 @@
+# Build output
+/bin/
+/dist/
+/cmd/whitehat-setup/payload/whitehat.exe
+# Downloaded threat data: never commit or redistribute it (see docs/SOURCES.md)
+/data/
+# Environments are private; give each its own repository.
+/environments/
+*.tmp
+*.download

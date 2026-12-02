@@ -1,0 +1,509 @@
+// Package charter reads an environment charter: a Markdown file that a person
+// owns and edits, with a small front-matter block and fixed tables that the
+// agent reads. The prose is for people; only the tables bind the agent.
+package charter
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Charter is the parsed form of CHARTER.md.
+type Charter struct {
+	Path        string
+	SHA256      string
+	Meta        map[string]string
+	Environment string
+	Owner       string
+	Hosts       []Host
+	Jewels      []Jewel
+	Listeners   []Listener
+	Rules       Rules
+}
+
+// Host is one machine the agent watches.
+type Host struct {
+	Name        string
+	Role        string
+	OS          string // windows, linux, debian, ubuntu, proxmox, macos
+	Criticality string // critical, high, medium, low
+	Collector   string // osquery, none
+	Notes       string
+}
+
+// Jewel is something the owner asked the agent to guard closely.
+type Jewel struct {
+	ID     string
+	Host   string
+	Kind   string // kernel, encrypted-volume, tunnel, key-files, service, data
+	Target string
+	Why    string
+}
+
+// Listener is a network port the owner expects to be open.
+type Listener struct {
+	Host    string
+	Port    int
+	Proto   string // tcp, udp
+	Bind    string // any, loopback, tailnet, lan, or an address
+	Service string
+	Why     string
+}
+
+// Rules are the agent's standing orders.
+type Rules struct {
+	AutoActions        string
+	ReadSecretContents string
+	MinOsquery         string
+	MaxSnapshotAgeDays int
+	EPSSThreshold      float64
+	MSRCMonths         int
+	// LogRetentionDays is how long dated reports, snapshots and watch alerts
+	// are kept before "whitehat trim" removes them (see internal/trim).
+	LogRetentionDays int
+	// EmergencyIsolation is "off" (the default), "allowed" or "auto". When
+	// allowed, a person may tell whitehat to cut the computer it runs on off
+	// the network ("whitehat isolate"). With auto, the live watch ("whitehat
+	// watch") may also do that by itself when it sees two or more different
+	// signs of an attack on that computer.
+	EmergencyIsolation string
+	Raw                map[string]string
+}
+
+// IsolationAllowed reports whether a person may use the emergency stop.
+func (r Rules) IsolationAllowed() bool {
+	return r.EmergencyIsolation == "allowed" || r.EmergencyIsolation == "auto"
+}
+
+var (
+	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos")
+	validCrit        = set("critical", "high", "medium", "low")
+	validKinds       = set("kernel", "encrypted-volume", "tunnel", "key-files", "service", "data")
+	validCollectors  = set("osquery", "none")
+	validProtos      = set("tcp", "udp")
+	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days")
+	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+)
+
+func set(v ...string) map[string]bool {
+	m := make(map[string]bool, len(v))
+	for _, s := range v {
+		m[s] = true
+	}
+	return m
+}
+
+// Load reads and validates a charter file.
+func Load(path string) (*Charter, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c, err := Parse(string(b))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	sum := sha256.Sum256(b)
+	c.Path = path
+	c.SHA256 = hex.EncodeToString(sum[:])
+	return c, nil
+}
+
+// table is one Markdown table with its header names and the line of each row.
+type table struct {
+	header []string
+	rows   [][]string
+	lines  []int
+}
+
+// Parse validates the charter text and returns every problem it finds at once.
+func Parse(text string) (*Charter, error) {
+	text = strings.TrimPrefix(text, "\ufeff")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+
+	var problems []string
+	bad := func(line int, format string, a ...any) {
+		problems = append(problems, fmt.Sprintf("line %d: %s", line, fmt.Sprintf(format, a...)))
+	}
+
+	c := &Charter{Meta: map[string]string{}}
+	i := 0
+	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
+		closed := false
+		for i = 1; i < len(lines); i++ {
+			l := strings.TrimSpace(lines[i])
+			if l == "---" {
+				closed = true
+				i++
+				break
+			}
+			if l == "" || strings.HasPrefix(l, "#") {
+				continue
+			}
+			k, v, ok := strings.Cut(l, ":")
+			if !ok {
+				bad(i+1, "front matter line must be 'key: value'")
+				continue
+			}
+			c.Meta[strings.TrimSpace(strings.ToLower(k))] = strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+		if !closed {
+			return nil, fmt.Errorf("front matter starting on line 1 is not closed with ---")
+		}
+	}
+	c.Environment = c.Meta["environment"]
+	c.Owner = c.Meta["owner"]
+	if c.Environment == "" {
+		bad(1, "front matter needs 'environment: <name>'")
+	}
+
+	tables := map[string]*table{}
+	section := ""
+	inComment := false
+	for ; i < len(lines); i++ {
+		raw := lines[i]
+		l := strings.TrimSpace(raw)
+		if inComment {
+			if strings.Contains(l, "-->") {
+				inComment = false
+			}
+			continue
+		}
+		if strings.HasPrefix(l, "<!--") {
+			if !strings.Contains(l, "-->") {
+				inComment = true
+			}
+			continue
+		}
+		if strings.HasPrefix(l, "## ") {
+			section = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(l, "## ")))
+			continue
+		}
+		if !strings.HasPrefix(l, "|") || section == "" {
+			continue
+		}
+		if _, seen := tables[section]; seen {
+			bad(i+1, "section %q has more than one table; only one is allowed", section)
+			for i+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), "|") {
+				i++
+			}
+			continue
+		}
+		t := &table{header: lowerAll(splitRow(l))}
+		if i+1 >= len(lines) || !isSeparator(lines[i+1]) {
+			bad(i+1, "table in section %q needs a separator row (|---|---|) under its header", section)
+		} else {
+			i++
+		}
+		for i+1 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), "|") {
+			i++
+			row := splitRow(strings.TrimSpace(lines[i]))
+			if len(row) != len(t.header) {
+				bad(i+1, "row has %d cells but the header has %d", len(row), len(t.header))
+				continue
+			}
+			t.rows = append(t.rows, row)
+			t.lines = append(t.lines, i+1)
+		}
+		tables[section] = t
+	}
+
+	// Hosts are required; everything else is optional.
+	if t, ok := tables["hosts"]; !ok {
+		bad(1, "missing '## Hosts' section with a table")
+	} else {
+		col := need(t, &problems, "hosts", "host", "os", "criticality")
+		seen := map[string]bool{}
+		for r, row := range t.rows {
+			h := Host{
+				Name:        strings.ToLower(get(row, col, "host")),
+				Role:        get(row, col, "role"),
+				OS:          strings.ToLower(get(row, col, "os")),
+				Criticality: strings.ToLower(get(row, col, "criticality")),
+				Collector:   strings.ToLower(get(row, col, "collector")),
+				Notes:       get(row, col, "notes"),
+			}
+			if h.Collector == "" {
+				h.Collector = "osquery"
+			}
+			ln := t.lines[r]
+			switch {
+			case !hostNameRe.MatchString(h.Name):
+				bad(ln, "host name %q must be lowercase letters, digits, '.', '_' or '-'", h.Name)
+			case seen[h.Name]:
+				bad(ln, "host %q is listed twice", h.Name)
+			}
+			seen[h.Name] = true
+			if !validOS[h.OS] {
+				bad(ln, "host %q: os %q is not one of windows, linux, debian, ubuntu, proxmox, macos", h.Name, h.OS)
+			}
+			if !validCrit[h.Criticality] {
+				bad(ln, "host %q: criticality %q is not one of critical, high, medium, low", h.Name, h.Criticality)
+			}
+			if !validCollectors[h.Collector] {
+				bad(ln, "host %q: collector %q is not one of osquery, none", h.Name, h.Collector)
+			}
+			c.Hosts = append(c.Hosts, h)
+		}
+		if len(c.Hosts) == 0 {
+			bad(1, "the Hosts table has no rows")
+		}
+	}
+	hostOK := map[string]bool{}
+	for _, h := range c.Hosts {
+		hostOK[h.Name] = true
+	}
+
+	if t, ok := tables["crown jewels"]; ok {
+		col := need(t, &problems, "crown jewels", "id", "host", "kind", "target")
+		seen := map[string]bool{}
+		for r, row := range t.rows {
+			j := Jewel{
+				ID:     strings.ToLower(get(row, col, "id")),
+				Host:   strings.ToLower(get(row, col, "host")),
+				Kind:   strings.ToLower(get(row, col, "kind")),
+				Target: get(row, col, "target"),
+				Why:    get(row, col, "why"),
+			}
+			ln := t.lines[r]
+			if !jewelIDRe.MatchString(j.ID) || seen[j.ID] {
+				bad(ln, "crown jewel id %q must be unique, lowercase letters, digits, '.', '_' or '-'", j.ID)
+			}
+			seen[j.ID] = true
+			if !hostOK[j.Host] {
+				bad(ln, "crown jewel %q: host %q is not in the Hosts table", j.ID, j.Host)
+			}
+			if !validKinds[j.Kind] {
+				bad(ln, "crown jewel %q: kind %q is not one of kernel, encrypted-volume, tunnel, key-files, service, data", j.ID, j.Kind)
+			}
+			if j.Target == "" {
+				bad(ln, "crown jewel %q needs a target", j.ID)
+			}
+			c.Jewels = append(c.Jewels, j)
+		}
+	}
+
+	if t, ok := tables["expected listeners"]; ok {
+		col := need(t, &problems, "expected listeners", "host", "port", "proto")
+		for r, row := range t.rows {
+			ln := t.lines[r]
+			port, err := strconv.Atoi(get(row, col, "port"))
+			if err != nil || port < 1 || port > 65535 {
+				bad(ln, "port %q must be a number from 1 to 65535", get(row, col, "port"))
+				continue
+			}
+			l := Listener{
+				Host:    strings.ToLower(get(row, col, "host")),
+				Port:    port,
+				Proto:   strings.ToLower(get(row, col, "proto")),
+				Bind:    strings.ToLower(get(row, col, "bind")),
+				Service: get(row, col, "service"),
+				Why:     get(row, col, "why"),
+			}
+			if l.Bind == "" {
+				l.Bind = "any"
+			}
+			if !hostOK[l.Host] {
+				bad(ln, "listener host %q is not in the Hosts table", l.Host)
+			}
+			if !validProtos[l.Proto] {
+				bad(ln, "proto %q must be tcp or udp", l.Proto)
+			}
+			c.Listeners = append(c.Listeners, l)
+		}
+	}
+
+	c.Rules = Rules{
+		AutoActions:        "none",
+		ReadSecretContents: "never",
+		MinOsquery:         "5.23.1",
+		MaxSnapshotAgeDays: 7,
+		EPSSThreshold:      0.10,
+		MSRCMonths:         6,
+		LogRetentionDays:   30,
+		EmergencyIsolation: "off",
+		Raw:                map[string]string{},
+	}
+	if t, ok := tables["rules"]; ok {
+		col := need(t, &problems, "rules", "rule", "value")
+		for r, row := range t.rows {
+			k := strings.ToLower(get(row, col, "rule"))
+			v := strings.TrimSpace(get(row, col, "value"))
+			ln := t.lines[r]
+			if !knownRuleKeys[k] {
+				bad(ln, "unknown rule %q", k)
+				continue
+			}
+			c.Rules.Raw[k] = v
+			switch k {
+			case "auto_actions":
+				c.Rules.AutoActions = strings.ToLower(v)
+			case "read_secret_contents":
+				c.Rules.ReadSecretContents = strings.ToLower(v)
+			case "min_osquery_version":
+				c.Rules.MinOsquery = v
+				if !osqueryVersionRe.MatchString(v) {
+					bad(ln, "min_osquery_version %q must look like 5.24.1", v)
+				}
+			case "max_snapshot_age_days":
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 1 || n > 90 {
+					bad(ln, "max_snapshot_age_days must be 1 to 90")
+				}
+				c.Rules.MaxSnapshotAgeDays = n
+			case "epss_threshold":
+				f, err := strconv.ParseFloat(v, 64)
+				if err != nil || f <= 0 || f > 1 {
+					bad(ln, "epss_threshold must be a number above 0 and at most 1")
+				}
+				c.Rules.EPSSThreshold = f
+			case "emergency_isolation":
+				c.Rules.EmergencyIsolation = strings.ToLower(v)
+				if v := c.Rules.EmergencyIsolation; v != "off" && v != "allowed" && v != "auto" {
+					bad(ln, "emergency_isolation must be off, allowed or auto")
+				}
+			case "msrc_months":
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 1 || n > 24 {
+					bad(ln, "msrc_months must be 1 to 24")
+				}
+				c.Rules.MSRCMonths = n
+			case "log_retention_days":
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 7 || n > 3650 {
+					bad(ln, "log_retention_days must be 7 to 3650")
+				}
+				c.Rules.LogRetentionDays = n
+			}
+		}
+	}
+	// The vow is enforced in code, not only in prose.
+	// none: whitehat only recommends. approve: it may apply a fix from its
+	// fixed catalogue when a person asks. safe: it may also apply those fixes
+	// unattended. Anything else is refused, so a typo cannot widen it.
+	switch c.Rules.AutoActions {
+	case "none", "approve", "safe":
+	default:
+		bad(1, "auto_actions must be 'none', 'approve' or 'safe' (see docs/HARDENING.md); 'none' means whitehat only recommends")
+	}
+	if c.Rules.ReadSecretContents != "never" {
+		bad(1, "read_secret_contents must be 'never': the agent may read file metadata, never key or secret contents")
+	}
+
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("charter has %d problem(s):\n  %s", len(problems), strings.Join(problems, "\n  "))
+	}
+	return c, nil
+}
+
+// Host returns the host entry by name.
+func (c *Charter) Host(name string) (Host, bool) {
+	for _, h := range c.Hosts {
+		if h.Name == name {
+			return h, true
+		}
+	}
+	return Host{}, false
+}
+
+// JewelsFor lists the crown jewels on a host, optionally of one kind.
+func (c *Charter) JewelsFor(host, kind string) []Jewel {
+	var out []Jewel
+	for _, j := range c.Jewels {
+		if j.Host == host && (kind == "" || j.Kind == kind) {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// Expected reports whether the charter expects a listener on host:port/proto.
+func (c *Charter) Expected(host string, port int, proto string) (Listener, bool) {
+	for _, l := range c.Listeners {
+		if l.Host == host && l.Port == port && l.Proto == proto {
+			return l, true
+		}
+	}
+	return Listener{}, false
+}
+
+func splitRow(l string) []string {
+	l = strings.TrimSpace(l)
+	l = strings.TrimPrefix(l, "|")
+	l = strings.TrimSuffix(l, "|")
+	var cells []string
+	var cur strings.Builder
+	for i := 0; i < len(l); i++ {
+		if l[i] == '\\' && i+1 < len(l) && l[i+1] == '|' {
+			cur.WriteByte('|')
+			i++
+			continue
+		}
+		if l[i] == '|' {
+			cells = append(cells, cleanCell(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(l[i])
+	}
+	return append(cells, cleanCell(cur.String()))
+}
+
+func cleanCell(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") {
+		s = s[1 : len(s)-1]
+	}
+	return s
+}
+
+func isSeparator(l string) bool {
+	cells := splitRow(strings.TrimSpace(l))
+	if len(cells) == 0 {
+		return false
+	}
+	for _, c := range cells {
+		if !separatorCellRe.MatchString(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerAll(s []string) []string {
+	out := make([]string, len(s))
+	for i, v := range s {
+		out[i] = strings.ToLower(v)
+	}
+	return out
+}
+
+func need(t *table, problems *[]string, section string, cols ...string) map[string]int {
+	idx := map[string]int{}
+	for i, h := range t.header {
+		idx[h] = i
+	}
+	for _, c := range cols {
+		if _, ok := idx[c]; !ok {
+			*problems = append(*problems, fmt.Sprintf("section %q: table needs a %q column", section, c))
+		}
+	}
+	return idx
+}
+
+func get(row []string, col map[string]int, name string) string {
+	i, ok := col[name]
+	if !ok || i >= len(row) {
+		return ""
+	}
+	return row[i]
+}

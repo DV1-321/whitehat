@@ -1,0 +1,66 @@
+package report
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"whitehat/internal/assess"
+)
+
+func TestDashboard(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := WriteDashboard(env, now); err == nil {
+		t.Fatal("a dashboard with no assessments should fail")
+	}
+	saveRun(t, env, now.AddDate(0, 0, -12), "stays/a", "fixed/b")
+	// The newest run carries text a hostile host or feed could have supplied.
+	hostile := `<script>alert(1)</script><img src=x onerror=alert(2)>`
+	latest := pastRun{Environment: "lab", At: now.AddDate(0, 0, -9), Findings: []assess.Finding{
+		{Key: "stays/a", Host: "h1", Severity: "high", Title: "Title of stays/a", Recommendation: "Fix stays/a", Evidence: []string{"E1"}},
+		{Key: "new/c", Host: "h2", Severity: "medium", Title: hostile, Detail: hostile, Recommendation: hostile},
+	}, Checks: []assess.Check{
+		{Host: "h1", Name: "updates", Status: "pass"},
+		{Host: "h3", Name: "updates", Status: "pass"},
+		{Host: "h3", Name: "firewall", Status: "skip"},
+	}, Coverage: []string{"phones are not covered " + hostile}}
+	b, _ := json.Marshal(latest)
+	stem := filepath.Join(env, "reports", latest.At.Format("2006-01-02T1504Z"))
+	os.WriteFile(stem+"-findings.json", b, 0o640)
+	os.WriteFile(stem+"-report.md", []byte("# r\n"), 0o640)
+
+	p, err := WriteDashboard(env, now)
+	if err != nil || filepath.Base(p) != DashboardName {
+		t.Fatalf("path = %q err = %v", p, err)
+	}
+	raw, _ := os.ReadFile(p)
+	page := string(raw)
+	for _, want := range []string{
+		"Needs attention now",
+		"Fix stays/a",
+		"open since 2026-11-19",
+		"This picture is 9 days old",
+		"Nothing found",                              // h3 has checks and no findings
+		"Checks: 1 passed, 0 failed, 1 not possible", // h3
+		"Resolved since last check",
+		"h1: Title of fixed/b",
+		"&lt;script&gt;alert(1)",
+		`href="2026-11-22T1200Z-report.md"`,
+		`default-src 'none'`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("dashboard lacks %q", want)
+		}
+	}
+	// Nothing from a finding may arrive as markup, and the page itself carries
+	// no script and no address to load.
+	for _, bad := range []string{"<script", "<img", "onerror=alert(2)>", "http://", "https://", "(PDF)"} {
+		if strings.Contains(page, bad) {
+			t.Errorf("dashboard contains %q", bad)
+		}
+	}
+}

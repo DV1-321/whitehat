@@ -1,0 +1,153 @@
+{
+ "schema": "whitehat.snapshot/v1",
+ "host": "oldwin",
+ "collected_at": "2026-11-10T08:00:00Z",
+ "platform": "windows",
+ "collector": {
+  "version": "0.1.0",
+  "goos": "windows",
+  "goarch": "amd64",
+  "user": "root"
+ },
+ "osquery": {
+  "path": "/opt/whitehat/osqueryd",
+  "version": "5.22.0",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "flags": [
+   "--disable_extensions"
+  ]
+ },
+ "tables": {
+  "osquery_info": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "version": "5.22.0",
+     "build_platform": "windows",
+     "extensions": "inactive"
+    }
+   ],
+   "millis": 5
+  },
+  "osquery_flags": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "disable_extensions",
+     "value": "true"
+    },
+    {
+     "name": "disable_database",
+     "value": "true"
+    },
+    {
+     "name": "disable_events",
+     "value": "true"
+    },
+    {
+     "name": "disable_distributed",
+     "value": "true"
+    },
+    {
+     "name": "disable_carver",
+     "value": "true"
+    },
+    {
+     "name": "enable_tables",
+     "value": "os_version,osquery_flags"
+    },
+    {
+     "name": "disable_tables",
+     "value": ""
+    },
+    {
+     "name": "config_path",
+     "value": "/tmp/x/osquery.conf"
+    }
+   ],
+   "millis": 5
+  },
+  "system_info": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "hostname": "OLDWIN",
+     "uuid": "UUID-OLDWIN"
+    }
+   ],
+   "millis": 5
+  },
+  "os_version": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "Microsoft Windows 11 Home",
+     "version": "10.0.22631",
+     "major": "10",
+     "minor": "0",
+     "patch": "",
+     "build": "22631",
+     "platform": "windows",
+     "codename": "",
+     "arch": "64-bit",
+     "revision": "4000",
+     "install_date": "1600000000"
+    }
+   ],
+   "millis": 5
+  },
+  "windows_build": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "key": "x",
+     "name": "DisplayVersion",
+     "data": "23H2"
+    },
+    {
+     "key": "x",
+     "name": "InstallationType",
+     "data": "Client"
+    }
+   ],
+   "millis": 5
+  },
+  "listening_ports": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [],
+   "millis": 5
+  },
+  "security_center": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "firewall": "Good",
+     "autoupdate": "Good",
+     "antivirus": "Good",
+     "antispyware": "Good",
+     "internet_settings": "Good",
+     "windows_security_center_service": "Good",
+     "user_account_control": "Good"
+    }
+   ],
+   "millis": 5
+  }
+ },
+ "warnings": [
+  "unsafe-osquery-location: it is outside Program Files, where a non-administrator may be able to replace it"
+ ]
+}

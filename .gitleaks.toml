@@ -1,0 +1,10 @@
+# gitleaks configuration: the default rules, minus one known false positive.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Finding keys in the known-answer test file (for example \"Key\": \"exposure/winbox\") are identifiers, not secrets."
+paths = ['''testdata/expected/assess\.json''']
+regexes = ['''"Key": "[a-z-]+/[A-Za-z0-9/._-]+"''']
+condition = "AND"
+regexTarget = "line"

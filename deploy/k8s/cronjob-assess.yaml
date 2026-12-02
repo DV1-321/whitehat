@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: whitehat-assess
+  namespace: whitehat
+spec:
+  schedule: "47 4 * * *"            # 30 minutes after the feeds job
+  timeZone: "America/Denver"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: whitehat
+            app.kubernetes.io/component: assess
+        spec:
+          serviceAccountName: whitehat
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: assess
+              image: whitehat:0.3.0
+              imagePullPolicy: IfNotPresent
+              # Leave -model empty to skip the model summary. If Ollama is not
+              # reachable the report still gets the deterministic summary.
+              args: ["assess", "-env", "/env", "-data", "/data", "-skills", "/skills",
+                     "-model", "go-base:14b", "-ollama", "http://host.docker.internal:11434"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 50m, memory: 256Mi}
+                limits: {cpu: "2", memory: 2Gi}
+              volumeMounts:
+                - {name: data, mountPath: /data, readOnly: true}
+                - {name: env, mountPath: /env}
+                # The charter and the inventory are mounted read-only on top:
+                # the agent can write its reports but cannot change its orders.
+                - {name: env, mountPath: /env/CHARTER.md, subPath: CHARTER.md, readOnly: true}
+                - {name: env, mountPath: /env/inventory, subPath: inventory, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: whitehat-data}
+            - name: env
+              persistentVolumeClaim: {claimName: whitehat-env}
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}

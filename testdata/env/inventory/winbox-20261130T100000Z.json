@@ -1,0 +1,425 @@
+{
+ "schema": "whitehat.snapshot/v1",
+ "host": "winbox",
+ "collected_at": "2026-11-30T10:00:00Z",
+ "platform": "windows",
+ "collector": {
+  "version": "0.1.0",
+  "goos": "windows",
+  "goarch": "amd64",
+  "user": "root"
+ },
+ "osquery": {
+  "path": "/opt/whitehat/osqueryd",
+  "version": "5.24.1",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "flags": [
+   "--disable_extensions"
+  ]
+ },
+ "tables": {
+  "osquery_info": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "version": "5.24.1",
+     "build_platform": "windows",
+     "extensions": "inactive"
+    }
+   ],
+   "millis": 5
+  },
+  "osquery_flags": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "disable_extensions",
+     "value": "true"
+    },
+    {
+     "name": "disable_database",
+     "value": "true"
+    },
+    {
+     "name": "disable_events",
+     "value": "true"
+    },
+    {
+     "name": "disable_distributed",
+     "value": "true"
+    },
+    {
+     "name": "disable_carver",
+     "value": "true"
+    },
+    {
+     "name": "enable_tables",
+     "value": "os_version,osquery_flags"
+    },
+    {
+     "name": "disable_tables",
+     "value": ""
+    },
+    {
+     "name": "config_path",
+     "value": "/tmp/x/osquery.conf"
+    }
+   ],
+   "millis": 5
+  },
+  "system_info": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "hostname": "WINBOX",
+     "uuid": "UUID-WINBOX",
+     "cpu_brand": "x",
+     "cpu_logical_cores": "16",
+     "physical_memory": "68719476736",
+     "hardware_vendor": "x",
+     "hardware_model": "x"
+    }
+   ],
+   "millis": 5
+  },
+  "os_version": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "Microsoft Windows 11 Pro",
+     "version": "10.0.26100",
+     "major": "10",
+     "minor": "0",
+     "patch": "",
+     "build": "26100",
+     "platform": "windows",
+     "codename": "",
+     "arch": "64-bit",
+     "revision": "6950",
+     "install_date": "1700000000"
+    }
+   ],
+   "millis": 5
+  },
+  "windows_build": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "key": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+     "name": "DisplayVersion",
+     "data": "24H2"
+    },
+    {
+     "key": "x",
+     "name": "UBR",
+     "data": "6950"
+    },
+    {
+     "key": "x",
+     "name": "CurrentBuild",
+     "data": "26100"
+    },
+    {
+     "key": "x",
+     "name": "InstallationType",
+     "data": "Client"
+    },
+    {
+     "key": "x",
+     "name": "EditionID",
+     "data": "Professional"
+    }
+   ],
+   "millis": 5
+  },
+  "kernel_info": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "version": "10.0.26100.6950",
+     "arguments": "",
+     "path": "\\SystemRoot\\system32\\ntoskrnl.exe"
+    }
+   ],
+   "millis": 5
+  },
+  "uptime": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "total_seconds": "86400"
+    }
+   ],
+   "millis": 5
+  },
+  "secureboot": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "secure_boot": "1",
+     "setup_mode": "0"
+    }
+   ],
+   "millis": 5
+  },
+  "interface_addresses": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "interface": "1",
+     "address": "192.168.1.20",
+     "mask": "255.255.255.0",
+     "friendly_name": "Ethernet"
+    },
+    {
+     "interface": "2",
+     "address": "100.101.1.2",
+     "mask": "255.255.255.255",
+     "friendly_name": "Tailscale"
+    }
+   ],
+   "millis": 5
+  },
+  "listening_ports": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "pid": "100",
+     "port": "11434",
+     "protocol": "6",
+     "family": "2",
+     "address": "0.0.0.0",
+     "process": "ollama.exe",
+     "process_path": "C:\\Program Files\\Ollama\\ollama.exe"
+    },
+    {
+     "pid": "101",
+     "port": "3389",
+     "protocol": "6",
+     "family": "2",
+     "address": "0.0.0.0",
+     "process": "svchost.exe",
+     "process_path": ""
+    },
+    {
+     "pid": "4",
+     "port": "445",
+     "protocol": "6",
+     "family": "2",
+     "address": "0.0.0.0",
+     "process": "System",
+     "process_path": ""
+    },
+    {
+     "pid": "102",
+     "port": "6443",
+     "protocol": "6",
+     "family": "2",
+     "address": "127.0.0.1",
+     "process": "com.docker.backend.exe",
+     "process_path": ""
+    },
+    {
+     "pid": "103",
+     "port": "5900",
+     "protocol": "6",
+     "family": "2",
+     "address": "100.101.1.2",
+     "process": "tvnserver.exe",
+     "process_path": ""
+    },
+    {
+     "pid": "100",
+     "port": "11434",
+     "protocol": "6",
+     "family": "2",
+     "address": "0.0.0.0",
+     "process": "ollama.exe",
+     "process_path": "C:\\Program Files\\Ollama\\ollama.exe"
+    }
+   ],
+   "millis": 5
+  },
+  "users": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "uid": "1001",
+     "username": "alex",
+     "type": "local",
+     "directory": "C:\\Users\\alex"
+    }
+   ],
+   "millis": 5
+  },
+  "admins": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "username": "alex",
+     "groupname": "Administrators"
+    }
+   ],
+   "millis": 5
+  },
+  "programs": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "Ollama",
+     "version": "0.13.0",
+     "publisher": "Ollama",
+     "install_date": "20261101"
+    },
+    {
+     "name": "Tailscale",
+     "version": "1.90.0",
+     "publisher": "Tailscale Inc.",
+     "install_date": "20261001"
+    }
+   ],
+   "millis": 5
+  },
+  "patches": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "hotfix_id": "KB5099001",
+     "description": "Security Update",
+     "installed_on": "10/20/2026"
+    }
+   ],
+   "millis": 5
+  },
+  "kernel_guard": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "key": "x",
+     "name": "Enabled",
+     "data": "0"
+    },
+    {
+     "key": "x",
+     "name": "VulnerableDriverBlocklistEnable",
+     "data": "1"
+    },
+    {
+     "key": "x",
+     "name": "fDenyTSConnections",
+     "data": "0"
+    }
+   ],
+   "millis": 5
+  },
+  "bitlocker": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "drive_letter": "C:",
+     "persistent_volume_id": "a",
+     "conversion_status": "1",
+     "protection_status": "1",
+     "encryption_method": "XTS_AES_128",
+     "percentage_encrypted": "100",
+     "lock_status": "0"
+    },
+    {
+     "drive_letter": "S:",
+     "persistent_volume_id": "b",
+     "conversion_status": "1",
+     "protection_status": "0",
+     "encryption_method": "XTS_AES_256",
+     "percentage_encrypted": "100",
+     "lock_status": "0"
+    }
+   ],
+   "millis": 5
+  },
+  "security_center": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "firewall": "Good",
+     "autoupdate": "Poor",
+     "antivirus": "Good",
+     "antispyware": "Good",
+     "internet_settings": "Good",
+     "windows_security_center_service": "Good",
+     "user_account_control": "Good"
+    }
+   ],
+   "millis": 5
+  },
+  "security_products": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "type": "Antivirus",
+     "name": "Microsoft Defender Antivirus",
+     "state": "On",
+     "signatures_up_to_date": "1"
+    }
+   ],
+   "millis": 5
+  },
+  "services": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "name": "Tailscale",
+     "display_name": "Tailscale",
+     "status": "RUNNING",
+     "start_type": "AUTO_START",
+     "user_account": "LocalSystem"
+    }
+   ],
+   "millis": 5
+  },
+  "ssh_server_files": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [],
+   "millis": 5
+  }
+ }
+}

@@ -1,0 +1,54 @@
+# Deny everything, then allow only what each job needs.
+# Docker Desktop's built-in Kubernetes may not enforce NetworkPolicy; k3s does
+# (its bundled network policy controller). Treat these as the intended rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: whitehat}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns, namespace: whitehat}
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+# The feeds job downloads over HTTPS only. Vanilla NetworkPolicy cannot filter
+# by host name; the program itself only contacts the fixed publisher URLs in
+# internal/feeds/sources.go and refuses redirects to plain HTTP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: feeds-https-out, namespace: whitehat}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: feeds}}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
+      ports:
+        - {protocol: TCP, port: 443}
+---
+# The assess job talks to nothing on the internet. It may reach Ollama on the
+# host. Set the address to your host's IP as seen from pods (on Docker Desktop,
+# host.docker.internal; check with: kubectl run -it --rm t --image=busybox -- nslookup host.docker.internal).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: assess-ollama-only, namespace: whitehat}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: assess}}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.168.65.254/32}
+      ports:
+        - {protocol: TCP, port: 11434}

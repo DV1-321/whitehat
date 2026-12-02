@@ -1,0 +1,105 @@
+package scan
+
+import (
+	"net"
+	"reflect"
+	"strings"
+	"testing"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/snapshot"
+)
+
+func nets(t *testing.T, cidrs ...string) []*net.IPNet {
+	t.Helper()
+	var out []*net.IPNet
+	for _, c := range cidrs {
+		ip, n, err := net.ParseCIDR(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, &net.IPNet{IP: ip, Mask: n.Mask})
+	}
+	return out
+}
+
+func snapWith(host string, addrs ...string) *snapshot.Snapshot {
+	var rows []map[string]string
+	for _, a := range addrs {
+		rows = append(rows, map[string]string{"address": a})
+	}
+	return &snapshot.Snapshot{Host: host, Tables: map[string]snapshot.Table{"interface_addresses": {Rows: rows}}}
+}
+
+// Only addresses a charter host reported as its own, on a network this
+// machine shares, are ever scanned.
+func TestPlan(t *testing.T) {
+	c, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality |\n|---|---|---|\n| desk1 | windows | high |\n| nuc1 | windows | critical |\n| pve | proxmox | critical |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps := map[string]*snapshot.Snapshot{
+		"desk1": snapWith("desk1", "192.168.1.25", "100.64.0.31", "127.0.0.1"),
+		"nuc1": snapWith("nuc1", "192.168.1.27", "100.64.0.32", "172.17.0.1", "172.30.5.1", "8.8.8.8", "169.254.3.4", "fe80::1", "127.0.0.1",
+			"192.168.1.27 -oN /tmp/x", "192.168.1.27"),
+		"stranger": snapWith("stranger", "192.168.1.99"), // not in the charter
+	}
+	local := nets(t, "192.168.1.25/24", "100.64.0.31/32", "172.17.0.1/16", "127.0.0.1/8")
+	targets, skipped := Plan(c, snaps, local, "")
+	var got []string
+	for _, x := range targets {
+		got = append(got, x.Host+" "+x.Address+" "+x.Scope)
+	}
+	want := []string{"nuc1 100.64.0.32 tailnet", "nuc1 192.168.1.27 lan"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("targets = %v, want %v", got, want)
+	}
+	all := strings.Join(skipped, "\n")
+	for _, s := range []string{"nuc1 8.8.8.8: a public address", "nuc1 172.30.5.1: not on a network", "desk1: its addresses", "pve: no snapshot"} {
+		if !strings.Contains(all, s) {
+			t.Errorf("skipped misses %q:\n%s", s, all)
+		}
+	}
+	// Without a tailnet address of its own, this machine does not scan tailnet addresses.
+	targets, _ = Plan(c, snaps, nets(t, "192.168.1.25/24"), "nuc1")
+	if len(targets) != 1 || targets[0].Address != "192.168.1.27" {
+		t.Errorf("targets without tailnet = %v", targets)
+	}
+}
+
+// The compiled-in arguments must never gain a script, version or UDP option.
+func TestArgsAreFixed(t *testing.T) {
+	for _, a := range Args() {
+		for _, bad := range []string{"--script", "-sC", "-sV", "-sU", "-A", "-O", "-iL", "--data", "-oN", "-oG", "-oA"} {
+			if a == bad || strings.HasPrefix(a, bad+"=") {
+				t.Errorf("argument %q is not allowed", a)
+			}
+		}
+	}
+}
+
+const sample = `<?xml version="1.0"?><nmaprun>
+<host><address addr="192.168.1.9" addrtype="ipv4"/><ports><port protocol="tcp" portid="23"><state state="open"/></port></ports></host>
+<host><address addr="192.168.1.27" addrtype="ipv4"/><ports>
+<extraports state="filtered" count="990"/><extraports state="closed" count="6"/>
+<port protocol="tcp" portid="445"><state state="open"/></port>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh&#10;## injected"/></port>
+<port protocol="tcp" portid="80"><state state="closed"/></port>
+<port protocol="tcp" portid="81"><state state="filtered"/></port>
+<port protocol="udp" portid="53"><state state="open"/></port>
+<port protocol="tcp" portid="99999"><state state="open"/></port>
+</ports></host></nmaprun>`
+
+func TestParseXML(t *testing.T) {
+	x := Target{Host: "nuc1", Address: "192.168.1.27"}
+	if err := ParseXML([]byte(sample), &x); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(x.Open, []int{22, 445}) || x.Closed != 7 || x.Filtered != 991 {
+		t.Errorf("open %v closed %d filtered %d", x.Open, x.Closed, x.Filtered)
+	}
+	y := Target{Address: "10.0.0.1"}
+	if err := ParseXML([]byte(sample), &y); err == nil {
+		t.Error("a result for another address was accepted")
+	}
+}

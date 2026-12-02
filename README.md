@@ -1,0 +1,178 @@
+# whitehat (working name)
+
+A defensive agent for a small environment such as a home lab. It learns what
+each host runs, keeps a local copy of public threat data, and writes a
+plain-English report of what needs attention. **It recommends; it never changes
+a host by itself.** Every finding names the evidence it rests on, and every
+report says what was not checked. Two things can change the computer whitehat
+runs on, and both are off unless the charter allows them: `whitehat remediate`
+switches a fixed list of baseline protections back on, and `whitehat isolate`
+is a break-glass action that cuts that computer off the network. `whitehat
+watch` keeps checking a computer for signs of an attack in progress and can
+use that break-glass action by itself, again only if the charter says so.
+
+This is Phase 1: *know the environment, know the threats*.
+
+## What it does
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
+| Collect | `whitehat collect` | each host, as administrator/root | Runs a fixed, compiled-in list of read-only osquery queries through a one-shot osquery shell, then exits. No service, no listening port, no extensions. Writes one snapshot file. |
+| Feeds | `whitehat feeds update` | anywhere with internet | Downloads CISA KEV, FIRST EPSS, OSV.dev advisories (Debian, Ubuntu) and Microsoft's monthly security releases. Records URL, time, SHA-256 and license for each. Keeps the last good copy if a source fails. |
+| Assess | `whitehat assess` | anywhere (no internet needed) | Matches snapshots against the threat data with deterministic rules and writes the report, an environment model per host, and a knowledge note per CVE that matters. |
+| Outside view (optional) | `whitehat scan` | one host, started by you; needs nmap | A TCP connect scan of the charter's hosts with fixed arguments, to see which ports really answer through the firewalls. Ports that answer and are not in the charter become a finding. See HARDENING.md for the limits. |
+| Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port. `whitehat changes` prints the whole history. |
+| Report | `whitehat assess -pdf`, `whitehat report -period daily\|weekly\|monthly -pdf` | anywhere | The first assessment of an environment is its **initial assessment**, the baseline, kept as `reports/initial-assessment.md`. A daily, weekly or monthly digest says what is open now, what is new and what was resolved in the period. `-pdf` writes a PDF copy beside the Markdown. `scripts/Schedule-Reports.ps1` registers the three as Windows scheduled tasks. |
+| Overview | `whitehat dashboard -open` | anywhere | Writes `reports/dashboard.html`, one page with the overall state, what to do first, a card per host, what changed since the last check and a trend. `assess` refreshes it on every run. It is a plain file: no server, no port, no script, nothing loaded from the network. |
+| Buttons | `whitehat ui` | the machine that holds the environment | The same overview with buttons: run doctor, re-assess, update threat data, write a daily, weekly or monthly report, show what changed, check the charter, show how to collect. Served on 127.0.0.1 only, behind a random token, until you stop it. Each button runs this program with a fixed argument list; none collects from, scans or changes a host. |
+| Doctor | `whitehat doctor` | anywhere | Checks whitehat's own setup and prints the fix for each problem: charter, osquery version and file location, nmap, age of the threat data, and for each host the age of its inventory and whether its collector or osquery is out of date. It changes nothing and does not use the network, so it cannot tell you that a newer release exists. |
+| Compromise warning | part of `assess`, the overview and `whitehat ui` | anywhere | Some findings are signs that something already happened (an event log cleared, malware an antivirus could not remove, a service installed from a temporary folder, antivirus switched off, a program listening from a temporary folder, a new administrator or SSH key). One sign on a host is shown as a warning. Two or more different signs on the same host open a "Likely compromise" warning over the page, and `assess -popup` shows a Windows message box. This is a rule, not a measured certainty, and it is only as fresh as the last collection. |
+| Emergency stop | `whitehat isolate`, `whitehat isolate -undo`, or the Emergency stop and Reconnect buttons | the computer to cut off, as administrator | Disables that computer's physical network adapters and records which, so `-undo` enables exactly those again. Off unless CHARTER.md has the rule `emergency_isolation` set to `allowed`. Started only by a person: the command asks you to type ISOLATE, the button asks twice and Windows asks for administrator approval. It cuts the network; it does not remove anything already running. Windows only so far. |
+| Remediate | `whitehat remediate`, `whitehat remediate -apply`, or the Check protections and Fix protections buttons | the computer to protect; `-apply` as administrator | Checks a fixed list of baseline protections on that computer and can switch wrong ones back on: Windows Firewall on and blocking by default, Microsoft Defender real-time protection and signatures (when Defender is the active antivirus), User Account Control and its prompt, SMBv1 off, Guest account off, and the permissions of whitehat's own environment folder. `whitehat remediate -list` prints every check and fix command. The charter's `auto_actions` rule sets the limit: `none` reports only, `approve` fixes when a person asks, `safe` also lets a scheduled task fix unattended (`scripts/Schedule-Reports.ps1 -AutoRemediate`). It never deletes, uninstalls or stops anything. Every change is logged in `remediation-log.jsonl`. Windows only so far. |
+| Live watch | `whitehat watch -host <name> -popup`, `whitehat watch -status`, or the Live watch status button | the computer to watch, as administrator | Re-checks that computer every minute with a small fixed set of read-only queries and looks for signs of an attack in the last 30 minutes: malware an antivirus could not remove, antivirus switched off, a cleared event log, a service installed from a temporary folder, a burst of failed sign-ins, a new administrator or SSH key, a program newly listening from a temporary folder. One sign is logged in `watch-alerts.jsonl`. Two or more different signs show a message box, and, only if CHARTER.md says `emergency_isolation` is `auto`, cut that computer off the network (undo: `whitehat isolate -undo`). `-dry-run` never cuts anything. `scripts/Schedule-Reports.ps1 -Watch` starts it at sign-in. It is a rule checked once a minute, not an antivirus or intrusion detection system; see HARDENING.md for what it cannot see. |
+| Summarize (optional) | `whitehat assess -model go-base:14b` | needs Ollama | A local model adds a plain-English paragraph under the computed summary. It is accepted only if every sentence cites findings and every number, version, CVE and host name in it comes from those findings. The check cannot judge wording, so the computed summary always comes first. |
+
+The host inventory never leaves your network: threat data is downloaded and
+matched locally.
+
+### What Phase 1 checks
+
+- **Windows**: missing cumulative updates, by comparing the build with Microsoft's fixed builds (flags exploited CVEs and CISA KEV entries); a Windows version Microsoft no longer lists; Windows Security health (firewall, antivirus, automatic updates, UAC); kernel protections (memory integrity, vulnerable-driver blocklist, LSA protection); BitLocker on the volumes you list as crown jewels; Secure Boot.
+- **Debian / Proxmox VE**: installed packages against OSV advisories (known-exploited first, then high EPSS, then other fixable); pending updates, including Proxmox's own packages and kernels; a newer kernel installed than the one running; kernel boot options that switch off protections (for example `mitigations=off`); kernel hardening settings; Secure Boot; owners and permissions of SSH host keys, WireGuard and Tailscale state and password hashes (metadata only, never contents); Proxmox VE versions past end of support.
+- **Every host**: risky services listening on the network (Ollama, Docker API, Kubernetes API, RDP, VNC, rpcbind, databases and more); any program listening from a temporary folder; on Linux, every listening port the charter does not list; tunnel services you rely on; privileged containers; stale, missing or future-dated inventory; and whether the collector ran with its safeguards and with administrator rights. 
+- **Host firewalls** (read, never changed): Windows Firewall per network type (off, or allowing incoming connections by default; other registered products such as Malwarebytes are named); on Linux, iptables and UFW rules, with an honest "cannot read" when the host uses nftables; on macOS, the application firewall (written from osquery's documentation and not yet tried on a Mac). Phones and tablets cannot run the collector and are not covered.
+- **Windows logs and malware-scan records** (counts and dates only): Microsoft Defender detections and protection being turned off; Malwarebytes detection records and the date of its last scan; a cleared event log; many failed sign-ins; services installed from a temporary or per-user folder; unexpected shutdowns and program crashes.
+- **Watch list**: CVEs added to CISA's known-exploited list in the last 30 days for products your hosts run.
+
+## Quick start (this computer, a second Windows computer and a Proxmox host)
+
+All commands from the repository folder in PowerShell unless noted. The examples call the second Windows computer `server1` and the Proxmox host `pve1`; use the names in your charter.
+
+1. **Build** (runs the tests first):
+   ```powershell
+   .\build.ps1
+   ```
+2. **Install the collector.** This does not install an osquery service; it
+   copies `osqueryi` and `whitehat` to a folder only administrators can change.
+   - Any Windows computer, the short way: copy
+     `dist\whitehat-setup-<version>-windows-amd64.exe` to it and double-click.
+     It asks for administrator rights, does what the script below does
+     (whitehat is carried inside it; osquery is downloaded and checked against
+     a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
+     Installed apps for removal. Removal also deletes whitehat's scheduled
+     tasks; environments and threat data are left alone. The file is not
+     code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
+     `dist\SHA256SUMS.txt` first.
+   - This computer, in an elevated PowerShell:
+     ```powershell
+     .\scripts\Install-Whitehat.ps1 -Binary .\bin\whitehat-windows-amd64.exe
+     ```
+   - A second Windows computer, over SSH. The script stops with a message if the session lacks
+     administrator rights; if it does, run the same command in an elevated
+     PowerShell on that computer instead.
+     ```powershell
+     scp .\scripts\Install-Whitehat.ps1 .\bin\whitehat-windows-amd64.exe server1:
+     ssh server1 "powershell -ExecutionPolicy Bypass -File .\Install-Whitehat.ps1 -Binary .\whitehat-windows-amd64.exe"
+     ```
+   - Proxmox host:
+     ```powershell
+     scp .\scripts\install-whitehat.sh .\bin\whitehat-linux-amd64 root@pve1:/root/
+     ssh root@pve1 "sh /root/install-whitehat.sh /root/whitehat-linux-amd64"
+     ```
+3. **Check the charter** and fix the lines marked TODO
+   (`environments\homelab\CHARTER.md`):
+   ```powershell
+   .\bin\whitehat-windows-amd64.exe charter -env environments\homelab
+   ```
+4. **Collect** on each host, as administrator or root, and copy the file it
+   writes into the environment's `inventory` folder. You start every
+   collection yourself; whitehat holds no credentials for your hosts.
+   ```powershell
+   & 'C:\Program Files\whitehat\whitehat.exe' collect -host server1 -o server1.json
+   ```
+5. **Download threat data:**
+   ```powershell
+   .\bin\whitehat-windows-amd64.exe feeds update -data D:\whitehat-data
+   ```
+6. **Assess:**
+   ```powershell
+   .\bin\whitehat-windows-amd64.exe assess -env environments\homelab -data D:\whitehat-data -model mistral
+   ```
+7. **Read** `environments\homelab\reports\<time>-report.md`. The per-host
+   models are in `model\` and the CVE notes in `knowledge\`.
+
+Set `WHITEHAT_DATA=D:\whitehat-data` to skip the `-data` flag. To see every
+query the collector can run: `whitehat collect -list`.
+
+## The charter
+
+`CHARTER.md` is the environment's standing orders, written by you and never by
+the agent: hosts, crown jewels (kernels, encrypted volumes, tunnels, key files),
+the ports you expect to be open, and rules. Two rules are enforced in code:
+`auto_actions` must be `none`, `approve` or `safe` (see Remediate above; the
+default is `none`), and `read_secret_contents` must be `never`.
+Start a new environment with `whitehat init -env <folder>`.
+
+## Containers and Kubernetes
+
+`deploy/docker/Dockerfile` builds a distroless, non-root image (the tests run
+during the build). `deploy/compose.yaml` runs the feeds and assess steps on
+Docker Desktop. `deploy/k8s/` has CronJobs for both steps with the restricted
+Pod Security level, no Kubernetes API token, a read-only root filesystem, the
+charter and inventory mounted read-only, and NetworkPolicies (these only work
+if the cluster enforces them; [docs/HARDENING.md](docs/HARDENING.md) shows how
+to check). Collection stays on the hosts. See [docs/DESIGN.md](docs/DESIGN.md).
+
+## Safety
+
+See [docs/HARDENING.md](docs/HARDENING.md) for the threat model (including a
+manipulated agent, a rogue process abusing osquery, and a lying host), the osquery
+settings, and the Proxmox hardening checklist.
+
+## Data sources and licenses
+
+See [docs/SOURCES.md](docs/SOURCES.md). This project ships code that downloads
+public data; it never ships the data.
+
+## Tests
+
+```
+go test ./...
+```
+
+The known-answer test set (`testdata/`) is a synthetic lab with fake CVEs
+(`CVE-2099-*`): two Windows hosts, a Proxmox host, a missing host, a stale
+snapshot, a broken file and a package whose name is a prompt-injection attempt.
+`internal/assess/regress_test.go` holds one test for each mistake found in review.
+`testdata/expected/assess.json` holds the expected findings, and
+`internal/assess/assess_test.go` explains why each important answer is right.
+Set `WHITEHAT_OSQUERY=/opt/whitehat/osqueryd` to also run the collector against
+a real osquery.
+
+## Layout
+
+```
+cmd/whitehat/          command-line entry point
+internal/charter/      CHARTER.md parser and validation
+internal/collect/      query pack and one-shot osquery runner
+internal/feeds/        downloads with provenance; KEV, EPSS, OSV, MSRC parsers
+internal/assess/       deterministic checks, evidence, host models
+internal/report/       Markdown and JSON outputs
+internal/watch/        live watch: signs of an attack in progress, and the charter-gated response
+internal/isolate/      emergency stop (cut and restore the network)
+internal/remediate/    fixed catalogue of baseline protections
+internal/llm/          optional model summary and its citation check
+internal/debver/       Debian version comparison (matches dpkg)
+internal/winver/       Windows product names and build comparison
+skills/                remediation skills (drafts until a person approves them)
+templates/             starter CHARTER.md and SKILL.md
+deploy/                Dockerfile, Compose, Kubernetes manifests
+scripts/               install and collection helpers
+testdata/              known-answer test set
+environments/          your environments (not part of the code repository)
+```
+
+## License
+
+Apache License 2.0. The plan is open core: this agent stays open; premium skill
+packs and a managed dashboard can be sold separately.

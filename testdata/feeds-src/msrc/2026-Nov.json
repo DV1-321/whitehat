@@ -1,0 +1,181 @@
+{
+ "DocumentTitle": {
+  "Value": "November 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Nov"
+   }
+  },
+  "InitialReleaseDate": "2026-11-11T08:00:00Z",
+  "CurrentReleaseDate": "2026-11-20T08:00:00Z"
+ },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "11926",
+    "Value": "Windows 11 Version 24H2 for x64-based Systems"
+   },
+   {
+    "ProductID": "11927",
+    "Value": "Windows 11 Version 25H2 for x64-based Systems"
+   },
+   {
+    "ProductID": "11800",
+    "Value": "Windows 10 Version 22H2 for x64-based Systems"
+   }
+  ]
+ },
+ "Vulnerability": [
+  {
+   "CVE": "CVE-2099-1001",
+   "Title": {
+    "Value": "Windows Kernel Elevation of Privilege (fixture)"
+   },
+   "Threats": [
+    {
+     "Type": 1,
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation Detected"
+     },
+     "ProductID": [
+      "11926"
+     ]
+    },
+    {
+     "Type": 3,
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "11926",
+      "11927"
+     ]
+    }
+   ],
+   "Remediations": [
+    {
+     "Type": 2,
+     "SubType": "Security Update",
+     "Description": {
+      "Value": "5099002"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5099002",
+     "ProductID": [
+      "11926"
+     ],
+     "FixedBuild": "10.0.26100.7100"
+    },
+    {
+     "Type": 2,
+     "SubType": "Security Hotpatch Update",
+     "Description": {
+      "Value": "5099092"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5099092",
+     "ProductID": [
+      "11926"
+     ],
+     "FixedBuild": "10.0.26100.7050"
+    },
+    {
+     "Type": 2,
+     "SubType": "Security Update",
+     "Description": {
+      "Value": "5099012"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5099012",
+     "ProductID": [
+      "11927"
+     ],
+     "FixedBuild": [
+      "10.0.26200.7100"
+     ]
+    }
+   ]
+  },
+  {
+   "CVE": "CVE-2099-1003",
+   "Title": {
+    "Value": "Windows Graphics Remote Code Execution (fixture)"
+   },
+   "Threats": [
+    {
+     "Type": 1,
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Detected"
+     },
+     "ProductID": [
+      "11926"
+     ]
+    },
+    {
+     "Type": 3,
+     "Description": {
+      "Value": "Critical"
+     },
+     "ProductID": [
+      "11926",
+      "11927"
+     ]
+    }
+   ],
+   "Remediations": [
+    {
+     "Type": 2,
+     "SubType": "Security Update",
+     "Description": {
+      "Value": "5099002"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5099002",
+     "ProductID": [
+      "11926"
+     ],
+     "FixedBuild": "10.0.26100.7100"
+    }
+   ]
+  },
+  {
+   "CVE": "CVE-2099-1004",
+   "Title": {
+    "Value": "Windows 10 only issue (fixture)"
+   },
+   "Threats": [
+    {
+     "Type": 1,
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Detected"
+     },
+     "ProductID": [
+      "11926"
+     ]
+    },
+    {
+     "Type": 3,
+     "Description": {
+      "Value": "Important"
+     },
+     "ProductID": [
+      "11926",
+      "11927"
+     ]
+    }
+   ],
+   "Remediations": [
+    {
+     "Type": 2,
+     "SubType": "Security Update",
+     "Description": {
+      "Value": "5099003"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5099003",
+     "ProductID": [
+      "11800"
+     ],
+     "FixedBuild": "10.0.19045.7000"
+    }
+   ]
+  }
+ ]
+}

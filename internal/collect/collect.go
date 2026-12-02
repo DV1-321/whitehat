@@ -1,0 +1,538 @@
+// Package collect runs the fixed query pack through a one-shot osquery shell
+// and writes a snapshot. Nothing stays running afterwards: there is no daemon,
+// no listening socket, no extension API, no remote configuration, and the only
+// queries that can run are the ones compiled into this binary.
+package collect
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"whitehat/internal/snapshot"
+)
+
+// Options control one collection run.
+type Options struct {
+	OsqueryPath   string        // osqueryi, or osqueryd (run with -S)
+	Host          string        // name used in the charter
+	Timeout       time.Duration // per query
+	AptSimulation bool          // Debian/Ubuntu only: list pending upgrades with apt-get -s
+	MinOsquery    string        // refuse older osquery
+	AllowUnsafe   bool          // run even if the osquery binary could be replaced by a non-admin
+	Version       string        // collector version
+	Platform      string        // override for tests; defaults to runtime.GOOS
+	Stderr        io.Writer     // progress messages
+	// Queries replaces the platform's full pack. Only the live watch sets it,
+	// to LivePack: a subset that is also compiled in.
+	Queries []Query
+}
+
+// DefaultMinOsquery is the oldest osquery the collector will run. 5.23.1 fixed
+// CVE-2026-54001 (Windows authenticode table) and CVE-2026-46388 (carver temp files).
+const DefaultMinOsquery = "5.23.1"
+
+var versionRe = regexp.MustCompile(`version\s+(\d+\.\d+\.\d+)`)
+
+// Run collects a snapshot.
+func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
+	if opt.Platform == "" {
+		opt.Platform = runtime.GOOS
+	}
+	if opt.Timeout <= 0 {
+		opt.Timeout = 90 * time.Second
+	}
+	if opt.MinOsquery == "" {
+		opt.MinOsquery = DefaultMinOsquery
+	}
+	if opt.Stderr == nil {
+		opt.Stderr = io.Discard
+	}
+	queries := opt.Queries
+	if queries == nil {
+		queries = PackFor(opt.Platform)
+	}
+	if len(queries) == 0 {
+		return nil, fmt.Errorf("no query pack for platform %q", opt.Platform)
+	}
+
+	bin, prefix, err := resolveOsquery(opt.OsqueryPath, opt.Platform)
+	if err != nil {
+		return nil, err
+	}
+	var warnings []string
+	if problem := unsafeBinary(bin, opt.Platform); problem != "" {
+		if !opt.AllowUnsafe {
+			return nil, fmt.Errorf("refusing to run %s: %s (move it to a location only administrators can write, or pass -allow-unsafe-osquery for testing)", bin, problem)
+		}
+		warnings = append(warnings, "unsafe-osquery-location: "+problem)
+	}
+	// Without administrator rights osquery returns partial data (no process
+	// names behind ports, no BitLocker state, unreadable key folders), and a
+	// partial inventory can look clean. Record it so the assessment says so.
+	if !isElevated() {
+		warnings = append(warnings, "not-elevated: the collector ran without administrator/root rights, so parts of this inventory are missing")
+		fmt.Fprintln(opt.Stderr, "warning: not running as administrator/root; this inventory will be incomplete")
+	}
+	sum, err := fileSHA256(bin)
+	if err != nil {
+		return nil, err
+	}
+
+	tmp, err := os.MkdirTemp("", "whitehat-osq-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.WriteFile(filepath.Join(tmp, "osquery.conf"), []byte("{}\n"), 0o600); err != nil {
+		return nil, err
+	}
+	env := cleanEnv(opt.Platform, tmp)
+
+	ver, err := osqueryVersion(ctx, bin, prefix, env)
+	if err != nil {
+		return nil, err
+	}
+	if compareDotted(ver, opt.MinOsquery) < 0 {
+		return nil, fmt.Errorf("osquery %s is older than the minimum %s; update it first", ver, opt.MinOsquery)
+	}
+
+	flags := HardenedFlags(opt.Platform, tmp, tablesOf(queries))
+	host := opt.Host
+	if host == "" {
+		h, _ := os.Hostname()
+		host = strings.ToLower(h)
+	}
+	who := ""
+	if u, err := user.Current(); err == nil {
+		who = u.Username
+	}
+	s := &snapshot.Snapshot{
+		Schema:      snapshot.Schema,
+		Host:        host,
+		CollectedAt: time.Now().UTC().Truncate(time.Second),
+		Platform:    opt.Platform,
+		Collector:   snapshot.Collector{Version: opt.Version, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, User: who},
+		Osquery:     snapshot.Osquery{Path: bin, Version: ver, SHA256: sum, Flags: flags},
+		Tables:      map[string]snapshot.Table{},
+		Warnings:    warnings,
+	}
+	for _, q := range queries {
+		fmt.Fprintf(opt.Stderr, "  %-20s ", q.Name)
+		t := runQuery(ctx, bin, prefix, flags, env, q, opt.Timeout)
+		if t.Error != "" {
+			fmt.Fprintf(opt.Stderr, "error: %s\n", firstLine(t.Error))
+		} else {
+			fmt.Fprintf(opt.Stderr, "%d rows\n", len(t.Rows))
+		}
+		s.Tables[q.Name] = t
+	}
+	if opt.Platform == linux && opt.AptSimulation {
+		if _, err := os.Stat("/usr/bin/apt-get"); err == nil {
+			fmt.Fprintf(opt.Stderr, "  %-20s ", "apt_pending")
+			t := aptSimulation(ctx, env, opt.Timeout)
+			if t.Error != "" {
+				fmt.Fprintf(opt.Stderr, "error: %s\n", firstLine(t.Error))
+			} else {
+				fmt.Fprintf(opt.Stderr, "%d pending\n", len(t.Rows))
+			}
+			s.Tables["apt_pending"] = t
+		}
+	}
+	return s, nil
+}
+
+// HardenedFlags are the osquery shell flags for every query. The config,
+// database, pidfile and logger paths all point into a private temporary
+// directory, so the host's own /etc/osquery or ProgramData\osquery settings
+// cannot add queries, and nothing is left behind.
+func HardenedFlags(platform, tmp string, tables []string) []string {
+	f := []string{
+		"--disable_extensions",
+		"--disable_database",
+		"--disable_events",
+		"--disable_distributed",
+		"--disable_carver",
+		"--enable_tables=" + strings.Join(tables, ","),
+		"--config_plugin=filesystem",
+		"--config_path=" + filepath.Join(tmp, "osquery.conf"),
+		"--database_path=" + filepath.Join(tmp, "db"),
+		"--pidfile=" + filepath.Join(tmp, "pid"),
+		"--logger_path=" + tmp,
+	}
+	if platform != windows {
+		f = append(f, "--extensions_socket="+filepath.Join(tmp, "em"))
+	}
+	return f
+}
+
+func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Query, timeout time.Duration) snapshot.Table {
+	sum := sha256.Sum256([]byte(q.SQL))
+	t := snapshot.Table{Source: "osquery", Query: q.SQL, QuerySHA: hex.EncodeToString(sum[:])}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	args := append(append(append([]string{}, prefix...), flags...), "--json", q.SQL)
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = env
+	cmd.WaitDelay = 5 * time.Second // do not hang if a child keeps the output pipe open
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	start := time.Now()
+	err := cmd.Run()
+	t.Millis = time.Since(start).Milliseconds()
+	if ctx.Err() == context.DeadlineExceeded {
+		t.Error = fmt.Sprintf("timed out after %s", timeout)
+		return t
+	}
+	rows, perr := parseRows(out.Bytes())
+	if err != nil || perr != nil {
+		msg := strings.TrimSpace(errorLines(errb.String()))
+		if msg == "" && perr != nil {
+			msg = perr.Error()
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		t.Error = msg
+		return t
+	}
+	for col, how := range q.Redact {
+		for _, r := range rows {
+			v, ok := r[col]
+			if !ok {
+				continue
+			}
+			switch how {
+			case "ssh-fingerprint":
+				r[col] = sshFingerprint(v)
+			default:
+				delete(r, col)
+			}
+		}
+		t.Redacted = append(t.Redacted, col+":"+how)
+	}
+	t.Rows = rows
+	return t
+}
+
+func parseRows(b []byte) ([]map[string]string, error) {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 {
+		return nil, errors.New("no output")
+	}
+	var raw []map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("output is not a JSON array: %w", err)
+	}
+	rows := make([]map[string]string, 0, len(raw))
+	for _, r := range raw {
+		m := make(map[string]string, len(r))
+		for k, v := range r {
+			switch x := v.(type) {
+			case string:
+				m[k] = x
+			case nil:
+				m[k] = ""
+			default:
+				m[k] = fmt.Sprint(x)
+			}
+		}
+		rows = append(rows, m)
+	}
+	return rows, nil
+}
+
+// errorLines keeps osquery's error lines and drops its routine warnings.
+func errorLines(s string) string {
+	var keep []string
+	for _, l := range strings.Split(s, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "W") && len(l) > 5 && l[1] >= '0' && l[1] <= '9' {
+			continue
+		}
+		keep = append(keep, l)
+	}
+	return strings.Join(keep, "\n")
+}
+
+// sshFingerprint turns a base64 public key into the OpenSSH SHA256 fingerprint.
+func sshFingerprint(key string) string {
+	blob, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
+	if err != nil {
+		return "unparseable-key"
+	}
+	sum := sha256.Sum256(blob)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// aptLineRe matches simulated install lines, for example:
+// Inst libssl3t64 [3.5.1-1] (3.5.1-1+deb13u1 Debian-Security:13/stable-security [amd64])
+var aptLineRe = regexp.MustCompile(`^Inst (\S+) (?:\[([^\]]*)\] )?\((\S+) (.*) \[([^\]]+)\]\)`)
+
+// AptCommand is the only command, besides osquery, that the collector runs.
+// -s simulates: apt-get prints what an upgrade would do and changes nothing.
+// The two empty Dir::Cache options keep apt's package cache in memory, so the
+// simulation does not rewrite /var/cache/apt/*.bin either.
+var AptCommand = []string{"/usr/bin/apt-get", "-s",
+	"-o", "Debug::NoLocking=true",
+	"-o", "Dir::Cache::pkgcache=",
+	"-o", "Dir::Cache::srcpkgcache=",
+	"dist-upgrade"}
+
+func aptSimulation(ctx context.Context, env []string, timeout time.Duration) snapshot.Table {
+	q := strings.Join(AptCommand, " ")
+	sum := sha256.Sum256([]byte(q))
+	t := snapshot.Table{Source: "apt-simulation", Query: q, QuerySHA: hex.EncodeToString(sum[:])}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, AptCommand[0], AptCommand[1:]...)
+	cmd.Env = env
+	cmd.WaitDelay = 5 * time.Second
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	start := time.Now()
+	err := cmd.Run()
+	t.Millis = time.Since(start).Milliseconds()
+	if err != nil {
+		t.Error = strings.TrimSpace(errb.String())
+		if t.Error == "" {
+			t.Error = err.Error()
+		}
+		return t
+	}
+	t.Rows = ParseAptSimulation(out.String())
+	return t
+}
+
+// ParseAptSimulation extracts pending upgrades from apt-get -s output.
+func ParseAptSimulation(out string) []map[string]string {
+	rows := []map[string]string{}
+	sc := bufio.NewScanner(strings.NewReader(out))
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		m := aptLineRe.FindStringSubmatch(strings.TrimSpace(sc.Text()))
+		if m == nil {
+			continue
+		}
+		origin := strings.TrimSpace(m[4])
+		lo := strings.ToLower(origin)
+		security := strings.Contains(lo, "-security") || strings.Contains(lo, "/security")
+		rows = append(rows, map[string]string{
+			"package":   m[1],
+			"current":   m[2],
+			"candidate": m[3],
+			"origin":    origin,
+			"arch":      m[5],
+			"security":  strconv.FormatBool(security),
+		})
+	}
+	return rows
+}
+
+func osqueryVersion(ctx context.Context, bin string, prefix, env []string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, append(append([]string{}, prefix...), "--version")...)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s --version failed: %v: %s", bin, err, firstLine(string(out)))
+	}
+	m := versionRe.FindStringSubmatch(string(out))
+	if m == nil {
+		return "", fmt.Errorf("could not read osquery version from %q", firstLine(string(out)))
+	}
+	return m[1], nil
+}
+
+// resolveOsquery finds the osquery binary. osqueryd runs as a shell with -S.
+func resolveOsquery(path, platform string) (string, []string, error) {
+	var candidates []string
+	if path != "" {
+		candidates = []string{path}
+	} else {
+		exe, _ := os.Executable()
+		dir := filepath.Dir(exe)
+		if platform == windows {
+			candidates = []string{
+				filepath.Join(dir, "osqueryi.exe"),
+				filepath.Join(dir, "osquery", "osqueryi.exe"),
+				filepath.Join(os.Getenv("ProgramFiles"), "osquery", "osqueryi.exe"),
+			}
+		} else {
+			candidates = []string{
+				filepath.Join(dir, "osqueryi"),
+				filepath.Join(dir, "osqueryd"),
+				filepath.Join(dir, "osquery", "osqueryd"),
+				"/opt/osquery/bin/osqueryd",
+				"/usr/bin/osqueryi",
+				"/usr/local/bin/osqueryi",
+				"/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd",
+			}
+		}
+	}
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		abs, err := filepath.Abs(c)
+		if err != nil {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			continue
+		}
+		st, err := os.Stat(real)
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		var prefix []string
+		if strings.HasPrefix(strings.ToLower(filepath.Base(real)), "osqueryd") {
+			prefix = []string{"-S"}
+		}
+		return real, prefix, nil
+	}
+	if path != "" {
+		return "", nil, fmt.Errorf("osquery not found at %s", path)
+	}
+	return "", nil, fmt.Errorf("osquery not found; pass -osquery <path to osqueryi or osqueryd>")
+}
+
+// Elevated reports whether this process has administrator or root rights.
+func Elevated() bool { return isElevated() }
+
+// Probe finds the osquery the collector would use on this machine and asks it
+// for its version. It runs nothing else. Besides the collector's own search
+// path it looks in the folders the install scripts use, so it also works from
+// a development build.
+func Probe(ctx context.Context) (path, version string, err error) {
+	bin, prefix, err := resolveOsquery("", runtime.GOOS)
+	if err != nil {
+		var extra []string
+		if runtime.GOOS == windows {
+			for _, e := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
+				if d := os.Getenv(e); d != "" {
+					extra = append(extra, filepath.Join(d, "whitehat", "osqueryi.exe"))
+				}
+			}
+		} else {
+			extra = []string{"/opt/whitehat/osqueryd", "/opt/whitehat/osqueryi"}
+		}
+		for _, c := range extra {
+			if bin, prefix, err = resolveOsquery(c, runtime.GOOS); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			return "", "", fmt.Errorf("osquery was not found on this computer")
+		}
+	}
+	version, err = osqueryVersion(ctx, bin, prefix, cleanEnv(runtime.GOOS, os.TempDir()))
+	return bin, version, err
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// cleanEnv gives osquery a minimal environment, so variables from the calling
+// shell (LD_PRELOAD, a hostile PATH, proxy settings) do not reach it.
+func cleanEnv(platform, tmp string) []string {
+	if platform == windows {
+		root := os.Getenv("SystemRoot")
+		if root == "" {
+			root = `C:\Windows`
+		}
+		return []string{
+			"SystemRoot=" + root,
+			"windir=" + root,
+			"PATH=" + root + `\System32;` + root,
+			"PATHEXT=.COM;.EXE;.BAT;.CMD",
+			"ComSpec=" + root + `\System32\cmd.exe`,
+			"ProgramData=" + os.Getenv("ProgramData"),
+			"TEMP=" + tmp,
+			"TMP=" + tmp,
+			"USERPROFILE=" + tmp,
+			"LOCALAPPDATA=" + tmp,
+			"APPDATA=" + tmp,
+		}
+	}
+	return []string{
+		"PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=" + tmp,
+		"TMPDIR=" + tmp,
+		"LANG=C",
+		"LC_ALL=C",
+	}
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 160 {
+		s = s[:160] + "..."
+	}
+	return s
+}
+
+// compareDotted compares versions like 5.23.1.
+func compareDotted(a, b string) int {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			if x < y {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+// BinaryProblem says why a program file could be replaced by a
+// non-administrator, or returns "" when its location is safe. The scanner
+// applies the same rule to nmap that the collector applies to osquery.
+func BinaryProblem(path string) string { return unsafeBinary(path, runtime.GOOS) }
+
+// FileSHA256 hashes a file.
+func FileSHA256(path string) (string, error) { return fileSHA256(path) }
+
+// CompareDotted is exported for the assessor.
+func CompareDotted(a, b string) int { return compareDotted(a, b) }

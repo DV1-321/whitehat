@@ -1,0 +1,377 @@
+// Package feeds keeps a local copy of public threat data. Every file is stored
+// with a record of where it came from, when, its SHA-256 and its license, so a
+// finding can cite exactly what it relied on. When a source is unreachable the
+// last good copy stays in use and the report says how old it is.
+//
+// The agent downloads public data and matches it locally. It never sends the
+// host inventory to an outside service.
+package feeds
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+// Meta records the provenance of one stored file.
+type Meta struct {
+	Source       string            `json:"source"`
+	URL          string            `json:"url"`
+	FinalURL     string            `json:"final_url,omitempty"`
+	FetchedAt    time.Time         `json:"fetched_at"`
+	CheckedAt    time.Time         `json:"checked_at"`
+	ETag         string            `json:"etag,omitempty"`
+	LastModified string            `json:"last_modified,omitempty"`
+	SHA256       string            `json:"sha256"`
+	Bytes        int64             `json:"bytes"`
+	License      string            `json:"license"`
+	LicenseURL   string            `json:"license_url"`
+	Terms        string            `json:"terms"`
+	LastError    string            `json:"last_error,omitempty"`
+	LastErrorAt  *time.Time        `json:"last_error_at,omitempty"`
+	Extra        map[string]string `json:"extra,omitempty"`
+}
+
+// Source describes where a feed comes from and how to accept it.
+type Source struct {
+	Key        string   // stable name, e.g. "kev", "osv/Debian", "msrc/2026-Nov"
+	URLs       []string // first is primary; the rest are official fallbacks
+	File       string   // path inside the store
+	License    string
+	LicenseURL string
+	Terms      string
+	MaxBytes   int64
+	Accept     string
+	Validate   func(path string) error
+}
+
+// Store is a folder of downloaded feeds.
+type Store struct {
+	Dir    string
+	Client *http.Client
+	Now    func() time.Time
+}
+
+// NewStore returns a store rooted at dir with a hardened HTTP client.
+func NewStore(dir string) *Store {
+	tr := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout:   30 * time.Second,
+		ResponseHeaderTimeout: 90 * time.Second,
+		DisableCompression:    true, // keep .gz files as served; hash what the server sent
+	}
+	return &Store{
+		Dir: dir,
+		Client: &http.Client{
+			Transport: tr,
+			Timeout:   30 * time.Minute,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if req.URL.Scheme != "https" {
+					return fmt.Errorf("refusing redirect to non-HTTPS URL %s", req.URL)
+				}
+				if len(via) > 5 {
+					return errors.New("too many redirects")
+				}
+				return nil
+			},
+		},
+		Now: func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (s *Store) path(rel string) string { return filepath.Join(s.Dir, filepath.FromSlash(rel)) }
+
+// ReadMeta returns the provenance record for a stored file.
+func (s *Store) ReadMeta(rel string) (Meta, bool) {
+	b, err := os.ReadFile(s.path(rel) + ".meta.json")
+	if err != nil {
+		return Meta{}, false
+	}
+	var m Meta
+	if json.Unmarshal(b, &m) != nil {
+		return Meta{}, false
+	}
+	return m, true
+}
+
+func (s *Store) writeMeta(rel string, m Meta) error {
+	b, _ := json.MarshalIndent(m, "", " ")
+	p := s.path(rel) + ".meta.json"
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// Fetch downloads a source if it changed. A failed download never replaces a
+// good copy: the new file is validated before it is moved into place.
+func (s *Store) Fetch(ctx context.Context, src Source, userAgent string) (changed bool, err error) {
+	dst := s.path(src.File)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return false, err
+	}
+	meta, hadMeta := s.ReadMeta(src.File)
+	_, statErr := os.Stat(dst)
+	have := statErr == nil && hadMeta && meta.SHA256 != ""
+	var errs []string
+	for _, url := range src.URLs {
+		changed, err := s.fetchOne(ctx, src, url, userAgent, &meta, have && meta.URL == url)
+		if err == nil {
+			return changed, nil
+		}
+		errs = append(errs, fmt.Sprintf("%s: %v", url, err))
+	}
+	meta.Source = src.Key
+	meta.LastError = strings.Join(errs, "; ")
+	t := s.Now()
+	meta.LastErrorAt = &t
+	if meta.License == "" {
+		meta.License, meta.LicenseURL, meta.Terms = src.License, src.LicenseURL, src.Terms
+	}
+	_ = s.writeMeta(src.File, meta)
+	return false, errors.New(meta.LastError)
+}
+
+func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *Meta, conditional bool) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept-Encoding", "identity")
+	if src.Accept != "" {
+		req.Header.Set("Accept", src.Accept)
+	}
+	if conditional {
+		if meta.ETag != "" {
+			req.Header.Set("If-None-Match", meta.ETag)
+		}
+		if meta.LastModified != "" {
+			req.Header.Set("If-Modified-Since", meta.LastModified)
+		}
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	now := s.Now()
+	if resp.StatusCode == http.StatusNotModified && conditional {
+		meta.CheckedAt = now
+		meta.LastError = ""
+		return false, s.writeMeta(src.File, *meta)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	dst := s.path(src.File)
+	tmp := dst + ".download"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	if err != nil {
+		return false, err
+	}
+	h := sha256.New()
+	limit := src.MaxBytes
+	if limit <= 0 {
+		limit = 512 << 20
+	}
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, limit+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return false, err
+	}
+	if n > limit {
+		os.Remove(tmp)
+		return false, fmt.Errorf("larger than the %d MB limit", limit>>20)
+	}
+	if src.Validate != nil {
+		if err := src.Validate(tmp); err != nil {
+			os.Remove(tmp)
+			return false, fmt.Errorf("downloaded file failed validation: %w", err)
+		}
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	changed := sum != meta.SHA256
+	if err := os.Rename(tmp, dst); err != nil {
+		return false, err
+	}
+	extra := meta.Extra
+	*meta = Meta{
+		Source: src.Key, URL: url, FinalURL: resp.Request.URL.String(),
+		FetchedAt: now, CheckedAt: now,
+		ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"),
+		SHA256: sum, Bytes: n,
+		License: src.License, LicenseURL: src.LicenseURL, Terms: src.Terms,
+		Extra: extra,
+	}
+	return changed, s.writeMeta(src.File, *meta)
+}
+
+// UpdateOptions choose what to download.
+type UpdateOptions struct {
+	Sources       []string // kev, epss, osv, msrc
+	OSVEcosystems []string // Debian, Ubuntu
+	MSRCMonths    int
+	Log           io.Writer
+	UserAgent     string
+}
+
+// Update refreshes the chosen sources. It keeps going when one source fails
+// and returns an error only if a source has neither a fresh nor an old copy.
+func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
+	if opt.Log == nil {
+		opt.Log = io.Discard
+	}
+	if opt.UserAgent == "" {
+		opt.UserAgent = "whitehat"
+	}
+	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		return err
+	}
+	var missing []string
+	run := func(src Source) {
+		fmt.Fprintf(opt.Log, "  %-22s ", src.Key)
+		changed, err := s.Fetch(ctx, src, opt.UserAgent)
+		switch {
+		case err != nil:
+			if _, statErr := os.Stat(s.path(src.File)); statErr == nil {
+				fmt.Fprintf(opt.Log, "FAILED, keeping the previous copy: %v\n", short(err))
+			} else {
+				fmt.Fprintf(opt.Log, "FAILED, no copy available: %v\n", short(err))
+				missing = append(missing, src.Key)
+			}
+		case changed:
+			m, _ := s.ReadMeta(src.File)
+			fmt.Fprintf(opt.Log, "updated (%s, sha256 %s)\n", humanBytes(m.Bytes), m.SHA256[:12])
+		default:
+			fmt.Fprintf(opt.Log, "unchanged\n")
+		}
+	}
+	for _, name := range opt.Sources {
+		switch name {
+		case "kev":
+			run(KEVSource())
+		case "epss":
+			run(EPSSSource())
+		case "osv":
+			for _, eco := range opt.OSVEcosystems {
+				src, err := OSVSource(eco)
+				if err != nil {
+					fmt.Fprintf(opt.Log, "  %-22s %v\n", "osv/"+eco, err)
+					missing = append(missing, "osv/"+eco)
+					continue
+				}
+				run(src)
+			}
+		case "msrc":
+			if err := s.updateMSRC(ctx, opt, run); err != nil && len(s.msrcDocs()) == 0 {
+				missing = append(missing, "msrc (monthly documents)")
+			}
+		default:
+			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc)", name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("no usable copy of: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// PrintStatus lists stored feeds with age, hash and license.
+func (s *Store) PrintStatus(w io.Writer) error {
+	metas, err := s.AllMeta()
+	if err != nil {
+		return err
+	}
+	if len(metas) == 0 {
+		fmt.Fprintf(w, "no feeds in %s yet; run: whitehat feeds update\n", s.Dir)
+		return nil
+	}
+	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SOURCE\tFETCHED\tAGE\tSIZE\tSHA256\tLICENSE\tLAST ERROR")
+	now := s.Now()
+	for _, m := range metas {
+		age, fetched := "-", "never"
+		if !m.FetchedAt.IsZero() {
+			age = now.Sub(m.FetchedAt).Round(time.Minute).String()
+			fetched = m.FetchedAt.Format("2006-01-02 15:04")
+		}
+		sum := m.SHA256
+		if len(sum) > 12 {
+			sum = sum[:12]
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.Source, fetched, age,
+			humanBytes(m.Bytes), sum, m.License, short(errors.New(m.LastError)))
+	}
+	return tw.Flush()
+}
+
+// AllMeta returns every provenance record in the store, sorted by source.
+func (s *Store) AllMeta() ([]Meta, error) {
+	var out []Meta
+	err := filepath.WalkDir(s.Dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".meta.json") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		var m Meta
+		if json.Unmarshal(b, &m) == nil {
+			out = append(out, m)
+		}
+		return nil
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Source < out[j].Source })
+	return out, err
+}
+
+func short(err error) string {
+	if err == nil || err.Error() == "" {
+		return ""
+	}
+	s := err.Error()
+	if len(s) > 140 {
+		s = s[:140] + "..."
+	}
+	return s
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}

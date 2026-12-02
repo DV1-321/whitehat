@@ -1,0 +1,32 @@
+# The environment folder (CHARTER.md, inventory/, and the agent's outputs)
+# lives on the node. It is exposed as a PersistentVolume so the pods can use an
+# ordinary volume claim: the namespace's "restricted" Pod Security level forbids
+# hostPath volumes inside pods.
+#
+# On Docker Desktop for Windows, D:\whitehat\environments\homelab is at the
+# path below. Change it for another machine or cluster.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: whitehat-env-homelab
+spec:
+  capacity: {storage: 1Gi}
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: whitehat-env
+  claimRef: {namespace: whitehat, name: whitehat-env}
+  hostPath:
+    path: /run/desktop/mnt/host/d/whitehat/environments/homelab
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whitehat-env
+  namespace: whitehat
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: whitehat-env
+  volumeName: whitehat-env-homelab
+  resources:
+    requests: {storage: 1Gi}

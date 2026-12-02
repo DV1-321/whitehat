@@ -1,0 +1,29 @@
+{
+ "@odata.context": "x",
+ "value": [
+  {
+   "ID": "2026-Nov",
+   "Alias": "2026-Nov",
+   "DocumentTitle": "November 2026 Security Updates",
+   "InitialReleaseDate": "2026-11-11T08:00:00Z",
+   "CurrentReleaseDate": "2026-11-20T08:00:00Z",
+   "CvrfUrl": "x"
+  },
+  {
+   "ID": "2026-Oct",
+   "Alias": "2026-Oct",
+   "DocumentTitle": "October 2026 Security Updates",
+   "InitialReleaseDate": "2026-10-14T07:00:00Z",
+   "CurrentReleaseDate": "2026-10-20T07:00:00Z",
+   "CvrfUrl": "x"
+  },
+  {
+   "ID": "1999-Sep",
+   "Alias": "1999-Sep",
+   "DocumentTitle": "Mariner Release Notes",
+   "InitialReleaseDate": "1999-09-02T00:00:00Z",
+   "CurrentReleaseDate": "2025-10-01T00:00:00Z",
+   "CvrfUrl": "x"
+  }
+ ]
+}

@@ -1,0 +1,78 @@
+# Registers scheduled tasks that write whitehat's reports, with PDF copies:
+#   daily    07:00            a new assessment, then the daily digest
+#   weekly   Monday 07:15     the weekly digest
+#   monthly  1st day 07:30    the monthly digest
+# The tasks run as you, only read files in the environment folder and write to
+# its reports folder. They do not collect from hosts: collection stays a step
+# you start yourself, so a report is as fresh as the newest snapshot.
+#
+# Run from PowerShell:   .\scripts\Schedule-Reports.ps1 -EnvDir D:\envs\home
+# Remove the tasks:      .\scripts\Schedule-Reports.ps1 -Remove
+param(
+  [string]$EnvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab'),
+  [string]$Whitehat = '',
+  # Also register a daily task that runs "whitehat remediate -apply -auto" with
+  # administrator rights. It acts only while CHARTER.md says auto_actions: safe,
+  # and only on this computer. Needs an elevated PowerShell to register.
+  [switch]$AutoRemediate,
+  # Also register the live watch: "whitehat watch" starts when you sign in, with
+  # administrator rights, and checks this computer every minute. It shows a
+  # message box on two or more signs of an attack, and cuts the network by
+  # itself only while CHARTER.md says emergency_isolation: auto. Needs an
+  # elevated PowerShell to register, and -HostName if this computer's name in
+  # the charter differs from its own name.
+  [switch]$Watch,
+  [string]$HostName = '',
+  [switch]$Remove
+)
+$ErrorActionPreference = 'Stop'
+$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch'
+if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
+if ($Remove) {
+  foreach ($n in $names) { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
+  Write-Host 'Removed the whitehat report tasks.'
+  return
+}
+if (-not $Whitehat) {
+  $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  $Whitehat = Join-Path $pf 'whitehat\whitehat.exe'
+}
+if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pass -Whitehat <path>" }
+if (-not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
+$EnvDir = (Resolve-Path $EnvDir).Path
+
+function Add-ReportTask($name, $trigger, $commands) {
+  $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+  Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+  Write-Host "registered: $name"
+}
+
+Add-ReportTask $names[0] (New-ScheduledTaskTrigger -Daily -At '07:00') @('assess -popup', 'report -period daily')
+Add-ReportTask $names[1] (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:15') @('report -period weekly')
+# Task Scheduler's cmdlets have no monthly trigger, so the monthly task is made with schtasks.
+$monthly = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"& '$Whitehat' report -period monthly -env '$EnvDir' -pdf`""
+schtasks.exe /Create /F /TN $names[2] /SC MONTHLY /D 1 /ST 07:30 /TR $monthly | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'could not register the monthly task' }
+Write-Host "registered: $($names[2])"
+if ($AutoRemediate) {
+  $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+  Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At '06:55') -Settings $settings -RunLevel Highest -Force | Out-Null
+  Write-Host "registered: $($names[3]) (acts only while the charter says auto_actions: safe)"
+}
+if ($Watch) {
+  $ps = "& '$Whitehat' watch -popup -env '$EnvDir'"
+  if ($HostName) { $ps += " -host $HostName" }
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  # No time limit; start again if it stops; keep running on battery.
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  Register-ScheduledTask -TaskName $names[4] -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $settings -RunLevel Highest -Force | Out-Null
+  Start-ScheduledTask -TaskName $names[4]
+  Write-Host "registered and started: $($names[4]) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+  Write-Host "Check it with: & '$Whitehat' watch -status -env '$EnvDir'"
+}
+Write-Host "Reports will appear in $(Join-Path $EnvDir 'reports')."

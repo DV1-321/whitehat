@@ -1,0 +1,371 @@
+// Package ui serves the overview page with buttons, for "whitehat ui".
+//
+// It is a convenience for the person at the keyboard, and is kept small on
+// purpose:
+//   - it listens on 127.0.0.1 only, while the command runs;
+//   - every request must carry the random token printed at start (as a
+//     cookie), name this server in its Host header, and, to press a button,
+//     come from this page (Origin);
+//   - a button runs this same whitehat program with a fixed argument list
+//     compiled in below. Nothing typed into a browser reaches a command line;
+//   - the search box only picks among those buttons (see find.go);
+//   - no button collects from a host or scans one. Those stay steps the
+//     person starts from a terminal;
+//   - one pair of buttons changes something: Emergency stop and Reconnect
+//     (see internal/isolate). They act on this computer only, need the
+//     charter's emergency_isolation rule, a second press, and Windows'
+//     own administrator prompt.
+package ui
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/isolate"
+	"whitehat/internal/llm"
+	"whitehat/internal/report"
+	"whitehat/internal/watch"
+)
+
+const cookieName = "whitehat_ui"
+
+// maxOutput caps how much of a command's output is shown.
+const maxOutput = 256 << 10
+
+// Server holds what the handler needs. Run and Stop can be replaced in tests.
+type Server struct {
+	Env, Data string // absolute folders, fixed when the server starts
+	Exe       string // this program
+	Token     string
+	Host      string // the listening address, e.g. 127.0.0.1:49152
+	Run       func(ctx context.Context, args []string) (string, error)
+	Elevate   func(args []string) error // start this program elevated; nil: the real thing
+	Stop      func()
+	Now       func() time.Time
+	// Suggest asks a local model which buttons fit a typed request; nil: the
+	// search box matches by words only. Model is its name, for the page.
+	Suggest func(ctx context.Context, request string, choices []llm.Choice) ([]string, error)
+	Model   string
+
+	busy sync.Mutex
+}
+
+type action struct {
+	report.Action
+	args   func(s *Server) []string // nil: the button only shows text
+	text   func(s *Server) string
+	hidden bool // reachable only from a confirmation, not shown as a button
+}
+
+func digest(period string) action {
+	return action{
+		Action: report.Action{ID: period, Label: strings.ToUpper(period[:1]) + period[1:] + " report", Hint: "Write the " + period + " digest (new, resolved, still open) with a PDF."},
+		args:   func(s *Server) []string { return []string{"report", "-period", period, "-env", s.Env, "-pdf"} },
+	}
+}
+
+// actions is the complete list of what a button can do.
+var actions = []action{
+	{Action: report.Action{ID: "doctor", Label: "Run doctor", Hint: "Check whitehat's own setup: tools, threat data, collectors and how old each inventory is."},
+		args: func(s *Server) []string { return []string{"doctor", "-env", s.Env, "-data", s.Data} }},
+	{Action: report.Action{ID: "assess", Label: "Re-assess now", Hint: "Assess the newest inventories again and write the full report with a PDF."},
+		args: func(s *Server) []string { return []string{"assess", "-env", s.Env, "-data", s.Data, "-pdf"} }},
+	{Action: report.Action{ID: "feeds", Label: "Update threat data", Hint: "Download CISA KEV, EPSS, OSV and Microsoft release data. Uses the internet; sends nothing about your hosts."},
+		args: func(s *Server) []string { return []string{"feeds", "update", "-data", s.Data} }},
+	{Action: report.Action{ID: "feeds-status", Label: "Threat data status", Hint: "Show when each source was last fetched."},
+		args: func(s *Server) []string { return []string{"feeds", "status", "-data", s.Data} }},
+	digest("daily"), digest("weekly"), digest("monthly"),
+	{Action: report.Action{ID: "changes", Label: "What changed", Hint: "What differs between each host's two newest inventories."},
+		args: func(s *Server) []string { return []string{"changes", "-env", s.Env, "-last", "1"} }},
+	{Action: report.Action{ID: "charter", Label: "Check charter", Hint: "Validate CHARTER.md and list its hosts."},
+		args: func(s *Server) []string { return []string{"charter", "-env", s.Env} }},
+	{Action: report.Action{ID: "trim", Label: "Trim logs", Hint: "Remove dated reports, snapshots and alerts older than the charter allows (30 days unless it says otherwise). Anything near a recorded incident is kept. This also runs after every assessment."},
+		args: func(s *Server) []string { return []string{"trim", "-env", s.Env} }},
+	{Action: report.Action{ID: "collect-help", Label: "How to collect", Hint: "Show the commands. Collection is always started by you."},
+		text: func(s *Server) string {
+			return "Collection is the one step no button starts: it needs administrator rights on each host, and you decide when it runs.\n\n" +
+				"On each host, in an elevated prompt (root on Linux):\n    whitehat collect\n\n" +
+				"Copy the file it writes to:\n    " + filepath.Join(s.Env, "inventory") + "\n\n" +
+				"If this environment has a collection script (one that collects from all your hosts in one go), run that instead from an elevated PowerShell.\n\n" +
+				"Then press \"Re-assess now\"."
+		}},
+	{Action: report.Action{ID: "protect-check", Label: "Check protections", Hint: "Check this computer's baseline protections (firewall, antivirus, UAC, SMBv1, Guest, this folder's permissions). Changes nothing."},
+		args: func(s *Server) []string { return []string{"remediate", "-env", s.Env} }},
+	{Action: report.Action{ID: "protect-fix", Label: "Fix protections", Hint: "Switch back on whatever that check found wrong. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: confirmFix, hidden: true},
+	{Action: report.Action{ID: "watch-status", Label: "Live watch status", Hint: "Is the live watch running on this computer, what did its last check see, and its recent alerts."},
+		args: func(s *Server) []string { return []string{"watch", "-status", "-env", s.Env} }},
+	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
+	{Action: report.Action{ID: "stop", Label: "Stop this page", Hint: "Shut the local server down. The saved overview file stays."}},
+	{Action: confirmStop, hidden: true},
+}
+
+// confirmStop is the second press that an emergency stop needs.
+var confirmStop = report.Action{ID: "emergency-confirm", Label: "Yes, cut this computer off the network now",
+	Hint: "Windows will ask for administrator approval. Programs already running here keep running; only the network is cut. Reconnect undoes it."}
+
+// confirmFix is the second press that fixing protections needs.
+var confirmFix = report.Action{ID: "protect-fix-confirm", Label: "Yes, fix this computer's protections now",
+	Hint: "Windows will ask for administrator approval. Only the fixed list of protections is touched, and every change is logged in this environment folder."}
+
+// protect handles the two presses of "Fix protections". The settings are
+// only changed by the elevated "whitehat remediate -apply" it starts, which
+// checks the charter again itself.
+func (s *Server) protect(id string, res *report.ActionResult) {
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	switch {
+	case err != nil:
+		res.Output, res.Failed = err.Error(), true
+	case c.Rules.AutoActions == "none":
+		res.Failed = true
+		res.Output = "The charter says auto_actions: none, so whitehat only reports and nothing was changed.\n\n" +
+			"\"Check protections\" shows what is wrong and the findings say how to fix each by hand.\n\n" +
+			"To let whitehat fix them when you ask, change the row in the Rules table of CHARTER.md (only you edit the charter):\n    | auto_actions | approve |"
+	case id == "protect-fix":
+		res.Output = "This switches protections back on, on THIS computer only: Windows Firewall, Microsoft Defender (if it is your antivirus), User Account Control, and it switches off SMBv1 and the Guest account.\n" +
+			"It does not delete, uninstall or stop anything, and it leaves what is already right alone. Run \"Check protections\" first to see what would change.\n" +
+			"Nothing has been done yet."
+		res.Confirm = &confirmFix
+	default:
+		elevate := s.Elevate
+		if elevate == nil {
+			elevate = func(args []string) error { return isolate.Elevate(s.Exe, args) }
+		}
+		if err := elevate([]string{"remediate", "-apply", "-yes", "-env", s.Env, "-pause"}); err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return
+		}
+		res.Output = "Approve the Windows prompt. A window will show what was fixed; then press Check protections."
+	}
+}
+
+// Actions lists the buttons, in page order.
+func Actions() []report.Action {
+	var out []report.Action
+	for _, a := range actions {
+		if !a.hidden {
+			out = append(out, a.Action)
+		}
+	}
+	return out
+}
+
+// emergency handles the three break-glass presses. The network is only cut
+// by the elevated "whitehat isolate" it starts, which checks the charter
+// again itself.
+func (s *Server) emergency(id string, res *report.ActionResult) {
+	elevate := s.Elevate
+	if elevate == nil {
+		elevate = func(args []string) error { return isolate.Elevate(s.Exe, args) }
+	}
+	st := isolate.Load(s.Env)
+	if id == "reconnect" {
+		if !st.Active {
+			res.Output = "No emergency stop by whitehat is recorded, so there is nothing to undo."
+			return
+		}
+		if err := elevate([]string{"isolate", "-undo", "-env", s.Env, "-pause"}); err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return
+		}
+		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
+		return
+	}
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	switch {
+	case err != nil:
+		res.Output, res.Failed = err.Error(), true
+	case !c.Rules.IsolationAllowed():
+		res.Failed = true
+		res.Output = "Emergency stop is switched off for this environment, so nothing was done.\n\n" +
+			"To cut this computer off the network right now, pull the network cable or switch Wi-Fi off.\n\n" +
+			"To enable the button, add this row to the Rules table in CHARTER.md (only you edit the charter):\n    | emergency_isolation | allowed |"
+	case st.Active:
+		res.Output = "This computer was already cut off at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Use Reconnect to undo it."
+	case id == "emergency":
+		res.Output = "This disables the network adapters of THIS computer. It stops an intruder working over the network and stops data leaving.\n" +
+			"It does not remove anything already running here, and it also cuts remote access (SSH, Tailscale) to this computer.\n" +
+			"Nothing has been done yet."
+		res.Confirm = &confirmStop
+	default: // emergency-confirm
+		if err := elevate([]string{"isolate", "-yes", "-env", s.Env, "-pause"}); err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return
+		}
+		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
+	}
+}
+
+var fileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.(md|pdf)$`)
+
+const policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// Handler returns the whole site.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", policy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		// Not "no-referrer": with that, browsers send "Origin: null" on a form
+		// post and the Origin check below would refuse the page's own buttons.
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		// A page on another site can make a browser send requests here. The
+		// Host check stops DNS rebinding; the cookie and Origin checks stop
+		// the rest.
+		if r.Host != s.Host {
+			http.Error(w, "wrong host", http.StatusForbidden)
+			return
+		}
+		if t := r.URL.Query().Get("t"); r.Method == http.MethodGet && r.URL.Path == "/" && t != "" {
+			if !same(t, s.Token) {
+				http.Error(w, "wrong token", http.StatusForbidden)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if c, err := r.Cookie(cookieName); err != nil || !same(c.Value, s.Token) {
+			http.Error(w, "Open the address that \"whitehat ui\" printed; it carries the token for this session.", http.StatusForbidden)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/":
+			s.page(w, nil, nil)
+		case r.Method == http.MethodGet && fileRe.MatchString(strings.TrimPrefix(r.URL.Path, "/")):
+			s.file(w, strings.TrimPrefix(r.URL.Path, "/"))
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/run/"):
+			if r.Header.Get("Origin") != "http://"+s.Host {
+				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
+				return
+			}
+			s.run(w, r, strings.TrimPrefix(r.URL.Path, "/run/"))
+		case r.Method == http.MethodPost && r.URL.Path == "/find":
+			if r.Header.Get("Origin") != "http://"+s.Host {
+				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "that was too long", http.StatusBadRequest)
+				return
+			}
+			s.page(w, nil, s.find(r.Context(), r.PostFormValue("q")))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
+	live := &report.Live{Actions: Actions(), Result: res, Search: search}
+	if st := isolate.Load(s.Env); st.Active {
+		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
+	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
+		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
+	}
+	b, err := report.DashboardHTML(s.Env, s.now(), live)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(b)
+}
+
+// file serves one report from the environment's reports folder. The name has
+// already been matched against fileRe, so it cannot leave the folder.
+func (s *Server) file(w http.ResponseWriter, name string) {
+	b, err := os.ReadFile(filepath.Join(s.Env, "reports", name))
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if strings.HasSuffix(name, ".pdf") {
+		w.Header().Set("Content-Type", "application/pdf")
+	} else {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8") // Markdown is shown as text, never rendered
+	}
+	w.Write(b)
+}
+
+func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
+	var a *action
+	for i := range actions {
+		if actions[i].ID == id {
+			a = &actions[i]
+		}
+	}
+	if a == nil {
+		http.NotFound(w, r)
+		return
+	}
+	res := &report.ActionResult{Title: a.Label}
+	switch {
+	case id == "stop":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "whitehat ui has stopped. You can close this tab.")
+		if s.Stop != nil {
+			go s.Stop()
+		}
+		return
+	case id == "protect-fix" || id == "protect-fix-confirm":
+		s.protect(id, res)
+	case id == "emergency" || id == "emergency-confirm" || id == "reconnect":
+		s.emergency(id, res)
+	case a.args == nil:
+		res.Output = a.text(s)
+	case !s.busy.TryLock():
+		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+	default:
+		defer s.busy.Unlock()
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+		defer cancel()
+		out, err := s.exec(ctx, a.args(s))
+		if len(out) > maxOutput {
+			out = out[:maxOutput] + "\n... (output cut here)"
+		}
+		res.Output = out
+		if err != nil {
+			res.Failed = true
+			res.Output += "\n" + err.Error()
+		}
+		if strings.TrimSpace(res.Output) == "" {
+			res.Output = "Done."
+		}
+	}
+	s.page(w, res, nil)
+}
+
+func (s *Server) exec(ctx context.Context, args []string) (string, error) {
+	if s.Run != nil {
+		return s.Run(ctx, args)
+	}
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, s.Exe, args...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	return out.String(), err
+}

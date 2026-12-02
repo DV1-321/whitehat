@@ -1,0 +1,8 @@
+#!/bin/sh
+# Git pre-commit hook: refuses a commit that adds a password, key or token.
+# Install once per clone:   git config core.hooksPath scripts
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed; commit refused (scoop install gitleaks)" >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --no-banner --redact

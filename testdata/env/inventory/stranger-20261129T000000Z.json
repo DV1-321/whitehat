@@ -1,0 +1,34 @@
+{
+ "schema": "whitehat.snapshot/v1",
+ "host": "stranger",
+ "collected_at": "2026-11-29T00:00:00Z",
+ "platform": "linux",
+ "collector": {
+  "version": "0.1.0",
+  "goos": "linux",
+  "goarch": "amd64",
+  "user": "root"
+ },
+ "osquery": {
+  "path": "/opt/whitehat/osqueryd",
+  "version": "5.24.1",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "flags": [
+   "--disable_extensions"
+  ]
+ },
+ "tables": {
+  "os_version": {
+   "source": "osquery",
+   "query": "SELECT 1;",
+   "query_sha256": "17db4fd369edb9244b9f91d9aeed145c3d04ad8ba6e95d06247f07a63527d11a",
+   "rows": [
+    {
+     "platform": "debian",
+     "major": "13"
+    }
+   ],
+   "millis": 5
+  }
+ }
+}

@@ -1,0 +1,518 @@
+// Package watch is whitehat's live mode: a loop that re-checks the computer it
+// runs on every minute, warns when signs of an attack appear, and can cut the
+// network by itself if the charter says so.
+//
+// What keeps it narrow:
+//   - it watches only the computer it runs on, and only a host named in the
+//     charter; it holds no credentials and opens no port;
+//   - each check runs a small fixed set of read-only osquery queries
+//     (collect.LivePack) through the same hardened one-shot shell as a
+//     collection;
+//   - the signs are a fixed list (see Check). Host data never chooses or
+//     shapes an action;
+//   - one sign is logged as a warning. Two or more different signs within 30
+//     minutes are treated as a likely attack: a message box, and, only when
+//     the charter says emergency_isolation: auto, the emergency stop
+//     (internal/isolate), which a person undoes with "whitehat isolate -undo";
+//   - the charter is read again at the moment of acting, so switching auto off
+//     takes effect without restarting the watch.
+//
+// It is a rule over a few log events and settings, checked once a minute. It
+// is not an antivirus or an intrusion detection system: an attack that leaves
+// none of these signs is not seen, and someone with administrator rights on
+// the computer can stop the watch. "whitehat doctor" reports a watch that has
+// gone quiet.
+package watch
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"whitehat/internal/assess"
+	"whitehat/internal/charter"
+	"whitehat/internal/collect"
+	"whitehat/internal/feeds"
+	"whitehat/internal/snapshot"
+)
+
+const (
+	// StatusName is the heartbeat, rewritten after every check.
+	StatusName = "watch-status.json"
+	// AlertsName is the append-only record of every warning and action.
+	AlertsName = "watch-alerts.jsonl"
+	// FailedSignIns is how many failed sign-ins in the window count as a sign.
+	FailedSignIns = 20
+	// Window is how long a sign counts towards "two or more".
+	Window = collect.LiveWindowMinutes * time.Minute
+	// MinInterval is the shortest time between checks.
+	MinInterval = 15 * time.Second
+)
+
+// Sign is one thing the watch saw that an attacker typically causes.
+type Sign struct {
+	Key    string `json:"key"`
+	What   string `json:"what"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// what holds the fixed wording for each sign.
+var what = map[string]string{
+	"malware":        "malware was detected and an action on it failed",
+	"protection-off": "antivirus protection was turned off with no other antivirus on",
+	"log-cleared":    "an event log was cleared",
+	"service-path":   "a service was installed from a temporary or per-user folder",
+	"failed-logons":  "many failed sign-ins in a short time",
+	"new-admin":      "a new administrator account appeared",
+	"new-ssh-key":    "a new SSH login key appeared",
+	"temp-listener":  "a program started listening on the network from a temporary folder",
+}
+
+// Result is the outcome of one check.
+type Result struct {
+	At    time.Time `json:"at"`
+	Level int       `json:"level"` // 0 quiet, 1 one sign (warning), 2 two or more (likely attack)
+	Signs []Sign    `json:"signs"`
+	New   []string  `json:"new,omitempty"` // sign keys that were not there on the last check
+	Notes []string  `json:"notes,omitempty"`
+	// Respond is true on the check where level 2 is first reached. It is not
+	// true again until every sign has gone, so the watch acts once per incident.
+	Respond bool `json:"-"`
+}
+
+// Watcher remembers the state at the first check, so later checks can tell
+// what is new.
+type Watcher struct {
+	base  map[string]map[string]bool // kind -> items present when the watch started
+	first map[string]time.Time       // kind + item -> when it was first seen
+	prev  map[string]bool
+	spent bool // level 2 was reached and has not cleared yet
+}
+
+// Check evaluates one live snapshot.
+func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
+	if w.base == nil {
+		w.base, w.first = map[string]map[string]bool{}, map[string]time.Time{}
+	}
+	res := Result{At: now}
+	add := func(key, detail string) {
+		res.Signs = append(res.Signs, Sign{Key: key, What: what[key], Detail: feeds.Clean(detail)})
+	}
+	readable := func(table, label string) bool {
+		t, ok := s.Tables[table]
+		if !ok {
+			return false // not asked on this platform
+		}
+		if t.Error != "" {
+			res.Notes = append(res.Notes, label+" could not be read")
+			return false
+		}
+		return true
+	}
+	counts := func(table string, ids ...string) (n int) {
+		for _, row := range s.Rows(table) {
+			for _, id := range ids {
+				if row["eventid"] == id {
+					c, _ := strconv.Atoi(row["n"])
+					n += c
+				}
+			}
+		}
+		return n
+	}
+
+	for _, warn := range s.Warnings {
+		if strings.HasPrefix(warn, "not-elevated") {
+			res.Notes = append(res.Notes, "the Security log and some program names are not read without administrator rights")
+		}
+	}
+
+	// Events of the last 30 minutes.
+	if readable("live_defender", "the Defender log") {
+		if counts("live_defender", "1006", "1015", "1116") > 0 {
+			if failed := counts("live_defender", "1118", "1119"); failed > 0 {
+				add("malware", fmt.Sprintf("%d failed actions", failed))
+			}
+		}
+		if off := counts("live_defender", "5001", "5010", "5012"); off > 0 {
+			other := false
+			for _, p := range s.Rows("security_products") {
+				other = other || (strings.EqualFold(p["type"], "Antivirus") && strings.EqualFold(p["state"], "On") && !strings.Contains(strings.ToLower(p["name"]), "defender"))
+			}
+			if !other {
+				add("protection-off", "")
+			}
+		}
+	}
+	cleared := 0
+	if readable("live_security", "the Security log (needs administrator rights)") {
+		cleared += counts("live_security", "1102")
+		if n := counts("live_security", "4625"); n >= FailedSignIns {
+			add("failed-logons", fmt.Sprintf("%d in %d minutes", n, collect.LiveWindowMinutes))
+		}
+	}
+	if readable("live_system", "the System log") {
+		cleared += counts("live_system", "104")
+	}
+	if cleared > 0 {
+		add("log-cleared", "")
+	}
+	if readable("live_services", "new services") {
+		var odd []string
+		for _, row := range s.Rows("live_services") {
+			if name, path, ok := assess.UserFolderService(row["data"]); ok {
+				odd = append(odd, name+" runs "+path)
+			}
+		}
+		if len(odd) > 0 {
+			sort.Strings(odd)
+			add("service-path", limit(odd))
+		}
+	}
+
+	// State that is new since the watch started.
+	fresh := func(kind, table, label string, item func(map[string]string) string) []string {
+		if !readable(table, label) {
+			return nil
+		}
+		cur := map[string]bool{}
+		for _, row := range s.Rows(table) {
+			if v := item(row); v != "" {
+				cur[v] = true
+			}
+		}
+		if w.base[kind] == nil {
+			w.base[kind] = cur
+			return nil
+		}
+		var out []string
+		for v := range cur {
+			id := kind + "\x00" + v
+			switch at, seen := w.first[id]; {
+			case w.base[kind][v]:
+			case !seen:
+				w.first[id] = now
+				out = append(out, v)
+			case now.Sub(at) > Window:
+				// It was reported and has been there for the whole window: from
+				// now on it is part of the known state.
+				w.base[kind][v] = true
+				delete(w.first, id)
+			default:
+				out = append(out, v)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	if v := fresh("new-admin", "admins", "the administrators list", func(r map[string]string) string { return r["username"] }); len(v) > 0 {
+		add("new-admin", limit(v))
+	}
+	if s.Platform == "linux" {
+		if v := fresh("new-ssh-key", "authorized_keys", "SSH login keys", func(r map[string]string) string {
+			if r["key"] == "" {
+				return ""
+			}
+			return r["username"] + " " + r["key"]
+		}); len(v) > 0 {
+			add("new-ssh-key", limit(v))
+		}
+	}
+	if v := fresh("temp-listener", "listening_ports", "listening ports", func(r map[string]string) string {
+		a := r["address"]
+		if !assess.RunsFromTemp(r["process_path"]) || strings.HasPrefix(a, "127.") || a == "::1" {
+			return ""
+		}
+		return r["process_path"] + " on port " + r["port"]
+	}); len(v) > 0 {
+		add("temp-listener", limit(v))
+	}
+
+	cur := map[string]bool{}
+	for _, sg := range res.Signs {
+		if !w.prev[sg.Key] {
+			res.New = append(res.New, sg.Key)
+		}
+		cur[sg.Key] = true
+	}
+	w.prev = cur
+	switch {
+	case len(cur) >= 2:
+		res.Level = 2
+		res.Respond = !w.spent
+		w.spent = true
+	case len(cur) == 1:
+		res.Level = 1
+	default:
+		w.spent = false
+	}
+	return res
+}
+
+func limit(items []string) string {
+	if len(items) > 5 {
+		items = append(items[:5:5], fmt.Sprintf("and %d more", len(items)-5))
+	}
+	return strings.Join(items, "; ")
+}
+
+// Status is the heartbeat file.
+type Status struct {
+	At        time.Time `json:"at"`
+	Started   time.Time `json:"started"`
+	Host      string    `json:"host"`
+	Version   string    `json:"version"`
+	PID       int       `json:"pid"`
+	Interval  int       `json:"interval_seconds"`
+	Once      bool      `json:"single_check,omitempty"` // "watch -once": nothing keeps running
+	Elevated  bool      `json:"elevated"`
+	Isolation string    `json:"emergency_isolation"` // the charter's rule when last read
+	Checks    int       `json:"checks"`
+	Level     int       `json:"level"`
+	Signs     []Sign    `json:"signs"`
+	Notes     []string  `json:"notes,omitempty"`
+	Error     string    `json:"error,omitempty"` // why the last check failed
+}
+
+// Alert is one line of the alerts file.
+type Alert struct {
+	At     time.Time `json:"at"`
+	Host   string    `json:"host"`
+	Level  int       `json:"level"`
+	Signs  []Sign    `json:"signs"`
+	New    []string  `json:"new"`
+	Action string    `json:"action"`
+}
+
+// Options for Run. The function fields are the watch's only contact with the
+// system; tests replace them.
+type Options struct {
+	Env      string
+	Host     string // as named in the charter
+	Version  string
+	Interval time.Duration
+	Once     bool // one check, then return
+	DryRun   bool // never cut the network; say what would have been done
+	Elevated bool
+	Out      io.Writer
+	Now      func() time.Time
+	Collect  func(context.Context) (*snapshot.Snapshot, error)
+	Rules    func() (charter.Rules, error)
+	Isolate  func(context.Context) error
+	Notify   func(isolated bool) // message box with fixed wording; nil: none
+}
+
+// Run checks until the context ends (or once).
+func Run(ctx context.Context, opt Options) error {
+	if opt.Interval < MinInterval {
+		opt.Interval = MinInterval
+	}
+	w := &Watcher{}
+	st := Status{Started: opt.Now(), Host: opt.Host, Version: opt.Version, PID: os.Getpid(), Interval: int(opt.Interval / time.Second), Once: opt.Once, Elevated: opt.Elevated}
+	say := func(format string, a ...any) {
+		fmt.Fprintf(opt.Out, opt.Now().Format("15:04:05")+" "+format+"\n", a...)
+	}
+	for {
+		now := opt.Now()
+		st.At, st.Checks, st.Error = now, st.Checks+1, ""
+		if r, err := opt.Rules(); err == nil {
+			st.Isolation = r.EmergencyIsolation
+		}
+		s, err := opt.Collect(ctx)
+		if err != nil {
+			st.Error = feeds.Clean(err.Error())
+			say("check failed: %s", st.Error)
+			if opt.Once {
+				saveStatus(opt.Env, st)
+				return err
+			}
+		} else {
+			res := w.Check(s, now)
+			st.Level, st.Signs, st.Notes = res.Level, res.Signs, res.Notes
+			if st.Checks == 1 {
+				for _, n := range res.Notes {
+					say("note: %s", n)
+				}
+			}
+			if len(res.New) > 0 {
+				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Action: "warning logged"}
+				if res.Respond {
+					a.Action = respond(ctx, opt)
+				}
+				for _, sg := range res.Signs {
+					say("SIGN: %s%s", sg.What, paren(sg.Detail))
+				}
+				say("%s: %s", levelName(res.Level), a.Action)
+				if err := appendAlert(opt.Env, a); err != nil {
+					say("could not write %s: %v", AlertsName, err)
+				}
+			} else if opt.Once {
+				say("%s (%d signs)", levelName(res.Level), len(res.Signs))
+			}
+		}
+		if err := saveStatus(opt.Env, st); err != nil {
+			say("could not write %s: %v", StatusName, err)
+		}
+		if opt.Once {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(opt.Interval):
+		}
+	}
+}
+
+// respond is the reaction to a likely attack. It returns what was done, for
+// the record.
+func respond(ctx context.Context, opt Options) string {
+	notify := func(isolated bool) {
+		if opt.Notify != nil && !opt.DryRun {
+			opt.Notify(isolated)
+		}
+	}
+	rules, err := opt.Rules()
+	switch {
+	case err != nil:
+		notify(false)
+		return "alert only: the charter could not be read (" + feeds.Clean(err.Error()) + ")"
+	case rules.EmergencyIsolation != "auto":
+		notify(false)
+		return "alert only: the charter says emergency_isolation: " + rules.EmergencyIsolation
+	case opt.DryRun:
+		return "dry run: the network would have been cut"
+	case !opt.Elevated:
+		notify(false)
+		return "alert only: the watch is not running as administrator, so it could not cut the network"
+	}
+	if err := opt.Isolate(ctx); err != nil {
+		notify(false)
+		return "tried to cut the network and failed: " + feeds.Clean(err.Error())
+	}
+	notify(true)
+	return "cut this computer off the network (undo: whitehat isolate -undo)"
+}
+
+func levelName(l int) string {
+	return [...]string{"quiet", "WARNING (one sign)", "LIKELY ATTACK (two or more signs)"}[l]
+}
+
+func paren(s string) string {
+	if s == "" {
+		return ""
+	}
+	return " (" + s + ")"
+}
+
+func saveStatus(env string, st Status) error {
+	b, _ := json.MarshalIndent(st, "", " ")
+	tmp := filepath.Join(env, StatusName+".tmp")
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(env, StatusName))
+}
+
+func appendAlert(env string, a Alert) error {
+	f, err := os.OpenFile(filepath.Join(env, AlertsName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, _ := json.Marshal(a)
+	_, err = f.Write(append(b, '\n'))
+	return err
+}
+
+// LoadStatus reads the heartbeat. ok is false when no watch has ever run here.
+func LoadStatus(env string) (st Status, ok bool) {
+	b, err := os.ReadFile(filepath.Join(env, StatusName))
+	if err != nil {
+		return st, false
+	}
+	return st, json.Unmarshal(b, &st) == nil
+}
+
+// Running reports whether the heartbeat is recent enough to believe the watch
+// is alive: within three intervals, and at least two minutes.
+func (st Status) Running(now time.Time) bool {
+	allow := 3 * time.Duration(st.Interval) * time.Second
+	if allow < 2*time.Minute {
+		allow = 2 * time.Minute
+	}
+	return !st.Once && !st.At.IsZero() && now.Sub(st.At) <= allow
+}
+
+// Alerts returns the last n alerts, oldest first.
+func Alerts(env string, n int) []Alert {
+	f, err := os.Open(filepath.Join(env, AlertsName))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var out []Alert
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var a Alert
+		if json.Unmarshal(sc.Bytes(), &a) == nil {
+			if out = append(out, a); len(out) > n {
+				out = out[1:]
+			}
+		}
+	}
+	// A read error ends the list early; what was read is still worth showing.
+	_ = sc.Err()
+	return out
+}
+
+// PrintStatus says whether the watch is alive and lists its recent alerts.
+func PrintStatus(w io.Writer, env string, now time.Time) {
+	st, ok := LoadStatus(env)
+	const stamp = "2006-01-02 15:04:05 UTC"
+	switch {
+	case !ok:
+		fmt.Fprintln(w, "The live watch has never run for this environment.")
+	case st.Running(now):
+		fmt.Fprintf(w, "The live watch is running on %s (every %d seconds, %d checks since %s).\n", st.Host, st.Interval, st.Checks, st.Started.UTC().Format(stamp))
+	default:
+		fmt.Fprintf(w, "The live watch is NOT running. Its last check on %s was at %s.\n", st.Host, st.At.UTC().Format(stamp))
+	}
+	if ok {
+		fmt.Fprintf(w, "Last check: %s. Administrator rights: %v. Charter emergency_isolation: %s.\n", levelName(st.Level), st.Elevated, st.Isolation)
+		for _, sg := range st.Signs {
+			fmt.Fprintf(w, "  sign: %s%s\n", sg.What, paren(sg.Detail))
+		}
+		for _, n := range st.Notes {
+			fmt.Fprintf(w, "  not seen: %s\n", n)
+		}
+		if st.Error != "" {
+			fmt.Fprintf(w, "  the last check failed: %s\n", st.Error)
+		}
+	}
+	alerts := Alerts(env, 10)
+	if len(alerts) == 0 {
+		fmt.Fprintln(w, "\nNo alerts recorded.")
+	} else {
+		fmt.Fprintln(w, "\nRecent alerts (newest last):")
+	}
+	for _, a := range alerts {
+		var parts []string
+		for _, sg := range a.Signs {
+			parts = append(parts, sg.What+paren(sg.Detail))
+		}
+		fmt.Fprintf(w, "  %s  %s  %s\n      %s\n      -> %s\n", a.At.UTC().Format(stamp), a.Host, levelName(a.Level), strings.Join(parts, "; "), a.Action)
+	}
+	if !ok || !st.Running(now) {
+		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in an elevated prompt:\n    whitehat watch -env %s -host <its name in the charter>\n", env)
+	}
+}

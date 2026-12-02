@@ -1,0 +1,324 @@
+# Hardening and threat model
+
+The agent is meant to make the environment safer, so it must not become a new
+way in. This document lists what could go wrong, what the code does about it,
+and what you should set up yourself.
+
+## Threats and controls
+
+| Threat | What stops it | Where |
+|---|---|---|
+| **The agent is manipulated.** A CVE description, package name, log line or web page contains instructions aimed at the model ("ignore previous instructions…"). | The model has no tools and cannot run commands, issue queries or change hosts. It sees only the findings, as JSON between random markers. Its text is rejected unless every sentence cites real findings; every number, version, CVE, dotted name and host name in it appears, as a whole word, in those findings; all critical findings (and the first six high ones) are mentioned; and there are no links, code or paths. **Limit:** the check cannot judge meaning. A short list of dismissive phrases ("can wait", "no action") is refused for critical and high findings, but that is a tripwire. So the report always prints the computed summary first and labels the model's paragraph as wording only. Findings themselves are computed without the model. | `internal/llm`, `internal/report` |
+| **The agent tries to do too much.** | Assessment has no action path at all. The only actions are the fixed remediation catalogue and the emergency stop (both described below), both off unless the charter allows them. The charter must say `read_secret_contents: never` and an `auto_actions` value of `none`, `approve` or `safe`, or nothing runs. Skills are instructions for a person; reports mark them as drafts until a person sets them to approved. | `internal/charter`, `skills/` |
+| **A process on a host abuses osquery** (osquery runs as root/SYSTEM). | No osquery daemon, service or socket exists: the collector starts `osqueryi` once per query and it exits. Extensions are disabled, so there is no extension socket. Only the tables the pack uses exist during the run (`--enable_tables`); `curl`, `carves`, `yara`, `authenticode`, file hashing and the rest are absent. osquery accepts these settings only on the command line, so no config file can change them. osquery is also pointed at an empty private config, database, pidfile and log folder in a temporary directory, so `/etc/osquery` or `ProgramData\osquery` cannot add queries. osquery runs with a short, clean set of environment variables (nothing like `LD_PRELOAD` is passed through). | `internal/collect` |
+| **Someone replaces the osquery binary** that the collector runs as root. | The collector refuses to run osquery from a location a non-administrator could change. On Linux it checks the file and every folder above it (owner root, not group/world-writable). On Windows it requires Program Files, because folders created directly under `C:\` let ordinary users modify their contents (and so do parts of `C:\Windows`, such as `C:\Windows\Temp`). Its SHA-256 is recorded in the snapshot. | `internal/collect/unsafe_*.go` |
+| **An old, vulnerable osquery.** osquery 5.23.1 fixed heap buffer overflows in the Windows `authenticode` table (CVE-2026-54001) and the Windows `processes` table, a use-after-free in Linux `process_file_events`, and a permissions problem with temporary file-carve folders (CVE-2026-46388). | The collector refuses osquery older than 5.23.1, and the homelab charter requires 5.24.1. The minimum matters: the collector does use the `processes` table (to name the program behind each open port). `authenticode`, events and carving are switched off. | `collect.DefaultMinOsquery`, charter rules |
+| **Queries leak secrets.** | The pack reads file *metadata* only (owner, mode, size, time) for private keys and password hashes. Public SSH keys are reduced to fingerprints before the snapshot is written. A test fails the build if a query contains SQL that writes, attaches databases or loads extensions, or if the allowlist includes tables that fetch URLs, carve or hash files, or read shell history. | `internal/collect/pack.go`, `collect_test.go` |
+| **A compromised or fake host lies.** | Snapshots are hashed and every finding names the snapshot table it used. Snapshots from hosts not in the charter are ignored and reported. Two snapshots with the same hardware UUID are reported. A snapshot dated in the future is refused (its timestamp is self-reported, and it would otherwise look fresh forever). A snapshot taken without administrator rights is flagged as incomplete. **Limit:** a fully compromised host can report anything about itself. Phase 2 adds checks from outside the host (network scans, DNS logs) to catch that. | `internal/assess`, `internal/snapshot` |
+| **A host or feed plants text in the report** (a process named like a Markdown link, an advisory title with a line break). | Control characters, line breaks included, are replaced with spaces when snapshots and feeds are read, so planted text cannot start a heading, a list or a fake finding. When reports are written, brackets, angle brackets and `://` in every such string are escaped, so it cannot become a link, an image or HTML. Knowledge notes are only written for identifiers shaped like a CVE or Microsoft advisory ID, so a feed cannot choose a file name. | `internal/assess`, `internal/feeds`, `internal/report` |
+| **Tampered or broken threat data.** | Fixed HTTPS publisher URLs only; redirects to plain HTTP are refused; TLS 1.2 or later. Every download is size-limited and validated before it replaces the previous copy; a failed or suspicious download never overwrites a good one. Hash, time, URL and license are recorded and shown in the report. | `internal/feeds` |
+| **The inventory leaks.** | Matching happens locally. The package list is never sent to OSV.dev or any other service. On Linux and macOS, snapshots are written readable by their owner only, under a fresh temporary name and then renamed, so a file or link planted at the destination is replaced and never written through. On Windows they take the folder's permissions (see below). | `internal/feeds`, `internal/snapshot` |
+| **The agent's own container is attacked.** | Distroless image with no shell; non-root user; read-only root filesystem; all capabilities dropped; no Kubernetes API token; the "restricted" Pod Security level; NetworkPolicies (the assess job reaches only Ollama); the charter and inventory are mounted read-only. NetworkPolicies only work if the cluster enforces them (see below). | `deploy/` |
+| **Supply chain.** | No third-party Go modules: the binary is the Go standard library plus this code. Build it yourself with `build.ps1`; the container build runs the tests first. Pin base images by digest before production use. | `go.mod`, `deploy/docker/Dockerfile` |
+
+## The network scan: what keeps nmap a measuring tool
+
+`whitehat scan` runs nmap to see which ports of the charter's hosts answer
+from the machine the agent is on. nmap can do far more than that, so the scan
+is fenced in:
+
+| Risk | Control |
+|---|---|
+| The scan is turned into an attack (scripts, brute force, exploits). | The arguments are compiled in: `-sT --unprivileged -Pn -n --top-ports 1000 -T3 --max-retries 2 --host-timeout 5m -oX -`. No flag, file, charter rule or model output can add to them. A test fails the build if a script, version-detection, UDP or OS-detection option appears. |
+| Something other than your own hosts is scanned. | No target can be typed in. An address is scanned only if a host in the charter reported it as its own in its newest snapshot, it is a private or tailnet IPv4 address, and this machine is on the same network. Public addresses are never scanned. Each address is parsed as an IP before it reaches nmap, so text in a snapshot cannot become an nmap option. `-dry-run` prints the plan. |
+| The scan disturbs a service. | A TCP connect scan opens a connection and closes it; it sends no data. `-T3` is nmap's normal pace. One address at a time. |
+| The scan runs unattended. | Nothing schedules it. A person starts it. |
+| Host details leak. | `-n` turns off DNS lookups. Results stay in `scans/` in the environment folder. |
+| Someone replaces the nmap binary. | Same rule as for osquery: on Windows it must be under Program Files; on Linux, root-owned and not writable by others. Its SHA-256 is recorded in the scan file. |
+| nmap's output plants text in the report. | Only port numbers and the states open, closed and filtered are read from it, and only for the address that was asked for. |
+| A kernel driver is installed for scanning. | Not needed. The connect scan works without Npcap; you can leave Npcap unticked in the nmap installer. |
+
+Limits: the scan sees 1000 common TCP ports from one place. A service on an
+unusual port, on UDP, or reachable only from another network is not seen.
+
+## osquery: what the collector passes
+
+```
+--disable_extensions      no extension manager, no socket
+--disable_database        nothing persisted
+--disable_events          no event publishers
+--disable_distributed     no remote queries (already the default)
+--disable_carver          no file carving (already the default)
+--enable_tables=<exact list used by the pack>
+--config_plugin=filesystem --config_path=<private temp>/osquery.conf   (contains {})
+--database_path, --pidfile, --logger_path, --extensions_socket  -> private temp folder
+--json
+```
+
+Each snapshot includes an `osquery_flags` table, so the assessment can confirm
+afterwards that these were in force. If they were not, the report says so.
+
+## Installing osquery safely
+
+- **Do not install the osquery service** for Phase 1. Use the portable binaries,
+  as `scripts/Install-Whitehat.ps1` and `scripts/install-whitehat.sh` do.
+- **Verify the download.** Both scripts check the SHA-256 of the release
+  archive; cross-check the hash on https://osquery.io/downloads. The Windows
+  script also shows the Authenticode signature status.
+- **Location:** Windows `C:\Program Files\whitehat\`, Linux `/opt/whitehat/`
+  (root-owned, mode 0755).
+- **If osquery was installed earlier with the MSI or a package**, stop and
+  disable its service unless you use it on purpose:
+  Windows `Stop-Service osqueryd; Set-Service osqueryd -StartupType Disabled`,
+  Linux `systemctl disable --now osqueryd`.
+- **Keep it current.** Watch https://github.com/osquery/osquery/security/advisories
+  and raise `min_osquery_version` in the charter when a fix lands.
+
+## Proxmox VE host checklist
+
+The agent checks the items marked ✓ on every run. The rest are for you.
+
+- ✓ Install updates (Node → Updates, or `apt update && apt full-upgrade`; never
+  `apt upgrade`). Fixes for Proxmox's own packages (kernel, QEMU, `pve-*`) come
+  from the Proxmox repository, not Debian's security repository, so install all
+  pending updates, not only Debian security ones.
+- ✓ Stay on a supported major version. Proxmox VE 8.4 received security updates
+  until August 2026; Proxmox VE 9 is current.
+- ✓ Reboot after kernel updates; the agent flags a newer kernel installed than
+  the one running.
+- ✓ Keep CPU vulnerability mitigations on (no `mitigations=off`). On a
+  hypervisor they help stop one VM from reading another's memory through CPU
+  side channels.
+- ✓ Keep Secure Boot on where the hardware supports it.
+- ✓ Keep private keys (`/etc/ssh/ssh_host_*_key`, WireGuard, Tailscale state)
+  at mode 0600, owned by root.
+- ✓ Disable rpcbind (port 111) unless you use NFS storage:
+  `systemctl disable --now rpcbind.socket rpcbind.service`.
+- Do not expose the web interface (8006) or SSH (22) to the internet; reach them
+  over the LAN or Tailscale. Turn on the Proxmox firewall at datacenter level
+  and allow 8006 and 22 only from your admin addresses (check the rules before
+  you enable it, so you don't lock yourself out).
+- Turn on two-factor authentication (TOTP or WebAuthn) for every user,
+  including `root@pam`.
+- SSH: keys only (`PasswordAuthentication no`). In the web interface, prefer a
+  named admin user with just the roles it needs over day-to-day use of `root@pam`.
+- For monitoring tools (Phase 1b of this agent), use an **API token with
+  privilege separation** and the **PVEAuditor** role (read-only). With privilege
+  separation on, grant the role to both the user and the token: the token only
+  gets permissions that both have.
+- Back up VMs and containers (Proxmox Backup Server, with encryption on).
+
+## Protect the environment folder
+
+The charter, snapshots and reports are only as trustworthy as the folder they
+live in: anyone who can edit `CHARTER.md` can add an "expected" port and hide a
+finding, and anyone who can edit a snapshot can hide a package. On Windows, new
+folders on a data drive such as D: often let every signed-in user modify them.
+Check with:
+
+```powershell
+icacls D:\llm\whitehat\environments
+```
+
+If `Authenticated Users` or `Users` have `(M)` or `(F)`, remove that access
+(right-click → Properties → Security → Advanced → Disable inheritance → convert,
+then remove the entry) so only your account, Administrators and SYSTEM remain.
+This does not stop a program already running as your own account; for that,
+keep the folder in git and review changes to `CHARTER.md`.
+
+## Kubernetes on Docker Desktop: check NetworkPolicies
+
+A NetworkPolicy has no effect unless the cluster's network plugin enforces it,
+and Docker Desktop's built-in Kubernetes may not. The CronJobs are still
+protected by their pod settings either way, but test before you rely on the
+policies. This tries a DNS lookup from a throwaway namespace, blocks all
+outgoing traffic there, and tries again:
+
+```powershell
+kubectl create namespace np-test
+# 1. No policy yet: this should print an address.
+kubectl -n np-test run probe1 --image=busybox:1.36 --restart=Never --rm -i -- nslookup kubernetes.default.svc.cluster.local
+# 2. Block all outgoing traffic and try again.
+'{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"deny-all","namespace":"np-test"},"spec":{"podSelector":{},"policyTypes":["Egress"]}}' | kubectl apply -f -
+kubectl -n np-test run probe2 --image=busybox:1.36 --restart=Never --rm -i -- nslookup kubernetes.default.svc.cluster.local
+kubectl delete namespace np-test
+```
+
+If the first lookup works and the second times out, policies are enforced. If
+both print an address, they are not: treat `deploy/k8s/networkpolicy.yaml` as
+documentation, or switch the cluster to a network plugin that enforces
+policies (for example Calico or Cilium).
+
+## The button page (`whitehat ui`): what keeps it a convenience
+
+`whitehat ui` is the only part of whitehat that listens on a port, so its limits
+are fixed in code (`internal/ui`):
+
+- It listens on 127.0.0.1 only, and only while the command runs. It is not a
+  service; "Stop this page" or Ctrl+C ends it.
+- Every request needs the random token printed at start (kept as a
+  SameSite=Strict cookie) and must name the server in its Host header, which
+  stops DNS rebinding. A button press must also carry the page's own Origin, so
+  another website open in the same browser cannot press one.
+- A button runs this same program with an argument list compiled in. Nothing
+  typed into a browser reaches a command line.
+- No button collects from or scans a host. The page has no script.
+- Emergency stop and Reconnect are the only buttons that change anything; the
+  next section covers them.
+
+What it does not protect against: another program running as you on the same
+computer can read the token from the terminal or the browser. Such a program
+could already run whitehat itself, so the page gives it nothing new.
+
+## Remediation (`whitehat remediate`): what keeps it from doing harm
+
+An agent that changes hosts is the thing an attacker most wants to steer, so
+the action path is a closed list, not a capability.
+
+| `auto_actions` | What whitehat may do |
+|---|---|
+| `none` (default) | Report only. `remediate` shows what is wrong; `-apply` is refused. |
+| `approve` | Apply fixes when a person asks: `remediate -apply` (type APPLY) or the Fix protections button (two presses, then UAC). |
+| `safe` | Also apply them unattended from the scheduled task (`remediate -apply -auto`). |
+
+- **Closed catalogue.** Every control in `internal/remediate` is one fixed
+  check command and one fixed fix command. Findings, host data, feed data and
+  model output never choose or shape a command; a test fails the build if a
+  catalogue command deletes, uninstalls, stops, downloads or creates accounts
+  or firewall rules. `whitehat remediate -list` prints all of them.
+- **Only switches protections back on.** A wrong setting is put right; a right
+  one is left alone. whitehat will not undo a fix that would switch a
+  protection off (firewall, antivirus); it can undo the others.
+- **This computer only.** It uses the rights of whoever started it. whitehat
+  holds no credentials for other hosts; to fix another host, run it there.
+- **Verified and logged.** After a fix the check runs again, and a fix that
+  did not take is reported as failed. Every change goes to
+  `remediation-log.jsonl`.
+- **One control is never automatic:** `env-acl` (the environment folder's
+  permissions) must be named with `-only env-acl`, because a wrong guess about
+  who should keep access could lock you out.
+
+The catalogue follows the CIS Critical Security Controls v8 (the list SANS
+teaches, formerly the SANS Top 20): 4.5 host firewall, 10.1 and 10.2
+anti-malware and its updates, 4.8 unnecessary services (SMBv1), 4.7 default
+accounts (Guest), 5.4 administrator privileges (UAC), 3.3 access control lists
+(whitehat's own folder). It is a baseline, not the whole of those controls.
+
+What it does not do: patch software, remove malware, close ports, change
+firewall rules, or respond to an intrusion in progress. Those stay
+recommendations, and the emergency stop below is the only response action.
+
+Without an environment folder (`-env`) there is no charter to consult. Then
+only a person at an elevated prompt who types APPLY can change anything; the
+unattended mode always needs a charter that says `safe`.
+
+## Emergency stop (`whitehat isolate`): the one action that changes a host
+
+whitehat never isolates anything as the result of an assessment, whatever
+`auto_actions` says. Isolation is a tool a person picks up; the one exception
+is the live watch under `emergency_isolation | auto`, described in the next
+section.
+
+- Off by default. It works only if the charter's Rules table has
+  `emergency_isolation | allowed` (or `auto`), and only the owner edits the
+  charter.
+- It acts on the computer it runs on, with that person's administrator rights.
+  whitehat still holds no credentials for any host, so it cannot isolate
+  another machine; run it on that machine.
+- It disables the physical network adapters that are up, writes which ones to
+  `isolation.json` in the environment folder before it does so, and `-undo`
+  enables exactly those. The commands are fixed; only adapter index numbers are
+  placed in them.
+- From the button page it takes two presses, and the command is started
+  through Windows' administrator prompt (UAC). If UAC is switched off on a
+  computer, the two presses are the only confirmation.
+
+Misuse to consider: someone who can already run programs as an administrator
+on the computer could use this to cut its network. They could do that without
+whitehat too. An attacker who reaches the button page would need its token and
+your approval at the UAC prompt.
+
+Limits: it stops traffic, not processes. It also cuts SSH and Tailscale, so on
+a computer you only reach remotely you will need its keyboard to reconnect.
+
+## Live watch (`whitehat watch`): awareness between collections
+
+Everything else in whitehat sees a computer only when you collect from it. The
+live watch is a loop you start on a computer; it re-checks that computer every
+minute and reacts to signs of an attack in progress.
+
+What it reads on every check (`whitehat watch -list` prints the queries):
+events of the last 30 minutes with a fixed list of numbers (counts and dates;
+for new services also the program path), the administrators list, SSH login
+keys on Linux, the listening ports and the antivirus products. The queries are
+compiled in and run through the same one-shot osquery shell and hardened flags
+as a collection, with only the tables those queries need enabled.
+
+The signs, a fixed list:
+
+| Sign | Source |
+|---|---|
+| Malware detected and an action on it failed | Defender events 1006/1015/1116 with 1118/1119 |
+| Antivirus turned off with no other antivirus on | Defender events 5001/5010/5012 |
+| An event log was cleared | Security 1102, System 104 |
+| A service installed from a temporary or per-user folder | System 7045 |
+| 20 or more failed sign-ins in 30 minutes | Security 4625 |
+| A new administrator | compared with the list when the watch started |
+| A new SSH login key (Linux) | compared the same way |
+| A program newly listening on the network from a temporary folder | compared the same way |
+
+The response:
+
+- **One sign**: a line in `watch-alerts.jsonl` and on the watch's console.
+- **Two or more different signs within 30 minutes**: also a message box
+  (`-popup`), and the page from `whitehat ui` shows a notice for 24 hours.
+- **Only if the charter says `emergency_isolation | auto`**, and the watch runs
+  as administrator: it also runs the emergency stop above on that computer,
+  once per incident. The charter is read again at that moment, so changing the
+  rule back takes effect without restarting the watch. `allowed` does not
+  permit this; it is for a person only.
+
+Controls:
+
+- It watches only the computer it runs on, and refuses a name that is not a
+  host in the charter. It holds no credentials and opens no port.
+- Host data never chooses an action. Names and paths read from the host are
+  stripped of control characters before they are printed or logged, and the
+  message boxes use fixed wording only.
+- If a check fails (osquery missing, a table unreadable) nothing is done, the
+  failure is recorded in `watch-status.json`, and an unreadable table is never
+  treated as an empty one.
+- `whitehat watch -dry-run` never cuts the network; use it to see what the
+  watch would do on a computer before allowing `auto`.
+- This changes one earlier rule. Collection used to be started by a person
+  every time; the watch is started by a person once and then repeats its
+  read-only checks by itself until stopped.
+
+Limits to be honest about:
+
+- It is a rule over a few log events and settings, checked once a minute. It
+  is not an antivirus, an EDR or a network intrusion detection system. An
+  attack that leaves none of these signs is not seen, and what happens between
+  two checks is seen only if it leaves a trace in the logs.
+- Two signs are not proof. Installing software that adds a service from a
+  per-user folder and adding an administrator yourself in the same half hour
+  looks the same. Under `auto` that cuts the network, including SSH and
+  Tailscale: on a computer you only reach remotely you will need its keyboard
+  to run `whitehat isolate -undo`.
+- Someone with administrator rights on the computer can stop the watch or
+  delete its files. `whitehat doctor` reports a watch that has gone quiet, but
+  only when you run it. Keep the environment folder protected (see above).
+- Without administrator rights the Security log is not read (cleared log,
+  failed sign-ins) and the network cannot be cut.
+- Cutting the network stops traffic, not processes. Ransomware already running
+  keeps encrypting local files.
+- Windows is where it has been run. The Linux and macOS query sets exist but
+  have not been tried, and the emergency stop is Windows only.
+
+## What changes in Phase 2
+
+Continuous collection will use the osquery daemon. When it does, it will keep
+the same table allowlist and disabled extensions, read its configuration only
+from a root-owned file, run under osquery's watchdog limits, sign each snapshot,
+and push it (never pull) to the agent over Tailscale, with an ACL that lets the
+hosts reach only the agent's ingest port.

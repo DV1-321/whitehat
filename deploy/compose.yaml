@@ -1,0 +1,42 @@
+# Docker Compose for Docker Desktop. From the repository root:
+#   docker compose -f deploy/compose.yaml build
+#   docker compose -f deploy/compose.yaml run --rm feeds
+#   docker compose -f deploy/compose.yaml run --rm assess
+# To get the model summary, set WHITEHAT_MODEL (for example go-base:14b) and
+# make sure Ollama is running on the host.
+name: whitehat
+
+x-hardening: &hardening
+  image: whitehat:0.3.0
+  read_only: true
+  user: "65532:65532"
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+  mem_limit: 1g
+  pids_limit: 128
+
+services:
+  feeds:
+    <<: *hardening
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+    command: ["feeds", "update", "-data", "/data"]
+    volumes:
+      - whitehat-data:/data
+
+  assess:
+    <<: *hardening
+    command: ["assess", "-env", "/env", "-data", "/data", "-skills", "/skills",
+              "-model", "${WHITEHAT_MODEL:-}", "-ollama", "http://host.docker.internal:11434"]
+    volumes:
+      - whitehat-data:/data:ro
+      # The agent writes reports, model and knowledge notes into the environment...
+      - ../environments/homelab:/env
+      # ...but the charter and the inventory are mounted read-only on top.
+      - ../environments/homelab/CHARTER.md:/env/CHARTER.md:ro
+      - ../environments/homelab/inventory:/env/inventory:ro
+
+volumes:
+  whitehat-data: {}

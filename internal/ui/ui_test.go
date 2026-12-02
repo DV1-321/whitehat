@@ -1,0 +1,191 @@
+package ui
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"whitehat/internal/testutil"
+)
+
+const host = "127.0.0.1:4999"
+
+func do(t *testing.T, s *Server, method, path string, change func(r *http.Request)) (int, string, http.Header) {
+	t.Helper()
+	r := httptest.NewRequest(method, "http://"+host+path, nil)
+	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
+	if method == http.MethodPost {
+		r.Header.Set("Origin", "http://"+host)
+	}
+	if change != nil {
+		change(r)
+	}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	b, _ := io.ReadAll(w.Result().Body)
+	return w.Code, string(b), w.Result().Header
+}
+
+func TestUI(t *testing.T) {
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "reports", "a-report.md"), []byte("# hello\n"), 0o640)
+	os.WriteFile(filepath.Join(env, "secret.md"), []byte("outside reports\n"), 0o640)
+	var ran [][]string
+	stopped := make(chan bool, 1)
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host,
+		Run: func(_ context.Context, args []string) (string, error) {
+			ran = append(ran, args)
+			return "<b>out</b>", nil
+		},
+		Stop: func() { stopped <- true }}
+
+	// Without the token there is nothing to see or press.
+	noCookie := func(r *http.Request) { r.Header.Del("Cookie") }
+	if code, _, _ := do(t, s, "GET", "/", noCookie); code != http.StatusForbidden {
+		t.Errorf("no cookie: %d", code)
+	}
+	if code, _, _ := do(t, s, "GET", "/?t=wrong", noCookie); code != http.StatusForbidden {
+		t.Errorf("wrong token: %d", code)
+	}
+	code, _, hdr := do(t, s, "GET", "/?t=tok", noCookie)
+	if code != http.StatusSeeOther || !strings.Contains(hdr.Get("Set-Cookie"), "SameSite=Strict") {
+		t.Errorf("token exchange: %d %q", code, hdr.Get("Set-Cookie"))
+	}
+	// A request that names another host (DNS rebinding) is refused.
+	if code, _, _ := do(t, s, "GET", "/", func(r *http.Request) { r.Host = "evil.example:4999" }); code != http.StatusForbidden {
+		t.Errorf("foreign host: %d", code)
+	}
+
+	// The page works before any assessment exists, and offers every button.
+	code, page, hdr := do(t, s, "GET", "/", nil)
+	if code != 200 || !strings.Contains(page, "No assessment yet") || !strings.Contains(hdr.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("page: %d", code)
+	}
+	// Browsers send "Origin: null" on a form post under a no-referrer policy,
+	// which would make every button fail the Origin check.
+	if hdr.Get("Referrer-Policy") != "same-origin" || !strings.Contains(page, `name="referrer" content="same-origin"`) {
+		t.Error("the live page must use the same-origin referrer policy")
+	}
+	for _, a := range Actions() {
+		if !strings.Contains(page, `action="/run/`+a.ID+`"`) {
+			t.Errorf("no button for %s", a.ID)
+		}
+	}
+	if strings.Contains(page, "<script") {
+		t.Error("the live page has a script")
+	}
+
+	// A button press must come from this page.
+	for _, origin := range []string{"", "http://evil.example", "null"} {
+		code, _, _ := do(t, s, "POST", "/run/doctor", func(r *http.Request) { r.Header.Set("Origin", origin) })
+		if code != http.StatusForbidden {
+			t.Errorf("origin %q: %d", origin, code)
+		}
+	}
+	if len(ran) != 0 {
+		t.Fatalf("a refused request ran %v", ran)
+	}
+	code, page, _ = do(t, s, "POST", "/run/doctor", nil)
+	if code != 200 || len(ran) != 1 || strings.Join(ran[0], " ") != "doctor -env "+env+" -data D" {
+		t.Fatalf("doctor: %d %v", code, ran)
+	}
+	if !strings.Contains(page, "&lt;b&gt;out&lt;/b&gt;") || strings.Contains(page, "<b>out</b>") {
+		t.Error("command output was not escaped")
+	}
+	// Only the compiled-in actions exist, and none of them collects or scans.
+	if code, _, _ := do(t, s, "POST", "/run/collect", nil); code != http.StatusNotFound {
+		t.Errorf("unknown action: %d", code)
+	}
+	if code, _, _ := do(t, s, "GET", "/run/doctor", nil); code != http.StatusNotFound {
+		t.Errorf("GET must not run an action: %d", code)
+	}
+	for _, a := range actions {
+		if a.args == nil {
+			continue
+		}
+		if cmd := a.args(s)[0]; cmd == "collect" || cmd == "scan" || cmd == "init" {
+			t.Errorf("button %s runs %s", a.ID, cmd)
+		}
+	}
+	if code, page, _ := do(t, s, "POST", "/run/collect-help", nil); code != 200 || !strings.Contains(page, "whitehat collect") || len(ran) != 1 {
+		t.Errorf("collect-help: %d ran=%d", code, len(ran))
+	}
+
+	// Reports are served as plain text; nothing outside reports/ is.
+	if code, body, hdr := do(t, s, "GET", "/a-report.md", nil); code != 200 || body != "# hello\n" || !strings.HasPrefix(hdr.Get("Content-Type"), "text/plain") {
+		t.Errorf("report file: %d %q", code, body)
+	}
+	for _, p := range []string{"/..%2Fsecret.md", "/../secret.md", "/secret.md", "/a-report.html", "/CHARTER.md"} {
+		if code, body, _ := do(t, s, "GET", p, nil); code == 200 && strings.Contains(body, "outside") {
+			t.Errorf("%s was served", p)
+		}
+	}
+
+	// Emergency stop: refused unless the charter allows it; then it takes a
+	// second press before anything is started elevated.
+	var elevated [][]string
+	s.Elevate = func(args []string) error { elevated = append(elevated, args); return nil }
+	rules := func(extra string) {
+		b, err := os.ReadFile(filepath.Join(testutil.Root(), "testdata", "env", "CHARTER.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const row = "| auto_actions | none |\n"
+		os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(strings.Replace(string(b), row, row+extra, 1)), 0o640)
+	}
+	rules("")
+	for _, id := range []string{"emergency", "emergency-confirm"} {
+		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "switched off for this environment") || len(elevated) != 0 {
+			t.Fatalf("%s without the charter rule: elevated=%v", id, elevated)
+		}
+	}
+	// Fix protections follows the charter's auto_actions rule the same way.
+	for _, id := range []string{"protect-fix", "protect-fix-confirm"} {
+		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "auto_actions: none") || len(elevated) != 0 {
+			t.Fatalf("%s under auto_actions none: elevated=%v", id, elevated)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(env, "CHARTER.md"))
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(strings.Replace(string(b), "| auto_actions | none |", "| auto_actions | approve |", 1)), 0o640)
+	if _, page, _ := do(t, s, "POST", "/run/protect-fix", nil); !strings.Contains(page, `action="/run/protect-fix-confirm"`) || len(elevated) != 0 {
+		t.Fatalf("first press must only ask: elevated=%v", elevated)
+	}
+	do(t, s, "POST", "/run/protect-fix-confirm", nil)
+	if len(elevated) != 1 || strings.Join(elevated[0], " ") != "remediate -apply -yes -env "+env+" -pause" {
+		t.Fatalf("fix confirm: %v", elevated)
+	}
+	elevated = nil
+
+	rules("| emergency_isolation | allowed |\n")
+	if _, page, _ := do(t, s, "POST", "/run/emergency", nil); !strings.Contains(page, `action="/run/emergency-confirm"`) || len(elevated) != 0 {
+		t.Fatalf("first press must only ask: elevated=%v", elevated)
+	}
+	if strings.Contains(page, `action="/run/emergency-confirm"`) {
+		t.Error("the confirm step must not be a standing button")
+	}
+	do(t, s, "POST", "/run/emergency-confirm", nil)
+	if len(elevated) != 1 || strings.Join(elevated[0], " ") != "isolate -yes -env "+env+" -pause" {
+		t.Fatalf("confirm: %v", elevated)
+	}
+	if _, page, _ := do(t, s, "POST", "/run/reconnect", nil); !strings.Contains(page, "nothing to undo") || len(elevated) != 1 {
+		t.Errorf("reconnect with no isolation recorded: %v", elevated)
+	}
+	os.WriteFile(filepath.Join(env, "isolation.json"), []byte(`{"active":true,"at":"2026-12-01T12:00:00Z","adapters":[5]}`), 0o640)
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "cut off the network by an emergency stop") {
+		t.Error("an active isolation is not shown")
+	}
+	do(t, s, "POST", "/run/reconnect", nil)
+	if len(elevated) != 2 || elevated[1][1] != "-undo" {
+		t.Errorf("reconnect: %v", elevated)
+	}
+
+	if code, _, _ := do(t, s, "POST", "/run/stop", nil); code != 200 || !<-stopped {
+		t.Error("stop did not stop")
+	}
+}

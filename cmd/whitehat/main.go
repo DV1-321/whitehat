@@ -1,0 +1,897 @@
+// Command whitehat is a defensive agent for a small environment: it collects a
+// read-only inventory of each host, keeps a local copy of public threat data,
+// and writes a plain-English report of what needs attention, with the
+// evidence for every finding. It never changes a host.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"whitehat/internal/assess"
+	"whitehat/internal/charter"
+	"whitehat/internal/collect"
+	"whitehat/internal/doctor"
+	"whitehat/internal/drift"
+	"whitehat/internal/feeds"
+	"whitehat/internal/isolate"
+	"whitehat/internal/llm"
+	"whitehat/internal/remediate"
+	"whitehat/internal/report"
+	"whitehat/internal/scan"
+	"whitehat/internal/snapshot"
+	"whitehat/internal/trim"
+	"whitehat/internal/ui"
+	"whitehat/internal/watch"
+	"whitehat/templates"
+)
+
+// Version is set at build time with -ldflags "-X main.Version=...".
+var Version = "0.3.0-dev"
+
+const usage = `whitehat %s - a defensive agent that recommends and never acts
+
+Usage:
+  whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
+  whitehat collect  -list                                     show every query the collector can run
+  whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC)
+  whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
+  whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
+  whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
+  whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it
+  whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
+  whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions)
+  whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
+  whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
+  whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
+  whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
+  whitehat trim     [-env dir] [-dry-run]                     remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
+  whitehat charter  [-env dir]                                check CHARTER.md
+  whitehat init     -env dir                                  start a new environment from the template
+  whitehat version
+
+Run "whitehat <command> -h" for the options of a command.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintf(os.Stderr, usage, Version)
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "collect":
+		err = cmdCollect(ctx, os.Args[2:])
+	case "feeds":
+		err = cmdFeeds(ctx, os.Args[2:])
+	case "assess":
+		err = cmdAssess(ctx, os.Args[2:])
+	case "report":
+		err = cmdReport(os.Args[2:])
+	case "dashboard":
+		err = cmdDashboard(os.Args[2:])
+	case "ui":
+		err = cmdUI(ctx, os.Args[2:])
+	case "doctor":
+		err = cmdDoctor(ctx, os.Args[2:])
+	case "isolate":
+		err = cmdIsolate(ctx, os.Args[2:])
+	case "remediate":
+		err = cmdRemediate(ctx, os.Args[2:])
+	case "watch":
+		err = cmdWatch(ctx, os.Args[2:])
+	case "scan":
+		err = cmdScan(ctx, os.Args[2:])
+	case "changes":
+		err = cmdChanges(os.Args[2:])
+	case "trim":
+		err = cmdTrim(os.Args[2:])
+	case "charter":
+		err = cmdCharter(os.Args[2:])
+	case "init":
+		err = cmdInit(os.Args[2:])
+	case "version", "-version", "--version":
+		fmt.Println("whitehat", Version)
+	case "help", "-h", "--help":
+		fmt.Printf(usage, Version)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, usage, Version)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat:", err)
+		os.Exit(1)
+	}
+}
+
+func cmdCollect(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("collect", flag.ExitOnError)
+	host := fs.String("host", "", "host name as written in the charter (default: this computer's name, lowercased)")
+	out := fs.String("o", "", "output file (default: <host>-<UTC time>.json in the current folder; - for stdout)")
+	osq := fs.String("osquery", "", "path to osqueryi, or osqueryd (default: next to this program, then standard install paths)")
+	timeout := fs.Duration("timeout", 90*time.Second, "time limit for each query")
+	apt := fs.Bool("apt", true, "on Debian/Ubuntu/Proxmox, list pending upgrades with 'apt-get -s' (simulation; changes nothing)")
+	minVer := fs.String("min-osquery", collect.DefaultMinOsquery, "refuse to run an older osquery")
+	unsafe := fs.Bool("allow-unsafe-osquery", false, "run even if a non-administrator could replace the osquery binary (testing only)")
+	list := fs.Bool("list", false, "print the query pack for this platform and exit")
+	listAll := fs.Bool("list-all", false, "print the query pack for every platform as JSON and exit")
+	fs.Parse(args)
+
+	if *listAll {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", " ")
+		return enc.Encode(collect.Pack)
+	}
+	if *list {
+		p := runtimeOS()
+		fmt.Printf("Query pack for %s. osquery runs with only these tables enabled:\n  %s\n\n", p, strings.Join(collect.Allowlist(p), ", "))
+		for _, q := range collect.PackFor(p) {
+			fmt.Printf("%s: %s\n  %s\n\n", q.Name, q.Why, q.SQL)
+		}
+		if p == "linux" {
+			fmt.Printf("apt_pending: pending upgrades (Debian/Ubuntu/Proxmox only)\n  %s\n", strings.Join(collect.AptCommand, " "))
+		}
+		return nil
+	}
+	fmt.Fprintln(os.Stderr, "whitehat collect: read-only inventory with a one-shot osquery shell")
+	s, err := collect.Run(ctx, collect.Options{
+		OsqueryPath:   *osq,
+		Host:          strings.ToLower(*host),
+		Timeout:       *timeout,
+		AptSimulation: *apt,
+		MinOsquery:    *minVer,
+		AllowUnsafe:   *unsafe,
+		Version:       Version,
+		Stderr:        os.Stderr,
+	})
+	if err != nil {
+		return err
+	}
+	path := *out
+	if path == "" {
+		path = fmt.Sprintf("%s-%s.json", s.Host, s.CollectedAt.Format("20060102T150405Z"))
+	}
+	if err := s.Save(path); err != nil {
+		return err
+	}
+	if path != "-" {
+		fmt.Fprintf(os.Stderr, "wrote %s (host %s, %d tables, osquery %s)\n", path, s.Host, len(s.Tables), s.Osquery.Version)
+	}
+	return nil
+}
+
+func cmdFeeds(ctx context.Context, args []string) error {
+	if len(args) == 0 || (args[0] != "update" && args[0] != "status") {
+		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc]")
+	}
+	sub := args[0]
+	fs := flag.NewFlagSet("feeds "+sub, flag.ExitOnError)
+	data := fs.String("data", defaultData(), "folder for downloaded threat data (env WHITEHAT_DATA)")
+	sources := fs.String("sources", "kev,epss,osv,msrc", "which sources to update")
+	osvEco := fs.String("osv-ecosystems", "Debian", "OSV ecosystems to download (Debian, Ubuntu)")
+	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
+	fs.Parse(args[1:])
+	st := feeds.NewStore(*data)
+	if sub == "status" {
+		return st.PrintStatus(os.Stdout)
+	}
+	var want []string
+	for _, s := range strings.Split(*sources, ",") {
+		if s = strings.TrimSpace(strings.ToLower(s)); s != "" {
+			want = append(want, s)
+		}
+	}
+	return st.Update(ctx, feeds.UpdateOptions{
+		Sources:       want,
+		OSVEcosystems: splitList(*osvEco),
+		MSRCMonths:    *months,
+		Log:           os.Stderr,
+		UserAgent:     "whitehat/" + Version,
+	})
+}
+
+func cmdAssess(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("assess", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds CHARTER.md and inventory/)")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
+	model := fs.String("model", "", "Ollama model for the plain-English summary (empty: deterministic summary only)")
+	host := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "Ollama address")
+	timeout := fs.Duration("model-timeout", 5*time.Minute, "time limit for the model summary")
+	now := fs.String("now", "", "assessment time, RFC3339 (testing)")
+	withPDF := fs.Bool("pdf", false, "also write the report as a PDF file")
+	alert := fs.Bool("popup", false, "on Windows, show a message box if a host shows two or more signs of compromise")
+	skills := fs.String("skills", "", "folders with remediation skills, comma-separated (default: <env>/skills and the skills folder two levels up)")
+	fs.Parse(args)
+
+	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	at := time.Now().UTC()
+	if *now != "" {
+		if at, err = time.Parse(time.RFC3339, *now); err != nil {
+			return fmt.Errorf("-now: %w", err)
+		}
+	}
+	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), at)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	snaps, previous := snapshot.Newest(hist)
+	fd := feeds.NewStore(*data).Load(feeds.LoadOptions{MSRCMonths: c.Rules.MSRCMonths})
+	sc, scanProblems := scan.LoadLatest(filepath.Join(*env, "scans"), at)
+	for _, p := range scanProblems {
+		fmt.Fprintln(os.Stderr, "scan file not used:", p)
+	}
+	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, Scan: sc, SnapshotProblems: problems, Feeds: fd, Now: at, Ctx: ctx})
+
+	var sum *llm.Summary
+	if *model != "" {
+		fmt.Fprintf(os.Stderr, "asking %s for the plain-English summary (checked against the evidence)...\n", *model)
+		mctx, cancel := context.WithTimeout(ctx, *timeout)
+		sum = llm.Summarize(mctx, llm.Options{Host: *host, Model: *model}, res)
+		cancel()
+	}
+	skillDirs := splitList(*skills)
+	if len(skillDirs) == 0 {
+		skillDirs = []string{filepath.Join(*env, "skills"), filepath.Join(*env, "..", "..", "skills")}
+	}
+	paths, err := report.Write(*env, res, sum, report.Options{SkillDirs: skillDirs, PDF: *withPDF})
+	if err != nil {
+		return err
+	}
+	counts := res.Counts()
+	fmt.Fprintf(os.Stderr, "findings: %d critical, %d high, %d medium, %d low, %d info\n",
+		counts["critical"], counts["high"], counts["medium"], counts["low"], counts["info"])
+	if sum != nil {
+		if sum.Accepted {
+			fmt.Fprintln(os.Stderr, "model summary: passed the citation check")
+		} else {
+			fmt.Fprintf(os.Stderr, "model summary: rejected (%s); the report uses the deterministic summary\n", sum.Reason)
+		}
+	}
+	for _, p := range paths {
+		fmt.Println(p)
+	}
+	likely, warning := report.Compromise(res.Findings)
+	for _, a := range warning {
+		fmt.Fprintf(os.Stderr, "warning sign on %s: %s\n", a.Host, strings.Join(a.Signs, "; "))
+	}
+	for _, a := range likely {
+		fmt.Fprintf(os.Stderr, "LIKELY COMPROMISE of %s: %s\n", a.Host, strings.Join(a.Signs, "; "))
+	}
+	if len(likely) > 0 && *alert {
+		popup(len(likely))
+	}
+	// Keep the one-page overview in step with the newest assessment.
+	if p, err := report.WriteDashboard(*env, at); err != nil {
+		fmt.Fprintln(os.Stderr, "overview page not written:", err)
+	} else {
+		fmt.Println(p)
+	}
+	// Automatic log trimming. Not done for an assessment at a made-up time.
+	if *now == "" {
+		tr := trim.Run(trim.Options{Env: *env, Days: c.Rules.LogRetentionDays, Now: at})
+		if len(tr.Removed) > 0 || tr.AlertLines > 0 || tr.Held > 0 || tr.Suspended != "" {
+			fmt.Fprintln(os.Stderr, tr.Summary(false))
+		}
+		for _, p := range tr.Problems {
+			fmt.Fprintln(os.Stderr, "log trimming:", p)
+		}
+	}
+	return nil
+}
+
+// cmdTrim removes old dated files from the environment folder; see
+// internal/trim for exactly what it may remove and what an incident holds back.
+func cmdTrim(args []string) error {
+	fs := flag.NewFlagSet("trim", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder")
+	dry := fs.Bool("dry-run", false, "list what would be removed and remove nothing")
+	fs.Parse(args)
+	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	tr := trim.Run(trim.Options{Env: *env, Days: c.Rules.LogRetentionDays, Now: time.Now().UTC(), DryRun: *dry})
+	for _, p := range tr.Removed {
+		fmt.Println(p)
+	}
+	fmt.Printf("%s (the charter keeps %d days)\n", tr.Summary(*dry), c.Rules.LogRetentionDays)
+	for _, inc := range tr.Incidents {
+		fmt.Println("  recorded incident:", inc.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	for _, p := range tr.Problems {
+		fmt.Fprintln(os.Stderr, "log trimming:", p)
+	}
+	return nil
+}
+
+// cmdDashboard rewrites the one-page overview from the assessments already
+// saved, and can open it in the default browser. The page is a plain file: no
+// server is started and no port is opened.
+func cmdDashboard(args []string) error {
+	fs := flag.NewFlagSet("dashboard", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds reports/)")
+	open := fs.Bool("open", false, "open the page in the default browser")
+	now := fs.String("now", "", "time the page is written for, RFC3339 (default: now)")
+	fs.Parse(args)
+	at := time.Now().UTC()
+	if *now != "" {
+		var err error
+		if at, err = time.Parse(time.RFC3339, *now); err != nil {
+			return fmt.Errorf("-now: %w", err)
+		}
+	}
+	p, err := report.WriteDashboard(*env, at)
+	if err != nil {
+		return err
+	}
+	fmt.Println(p)
+	if !*open {
+		return nil
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return err
+	}
+	return openInBrowser(abs)
+}
+
+// openInBrowser hands a file path or a local address to the default browser.
+func openInBrowser(target string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", target)
+	case "darwin":
+		cmd = exec.Command("/usr/bin/open", target)
+	default:
+		cmd = exec.Command("xdg-open", target)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("could not open the page; open it yourself: %s (%w)", target, err)
+	}
+	return nil
+}
+
+// cmdIsolate is the break-glass action: it cuts this computer off the network,
+// or reconnects it. It runs only when a person starts it, only if the charter
+// allows it, and only on the computer it runs on. See internal/isolate.
+func cmdIsolate(ctx context.Context, args []string) (err error) {
+	fs := flag.NewFlagSet("isolate", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds CHARTER.md; the record is kept here)")
+	undo := fs.Bool("undo", false, "reconnect: enable the adapters the last isolation disabled")
+	dry := fs.Bool("dry-run", false, "say what would be disabled and change nothing")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
+	fs.Parse(args)
+	if *pause {
+		defer func() {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "whitehat:", err)
+				err = nil
+			}
+			fmt.Print("\nPress Enter to close this window.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}()
+	}
+	if !*undo {
+		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+		if err != nil {
+			return err
+		}
+		if !c.Rules.IsolationAllowed() {
+			return fmt.Errorf("the charter does not allow it. Add the row \"| emergency_isolation | allowed |\" to the Rules table in CHARTER.md, or pull the network cable")
+		}
+	}
+	if !*dry && !collect.Elevated() {
+		return fmt.Errorf("this needs administrator rights; run it from an elevated prompt")
+	}
+	if !*undo && !*dry && !*yes {
+		fmt.Print("This disables the network adapters of THIS computer, including remote access to it.\nType ISOLATE to go ahead: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if strings.TrimSpace(line) != "ISOLATE" {
+			return fmt.Errorf("not confirmed; nothing was changed")
+		}
+	}
+	return isolate.Run(ctx, isolate.Options{Env: *env, Undo: *undo, DryRun: *dry, Now: time.Now().UTC(), Out: os.Stdout})
+}
+
+// cmdRemediate checks the fixed catalogue of baseline protections on this
+// computer and, when asked and allowed, puts wrong ones right. See
+// internal/remediate for what it can and cannot touch.
+func cmdRemediate(ctx context.Context, args []string) (err error) {
+	fs := flag.NewFlagSet("remediate", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder; its charter decides what is allowed, and the log is kept there")
+	apply := fs.Bool("apply", false, "fix what is wrong (without it, only report)")
+	only := fs.String("only", "", "with -apply: fix only these controls, comma-separated")
+	undo := fs.String("undo", "", "reverse one fix whitehat made, by control ID")
+	yes := fs.Bool("yes", false, "do not ask for confirmation")
+	auto := fs.Bool("auto", false, "unattended run (scheduled task): acts only if the charter says auto_actions: safe")
+	list := fs.Bool("list", false, "print every control with its check and fix commands, and exit")
+	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
+	fs.Parse(args)
+	if *pause {
+		defer func() {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "whitehat:", err)
+				err = nil
+			}
+			fmt.Print("\nPress Enter to close this window.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}()
+	}
+	if *list {
+		for _, c := range remediate.Controls {
+			fmt.Printf("%s: %s\n  why:   %s\n  from:  %s\n  check: %s\n  fix:   %s\n", c.ID, c.Title, c.Why, c.Ref, c.Check, c.Fix)
+			if c.Undo != "" {
+				fmt.Printf("  undo:  %s\n", c.Undo)
+			}
+			fmt.Println()
+		}
+		return nil
+	}
+	if !remediate.Supported {
+		return fmt.Errorf("the remediation catalogue covers Windows only so far")
+	}
+	// The charter decides. Without an environment folder there is no charter:
+	// then only a person at this keyboard, confirming by hand, can apply.
+	mode, target, logDir := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat")
+	if *env != "" {
+		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+		if err != nil {
+			return err
+		}
+		mode = c.Rules.AutoActions
+		if target, err = filepath.Abs(*env); err != nil {
+			return err
+		}
+		logDir = target
+	}
+	changing := *apply || *undo != ""
+	switch {
+	case *auto && mode != "safe":
+		return fmt.Errorf("unattended fixes are off: the charter must say auto_actions: safe (it says %q)", mode)
+	case changing && mode == "none":
+		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask, set auto_actions to approve in CHARTER.md")
+	case changing && !collect.Elevated():
+		return fmt.Errorf("changing settings needs administrator rights; run this from an elevated prompt")
+	case changing && !*yes && !*auto:
+		fmt.Print("This changes security settings on THIS computer (see: whitehat remediate -list).\nType APPLY to go ahead: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if strings.TrimSpace(line) != "APPLY" {
+			return fmt.Errorf("not confirmed; nothing was changed")
+		}
+	}
+	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: time.Now().UTC()}
+	if *auto {
+		opt.Mode = "unattended"
+	}
+	if *undo != "" {
+		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {
+			return err
+		}
+		fmt.Printf("undone: %s (logged in %s)\n", *undo, filepath.Join(logDir, remediate.LogName))
+		return nil
+	}
+	var results []remediate.Result
+	if *apply {
+		results = remediate.Apply(ctx, remediate.Local, opt)
+	} else {
+		results = remediate.Check(ctx, remediate.Local, target)
+	}
+	n := map[string]int{}
+	for _, r := range results {
+		n[r.State]++
+		line := fmt.Sprintf("[%-6s] %s: %s", r.State, r.ID, r.Title)
+		if r.Detail != "" {
+			line += " (" + r.Detail + ")"
+		}
+		fmt.Println(line)
+	}
+	fmt.Printf("\n%d ok, %d wrong, %d fixed, %d failed, %d not applicable, %d could not be checked.\n", n["ok"], n["bad"], n["fixed"], n["failed"], n["skip"], n["error"])
+	switch {
+	case *apply:
+		fmt.Printf("Changes are logged in %s.\n", filepath.Join(logDir, remediate.LogName))
+	case n["bad"] > 0:
+		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (elevated)")
+	default:
+		fmt.Println("Nothing was changed.")
+	}
+	return nil
+}
+
+// cmdWatch is the live mode: it re-checks this computer on a timer and reacts
+// to signs of an attack. See internal/watch for the rule and its limits.
+func cmdWatch(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("watch", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds CHARTER.md; the heartbeat and the alerts are kept here)")
+	host := fs.String("host", "", "this computer's name in the charter (default: its own name, lowercased)")
+	interval := fs.Duration("interval", time.Minute, "time between checks (at least 15s)")
+	once := fs.Bool("once", false, "check once and exit")
+	dry := fs.Bool("dry-run", false, "never cut the network or show a message box; say what would have been done")
+	pop := fs.Bool("popup", false, "show a Windows message box when two or more signs are seen")
+	status := fs.Bool("status", false, "say whether a watch is running here and list its recent alerts, then exit")
+	list := fs.Bool("list", false, "print the queries each check runs, and exit")
+	osq := fs.String("osquery", "", "path to osqueryi, or osqueryd (default: next to this program, then standard install paths)")
+	unsafe := fs.Bool("allow-unsafe-osquery", false, "run even if a non-administrator could replace the osquery binary (testing only)")
+	fs.Parse(args)
+
+	if *list {
+		for _, q := range collect.LivePack(runtimeOS()) {
+			fmt.Printf("%s: %s\n  %s\n\n", q.Name, q.Why, q.SQL)
+		}
+		return nil
+	}
+	if *status {
+		watch.PrintStatus(os.Stdout, *env, time.Now().UTC())
+		return nil
+	}
+	charterPath := filepath.Join(*env, "CHARTER.md")
+	c, err := charter.Load(charterPath)
+	if err != nil {
+		return err
+	}
+	name := strings.ToLower(*host)
+	if name == "" {
+		h, _ := os.Hostname()
+		name = strings.ToLower(h)
+	}
+	var known []string
+	found := false
+	for _, h := range c.Hosts {
+		known = append(known, h.Name)
+		found = found || h.Name == name
+	}
+	if !found {
+		return fmt.Errorf("%q is not a host in the charter (%s); pass -host with this computer's name there", name, strings.Join(known, ", "))
+	}
+	queries := collect.LivePack(runtimeOS())
+	if len(queries) == 0 {
+		return fmt.Errorf("the live watch has no queries for %s", runtimeOS())
+	}
+	if *osq == "" {
+		// Also look where the install script puts osquery.
+		if p, _, err := collect.Probe(ctx); err == nil {
+			*osq = p
+		}
+	}
+	elevated := collect.Elevated()
+	fmt.Printf("whitehat watch: %s, every %s, %d read-only queries per check. Charter emergency_isolation: %s. Stop with Ctrl+C.\n", name, *interval, len(queries), c.Rules.EmergencyIsolation)
+	if !elevated {
+		fmt.Println("Not running as administrator: the Security log is not read, and the network cannot be cut automatically.")
+	}
+	if c.Rules.EmergencyIsolation == "auto" && !*dry {
+		fmt.Println("AUTO: two or more different signs within 30 minutes will cut this computer off the network. Undo: whitehat isolate -undo")
+	}
+	opt := watch.Options{
+		Env: *env, Host: name, Version: Version, Interval: *interval, Once: *once, DryRun: *dry, Elevated: elevated,
+		Out: os.Stdout, Now: func() time.Time { return time.Now().UTC() },
+		Collect: func(ctx context.Context) (*snapshot.Snapshot, error) {
+			return collect.Run(ctx, collect.Options{OsqueryPath: *osq, Host: name, Timeout: 45 * time.Second, MinOsquery: c.Rules.MinOsquery,
+				AllowUnsafe: *unsafe, Version: Version, Queries: queries})
+		},
+		Rules: func() (charter.Rules, error) {
+			c, err := charter.Load(charterPath)
+			if err != nil {
+				return charter.Rules{}, err
+			}
+			return c.Rules, nil
+		},
+		Isolate: func(ctx context.Context) error {
+			return isolate.Run(ctx, isolate.Options{Env: *env, Now: time.Now().UTC(), Out: os.Stdout})
+		},
+	}
+	if *pop {
+		opt.Notify = func(isolated bool) {
+			if isolated {
+				messageBox("whitehat: network cut", "whitehat saw two or more signs of an attack on this computer and cut it off the network. Programs already running are still running. Read watch-alerts.jsonl in the environment folder. To reconnect when it is safe, run from an elevated prompt: whitehat isolate -undo")
+			} else {
+				messageBox("whitehat: likely attack", "whitehat saw two or more signs of an attack on this computer in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect this computer now. Details: whitehat watch -status")
+			}
+		}
+	}
+	return watch.Run(ctx, opt)
+}
+
+// popup shows a Windows message box with fixed wording; only a count is
+// placed in it. It is used by the scheduled assessment, where nobody is
+// looking at a terminal.
+func popup(hosts int) {
+	messageBox("whitehat: likely compromise", fmt.Sprintf("whitehat found two or more signs of an intrusion on %d host(s). Run: whitehat ui   and read the warning. If you cannot explain the signs, take that computer off the network.", hosts))
+}
+
+// messageBox shows a Windows message box and does not wait for it. Callers
+// pass fixed wording only: the text is placed in a PowerShell command, so
+// nothing read from a host may go into it.
+func messageBox(title, text string) {
+	if runtime.GOOS != "windows" || strings.ContainsAny(title+text, "'\r\n") {
+		return
+	}
+	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	exec.Command(exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+		"Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show('"+text+"','"+title+"','OK','Warning')").Start()
+}
+
+// cmdDoctor checks whitehat's own setup and prints what a person can do about
+// each problem. It changes nothing.
+func cmdDoctor(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds CHARTER.md, inventory/ and reports/)")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
+	fs.Parse(args)
+	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: *data, Version: Version, Now: time.Now().UTC()}))
+	return nil
+}
+
+// cmdUI serves the overview with buttons to this computer only, until it is
+// stopped. See internal/ui for the limits.
+func cmdUI(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("ui", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
+	port := fs.Int("port", 0, "port on 127.0.0.1 (0: any free port)")
+	noOpen := fs.Bool("no-open", false, "do not open the browser; print the address only")
+	model := fs.String("model", "", "Ollama model that helps the search box pick buttons (empty: match by words only)")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "Ollama address")
+	fs.Parse(args)
+	envAbs, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(envAbs, "CHARTER.md")); err != nil {
+		return fmt.Errorf("no CHARTER.md in %s; pass -env <folder>", envAbs)
+	}
+	dataAbs, err := filepath.Abs(*data)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
+	if err != nil {
+		return err
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: hex.EncodeToString(tok), Host: ln.Addr().String(), Stop: stop}
+	if *model != "" {
+		opt := llm.Options{Host: *ollama, Model: *model}
+		s.Model = *model
+		s.Suggest = func(ctx context.Context, request string, choices []llm.Choice) ([]string, error) {
+			return llm.Pick(ctx, opt, request, choices, 4)
+		}
+	}
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(shut)
+	}()
+	addr := "http://" + s.Host + "/?t=" + s.Token
+	fmt.Fprintf(os.Stderr, "whitehat ui: serving %s to this computer only.\n  %s\nPress Ctrl+C, or \"Stop this page\", to end it.\n", envAbs, addr)
+	if !*noOpen {
+		if err := openInBrowser(addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+// cmdReport writes a digest over the assessments already saved in an
+// environment. It collects and assesses nothing itself.
+func cmdReport(args []string) error {
+	fs := flag.NewFlagSet("report", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds reports/)")
+	period := fs.String("period", "weekly", "daily, weekly or monthly")
+	withPDF := fs.Bool("pdf", false, "also write the digest as a PDF file")
+	now := fs.String("now", "", "end of the period, RFC3339 (default: now)")
+	fs.Parse(args)
+	at := time.Now().UTC()
+	if *now != "" {
+		var err error
+		if at, err = time.Parse(time.RFC3339, *now); err != nil {
+			return fmt.Errorf("-now: %w", err)
+		}
+	}
+	paths, err := report.WriteDigest(*env, strings.ToLower(*period), at, *withPDF)
+	for _, p := range paths {
+		fmt.Println(p)
+	}
+	return err
+}
+
+// cmdScan runs the outside-view network scan. The targets are worked out from
+// the charter and the newest snapshots; none can be given on the command line.
+func cmdScan(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("scan", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds CHARTER.md and inventory/)")
+	nmap := fs.String("nmap", "", "path to nmap (default: its standard install folder)")
+	host := fs.String("host", "", "scan only this charter host")
+	dry := fs.Bool("dry-run", false, "print what would be scanned and exit")
+	unsafe := fs.Bool("allow-unsafe-nmap", false, "run even if a non-administrator could replace the nmap binary (testing only)")
+	fs.Parse(args)
+	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	snaps, _, err := snapshot.LoadLatest(filepath.Join(*env, "inventory"), now)
+	if err != nil {
+		return err
+	}
+	targets, skipped := scan.Plan(c, snaps, scan.LocalNets(), *host)
+	fmt.Fprintf(os.Stderr, "whitehat scan: TCP connect scan with fixed arguments: nmap %s <address>\n", strings.Join(scan.Args(), " "))
+	for _, t := range targets {
+		fmt.Fprintf(os.Stderr, "  will scan %s at %s (%s)\n", feeds.Clean(t.Host), t.Address, t.Scope)
+	}
+	for _, s := range skipped {
+		fmt.Fprintf(os.Stderr, "  left out: %s\n", feeds.Clean(s))
+	}
+	if *dry {
+		return nil
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("nothing to scan")
+	}
+	sc, err := scan.Run(ctx, targets, skipped, scan.Options{NmapPath: *nmap, AllowUnsafe: *unsafe, Stderr: os.Stderr})
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(*env, "scans")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "scan-"+sc.StartedAt.Format("20060102T150405Z")+".json")
+	if err := sc.Save(path); err != nil {
+		return err
+	}
+	fmt.Println(path)
+	return nil
+}
+
+// cmdChanges prints the history of an environment: for each host, what
+// differs between each snapshot and the one before it.
+func cmdChanges(args []string) error {
+	fs := flag.NewFlagSet("changes", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder (holds inventory/)")
+	host := fs.String("host", "", "show only this host")
+	last := fs.Int("last", 0, "show only the newest N comparisons per host (0: all)")
+	fs.Parse(args)
+	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		fmt.Fprintln(os.Stderr, "not used:", p)
+	}
+	hosts := make([]string, 0, len(hist))
+	for h := range hist {
+		if *host == "" || strings.EqualFold(h, *host) {
+			hosts = append(hosts, h)
+		}
+	}
+	sort.Strings(hosts)
+	const stamp = "2006-01-02 15:04 UTC"
+	for _, h := range hosts {
+		list := hist[h]
+		// Host names and row values come from snapshot files, which are
+		// untrusted: control characters are removed before printing.
+		fmt.Printf("%s: %d snapshots, first %s\n", feeds.Clean(h), len(list), list[0].CollectedAt.Format(stamp))
+		start := 1
+		if *last > 0 && len(list)-*last > start {
+			start = len(list) - *last
+		}
+		for i := start; i < len(list); i++ {
+			changes, notCompared := drift.Compare(list[i-1], list[i])
+			fmt.Printf("  %s -> %s: %d changes\n", list[i-1].CollectedAt.Format(stamp), list[i].CollectedAt.Format(stamp), len(changes))
+			for _, c := range changes {
+				fmt.Printf("    %s\n", feeds.Clean(c.Line()))
+			}
+			if len(notCompared) > 0 {
+				fmt.Printf("    not compared (missing in one snapshot): %s\n", feeds.Clean(strings.Join(notCompared, ", ")))
+			}
+		}
+	}
+	return nil
+}
+
+func cmdCharter(args []string) error {
+	fs := flag.NewFlagSet("charter", flag.ExitOnError)
+	env := fs.String("env", ".", "environment folder")
+	fs.Parse(args)
+	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("CHARTER.md is valid: environment %q, %d hosts, %d crown jewels, %d expected listeners\n",
+		c.Environment, len(c.Hosts), len(c.Jewels), len(c.Listeners))
+	for _, h := range c.Hosts {
+		fmt.Printf("  %-12s %-8s %-9s %s\n", h.Name, h.OS, h.Criticality, h.Role)
+	}
+	return nil
+}
+
+func cmdInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ExitOnError)
+	env := fs.String("env", "", "new environment folder")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("usage: whitehat init -env <folder>")
+	}
+	p := filepath.Join(*env, "CHARTER.md")
+	if _, err := os.Stat(p); err == nil {
+		return fmt.Errorf("%s already exists", p)
+	}
+	for _, d := range []string{"inventory", "model", "knowledge", "reports"} {
+		if err := os.MkdirAll(filepath.Join(*env, d), 0o750); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(p, []byte(charterTemplate), 0o640); err != nil {
+		return err
+	}
+	fmt.Printf("created %s\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n  3. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n",
+		p, *env, filepath.Join(*env, "inventory"), *env)
+	return nil
+}
+
+func defaultData() string {
+	if d := os.Getenv("WHITEHAT_DATA"); d != "" {
+		return d
+	}
+	if d, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(d, "whitehat")
+	}
+	return "whitehat-data"
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+var charterTemplate = templates.Charter
+
+func runtimeOS() string { return runtime.GOOS }

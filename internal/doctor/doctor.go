@@ -1,0 +1,224 @@
+// Package doctor checks whitehat's own setup: the charter, the tools it runs,
+// the threat data, and how old the collectors and inventories are. It reads
+// and reports; it installs, updates and repairs nothing. Each problem comes
+// with the command a person can run to fix it.
+package doctor
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/collect"
+	"whitehat/internal/feeds"
+	"whitehat/internal/scan"
+	"whitehat/internal/snapshot"
+	"whitehat/internal/watch"
+)
+
+// Limits after which doctor calls something old.
+const (
+	FeedDays      = 7
+	InventoryDays = 7
+)
+
+// Item is one thing doctor looked at.
+type Item struct {
+	Status string // ok, warn, fail, info
+	Name   string
+	Note   string
+	Fix    string // what a person can do; empty when nothing is needed
+}
+
+// Options say what to check. Probes can be replaced in tests.
+type Options struct {
+	Env, Data string
+	Version   string // of the running whitehat
+	Now       time.Time
+	Osquery   func(context.Context) (path, version string, err error)
+	Nmap      func() (string, error)
+	Problem   func(path string) string // why a binary's location is unsafe, or ""
+}
+
+// Run performs every check and returns the results in a fixed order.
+func Run(ctx context.Context, opt Options) []Item {
+	if opt.Osquery == nil {
+		opt.Osquery = collect.Probe
+	}
+	if opt.Nmap == nil {
+		opt.Nmap = scan.Probe
+	}
+	if opt.Problem == nil {
+		opt.Problem = collect.BinaryProblem
+	}
+	var out []Item
+	add := func(status, name, note, fix string) {
+		out = append(out, Item{status, name, feeds.Clean(note), fix})
+	}
+	add("info", "whitehat", fmt.Sprintf("version %s on %s/%s", opt.Version, runtime.GOOS, runtime.GOARCH), "")
+
+	minOsq := collect.DefaultMinOsquery
+	c, err := charter.Load(filepath.Join(opt.Env, "CHARTER.md"))
+	if err != nil {
+		add("fail", "charter", err.Error(), "edit CHARTER.md, then run: whitehat charter -env "+opt.Env)
+	} else {
+		add("ok", "charter", fmt.Sprintf("valid: %d hosts, auto_actions: %s, emergency isolation: %s, secret contents: never read", len(c.Hosts), c.Rules.AutoActions, c.Rules.EmergencyIsolation), "")
+		if c.Rules.MinOsquery != "" {
+			minOsq = c.Rules.MinOsquery
+		}
+	}
+
+	// Tools on this computer.
+	if path, ver, err := opt.Osquery(ctx); err != nil {
+		add("warn", "osquery (this computer)", err.Error(), "needed only on hosts you collect from; install it with scripts/Install-Whitehat.ps1 or scripts/install-whitehat.sh")
+	} else if collect.CompareDotted(ver, minOsq) < 0 {
+		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s is older than the minimum %s; the collector refuses to run it", ver, path, minOsq), "download the current osquery from osquery.io, check its hash, and run the install script again")
+	} else if p := opt.Problem(path); p != "" {
+		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s: %s", ver, path, p), "run the install script again from an elevated prompt; it puts osquery where only administrators can change it")
+	} else {
+		add("ok", "osquery (this computer)", fmt.Sprintf("%s at %s (minimum %s); only administrators can replace it", ver, path, minOsq), "")
+	}
+	if path, err := opt.Nmap(); err != nil {
+		add("info", "nmap (this computer)", "not installed; only \"whitehat scan\" needs it", "")
+	} else if p := opt.Problem(path); p != "" {
+		add("fail", "nmap (this computer)", fmt.Sprintf("%s: %s", path, p), "reinstall nmap into its standard folder")
+	} else {
+		add("ok", "nmap (this computer)", "found at "+path, "")
+	}
+
+	// Threat data.
+	metas := feeds.NewStore(opt.Data).Load(feeds.LoadOptions{}).Metas
+	if len(metas) == 0 {
+		add("fail", "threat data", "none downloaded in "+opt.Data, "run: whitehat feeds update -data "+opt.Data)
+	} else {
+		names := make([]string, 0, len(metas))
+		for n := range metas {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		var old, failed []string
+		newest := time.Time{}
+		for _, n := range names {
+			m := metas[n]
+			if m.FetchedAt.After(newest) {
+				newest = m.FetchedAt
+			}
+			if days(opt.Now, m.FetchedAt) >= FeedDays {
+				old = append(old, fmt.Sprintf("%s (%d days)", n, days(opt.Now, m.FetchedAt)))
+			}
+			if m.LastError != "" {
+				failed = append(failed, n)
+			}
+		}
+		switch {
+		case len(old) > 0:
+			add("warn", "threat data", "older than "+fmt.Sprint(FeedDays)+" days: "+strings.Join(old, ", "), "run: whitehat feeds update -data "+opt.Data)
+		case len(failed) > 0:
+			add("warn", "threat data", "the last download failed for: "+strings.Join(failed, ", ")+"; the previous good copy is in use", "run: whitehat feeds update -data "+opt.Data)
+		default:
+			add("ok", "threat data", fmt.Sprintf("%d sources, newest fetched %s", len(names), newest.UTC().Format("2006-01-02 15:04 UTC")), "")
+		}
+	}
+
+	// Each host's newest inventory: how old it is, and whether the collector
+	// and osquery that made it are out of date.
+	if c != nil {
+		snaps, _, _ := snapshot.LoadLatest(filepath.Join(opt.Env, "inventory"), opt.Now)
+		for _, h := range c.Hosts {
+			name := "host " + h.Name
+			if h.Collector == "none" {
+				add("info", name, "the charter says no collector runs here", "")
+				continue
+			}
+			s := snaps[h.Name]
+			if s == nil {
+				add("fail", name, "no inventory has been collected", "run \"whitehat collect\" on "+h.Name+" and copy the file to "+filepath.Join(opt.Env, "inventory"))
+				continue
+			}
+			var notes, fixes []string
+			status := "ok"
+			worse := func(s string) {
+				if status != "fail" {
+					status = s
+				}
+			}
+			age := days(opt.Now, s.CollectedAt)
+			notes = append(notes, fmt.Sprintf("inventory %d days old", age))
+			if age >= InventoryDays {
+				worse("warn")
+				fixes = append(fixes, "collect from "+h.Name+" again")
+			}
+			if v := s.Collector.Version; v != opt.Version {
+				worse("warn")
+				notes = append(notes, fmt.Sprintf("collector %s differs from this whitehat (%s)", v, opt.Version))
+				fixes = append(fixes, "install this whitehat on "+h.Name+" with the install script (it checks the hash)")
+			} else {
+				notes = append(notes, "collector "+v)
+			}
+			if v := s.Osquery.Version; v != "" && collect.CompareDotted(v, minOsq) < 0 {
+				worse("fail")
+				notes = append(notes, fmt.Sprintf("osquery %s is older than the minimum %s", v, minOsq))
+				fixes = append(fixes, "update osquery on "+h.Name)
+			} else if v != "" {
+				notes = append(notes, "osquery "+v)
+			}
+			add(status, name, strings.Join(notes, "; "), strings.Join(fixes, "; "))
+		}
+	}
+
+	// The newest assessment.
+	files, _ := filepath.Glob(filepath.Join(opt.Env, "reports", "*-findings.json"))
+	sort.Strings(files)
+	if len(files) == 0 {
+		add("warn", "assessment", "none yet", "run: whitehat assess -env "+opt.Env)
+	} else {
+		stamp := strings.TrimSuffix(filepath.Base(files[len(files)-1]), "-findings.json")
+		if at, err := time.Parse("2006-01-02T1504Z", stamp); err == nil && days(opt.Now, at) >= InventoryDays {
+			add("warn", "assessment", fmt.Sprintf("the newest is %d days old", days(opt.Now, at)), "run: whitehat assess -env "+opt.Env)
+		} else {
+			add("ok", "assessment", fmt.Sprintf("%d saved, newest %s", len(files), stamp), "")
+		}
+	}
+
+	// The live watch. It is optional, so "never ran" is information; one that
+	// ran and went quiet is a warning, because stopping it is what an intruder
+	// with administrator rights would do.
+	const startWatch = "on the computer to watch, in an elevated prompt: whitehat watch -env <folder> -host <name>   (or scripts/Schedule-Reports.ps1 -Watch)"
+	switch st, ok := watch.LoadStatus(opt.Env); {
+	case !ok || st.Once:
+		add("info", "live watch", "not running; without it whitehat sees a computer only when you collect from it", startWatch)
+	case !st.Running(opt.Now):
+		add("warn", "live watch", fmt.Sprintf("stopped: the last check on %s was at %s", st.Host, st.At.UTC().Format("2006-01-02 15:04 UTC")), "start it again, "+startWatch+"; if you did not stop it, find out what did")
+	case st.Error != "":
+		add("warn", "live watch", fmt.Sprintf("running on %s, but its last check failed: %s", st.Host, st.Error), "run: whitehat watch -once -dry-run -env "+opt.Env+" -host "+st.Host)
+	case st.Level > 0:
+		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+opt.Env)
+	default:
+		add("ok", "live watch", fmt.Sprintf("running on %s, every %d seconds; last check quiet; emergency_isolation: %s", st.Host, st.Interval, st.Isolation), "")
+	}
+
+	add("info", "not checked", "whether a newer release of whitehat, osquery or nmap exists: doctor does not use the network. It compares against the charter's minimum osquery version and against this whitehat.", "")
+	return out
+}
+
+func days(now, t time.Time) int { return int(now.Sub(t).Hours() / 24) }
+
+// Print writes the results as plain text and reports whether anything failed.
+func Print(w io.Writer, items []Item) (failed bool) {
+	n := map[string]int{}
+	for _, it := range items {
+		n[it.Status]++
+		fmt.Fprintf(w, "[%-4s] %s: %s\n", it.Status, it.Name, it.Note)
+		if it.Fix != "" {
+			fmt.Fprintf(w, "         to fix: %s\n", it.Fix)
+		}
+	}
+	fmt.Fprintf(w, "\n%d ok, %d to look at, %d failed. Doctor changed nothing.\n", n["ok"], n["warn"], n["fail"])
+	return n["fail"] > 0
+}

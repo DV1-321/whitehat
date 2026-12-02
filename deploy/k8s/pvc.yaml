@@ -1,0 +1,11 @@
+# Downloaded threat data (KEV, EPSS, OSV, MSRC). About 1 GB is plenty.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whitehat-data
+  namespace: whitehat
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi

@@ -1,0 +1,322 @@
+package collect
+
+import (
+	"sort"
+	"strings"
+)
+
+// Query is one fixed, reviewed question the collector asks osquery.
+// The pack is compiled into the binary: nothing at run time (no config file,
+// no model output, no network message) can add or change a query.
+type Query struct {
+	Name      string            `json:"name"`
+	SQL       string            `json:"sql"`
+	Platforms []string          `json:"platforms"`
+	Tables    []string          `json:"tables"`
+	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint" or "drop"
+	Why       string            `json:"why"`
+}
+
+const (
+	linux   = "linux"
+	windows = "windows"
+	darwin  = "darwin"
+)
+
+var all = []string{linux, windows, darwin}
+
+// fileMeta builds a UNION ALL query over the file table. Each branch has its
+// own path constraint, so osquery only stats the named paths. Only metadata
+// columns are selected: the file table never returns contents.
+func fileMeta(cols string, conds ...string) string {
+	parts := make([]string, len(conds))
+	for i, c := range conds {
+		parts[i] = "SELECT " + cols + " FROM file WHERE " + c
+	}
+	return strings.Join(parts, " UNION ALL ") + ";"
+}
+
+// registry builds a UNION ALL query that reads named values under exact keys.
+func registry(pairs ...[2]string) string {
+	parts := make([]string, len(pairs))
+	for i, p := range pairs {
+		parts[i] = "SELECT key, name, data FROM registry WHERE key = '" + p[0] + "' AND name IN (" + p[1] + ")"
+	}
+	return strings.Join(parts, " UNION ALL ") + ";"
+}
+
+const hklm = `HKEY_LOCAL_MACHINE\`
+
+// Look-back windows for event log queries, in milliseconds.
+const (
+	days7  = "604800000"
+	days30 = "2592000000"
+)
+
+// eventCounts counts events with the given numbers in one Windows event log
+// channel. The event text never leaves the host.
+func eventCounts(channel, ids, ms string) string {
+	return "SELECT eventid, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = '" +
+		channel + "' AND eventid IN (" + ids + ") AND timestamp = '" + ms + "' GROUP BY eventid;"
+}
+
+const fwValues = "'EnableFirewall','DefaultInboundAction','DoNotAllowExceptions'"
+
+// Pack is every query, for every platform.
+var Pack = []Query{
+	// --- Self-checks: what osquery itself reports about how it ran.
+	{Name: "osquery_info", Platforms: all, Tables: []string{"osquery_info"},
+		SQL: "SELECT version, build_platform, extensions FROM osquery_info;",
+		Why: "osquery version, and confirms no extensions were loaded"},
+	{Name: "osquery_flags", Platforms: all, Tables: []string{"osquery_flags"},
+		SQL: "SELECT name, value FROM osquery_flags WHERE name IN ('disable_extensions','enable_tables','disable_tables','disable_database','disable_events','disable_distributed','disable_carver','config_path');",
+		Why: "proves the hardening flags were in force during this run"},
+
+	// --- Identity and operating system.
+	{Name: "system_info", Platforms: all, Tables: []string{"system_info"},
+		SQL: "SELECT hostname, uuid, cpu_brand, cpu_logical_cores, physical_memory, hardware_vendor, hardware_model FROM system_info;",
+		Why: "host identity; the hardware UUID detects mixed-up or spoofed snapshots"},
+	{Name: "os_version", Platforms: []string{linux, darwin}, Tables: []string{"os_version"},
+		SQL: "SELECT name, version, major, minor, patch, build, platform, platform_like, codename, arch FROM os_version;",
+		Why: "operating system and release, used to pick the right vulnerability data"},
+	{Name: "os_version", Platforms: []string{windows}, Tables: []string{"os_version"},
+		SQL: "SELECT name, version, major, minor, patch, build, platform, codename, arch, revision, install_date FROM os_version;",
+		Why: "Windows build and update revision, compared with Microsoft's fixed builds"},
+	{Name: "windows_build", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry([2]string{hklm + `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "'DisplayVersion','CurrentBuild','UBR','EditionID','InstallationType','ProductName'"}),
+		Why: "Windows release name (for example 24H2) to match Microsoft's product names"},
+	{Name: "kernel_info", Platforms: all, Tables: []string{"kernel_info"},
+		SQL: "SELECT version, arguments, path FROM kernel_info;",
+		Why: "running kernel version and boot options (guards the kernel)"},
+	{Name: "uptime", Platforms: all, Tables: []string{"uptime"},
+		SQL: "SELECT total_seconds FROM uptime;",
+		Why: "time since last boot, to tell whether updates that need a restart are active"},
+	{Name: "secureboot", Platforms: []string{linux, windows}, Tables: []string{"secureboot"},
+		SQL: "SELECT secure_boot, setup_mode FROM secureboot;",
+		Why: "Secure Boot protects the boot chain and the kernel"},
+	{Name: "secureboot", Platforms: []string{darwin}, Tables: []string{"secureboot"},
+		SQL: "SELECT secure_boot, secure_mode, description FROM secureboot;",
+		Why: "Secure Boot protects the boot chain and the kernel"},
+
+	// --- Network exposure.
+	{Name: "interface_addresses", Platforms: []string{linux, darwin}, Tables: []string{"interface_addresses"},
+		SQL: "SELECT interface, address, mask FROM interface_addresses;",
+		Why: "which networks the host sits on, including tunnel interfaces"},
+	{Name: "interface_addresses", Platforms: []string{windows}, Tables: []string{"interface_addresses"},
+		SQL: "SELECT interface, address, mask, friendly_name FROM interface_addresses;",
+		Why: "which networks the host sits on, including tunnel interfaces"},
+	{Name: "listening_ports", Platforms: all, Tables: []string{"listening_ports", "processes"},
+		SQL: "SELECT DISTINCT lp.pid, lp.port, lp.protocol, lp.family, lp.address, p.name AS process, p.path AS process_path FROM listening_ports lp LEFT JOIN processes p USING (pid) WHERE lp.port != 0;",
+		Why: "open ports and the programs behind them"},
+
+	// --- Host firewalls. Rules and state are read; nothing is ever changed.
+	{Name: "firewall_profiles", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry(
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\DomainProfile`, fwValues},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\StandardProfile`, fwValues},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\PublicProfile`, fwValues},
+			[2]string{hklm + `SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile`, fwValues},
+			[2]string{hklm + `SOFTWARE\Policies\Microsoft\WindowsFirewall\StandardProfile`, fwValues},
+			[2]string{hklm + `SOFTWARE\Policies\Microsoft\WindowsFirewall\PublicProfile`, fwValues},
+		),
+		Why: "whether Windows Firewall is on for each network type, and whether it blocks incoming connections by default"},
+	{Name: "firewall_rules", Platforms: []string{windows}, Tables: []string{"windows_firewall_rules"},
+		SQL: "SELECT name, app_name, action, protocol, local_ports, remote_addresses, profile_domain, profile_private, profile_public, service_name FROM windows_firewall_rules WHERE enabled = 1 AND direction = 'In';",
+		Why: "the active incoming rules of Windows Firewall"},
+	{Name: "iptables", Platforms: []string{linux}, Tables: []string{"iptables"},
+		SQL: "SELECT chain, policy, target, protocol, src_ip, dst_ip, dst_port, iniface FROM iptables WHERE filter_name = 'filter';",
+		Why: "packet filter rules (iptables, and UFW when it uses iptables); empty on hosts that use nftables"},
+	{Name: "firewall_files", Platforms: []string{linux}, Tables: []string{"file"},
+		SQL: fileMeta("path, mtime",
+			"path = '/etc/ufw/ufw.conf'",
+			"path = '/etc/nftables.conf'",
+			"path = '/etc/firewalld/firewalld.conf'",
+			"path = '/etc/iptables/rules.v4'"),
+		Why: "which firewall tools are set up (UFW, nftables, firewalld); contents are never read"},
+	{Name: "mac_firewall", Platforms: []string{darwin}, Tables: []string{"alf"},
+		SQL: "SELECT global_state, stealth_enabled, logging_enabled, allow_signed_enabled FROM alf;",
+		Why: "whether the macOS application firewall is on"},
+
+	// --- Windows logs and malware-scan records. Only counts and dates of a
+	// fixed list of event numbers are read, never the events themselves; the one
+	// exception is new_services, which needs the service's program path.
+	{Name: "events_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,5001,5010,5012", days30),
+		Why: "how often Microsoft Defender found malware or had its protection turned off in the last 30 days"},
+	{Name: "events_security", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: eventCounts("Security", "1102,4625,4720,4732,4740", days7),
+		Why: "failed sign-ins, new accounts, new group members and a cleared security log in the last 7 days"},
+	{Name: "events_system", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: eventCounts("System", "41,104,6008", days30),
+		Why: "cleared event logs and unexpected shutdowns in the last 30 days"},
+	{Name: "events_application", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT provider_name, eventid, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'Application' AND eventid IN (1000,1002) AND timestamp = '" + days7 + "' GROUP BY provider_name, eventid;",
+		Why: "program crashes and hangs in the last 7 days"},
+	{Name: "new_services", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT data, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'System' AND eventid = 7045 AND timestamp = '" + days30 + "' GROUP BY data;",
+		Why: "services installed in the last 30 days and the program each one runs; a new service is a common way for malware to survive a restart"},
+	{Name: "malwarebytes_records", Platforms: []string{windows}, Tables: []string{"file"},
+		SQL: fileMeta("path, mtime, size",
+			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\%'`,
+			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\ArwDetections\%'`,
+			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\AeDetections\%'`,
+			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\MwacDetections\%'`,
+			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\ScanResults\%'`),
+		Why: "when Malwarebytes last scanned and how many detections it recorded; the records are counted, never opened"},
+
+	// --- Accounts.
+	{Name: "users", Platforms: []string{linux, darwin}, Tables: []string{"users"},
+		SQL: "SELECT uid, gid, username, directory, shell FROM users;",
+		Why: "local accounts"},
+	{Name: "users", Platforms: []string{windows}, Tables: []string{"users"},
+		SQL: "SELECT uid, username, type, directory FROM users;",
+		Why: "local accounts"},
+	{Name: "admins", Platforms: []string{linux}, Tables: []string{"users", "groups", "user_groups"},
+		SQL: "SELECT u.username, g.groupname FROM user_groups ug JOIN users u ON u.uid = ug.uid JOIN groups g ON g.gid = ug.gid WHERE g.groupname IN ('sudo','wheel','admin');",
+		Why: "who can become root"},
+	{Name: "admins", Platforms: []string{darwin}, Tables: []string{"users", "groups", "user_groups"},
+		SQL: "SELECT u.username, g.groupname FROM user_groups ug JOIN users u ON u.uid = ug.uid JOIN groups g ON g.gid = ug.gid WHERE g.groupname = 'admin';",
+		Why: "who can administer the Mac"},
+	{Name: "admins", Platforms: []string{windows}, Tables: []string{"users", "groups", "user_groups"},
+		SQL: "SELECT u.username, g.groupname FROM user_groups ug JOIN users u ON u.uid = ug.uid JOIN groups g ON g.gid = ug.gid WHERE g.group_sid = 'S-1-5-32-544';",
+		Why: "members of the local Administrators group"},
+
+	// --- Linux software, kernel and secrets metadata.
+	{Name: "deb_packages", Platforms: []string{linux}, Tables: []string{"deb_packages"},
+		SQL: "SELECT name, version, source, arch, status FROM deb_packages;",
+		Why: "installed Debian/Ubuntu/Proxmox packages, matched against advisories"},
+	{Name: "rpm_packages", Platforms: []string{linux}, Tables: []string{"rpm_packages"},
+		SQL: "SELECT name, version, release, epoch, arch FROM rpm_packages;",
+		Why: "installed RPM packages (inventory only in this version)"},
+	{Name: "kernel_modules", Platforms: []string{linux}, Tables: []string{"kernel_modules"},
+		SQL: "SELECT name, size, used_by, status FROM kernel_modules;",
+		Why: "loaded kernel modules"},
+	{Name: "sysctl", Platforms: []string{linux}, Tables: []string{"system_controls"},
+		SQL: "SELECT name, current_value FROM system_controls WHERE name IN ('kernel.kptr_restrict','kernel.dmesg_restrict','kernel.unprivileged_bpf_disabled','kernel.yama.ptrace_scope','kernel.randomize_va_space','kernel.kexec_load_disabled','kernel.perf_event_paranoid','fs.protected_symlinks','fs.protected_hardlinks','fs.protected_fifos','fs.protected_regular','fs.suid_dumpable','net.core.bpf_jit_harden','net.ipv4.tcp_syncookies','net.ipv4.ip_forward');",
+		Why: "kernel hardening settings"},
+	{Name: "services", Platforms: []string{linux}, Tables: []string{"systemd_units"},
+		SQL: "SELECT id, active_state, sub_state, unit_file_state FROM systemd_units WHERE id LIKE '%.service';",
+		Why: "which services run, including tunnel services"},
+	{Name: "key_files", Platforms: []string{linux}, Tables: []string{"file"},
+		SQL: fileMeta("path, uid, gid, mode, size, type, mtime",
+			"path LIKE '/etc/ssh/ssh_host_%_key'",
+			"path = '/etc/wireguard'",
+			"path LIKE '/etc/wireguard/%'",
+			"path = '/var/lib/tailscale/tailscaled.state'",
+			"path = '/etc/shadow'",
+			"path = '/etc/gshadow'",
+			"path LIKE '/root/.ssh/%'"),
+		Why: "owner and permissions of private keys and password hashes; contents are never read"},
+	{Name: "authorized_keys", Platforms: []string{linux}, Tables: []string{"users", "authorized_keys"},
+		SQL:    "SELECT u.username, ak.uid, ak.algorithm, ak.key, ak.comment, ak.key_file FROM users u JOIN authorized_keys ak USING (uid);",
+		Redact: map[string]string{"key": "ssh-fingerprint"},
+		Why:    "who can log in with SSH keys; public keys are reduced to fingerprints"},
+	{Name: "disk_encryption", Platforms: []string{linux}, Tables: []string{"disk_encryption"},
+		SQL: "SELECT name, uuid, encrypted, type, encryption_status FROM disk_encryption WHERE name NOT LIKE '/dev/loop%' AND name NOT LIKE '/dev/ram%';",
+		Why: "which disks are encrypted"},
+	{Name: "docker_containers", Platforms: []string{linux, darwin}, Tables: []string{"docker_containers"},
+		SQL: "SELECT id, name, image, image_id, state, status, privileged, readonly_rootfs FROM docker_containers;",
+		Why: "containers, and whether any run privileged"},
+	{Name: "docker_images", Platforms: []string{linux, darwin}, Tables: []string{"docker_images"},
+		SQL: "SELECT id, created, size_bytes, tags FROM docker_images;",
+		Why: "container images on the host"},
+	{Name: "apt_metadata", Platforms: []string{linux}, Tables: []string{"file"},
+		SQL: fileMeta("path, mtime",
+			"path = '/var/lib/apt/lists'",
+			"path = '/var/lib/apt/lists/partial'",
+			"path = '/var/lib/apt/periodic/update-success-stamp'",
+			"path = '/var/lib/apt/periodic/update-stamp'",
+			"path = '/var/lib/pve-manager/pkgupdates'",
+			"path = '/var/cache/apt/pkgcache.bin'"),
+		Why: "how fresh the package lists are, so pending-update results can be trusted"},
+
+	// --- Windows software, protections and encryption.
+	{Name: "programs", Platforms: []string{windows}, Tables: []string{"programs"},
+		SQL: "SELECT name, version, publisher, install_date FROM programs;",
+		Why: "installed programs"},
+	{Name: "patches", Platforms: []string{windows}, Tables: []string{"patches"},
+		SQL: "SELECT hotfix_id, description, installed_on FROM patches;",
+		Why: "installed Windows updates"},
+	{Name: "windows_update_pause", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry([2]string{hklm + `SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`, "'PauseUpdatesExpiryTime','PauseQualityUpdatesEndTime'"}),
+		Why: "whether Windows Update is paused, which explains a missing security update"},
+	{Name: "kernel_guard", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry(
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity`, "'Enabled'"},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\CI\Config`, "'VulnerableDriverBlocklistEnable'"},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\Lsa`, "'RunAsPPL','LsaCfgFlags'"},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\DeviceGuard`, "'EnableVirtualizationBasedSecurity'"},
+			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\Terminal Server`, "'fDenyTSConnections'"},
+		),
+		Why: "memory integrity, the vulnerable-driver blocklist, LSA protection and Remote Desktop settings"},
+	{Name: "login_banner", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry([2]string{hklm + `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "'legalnoticecaption','legalnoticetext','LegalNoticeCaption','LegalNoticeText'"}),
+		Why: "whether a warning notice is shown before sign-in"},
+	{Name: "bitlocker", Platforms: []string{windows}, Tables: []string{"bitlocker_info"},
+		SQL: "SELECT drive_letter, persistent_volume_id, conversion_status, protection_status, encryption_method, percentage_encrypted, lock_status FROM bitlocker_info;",
+		Why: "BitLocker state of each volume, including the encrypted store"},
+	{Name: "security_center", Platforms: []string{windows}, Tables: []string{"windows_security_center"},
+		SQL: "SELECT firewall, autoupdate, antivirus, antispyware, internet_settings, windows_security_center_service, user_account_control FROM windows_security_center;",
+		Why: "firewall, antivirus, automatic updates and UAC health"},
+	{Name: "security_products", Platforms: []string{windows}, Tables: []string{"windows_security_products"},
+		SQL: "SELECT type, name, state, signatures_up_to_date FROM windows_security_products;",
+		Why: "antivirus and firewall products and signature freshness"},
+	{Name: "services", Platforms: []string{windows}, Tables: []string{"services"},
+		SQL: "SELECT name, display_name, status, start_type, user_account FROM services;",
+		Why: "which services run, including tunnel services"},
+	{Name: "ssh_server_files", Platforms: []string{windows}, Tables: []string{"file"},
+		SQL: fileMeta("path, size, mtime",
+			`path = 'C:\ProgramData\ssh\administrators_authorized_keys'`,
+			`path = 'C:\ProgramData\ssh\sshd_config'`),
+		Why: "whether the OpenSSH server admin key file exists and when it changed; contents are never read"},
+
+	// --- macOS.
+	{Name: "apps", Platforms: []string{darwin}, Tables: []string{"apps"},
+		SQL: "SELECT name, bundle_short_version, bundle_identifier FROM apps;",
+		Why: "installed applications"},
+	{Name: "homebrew_packages", Platforms: []string{darwin}, Tables: []string{"homebrew_packages"},
+		SQL: "SELECT name, version FROM homebrew_packages;",
+		Why: "Homebrew packages"},
+	{Name: "disk_encryption", Platforms: []string{darwin}, Tables: []string{"disk_encryption"},
+		SQL: "SELECT name, encrypted, type, filevault_status FROM disk_encryption;",
+		Why: "FileVault state"},
+	{Name: "sip_config", Platforms: []string{darwin}, Tables: []string{"sip_config"},
+		SQL: "SELECT config_flag, enabled FROM sip_config;",
+		Why: "System Integrity Protection"},
+}
+
+// PackFor returns the queries for one platform, sorted by name.
+func PackFor(platform string) []Query {
+	var out []Query
+	for _, q := range Pack {
+		for _, p := range q.Platforms {
+			if p == platform {
+				out = append(out, q)
+				break
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Allowlist is the exact set of osquery tables the pack uses on a platform.
+// It is passed to osquery as --enable_tables, so every other table (curl,
+// carves, yara, authenticode, file hashing and the rest) does not exist for
+// the duration of the run.
+func Allowlist(platform string) []string { return tablesOf(PackFor(platform)) }
+
+func tablesOf(queries []Query) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, q := range queries {
+		for _, t := range q.Tables {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}

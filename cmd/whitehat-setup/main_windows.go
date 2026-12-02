@@ -1,0 +1,321 @@
+//go:build windows
+
+// whitehat-setup installs whitehat on a Windows computer, the same way
+// scripts/Install-Whitehat.ps1 does, from one file:
+//   - copies whitehat.exe (carried inside this program) to C:\Program Files\whitehat,
+//     where only administrators can change it,
+//   - downloads the osquery portable zip from osquery's GitHub releases, checks
+//     its SHA-256 against a value fixed in this program and its Authenticode
+//     signature, and copies only osqueryi.exe next to whitehat.exe,
+//   - adds an entry to "Installed apps" so it can be removed.
+//
+// It installs no service and starts nothing. Environments (CHARTER.md,
+// snapshots, reports) and downloaded threat data are never touched, by the
+// install or by the removal.
+package main
+
+import (
+	"bufio"
+	"context"
+	"embed"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"whitehat/internal/setup"
+)
+
+// Version is set at build time by build.ps1.
+var Version = "0.3.0-dev"
+
+//go:embed payload
+var payload embed.FS
+
+const (
+	uninstallKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\whitehat`
+	setupName    = "whitehat-setup.exe"
+)
+
+// Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered.
+var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch"}
+
+func main() {
+	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")
+	skipOsquery := flag.Bool("skip-osquery", false, "do not download osquery (collection will not work until osqueryi.exe is installed)")
+	quiet := flag.Bool("quiet", false, "do not wait for Enter at the end")
+	flag.Parse()
+
+	if !isElevated() {
+		fmt.Println("Administrator rights are needed; asking Windows for them...")
+		if err := relaunchElevated(); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat-setup:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	var err error
+	if *uninstall {
+		err = runUninstall()
+	} else {
+		err = runInstall(*skipOsquery)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "\nwhitehat-setup: stopped:", err)
+	}
+	if !*quiet {
+		fmt.Print("\nPress Enter to close.")
+		bufio.NewReader(os.Stdin).ReadString('\n')
+	}
+	if err != nil {
+		os.Exit(1)
+	}
+}
+
+// destDir is always the 64-bit Program Files folder; nothing else is accepted,
+// because scheduled tasks run whitehat.exe from here with administrator rights.
+func destDir() (string, error) {
+	pf := os.Getenv("ProgramW6432")
+	if pf == "" {
+		pf = os.Getenv("ProgramFiles")
+	}
+	if pf == "" || !filepath.IsAbs(pf) {
+		return "", errors.New("cannot find the Program Files folder")
+	}
+	return filepath.Join(pf, "whitehat"), nil
+}
+
+func runInstall(skipOsquery bool) error {
+	dest, err := destDir()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Installing whitehat %s to %s\n", Version, dest)
+
+	bin, err := payload.ReadFile("payload/whitehat.exe")
+	if err != nil {
+		return errors.New("this setup program was built without whitehat.exe inside it; build it with build.ps1")
+	}
+	if err := setup.ReplaceFile(filepath.Join(dest, "whitehat.exe"), bin); err != nil {
+		return err
+	}
+	fmt.Println("  whitehat.exe      installed")
+
+	osqi := filepath.Join(dest, "osqueryi.exe")
+	if skipOsquery {
+		fmt.Println("  osqueryi.exe      skipped (-skip-osquery)")
+	} else if err := installOsquery(osqi); err != nil {
+		if _, statErr := os.Stat(osqi); statErr != nil {
+			return fmt.Errorf("osquery: %w", err)
+		}
+		fmt.Printf("  osqueryi.exe      NOT updated (%v); the copy already installed was kept\n", err)
+	}
+
+	// Keep a copy of this program for removal, and register it.
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	keep := filepath.Join(dest, setupName)
+	if !strings.EqualFold(filepath.Clean(self), keep) {
+		data, err := os.ReadFile(self)
+		if err != nil {
+			return err
+		}
+		if err := setup.ReplaceFile(keep, data); err != nil {
+			return err
+		}
+	}
+	values := [][3]string{
+		{"DisplayName", "REG_SZ", "Tenkai whitehat"},
+		{"DisplayVersion", "REG_SZ", Version},
+		{"Publisher", "REG_SZ", "Tenkai"},
+		{"InstallLocation", "REG_SZ", dest},
+		{"UninstallString", "REG_SZ", `"` + keep + `" -uninstall`},
+		{"NoModify", "REG_DWORD", "1"},
+		{"NoRepair", "REG_DWORD", "1"},
+	}
+	for _, v := range values {
+		if out, err := sys("reg.exe", "add", uninstallKey, "/v", v[0], "/t", v[1], "/d", v[2], "/f", "/reg:64"); err != nil {
+			return fmt.Errorf("registering the removal entry: %v %s", err, out)
+		}
+	}
+	fmt.Println("  Installed apps    entry added (Tenkai whitehat)")
+
+	// An older run of the PowerShell installer from a 32-bit shell left a copy here.
+	if x86 := os.Getenv("ProgramFiles(x86)"); x86 != "" {
+		stale := filepath.Join(x86, "whitehat")
+		if !strings.EqualFold(stale, dest) {
+			if _, err := os.Stat(stale); err == nil {
+				if err := os.RemoveAll(stale); err != nil {
+					fmt.Printf("  could not remove the older copy in %s: %v\n", stale, err)
+				} else {
+					fmt.Printf("  removed the older copy in %s\n", stale)
+				}
+			}
+		}
+	}
+
+	if out, err := exec.Command(filepath.Join(dest, "whitehat.exe"), "version").CombinedOutput(); err == nil {
+		fmt.Printf("\nInstalled: %s", out)
+	}
+	exe := filepath.Join(dest, "whitehat.exe")
+	fmt.Printf(`
+Nothing was started and no service was installed.
+Next steps, from an ordinary PowerShell:
+  & '%[1]s' init -env D:\envs\home        make a new environment, then edit its CHARTER.md
+  & '%[1]s' doctor -env D:\envs\home      check the setup
+  & '%[1]s' ui -env D:\envs\home          open the button page
+To remove: Settings > Apps > Installed apps > Tenkai whitehat.
+`, exe)
+	return nil
+}
+
+func installOsquery(dst string) error {
+	tmp, err := os.MkdirTemp("", "whitehat-setup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	fmt.Printf("  osqueryi.exe      downloading osquery %s ...\n", setup.OsqueryVersion)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	zipPath := filepath.Join(tmp, "osquery.zip")
+	if err := setup.Download(ctx, &http.Client{}, setup.OsqueryURL(), setup.OsquerySHA256, zipPath); err != nil {
+		return err
+	}
+	fmt.Println("  osqueryi.exe      SHA-256 matches " + setup.OsquerySHA256[:12] + "...")
+	staged := filepath.Join(tmp, "osqueryi.exe")
+	if err := setup.ExtractOsqueryi(zipPath, staged); err != nil {
+		return err
+	}
+	status, signer, err := authenticode(staged)
+	if err != nil {
+		return fmt.Errorf("could not check the signature: %w", err)
+	}
+	if status != "Valid" {
+		return fmt.Errorf("the signature on osqueryi.exe is %q, not Valid; it was not installed", status)
+	}
+	fmt.Println("  osqueryi.exe      signature Valid: " + signer)
+	data, err := os.ReadFile(staged)
+	if err != nil {
+		return err
+	}
+	if err := setup.ReplaceFile(dst, data); err != nil {
+		return err
+	}
+	fmt.Println("  osqueryi.exe      installed")
+	return nil
+}
+
+// authenticode asks Windows PowerShell for the file's signature status. The
+// path travels in an environment variable, never in the command text.
+func authenticode(file string) (status, signer string, err error) {
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command",
+		"$s = Get-AuthenticodeSignature -LiteralPath $env:WHITEHAT_SETUP_FILE; $s.Status; $s.SignerCertificate.Subject")
+	cmd.Env = append(os.Environ(), "WHITEHAT_SETUP_FILE="+file)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", "", err
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r", "")), "\n")
+	status = strings.TrimSpace(lines[0])
+	if len(lines) > 1 {
+		signer = strings.TrimSpace(lines[1])
+	}
+	return status, signer, nil
+}
+
+func runUninstall() error {
+	dest, err := destDir()
+	if err != nil {
+		return err
+	}
+	fmt.Println("Removing whitehat from", dest)
+	for _, t := range taskNames {
+		sys("schtasks.exe", "/End", "/TN", t)
+		if _, err := sys("schtasks.exe", "/Delete", "/TN", t, "/F"); err == nil {
+			fmt.Println("  removed the scheduled task:", t)
+		}
+	}
+	for _, name := range []string{"whitehat.exe", "whitehat.exe.old", "osqueryi.exe", "osqueryi.exe.old", setupName + ".old"} {
+		p := filepath.Join(dest, name)
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("could not remove %s (is whitehat still running?): %w", p, err)
+		}
+	}
+	fmt.Println("  removed whitehat.exe and osqueryi.exe")
+	sys("reg.exe", "delete", uninstallKey, "/f", "/reg:64")
+	fmt.Println("  removed the Installed apps entry")
+
+	// This program may be the copy inside the folder, and a running program
+	// cannot delete itself; a short-lived cmd.exe removes the folder afterwards.
+	// rmdir without /s removes the folder only if nothing else is left in it.
+	keep := filepath.Join(dest, setupName)
+	cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	c := exec.Command(cmdExe)
+	c.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:    fmt.Sprintf(`/d /c "ping -n 4 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s""`, keep, dest),
+		HideWindow: true,
+	}
+	c.Dir = os.Getenv("SystemRoot")
+	if err := c.Start(); err != nil {
+		fmt.Printf("  could not schedule removal of %s: %v; delete that folder by hand\n", dest, err)
+	}
+	fmt.Println("\nYour environment folders and downloaded threat data were left alone.")
+	return nil
+}
+
+// sys runs a Windows tool from System32 by its full path.
+func sys(tool string, args ...string) (string, error) {
+	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", tool), args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// isElevated: opening a physical drive for reading succeeds only with
+// administrator rights (same test as internal/collect).
+func isElevated() bool {
+	f, err := os.Open(`\\.\PHYSICALDRIVE0`)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
+}
+
+// relaunchElevated starts this program again through the Windows consent
+// prompt, with the same arguments.
+func relaunchElevated() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	var quoted []string
+	for _, a := range os.Args[1:] {
+		quoted = append(quoted, syscall.EscapeArg(a))
+	}
+	verb, _ := syscall.UTF16PtrFromString("runas")
+	file, err := syscall.UTF16PtrFromString(self)
+	if err != nil {
+		return err
+	}
+	args, err := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return err
+	}
+	const swShowNormal = 1
+	r, _, callErr := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(
+		0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), uintptr(unsafe.Pointer(args)), 0, swShowNormal)
+	if r <= 32 {
+		return fmt.Errorf("Windows did not start the installer with administrator rights (%v)", callErr)
+	}
+	return nil
+}

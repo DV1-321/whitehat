@@ -1,0 +1,384 @@
+{
+ "findings": [
+  {
+   "ID": "F-001",
+   "Key": "packages/pvebox/kev/sudo",
+   "Severity": "critical",
+   "Host": "pvebox",
+   "Title": "sudo 1.9.16p2-3 on pvebox has 1 vulnerability being exploited in the wild",
+   "CVEs": [
+    "CVE-2099-0001"
+   ],
+   "KEV": [
+    "CVE-2099-0001"
+   ],
+   "Skill": "debian-security-updates"
+  },
+  {
+   "ID": "F-002",
+   "Key": "windows/winbox/updates",
+   "Severity": "critical",
+   "Host": "winbox",
+   "Title": "winbox is missing Microsoft's 2026-Nov security update (KB5099002)",
+   "CVEs": [
+    "CVE-2099-1001",
+    "CVE-2099-1003"
+   ],
+   "KEV": [
+    "CVE-2099-1001"
+   ],
+   "Skill": "windows-cumulative-update"
+  },
+  {
+   "ID": "F-003",
+   "Key": "exposure/pvebox",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "pvebox has 2 risky ports listening for network connections"
+  },
+  {
+   "ID": "F-004",
+   "Key": "kernel/pvebox/cmdline",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "pvebox boots with kernel protections turned off"
+  },
+  {
+   "ID": "F-005",
+   "Key": "kernel/pvebox/reboot",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "pvebox is running an older kernel than the one installed",
+   "Skill": "kernel-reboot"
+  },
+  {
+   "ID": "F-006",
+   "Key": "kernel/pvebox/secureboot",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "Secure Boot is off on pvebox"
+  },
+  {
+   "ID": "F-007",
+   "Key": "keys/pvebox",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "1 secret file on pvebox is readable by more than root"
+  },
+  {
+   "ID": "F-008",
+   "Key": "packages/pvebox/epss",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "1 package on pvebox has fixes for vulnerabilities likely to be exploited soon",
+   "CVEs": [
+    "CVE-2099-0002"
+   ],
+   "Skill": "debian-security-updates"
+  },
+  {
+   "ID": "F-009",
+   "Key": "pending/pvebox",
+   "Severity": "high",
+   "Host": "pvebox",
+   "Title": "pvebox has 4 updates waiting to be installed",
+   "Skill": "debian-security-updates"
+  },
+  {
+   "ID": "F-010",
+   "Key": "encryption/winbox/winbox-store",
+   "Severity": "high",
+   "Host": "winbox",
+   "Title": "BitLocker protection is off on S: (winbox-store)"
+  },
+  {
+   "ID": "F-011",
+   "Key": "exposure/winbox",
+   "Severity": "high",
+   "Host": "winbox",
+   "Title": "winbox has 3 risky ports listening for network connections"
+  },
+  {
+   "ID": "F-012",
+   "Key": "collector/oldwin",
+   "Severity": "high",
+   "Host": "oldwin",
+   "Title": "The collector on oldwin did not run with its safeguards"
+  },
+  {
+   "ID": "F-013",
+   "Key": "windows/oldwin/unlisted",
+   "Severity": "high",
+   "Host": "oldwin",
+   "Title": "oldwin's Windows version is not in Microsoft's latest security release"
+  },
+  {
+   "ID": "F-014",
+   "Key": "kernel/pvebox/sysctl",
+   "Severity": "medium",
+   "Host": "pvebox",
+   "Title": "pvebox has 1 kernel hardening setting weaker than recommended"
+  },
+  {
+   "ID": "F-015",
+   "Key": "packages/pvebox/fixable",
+   "Severity": "medium",
+   "Host": "pvebox",
+   "Title": "3 packages on pvebox have security fixes available",
+   "CVEs": [
+    "CVE-2099-0010",
+    "CVE-2099-0009",
+    "CVE-2099-0003"
+   ],
+   "Skill": "debian-security-updates"
+  },
+  {
+   "ID": "F-016",
+   "Key": "tunnel/pvebox/pvebox-tunnel",
+   "Severity": "medium",
+   "Host": "pvebox",
+   "Title": "Tunnel tailscaled.service on pvebox is not running"
+  },
+  {
+   "ID": "F-017",
+   "Key": "kernel/winbox/windows-guard",
+   "Severity": "medium",
+   "Host": "winbox",
+   "Title": "Kernel protections are turned off on winbox"
+  },
+  {
+   "ID": "F-018",
+   "Key": "windows/winbox/security-center",
+   "Severity": "medium",
+   "Host": "winbox",
+   "Title": "Windows Security reports problems on winbox"
+  },
+  {
+   "ID": "F-019",
+   "Key": "coverage/oldwin/stale",
+   "Severity": "medium",
+   "Host": "oldwin",
+   "Title": "oldwin's inventory is 20 days old"
+  },
+  {
+   "ID": "F-020",
+   "Key": "coverage/ghost/missing",
+   "Severity": "medium",
+   "Host": "ghost",
+   "Title": "ghost has not been inventoried"
+  },
+  {
+   "ID": "F-021",
+   "Key": "encryption/winbox/winbox-vault",
+   "Severity": "low",
+   "Host": "winbox",
+   "Title": "V: was not mounted on winbox, so its encryption was not checked"
+  }
+ ],
+ "checks": [
+  {
+   "host": "ghost",
+   "name": "inventory",
+   "status": "fail",
+   "note": "no snapshot"
+  },
+  {
+   "host": "oldwin",
+   "name": "collector hardening",
+   "status": "fail",
+   "note": "osquery 5.22.0 is older than the minimum 5.24.1; the osquery binary was in a location a non-administrator might change: it is outside Program Files, where a non-administrator may be able to replace it"
+  },
+  {
+   "host": "oldwin",
+   "name": "collector privileges",
+   "status": "pass",
+   "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "oldwin",
+   "name": "inventory",
+   "status": "fail",
+   "note": "snapshot older than the charter allows"
+  },
+  {
+   "host": "oldwin",
+   "name": "network exposure",
+   "status": "pass",
+   "note": "0 network listeners, none on the risky list or run from a temporary folder (other unlisted Windows ports are shown in the host model only)"
+  },
+  {
+   "host": "oldwin",
+   "name": "secure boot",
+   "status": "skip",
+   "note": "Secure Boot state not readable (legacy BIOS boot, or no EFI variables)"
+  },
+  {
+   "host": "oldwin",
+   "name": "security center",
+   "status": "pass",
+   "note": "firewall, antivirus, updates and UAC report Good"
+  },
+  {
+   "host": "oldwin",
+   "name": "windows updates",
+   "status": "fail",
+   "note": "Windows 11 Version 23H2 for x64-based Systems is not in 2026-Nov"
+  },
+  {
+   "host": "pvebox",
+   "name": "collector hardening",
+   "status": "pass",
+   "note": "osquery 5.24.1, extensions off, table allowlist on"
+  },
+  {
+   "host": "pvebox",
+   "name": "collector privileges",
+   "status": "pass",
+   "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "pvebox",
+   "name": "inventory",
+   "status": "pass",
+   "note": "collected 2026-11-30 09:00 UTC"
+  },
+  {
+   "host": "pvebox",
+   "name": "kernel boot options",
+   "status": "fail",
+   "note": "1 protection-disabling options"
+  },
+  {
+   "host": "pvebox",
+   "name": "kernel hardening settings",
+   "status": "fail",
+   "note": "1 settings below the baseline"
+  },
+  {
+   "host": "pvebox",
+   "name": "kernel reboot",
+   "status": "fail",
+   "note": "running 6.17.2-1-pve, newest installed 6.17.4-2-pve"
+  },
+  {
+   "host": "pvebox",
+   "name": "key file permissions",
+   "status": "fail",
+   "note": "1 of 7 files too open"
+  },
+  {
+   "host": "pvebox",
+   "name": "network exposure",
+   "status": "fail",
+   "note": "risky: 111"
+  },
+  {
+   "host": "pvebox",
+   "name": "package advisories",
+   "status": "fail",
+   "note": "13 packages checked against 9 OSV advisories for Debian:13: 5 with fixes available, 1 with no fix yet, 1 minor issues the distribution does not plan to fix"
+  },
+  {
+   "host": "pvebox",
+   "name": "pending updates",
+   "status": "fail",
+   "note": "4 pending, 1 from security repositories, 1 kernel"
+  },
+  {
+   "host": "pvebox",
+   "name": "proxmox support",
+   "status": "pass",
+   "note": "Proxmox VE 9.1.1"
+  },
+  {
+   "host": "pvebox",
+   "name": "secure boot",
+   "status": "fail",
+   "note": "off"
+  },
+  {
+   "host": "pvebox",
+   "name": "tunnel: pvebox-tunnel",
+   "status": "fail",
+   "note": "tailscaled.service is inactive"
+  },
+  {
+   "host": "winbox",
+   "name": "collector hardening",
+   "status": "pass",
+   "note": "osquery 5.24.1, extensions off, table allowlist on"
+  },
+  {
+   "host": "winbox",
+   "name": "collector privileges",
+   "status": "pass",
+   "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "winbox",
+   "name": "encryption: winbox-store",
+   "status": "fail",
+   "note": "BitLocker protection off"
+  },
+  {
+   "host": "winbox",
+   "name": "encryption: winbox-vault",
+   "status": "skip",
+   "note": "V: not mounted"
+  },
+  {
+   "host": "winbox",
+   "name": "inventory",
+   "status": "pass",
+   "note": "collected 2026-11-30 10:00 UTC"
+  },
+  {
+   "host": "winbox",
+   "name": "kernel protections",
+   "status": "fail",
+   "note": "1 turned off"
+  },
+  {
+   "host": "winbox",
+   "name": "network exposure",
+   "status": "fail",
+   "note": "risky: 11434, 3389, 5900"
+  },
+  {
+   "host": "winbox",
+   "name": "secure boot",
+   "status": "pass",
+   "note": "on"
+  },
+  {
+   "host": "winbox",
+   "name": "security center",
+   "status": "fail",
+   "note": "Automatic updates is \"Poor\""
+  },
+  {
+   "host": "winbox",
+   "name": "tunnel: winbox-tunnel",
+   "status": "pass",
+   "note": "Tailscale running"
+  },
+  {
+   "host": "winbox",
+   "name": "windows updates",
+   "status": "fail",
+   "note": "build 10.0.26100.6950; needs KB5099002 (build 10.0.26100.7100 or later)"
+  }
+ ],
+ "coverage": [
+  "Inventory file not used: broken.json",
+  "A snapshot names host \"stranger\", which is not in the charter; it was ignored (stranger-20261129T000000Z.json).",
+  "Installed applications on Windows (the programs list) are inventoried but not yet matched against advisories; only the Windows build is matched.",
+  "Container images are inventoried but not scanned for vulnerabilities in this version.",
+  "Proxmox VE's own packages, including its kernel, are not in the Debian advisory data. On pvebox they are covered by the pending-updates check."
+ ],
+ "threat_brief": [
+  "CVE-2099-0950",
+  "CVE-2099-0901",
+  "CVE-2099-0900"
+ ]
+}

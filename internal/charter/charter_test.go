@@ -1,0 +1,89 @@
+package charter
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func repoRoot(t *testing.T) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..")
+}
+
+func TestTemplatesParse(t *testing.T) {
+	root := repoRoot(t)
+	for _, p := range []string{
+		filepath.Join(root, "templates", "CHARTER.md"),
+		filepath.Join(root, "testdata", "env", "CHARTER.md"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Logf("skip %s: %v", p, err)
+			continue
+		}
+		c, err := Load(p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if c.Environment == "" || len(c.Hosts) == 0 || c.SHA256 == "" {
+			t.Fatalf("%s: incomplete parse: %+v", p, c)
+		}
+	}
+}
+
+const minimal = `---
+environment: test
+---
+## Hosts
+| host | os | criticality |
+|---|---|---|
+| a | debian | high |
+`
+
+func TestErrors(t *testing.T) {
+	cases := map[string]struct {
+		text string
+		want string
+	}{
+		"no env":       {strings.Replace(minimal, "environment: test", "owner: x", 1), "environment"},
+		"bad os":       {strings.Replace(minimal, "debian", "solaris", 1), "os \"solaris\""},
+		"bad crit":     {strings.Replace(minimal, "| high |", "| urgent |", 1), "criticality"},
+		"no hosts":     {"---\nenvironment: x\n---\n", "Hosts"},
+		"unclosed":     {"---\nenvironment: x\n", "not closed"},
+		"auto actions": {minimal + "## Rules\n| rule | value |\n|---|---|\n| auto_actions | patch |\n", "auto_actions must be 'none', 'approve' or 'safe'"},
+		"secrets":      {minimal + "## Rules\n| rule | value |\n|---|---|\n| read_secret_contents | sometimes |\n", "read_secret_contents"},
+		"unknown rule": {minimal + "## Rules\n| rule | value |\n|---|---|\n| be_nice | yes |\n", "unknown rule"},
+		"jewel host":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | b | kernel | x |\n", "not in the Hosts table"},
+		"jewel kind":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | a | magic | x |\n", "kind \"magic\""},
+		"port":         {minimal + "## Expected listeners\n| host | port | proto |\n|---|---|---|\n| a | 99999 | tcp |\n", "port"},
+		"cells":        {minimal + "| b | debian |\n", "cells"},
+		"two tables":   {minimal + "\ntext\n| host | os | criticality |\n|---|---|---|\n| c | debian | low |\n", "more than one table"},
+		"dup host":     {minimal + "| a | debian | low |\n", "listed twice"},
+		"separator":    {"---\nenvironment: x\n---\n## Hosts\n| host | os | criticality |\n| a | debian | high |\n", "separator"},
+	}
+	for name, tc := range cases {
+		_, err := Parse(tc.text)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", name, err, tc.want)
+		}
+	}
+	c, err := Parse(minimal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Rules.EPSSThreshold != 0.10 || c.Rules.MinOsquery != "5.23.1" || c.Hosts[0].Collector != "osquery" {
+		t.Fatalf("defaults not applied: %+v", c.Rules)
+	}
+}
+
+func TestEscapedPipeAndBackticks(t *testing.T) {
+	c, err := Parse(minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | a | service | `a\\|b` |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Jewels[0].Target != "a|b" {
+		t.Fatalf("target = %q", c.Jewels[0].Target)
+	}
+}
