@@ -23,14 +23,14 @@ This is Phase 1: *know the environment, know the threats*.
 
 ## Project health
 
-Measured on 2026-12-01 at release 0.3.2. The checks run again on every push;
+Measured on 2026-12-02 at release 0.3.3. The checks run again on every push;
 the badge above and the [Actions tab](https://github.com/DV1-321/whitehat/actions)
 show the current result.
 
 | Check | Result | How it is measured |
 |---|---|---|
-| Tests | 99 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
-| Test coverage | 64.5% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Tests | 100 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
+| Test coverage | 64.6% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
 | Coverage of the core logic | assess 89%, report 89%, ui 86%, watch 86%, llm 85%, charter 82%, remediate 79%, trim 78% | same run, per package |
 | Known vulnerabilities | 0 found in the 6 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |

@@ -1,7 +1,7 @@
 # Builds whitehat for Windows, Linux and macOS into .\bin and writes SHA256SUMS.txt.
 # Run from the repository folder in PowerShell:  .\build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '0.3.2'
+$version = '0.3.3'
 Set-Location $PSScriptRoot
 
 # Secret scan: stop before building if a password, key or token is in the tree
@@ -11,8 +11,12 @@ if (Get-Command gitleaks -ErrorAction SilentlyContinue) {
   Write-Host 'Scanning for secrets (gitleaks)...'
   gitleaks git --no-banner --redact .
   if ($LASTEXITCODE -ne 0) { throw 'gitleaks found a secret in the git history; nothing was built' }
-  gitleaks dir --no-banner --redact cmd internal scripts skills templates docs deploy testdata
-  if ($LASTEXITCODE -ne 0) { throw 'gitleaks found a secret in the working files; nothing was built' }
+  # One folder per call: given several, gitleaks scans the whole tree instead,
+  # including ignored folders that are not part of a release.
+  foreach ($d in 'cmd', 'internal', 'scripts', 'skills', 'templates', 'docs', 'deploy', 'testdata') {
+    gitleaks dir --no-banner --redact -c .gitleaks.toml $d
+    if ($LASTEXITCODE -ne 0) { throw "gitleaks found a secret in the working files ($d); nothing was built" }
+  }
 } else { Write-Warning 'gitleaks is not installed; the secret scan was skipped' }
 
 Write-Host 'Running tests...'
