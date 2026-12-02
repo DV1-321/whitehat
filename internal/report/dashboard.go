@@ -49,7 +49,7 @@ type ActionResult struct {
 	// Refused: nothing was tried, because a rule or a missing piece stands in
 	// the way. The page then says so instead of "did not finish cleanly".
 	Refused bool
-	Confirm       *Action // a second button the person must press to go ahead
+	Confirm *Action // a second button the person must press to go ahead
 }
 
 // Live turns the overview into the page "whitehat ui" serves: the same
