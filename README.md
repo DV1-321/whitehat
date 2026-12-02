@@ -1,5 +1,13 @@
 # whitehat (working name)
 
+[![checks](https://github.com/DV1-321/whitehat/actions/workflows/ci.yml/badge.svg)](https://github.com/DV1-321/whitehat/actions/workflows/ci.yml)
+
+> **Take back your peace of mind.**
+> Security used to belong to companies with budgets, while everyone else got
+> the breach notice. We're banding together to fight back: open tools, plain
+> English, your network, your rules. Help us shrink the old-world-order (OWO)
+> threatscape, one home network at a time.
+
 A defensive agent for a small environment such as a home lab. It learns what
 each host runs, keeps a local copy of public threat data, and writes a
 plain-English report of what needs attention. **It recommends; it never changes
@@ -12,6 +20,27 @@ watch` keeps checking a computer for signs of an attack in progress and can
 use that break-glass action by itself, again only if the charter says so.
 
 This is Phase 1: *know the environment, know the threats*.
+
+## Project health
+
+Measured on 2026-12-01 at release 0.3.0. The checks run again on every push;
+the badge above and the [Actions tab](https://github.com/DV1-321/whitehat/actions)
+show the current result.
+
+| Check | Result | How it is measured |
+|---|---|---|
+| Tests | 82 passing, 0 failing | `go test ./...` on Windows |
+| Test coverage | 64.1% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Coverage of the core logic | assess 88%, report 89%, ui 86%, watch 86%, charter 85%, llm 85%, remediate 79%, trim 78% | same run, per package |
+| Known vulnerabilities | 0 found in the 4 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
+| Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
+| Secrets in the code or history | 0 found | `gitleaks`, run before every commit and every build |
+
+What the numbers do not say: the command-line entry points and the Windows
+setup program have no automated tests (0% coverage), the parts that talk to
+osquery, nmap and the network adapters are tested against recorded output
+rather than the real tools (collect 25%, scan 37%, isolate 54%), and none of
+this has had an outside security review.
 
 ## What it does
 

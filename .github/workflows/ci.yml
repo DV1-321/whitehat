@@ -1,0 +1,63 @@
+# Runs on every push and pull request: tests with coverage, a vulnerability
+# scan and a secret scan. The numbers are written to the run's summary page.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests and coverage (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Format and vet
+        shell: pwsh
+        run: |
+          $unformatted = gofmt -l cmd internal
+          if ($unformatted) { Write-Error "gofmt: $unformatted"; exit 1 }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:GOOS = 'linux'; go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Test with coverage
+        shell: pwsh
+        run: |
+          go test -coverprofile cover.out ./cmd/... ./internal/...
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $total = (go tool cover "-func=cover.out" | Select-Object -Last 1) -replace '\s+', ' '
+          "### Test coverage`n`n``$total``" >> $env:GITHUB_STEP_SUMMARY
+
+  vulnerabilities:
+    name: known vulnerabilities (govulncheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Scan
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          GOOS=windows govulncheck ./...
+          GOOS=linux govulncheck ./...
+          echo "### Known vulnerabilities: none found (Windows and Linux builds)" >> "$GITHUB_STEP_SUMMARY"
+
+  secrets:
+    name: secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
