@@ -46,6 +46,9 @@ type Action struct {
 type ActionResult struct {
 	Title, Output string
 	Failed        bool
+	// Refused: nothing was tried, because a rule or a missing piece stands in
+	// the way. The page then says so instead of "did not finish cleanly".
+	Refused bool
 	Confirm       *Action // a second button the person must press to go ahead
 }
 

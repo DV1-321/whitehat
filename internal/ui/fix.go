@@ -83,7 +83,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		res.Title = "Fix: " + p.Finding.Title
 		switch {
 		case p.Blocked != "":
-			res.Output, res.Failed = p.Describe(), true
+			res.Output, res.Refused = p.Describe(), true
 			if p.NoFix && s.Draft != nil {
 				res.Output += "\nOr press \"Draft a fix\" on the finding to ask the local model for a command you can read first."
 			}
@@ -101,7 +101,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		}
 		res.Title = "Draft a fix"
 		if s.Draft == nil {
-			res.Output, res.Failed = "No local model is configured, so there is nothing to draft with. Start the page with -model <name>.", true
+			res.Output, res.Refused = "No local model is configured, so there is nothing to draft with. Start the page with -model <name>.", true
 			return true
 		}
 		if !s.busy.TryLock() {
@@ -116,7 +116,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Title = "Draft a fix: " + p.Finding.Title
 		}
 		if err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Refused = err.Error(), true
 			return true
 		}
 		s.propMu.Lock()
