@@ -3,7 +3,9 @@ package report
 // dashboardPage is the overview page: a side bar, a column of status rows
 // next to a score, then the detail sections. It is one self-contained file:
 // no script, no font, image or style sheet from anywhere else. The side bar
-// only jumps to sections of this same page.
+// switches between the page's sections, which are shown one at a time with
+// the CSS :target rule; a browser without :has() shows them all, one below
+// the other.
 const dashboardPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -25,7 +27,21 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-ap
 .side a{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:10px 2px;border-radius:10px;color:var(--text);text-decoration:none;font-size:.78rem}
 .side a:hover,.side a:focus-visible{background:var(--raise)}
 .side a svg{width:26px;height:26px;padding:4px;border-radius:8px;stroke:var(--note)}
-.side a:first-of-type svg{background:var(--raise)}
+.side a.n-home svg{background:var(--raise)}
+@supports selector(:has(a)){
+.page{display:none}
+.page:target,.page:has(:target),main:not(:has(.page:target,.page :target)) .home{display:block}
+body:has(.page:not(.home):target,.page:not(.home) :target) .side a.n-home svg{background:none}
+body:has(#findings:target) .side a[href="#findings"] svg,body:has(#changes:target) .side a[href="#changes"] svg,
+body:has(#tools:target,#tools :target) .side a[href="#tools"] svg,body:has(#about:target) .side a[href="#about"] svg{background:var(--raise)}
+}
+.page{scroll-margin-top:16px}
+.page>h2:first-child{margin-top:22px}
+details.card{border-top:0;margin-top:12px}
+details.first>summary span{display:block;font-weight:400}
+details.group{border:0;padding:0;margin-top:12px}
+details.group>summary{font-weight:600;padding:10px 16px;border-radius:12px;background:var(--card)}
+details.group>.grid{margin-top:10px}
 .ico{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 main{flex:1;min-width:0;max-width:1060px;padding:24px 28px 56px}
 h1{font-size:1.35rem;margin:0}
@@ -100,15 +116,15 @@ details.alert .box h2{margin:0 0 8px;color:var(--bad);font-size:1.3rem}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto}
 @media (max-width:820px){body{flex-direction:column}.side{flex:none;position:static;height:auto;width:100%;flex-direction:row;justify-content:center;flex-wrap:wrap;padding:8px}
 .brand{margin:0 10px 0 0}.side a{width:auto;padding:6px 10px}main{padding:16px 14px 40px}.dash{grid-template-columns:1fr}.row{flex-wrap:wrap}}
-@media print{.side{display:none}body{display:block}}
+@media print{.side{display:none}body{display:block}.page{display:block!important}}
 </style>
 </head>
 <body>
 <nav class="side" aria-label="Sections">
 <div class="brand">Tenkai<span>Security</span></div>
-<a href="#top"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Dashboard</a>
+<a class="n-home" href="#top"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Dashboard</a>
 <a href="#findings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>Findings</a>
-{{if .Compared}}<a href="#changes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Changes</a>
+{{if or .Compared .Bars}}<a href="#changes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Changes</a>
 {{end}}{{if .Live}}<a href="#tools"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="15" r="2"/></svg>Tools</a>
 {{end}}<a href="#about"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Not checked</a>
 </nav>
@@ -131,6 +147,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
 {{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</div>{{end}}
 
+<section class="page home">
 <div class="dash">
 <div class="rows">
 <div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
@@ -168,12 +185,14 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}</div>
 
 {{if .First}}<h2>What to do first</h2>
-{{range .First}}<div class="card first"><h3>{{.Title}}</h3>
-<p class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .Exploited}} · being exploited in the wild{{end}}</p>
-<p class="text">{{.Todo}}</p></div>
-{{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under the hosts below.</p>{{end}}{{end}}
+{{range .First}}<details class="card first"><summary><b>{{.Title}}</b>
+<span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
+<div class="body"><p class="text">{{.Todo}}</p></div></details>
+{{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under <a href="#findings">Findings</a>.</p>{{end}}{{end}}
+</section>
 
-<h2 id="findings">Hosts</h2>
+<section class="page" id="findings">
+<h2>Findings by host</h2>
 <div class="grid hosts">
 {{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
 <p><span class="pill {{.Class}}">{{.Status}}</span></p>
@@ -184,8 +203,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p></div></details>
 {{end}}</div>
 {{end}}</div>
+</section>
 
-{{if .Compared}}<h2 id="changes">Since the last check</h2>
+{{if or .Compared .Bars}}<section class="page" id="changes">
+{{if .Compared}}<h2>Since the last check</h2>
 <div class="card"><p class="muted">Compared with the assessment of {{.Compared}}.</p>
 {{if .New}}<p><b>New</b></p><ul>{{range .New}}<li><span class="pill {{.Class}}">{{.Severity}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
 {{if .Resolved}}<p><b>Resolved</b></p><ul>{{range .Resolved}}<li>{{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
@@ -196,28 +217,33 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <svg viewBox="0 0 {{.ChartW}} 104" width="{{.ChartW}}" role="img" aria-label="Open findings per assessment">
 {{range .Bars}}<g><title>{{.Tip}}</title><rect class="bar" x="{{.X}}" y="{{.Y}}" width="26" height="{{.H}}"/><rect class="barbad" x="{{.X}}" y="{{.UY}}" width="26" height="{{.UH}}"/><text x="{{.X}}" y="102">{{.Label}}</text></g>
 {{end}}</svg></div>{{end}}
+</section>{{end}}
 
-{{with .Live}}<h2 id="tools">Tools</h2>
-<form class="card find" method="post" action="/find"><label for="q">What do you want to do?</label>
+{{with .Live}}<section class="page" id="tools">
+<h2>Tools</h2>
+<form class="card find" method="post" action="/find#tools"><label for="q">What do you want to do?</label>
 <div><input id="q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="for example: is my firewall on, clean up old files, I think I was hacked" value="{{with .Search}}{{.Query}}{{end}}"><button>Find</button></div>
 {{with .Search}}{{if .Matches}}<p class="muted">{{.By}}</p><div class="grid actions">
 {{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></div>
-{{end}}</div>{{else if .Query}}<p class="muted">{{.By}}No button matches that. Try other words, or pick from the list below.</p>{{end}}{{end}}</form>
+{{end}}</div>{{else if .Query}}<p class="muted">{{.By}}No button matches that. Try other words, or pick from the groups below.</p>{{end}}{{end}}</form>
+{{range $i, $g := .Groups}}<details class="group"{{if or (not $i) (eq $g.Name "Emergency")}} open{{end}}><summary>{{$g.Name}} <span class="muted">({{len $g.Actions}})</span></summary>
 <div class="grid actions">
-{{range .Actions}}<form class="card" method="post" action="/run/{{.ID}}"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
-{{end}}</div>
-{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
-<div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
+{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
+{{end}}</div></details>
+{{end}}{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
+<div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
 <span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
-<p class="muted">The buttons run whitehat on this computer, as you. Only Fix protections, Emergency stop and Reconnect change this computer, and only if the charter allows it. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p>{{end}}
+<p class="muted">The buttons run whitehat on this computer, as you. Only Fix protections, Emergency stop and Reconnect change this computer, and only if the charter allows it. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p></section>{{end}}
 
-<h2 id="about">What this page does not tell you</h2>
+<section class="page" id="about">
+<h2>What this page does not tell you</h2>
 <div class="card">
-{{if .Coverage}}<details><summary>{{len .Coverage}} things were not checked</summary><div class="body"><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul></div></details>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
+{{if .Coverage}}<details open><summary>{{len .Coverage}} things were not checked</summary><div class="body"><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul></div></details>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
 {{if .Unread}}<p class="muted">Earlier assessments that could not be read: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
 <p>{{if .Report}}The evidence for every finding is in the <a href="{{.Report}}">full report</a>{{if .PDF}} (<a href="{{.PDF}}">PDF</a>){{end}}.{{else}}The evidence for every finding is in the full report in this folder.{{end}}</p>
 <p class="muted">whitehat recommends; nothing was changed on any host. This page runs no script and loads nothing from the network.</p>
 </div>
+</section>
 </main>
 </body>
 </html>

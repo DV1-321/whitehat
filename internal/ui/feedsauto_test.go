@@ -26,7 +26,7 @@ func TestFeedsInterval(t *testing.T) {
 	if code != 200 || !strings.Contains(page, "Threat data is updated every 5 minutes") {
 		t.Fatalf("default interval not shown: %d", code)
 	}
-	for _, want := range []string{`formaction="/feeds-every/5" disabled`, `formaction="/feeds-every/10"`, `formaction="/feeds-every/30"`, `formaction="/feeds-every/60"`, `formaction="/feeds-every/1440"`, ">24 hours<"} {
+	for _, want := range []string{`formaction="/feeds-every/5#feeds" disabled`, `formaction="/feeds-every/10#feeds"`, `formaction="/feeds-every/30#feeds"`, `formaction="/feeds-every/60#feeds"`, `formaction="/feeds-every/1440#feeds"`, ">24 hours<"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}

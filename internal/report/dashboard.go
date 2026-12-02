@@ -59,6 +59,44 @@ type Live struct {
 	Feeds   *FeedsAuto
 }
 
+// ActionGroup is one collapsible set of buttons on the Tools page.
+type ActionGroup struct {
+	Name    string
+	Actions []Action
+}
+
+// actionGroup says which set each button belongs to; a button it does not
+// name lands in "Other".
+var actionGroup = map[string]string{
+	"doctor": "Check and assess", "assess": "Check and assess", "feeds-status": "Check and assess", "changes": "Check and assess",
+	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess",
+	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
+	"protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
+	"emergency": "Emergency", "reconnect": "Emergency",
+	"trim": "Housekeeping", "stop": "Housekeeping",
+}
+
+var groupOrder = []string{"Check and assess", "Reports", "This computer", "Emergency", "Housekeeping", "Other"}
+
+// Groups sorts the buttons into their sets, keeping their order within each.
+func (l *Live) Groups() []ActionGroup {
+	by := map[string][]Action{}
+	for _, a := range l.Actions {
+		g := actionGroup[a.ID]
+		if g == "" {
+			g = "Other"
+		}
+		by[g] = append(by[g], a)
+	}
+	var out []ActionGroup
+	for _, name := range groupOrder {
+		if len(by[name]) > 0 {
+			out = append(out, ActionGroup{Name: name, Actions: by[name]})
+		}
+	}
+	return out
+}
+
 // FeedsAuto describes the automatic threat-data updates of the live page.
 type FeedsAuto struct {
 	Every   string // the current interval in words, e.g. "5 minutes"
