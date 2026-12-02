@@ -128,7 +128,11 @@ func Describe(kind, target string) (title, does string, err error) {
 	if !k.Valid.MatchString(target) {
 		return "", "", fmt.Errorf("%q is not a name whitehat will pass to the %s fix", target, kind)
 	}
-	return fmt.Sprintf(k.Title, target), "It " + k.Does, nil
+	shown := target
+	if i := strings.LastIndex(target, "|"); i >= 0 {
+		shown = target[i+1:] + " (" + target[:i] + ")"
+	}
+	return fmt.Sprintf(k.Title, shown), "It " + k.Does, nil
 }
 
 // ApplyOne carries out one fix a finding offered: a control from the

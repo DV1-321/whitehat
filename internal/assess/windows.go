@@ -298,6 +298,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 			{"windows_security_center_service", "Security Center service", "medium"},
 		}
 		var bad []string
+		var fixes []Fix
 		sev := ""
 		for _, it := range items {
 			val := row[it.col]
@@ -315,6 +316,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 				if wrong != "" {
 					bad = append(bad, it.label+": "+wrong)
 					sev = maxSev(sev, it.sev)
+					fixes = append(fixes, Fix{"control", map[bool]string{true: "uac-on", false: "uac-prompt"}[state == "off"]})
 				}
 				continue
 			}
@@ -322,6 +324,12 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 			if val != "" && !strings.EqualFold(val, "Good") {
 				bad = append(bad, it.label+" is "+strconvQuote(val))
 				sev = maxSev(sev, it.sev)
+				switch it.col {
+				case "firewall":
+					fixes = append(fixes, Fix{"control", "firewall-on"})
+				case "antivirus":
+					fixes = append(fixes, Fix{"control", "defender-realtime"})
+				}
 			}
 		}
 		if len(bad) == 0 {
@@ -334,6 +342,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 				Detail:         "Windows Security Center reported: " + strings.Join(bad, "; ") + ". \"Good\" is the healthy state for each item.",
 				Recommendation: "Open Windows Security on " + h.Name + " and turn the affected protections back on. If another product replaced Microsoft Defender, make sure it is running and registered with Windows Security.",
 				Evidence:       []string{r.snapEv(s, "security_center")},
+				Fixes:          fixes,
 			})
 		}
 	}

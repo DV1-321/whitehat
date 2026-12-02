@@ -25,6 +25,7 @@ var autostartTables = []struct{ table, name, program, label string }{
 // small sign.
 func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 	var odd, ev, seen []string
+	var fixes []Fix
 	total := 0
 	for _, t := range autostartTables {
 		if !s.Has(t.table) {
@@ -41,6 +42,13 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 			if runsFromTemp(row[t.program]) {
 				odd = append(odd, fmt.Sprintf("%s %s runs %s", t.label, row[t.name], row[t.program]))
 				hit = true
+				switch {
+				case s.Platform != "windows":
+				case t.table == "scheduled_tasks":
+					fixes = append(fixes, Fix{"task-disable", row["path"]})
+				case t.table == "startup_items" && strings.HasSuffix(strings.ToLower(row["source"]), `\currentversion\run`):
+					fixes = append(fixes, Fix{"startup-disable", row["source"] + "|" + row["name"]})
+				}
 			}
 		}
 		if hit {
@@ -65,6 +73,7 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 			strings.Join(odd, "\n- "),
 		Recommendation: "Check that you recognise each program. If you do not, disable the entry (Task Manager, Startup apps; Task Scheduler; or crontab), run a full antivirus scan, and collect again.",
 		Evidence:       ev,
+		Fixes:          fixes,
 	})
 }
 

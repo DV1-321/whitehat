@@ -16,7 +16,9 @@
 //   - one pair of buttons changes something: Emergency stop and Reconnect
 //     (see internal/isolate). They act on this computer only, need the
 //     charter's emergency_isolation rule, a second press, and Windows'
-//     own administrator prompt.
+//     own administrator prompt;
+//   - a finding can carry a Fix button (see fix.go). It too needs the
+//     charter's leave and a second press, after showing what it would do.
 package ui
 
 import (
@@ -34,6 +36,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/fix"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
 	"whitehat/internal/report"
@@ -59,8 +62,14 @@ type Server struct {
 	// search box matches by words only. Model is its name, for the page.
 	Suggest func(ctx context.Context, request string, choices []llm.Choice) ([]string, error)
 	Model   string
+	// Draft asks a local model for a command that would fix one finding (see
+	// fix.go); nil: no "Draft a fix" buttons.
+	Draft func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error)
 
 	busy sync.Mutex
+
+	propMu    sync.Mutex
+	proposals map[string]*fix.Proposal // drafts shown and not yet approved
 
 	feedMu   sync.Mutex // guards the two fields below (see feedsauto.go)
 	feedAt   time.Time  // when the last automatic threat-data update ended
@@ -294,7 +303,7 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
-	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView()}
+	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil}
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
@@ -326,6 +335,18 @@ func (s *Server) file(w http.ResponseWriter, name string) {
 }
 
 func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
+	if strings.Contains(id, "/") {
+		res := &report.ActionResult{}
+		if !s.fixPress(r.Context(), id, res) {
+			http.NotFound(w, r)
+			return
+		}
+		if len(res.Output) > maxOutput {
+			res.Output = res.Output[:maxOutput] + "\n... (output cut here)"
+		}
+		s.page(w, res, nil)
+		return
+	}
 	var a *action
 	for i := range actions {
 		if actions[i].ID == id {

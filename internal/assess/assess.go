@@ -55,6 +55,17 @@ type Finding struct {
 	CVEs           []string          `json:"cves,omitempty"`
 	KEV            []string          `json:"kev,omitempty"`
 	Facts          map[string]string `json:"facts,omitempty"`
+	// Fixes are what whitehat could do about this finding if a person asks
+	// (see internal/remediate). Naming one here changes nothing by itself,
+	// and the fix checks the computer again before it acts.
+	Fixes []Fix `json:"fixes,omitempty"`
+}
+
+// Fix names one built-in fix: a kind from internal/remediate and the control,
+// service, task or startup entry it would act on.
+type Fix struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
 }
 
 // Evidence is one record a finding relies on, with its provenance.
@@ -278,6 +289,9 @@ func (r *run) add(f Finding) {
 	f.Evidence = uniq(f.Evidence)
 	f.CVEs = uniq(f.CVEs)
 	f.KEV = uniq(f.KEV)
+	if s := r.in.Snapshots[f.Host]; strings.HasPrefix(f.Key, "firewall/") && s != nil && s.Platform == "windows" {
+		f.Fixes = append(f.Fixes, Fix{"control", "firewall-on"}, Fix{"control", "firewall-inbound"})
+	}
 	for _, id := range f.Evidence {
 		if _, ok := r.res.Evidence[id]; !ok {
 			panic("finding " + f.Key + " cites unknown evidence " + id)

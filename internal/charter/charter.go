@@ -39,6 +39,9 @@ type Host struct {
 	// only for hosts without a collector (phones, for one), which cannot
 	// report their own addresses: it tells "whitehat scan" where to look.
 	Address string
+	// SSH is where the owner reaches this host, as user@host. It is used only
+	// to send a fix there when the remote_fixes rule allows it.
+	SSH string
 }
 
 // tailnet4 is the carrier-grade NAT range Tailscale hands out.
@@ -89,7 +92,16 @@ type Rules struct {
 	// on the computer it is on ("whitehat collect -scheduled"). With off, that
 	// run refuses, and every collection is started by a person.
 	ScheduledCollection string
-	Raw                 map[string]string
+	// RemoteFixes is "off" (the default) or "ssh". With ssh, a person may tell
+	// whitehat to apply a fix on another host of this charter, through that
+	// person's own SSH access to the address in the host's ssh column. With
+	// off, whitehat only ever changes the computer it runs on.
+	RemoteFixes string
+	// ModelFixes is "off" (the default) or "approve". With approve, a local
+	// model may draft a command for a finding that has no built-in fix; it
+	// runs only after a person has read that exact command and approved it.
+	ModelFixes string
+	Raw        map[string]string
 }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
@@ -103,10 +115,11 @@ var (
 	validKinds       = set("kernel", "encrypted-volume", "tunnel", "key-files", "service", "data")
 	validCollectors  = set("osquery", "none")
 	validProtos      = set("tcp", "udp")
+	sshDestRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -249,6 +262,7 @@ func Parse(text string) (*Charter, error) {
 				Collector:   strings.ToLower(get(row, col, "collector")),
 				Notes:       get(row, col, "notes"),
 				Address:     strings.TrimSpace(get(row, col, "address")),
+				SSH:         strings.TrimSpace(get(row, col, "ssh")),
 			}
 			if h.Collector == "" {
 				h.Collector = "osquery"
@@ -275,6 +289,9 @@ func Parse(text string) (*Charter, error) {
 			}
 			if h.ScanOnly() && h.Collector != "none" {
 				bad(ln, "host %q: nothing can be installed on %s, so its collector must be none", h.Name, h.OS)
+			}
+			if h.SSH != "" && !sshDestRe.MatchString(h.SSH) {
+				bad(ln, "host %q: ssh %q must look like user@host", h.Name, h.SSH)
 			}
 			if h.Address != "" {
 				ip := net.ParseIP(h.Address).To4()
@@ -369,6 +386,8 @@ func Parse(text string) (*Charter, error) {
 		LogRetentionDays:    30,
 		EmergencyIsolation:  "off",
 		ScheduledCollection: "off",
+		RemoteFixes:         "off",
+		ModelFixes:          "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -413,6 +432,16 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.ScheduledCollection = strings.ToLower(v)
 				if v := c.Rules.ScheduledCollection; v != "off" && v != "daily" {
 					bad(ln, "scheduled_collection must be off or daily")
+				}
+			case "remote_fixes":
+				c.Rules.RemoteFixes = strings.ToLower(v)
+				if v := c.Rules.RemoteFixes; v != "off" && v != "ssh" {
+					bad(ln, "remote_fixes must be off or ssh")
+				}
+			case "model_fixes":
+				c.Rules.ModelFixes = strings.ToLower(v)
+				if v := c.Rules.ModelFixes; v != "off" && v != "approve" {
+					bad(ln, "model_fixes must be off or approve")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)

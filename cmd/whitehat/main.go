@@ -30,6 +30,7 @@ import (
 	"whitehat/internal/doctor"
 	"whitehat/internal/drift"
 	"whitehat/internal/feeds"
+	"whitehat/internal/fix"
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
@@ -58,6 +59,8 @@ Usage:
   whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions)
+  whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
+  whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
@@ -99,6 +102,8 @@ func main() {
 		err = cmdIsolate(ctx, os.Args[2:])
 	case "remediate":
 		err = cmdRemediate(ctx, os.Args[2:])
+	case "fix":
+		err = cmdFix(ctx, os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
 	case "scan":
@@ -726,6 +731,10 @@ func cmdUI(ctx context.Context, args []string) error {
 		s.Model = *model
 		s.Suggest = func(ctx context.Context, request string, choices []llm.Choice) ([]string, error) {
 			return llm.Pick(ctx, opt, request, choices, 4)
+		}
+		s.Draft = func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error) {
+			ask := func(ctx context.Context, f assess.Finding) (llm.Draft, error) { return llm.Propose(ctx, opt, f) }
+			return fix.Draft(ctx, s.Env, key, local, *model, ask, time.Now().UTC())
 		}
 	}
 	go s.AutoFeeds(ctx)

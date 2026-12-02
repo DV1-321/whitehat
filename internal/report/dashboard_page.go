@@ -105,6 +105,7 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .result h2{margin:0 0 8px}
 .feeds{margin-top:12px;scroll-margin-top:16px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .feeds button{padding:5px 14px}
+.fixit{margin:10px 0 2px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
@@ -201,7 +202,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Findings}}<details><summary><span class="pill {{.Class}}">{{.Severity}}</span> {{.Title}}</summary>
 <div class="body"><p class="text">{{.Detail}}</p>
 <p><b>What to do</b></p><p class="text">{{.Todo}}</p>
-<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p></div></details>
+<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
+{{if $.Live}}{{if and .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
+{{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
 </section>

@@ -267,9 +267,11 @@ const LogName = "remediation-log.jsonl"
 type logEntry struct {
 	At      time.Time `json:"at"`
 	ID      string    `json:"control"`
-	Target  string    `json:"target,omitempty"` // a targeted fix: the service, task or entry
-	Where   string    `json:"host,omitempty"`   // empty: the computer the log is on
-	Was     string    `json:"was,omitempty"`    // the earlier setting, for undo
+	Target  string    `json:"target,omitempty"`  // a targeted fix: the service, task or entry
+	Where   string    `json:"host,omitempty"`    // empty: the computer the log is on
+	Was     string    `json:"was,omitempty"`     // the earlier setting, for undo
+	Command string    `json:"command,omitempty"` // a command that was not compiled in (a model's draft)
+	Undo    string    `json:"undo,omitempty"`    // what its author said reverses it
 	Action  string    `json:"action"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
@@ -288,6 +290,12 @@ func appendLog(dir string, e logEntry) {
 	defer f.Close()
 	b, _ := json.Marshal(e)
 	f.Write(append(b, '\n'))
+}
+
+// LogCommand records a command that did not come from this package's
+// catalogue: a model's draft that a person approved (see internal/fix).
+func LogCommand(dir string, at time.Time, where, source, command, undo, outcome, detail string) {
+	appendLog(dir, logEntry{At: at, ID: source, Where: where, Command: command, Undo: undo, Action: "command", Outcome: outcome, Detail: oneLine(detail), Mode: "asked"})
 }
 
 func lastFixed(dir, id string) bool {

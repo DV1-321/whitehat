@@ -1,0 +1,251 @@
+// Package fix applies what a finding offers: "whitehat fix" and the Fix
+// buttons of the live page.
+//
+// It adds no way of changing a computer of its own. A fix is either
+//   - built in: a control or targeted fix from internal/remediate, which is a
+//     compiled-in command that checks the computer before it acts; or
+//   - drafted by a local model for a finding with no built-in fix (see
+//     proposal.go). A draft never runs by itself: a person reads the exact
+//     command and approves it.
+//
+// The charter decides how far this goes: auto_actions must not be none; a fix
+// on another host needs remote_fixes: ssh and that host's ssh column; a
+// model's draft needs model_fixes: approve.
+package fix
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"whitehat/internal/assess"
+	"whitehat/internal/charter"
+	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
+)
+
+// keyRe is what a finding's key looks like. A key is the only thing about a
+// finding that is ever put on a command line or in an address.
+var keyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,199}$`)
+
+// ValidKey reports whether s can be a finding's key.
+func ValidKey(s string) bool { return keyRe.MatchString(s) && !strings.Contains(s, "..") }
+
+// Step is one built-in fix of a plan.
+type Step struct {
+	Kind, Target string
+	Title, Does  string
+}
+
+// Plan is what whitehat would do about one finding, and where.
+type Plan struct {
+	Finding assess.Finding
+	Host    charter.Host
+	Local   bool   // the host is the computer whitehat runs on
+	Dest    string // otherwise: where SSH reaches it
+	Steps   []Step
+	// Blocked says why nothing can be applied; empty when the plan can go
+	// ahead. NoFix is set when the reason is that no built-in fix exists.
+	Blocked string
+	NoFix   bool
+	Charter *charter.Charter
+}
+
+// Latest returns the findings of the newest assessment.
+func Latest(env string) ([]assess.Finding, error) {
+	files, _ := filepath.Glob(filepath.Join(env, "reports", "*-findings.json"))
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+	}
+	sort.Strings(files)
+	b, err := os.ReadFile(files[len(files)-1])
+	if err != nil {
+		return nil, err
+	}
+	var run struct {
+		Findings []assess.Finding `json:"findings"`
+	}
+	if err := json.Unmarshal(b, &run); err != nil {
+		return nil, fmt.Errorf("%s: %v", files[len(files)-1], err)
+	}
+	return run.Findings, nil
+}
+
+// LocalHost names the charter host that is this computer, or "". It goes by
+// the computer name each host's newest inventory reported.
+func LocalHost(env string, c *charter.Charter, now time.Time) string {
+	self, err := os.Hostname()
+	if err != nil || self == "" {
+		return ""
+	}
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	for _, h := range c.Hosts {
+		if s := snaps[h.Name]; s != nil && strings.EqualFold(s.First("system_info")["hostname"], self) {
+			return h.Name
+		}
+	}
+	for _, h := range c.Hosts {
+		if strings.EqualFold(h.Name, self) {
+			return h.Name
+		}
+	}
+	return ""
+}
+
+// For builds the plan for one finding of the newest assessment. local is the
+// charter host this computer is (see LocalHost).
+func For(env, key, local string) (*Plan, error) {
+	if !ValidKey(key) {
+		return nil, fmt.Errorf("%q is not a finding's key", key)
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return nil, err
+	}
+	findings, err := Latest(env)
+	if err != nil {
+		return nil, err
+	}
+	p := &Plan{Charter: c}
+	found := false
+	for _, f := range findings {
+		if f.Key == key {
+			p.Finding, found = f, true
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("the newest assessment has no finding %q; it may be resolved already. Re-assess and look again", key)
+	}
+	h, ok := c.Host(p.Finding.Host)
+	if !ok {
+		return nil, fmt.Errorf("finding %q is about %q, which is not a host of the charter", key, p.Finding.Host)
+	}
+	p.Host, p.Local, p.Dest = h, h.Name == local, h.SSH
+	for _, fx := range p.Finding.Fixes {
+		if title, does, err := remediate.Describe(fx.Kind, fx.Target); err == nil {
+			p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: title, Does: does})
+		}
+	}
+	p.Blocked = p.blocked()
+	if p.Blocked == "" && len(p.Steps) == 0 {
+		p.NoFix = true
+		p.Blocked = "whitehat has no built-in fix for this finding. Follow the steps under \"What to do\" by hand."
+	}
+	return p, nil
+}
+
+// blocked gives the charter's or the host's reason against changing anything.
+func (p *Plan) blocked() string {
+	switch {
+	case p.Charter.Rules.AutoActions == "none":
+		return "The charter says auto_actions: none, so whitehat only reports.\nTo let it fix things when you ask, change the row in the Rules table of CHARTER.md (only you edit the charter):\n    | auto_actions | approve |"
+	case p.Host.OS != "windows":
+		return "whitehat can only fix Windows hosts so far, and " + p.Host.Name + " is " + p.Host.OS + "."
+	case p.Local:
+		return ""
+	case p.Charter.Rules.RemoteFixes != "ssh":
+		return p.Host.Name + " is not this computer, and the charter does not allow fixes on other hosts.\nEither run whitehat on " + p.Host.Name + " itself, or allow it by adding this row to the Rules table of CHARTER.md (only you edit the charter):\n    | remote_fixes | ssh |"
+	case p.Dest == "":
+		return p.Host.Name + " is not this computer, and the charter does not say how to reach it.\nAdd an ssh column to the Hosts table of CHARTER.md with user@address in the row of " + p.Host.Name + "."
+	case !remediate.ValidDest(p.Dest):
+		return "The charter's ssh value for " + p.Host.Name + " is not of the form user@host."
+	}
+	return ""
+}
+
+// Where says where the plan acts, in words.
+func (p *Plan) Where() string {
+	if p.Local {
+		return "THIS computer (" + p.Host.Name + ")"
+	}
+	return p.Host.Name + ", over your SSH access to " + p.Dest
+}
+
+// Describe is the text a person reads before agreeing.
+func (p *Plan) Describe() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Finding: %s\nOn: %s\n\n", p.Finding.Title, p.Where())
+	if p.Blocked != "" {
+		b.WriteString(p.Blocked + "\n")
+		return b.String()
+	}
+	b.WriteString("whitehat would do this:\n")
+	for i, s := range p.Steps {
+		fmt.Fprintf(&b, "  %d. %s\n     %s\n", i+1, s.Title, s.Does)
+	}
+	b.WriteString("\nEach step first checks the computer itself and is skipped when the thing is gone, already off, or not what the finding said.\n" +
+		"Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -undo -key " + p.Finding.Key + "\n")
+	return b.String()
+}
+
+// Options for Apply and Undo.
+type Options struct {
+	LogDir string
+	Now    time.Time
+	Run    remediate.Runner // nil: this computer, or SSH for another host
+}
+
+func (p *Plan) runner(opt Options) remediate.Runner {
+	switch {
+	case opt.Run != nil:
+		return opt.Run
+	case p.Local:
+		return remediate.Local
+	}
+	return remediate.SSH(p.Dest)
+}
+
+// Apply carries out the plan's steps and reports on each.
+func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, error) {
+	if p.Blocked != "" {
+		return nil, fmt.Errorf("%s", p.Blocked)
+	}
+	run := p.runner(opt)
+	var out []remediate.Result
+	for _, s := range p.Steps {
+		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now}))
+	}
+	return out, nil
+}
+
+// Undo reverses the plan's steps that the log shows whitehat made. It returns
+// one line per step.
+func (p *Plan) Undo(ctx context.Context, opt Options) []string {
+	run := p.runner(opt)
+	var out []string
+	for _, s := range p.Steps {
+		ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: p.Host.Name}
+		var err error
+		if s.Kind == "control" {
+			err = remediate.Undo(ctx, run, s.Target, ro)
+		} else {
+			err = remediate.UndoOne(ctx, run, s.Kind, s.Target, p.Host.Name, ro)
+		}
+		if err != nil {
+			out = append(out, "[not undone] "+s.Title+": "+err.Error())
+		} else {
+			out = append(out, "[undone] "+s.Title)
+		}
+	}
+	return out
+}
+
+// Lines renders results as text.
+func Lines(results []remediate.Result) string {
+	var b strings.Builder
+	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong"}
+	for _, r := range results {
+		fmt.Fprintf(&b, "[%s] %s", words[r.State], r.Title)
+		if r.Detail != "" {
+			b.WriteString(": " + r.Detail)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}

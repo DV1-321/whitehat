@@ -57,6 +57,9 @@ type Live struct {
 	Notice  string // a standing message, e.g. that this computer is isolated
 	Search  *Search
 	Feeds   *FeedsAuto
+	// CanFix puts a Fix button on findings that name a built-in fix; CanDraft
+	// puts a "Draft a fix" button on the others (a local model is set up).
+	CanFix, CanDraft bool
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.
@@ -166,6 +169,8 @@ type dashFinding struct {
 	Since                        string
 	Days                         int
 	Exploited                    bool
+	Key                          string // for the Fix buttons of the live page
+	Fixable                      bool   // the finding names a built-in fix
 }
 
 type dashHost struct {
@@ -274,6 +279,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time) dashView {
 			Title: f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
 			Detail: f.Detail, Todo: f.Recommendation, Evidence: strings.Join(f.Evidence, ", "),
 			Since: first.UTC().Format(day), Days: int(now.Sub(first).Hours() / 24), Exploited: len(f.KEV) > 0,
+			Key: f.Key, Fixable: len(f.Fixes) > 0,
 		}
 	}
 	open := append([]assess.Finding(nil), latest.Findings...)

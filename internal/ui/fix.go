@@ -1,0 +1,157 @@
+package ui
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/fix"
+	"whitehat/internal/isolate"
+	"whitehat/internal/report"
+)
+
+// The Fix buttons. Each finding on the page can carry one of two:
+//   - "Fix this", when the finding names built-in fixes (internal/remediate);
+//   - "Draft a fix", when it names none and a local model is configured.
+//
+// Either way the first press only shows what would happen, and a second
+// press is needed. The work itself is done by "whitehat fix", started with a
+// fixed argument list: the finding's key (checked against a strict pattern)
+// or a proposal's ID and hash. On this computer that program is started
+// elevated, so Windows asks too; for another host it runs here and uses the
+// person's own SSH access, if the charter allows that.
+
+// localHost names the charter host that this computer is.
+func (s *Server) localHost() string {
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	if err != nil {
+		return ""
+	}
+	return fix.LocalHost(s.Env, c, s.now())
+}
+
+func (s *Server) elevate(args []string) error {
+	if s.Elevate != nil {
+		return s.Elevate(args)
+	}
+	return isolate.Elevate(s.Exe, args)
+}
+
+// start runs "whitehat fix" with args: elevated in its own window when it
+// changes this computer, here when it reaches another host over SSH.
+func (s *Server) start(ctx context.Context, local bool, host string, args []string, res *report.ActionResult) {
+	if local {
+		if err := s.elevate(append(args, "-pause")); err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return
+		}
+		res.Output = "Approve the Windows prompt. A window will show what was done.\nThen collect from " + host + " and press Re-assess now to see the finding clear."
+		return
+	}
+	if !s.busy.TryLock() {
+		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+		return
+	}
+	defer s.busy.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	out, err := s.exec(ctx, args)
+	res.Output = out
+	if err != nil {
+		res.Failed = true
+		res.Output += "\n" + err.Error()
+	}
+}
+
+// fixPress handles the four kinds of press. It reports false for an address
+// that is none of them.
+func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResult) bool {
+	verb, rest, _ := strings.Cut(id, "/")
+	switch verb {
+	case "fix", "fix-go":
+		if !fix.ValidKey(rest) {
+			return false
+		}
+		res.Title = "Fix a finding"
+		p, err := fix.For(s.Env, rest, s.localHost())
+		if err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return true
+		}
+		res.Title = "Fix: " + p.Finding.Title
+		switch {
+		case p.Blocked != "":
+			res.Output, res.Failed = p.Describe(), true
+			if p.NoFix && s.Draft != nil {
+				res.Output += "\nOr press \"Draft a fix\" on the finding to ask the local model for a command you can read first."
+			}
+		case verb == "fix":
+			res.Output = p.Describe() + "\nNothing has been done yet."
+			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
+		default:
+			s.start(ctx, p.Local, p.Host.Name, []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
+		}
+		return true
+
+	case "propose":
+		if !fix.ValidKey(rest) {
+			return false
+		}
+		res.Title = "Draft a fix"
+		if s.Draft == nil {
+			res.Output, res.Failed = "No local model is configured, so there is nothing to draft with. Start the page with -model <name>.", true
+			return true
+		}
+		if !s.busy.TryLock() {
+			res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+			return true
+		}
+		defer s.busy.Unlock()
+		ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+		defer cancel()
+		pr, p, err := s.Draft(ctx, rest, s.localHost())
+		if p != nil {
+			res.Title = "Draft a fix: " + p.Finding.Title
+		}
+		if err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return true
+		}
+		s.propMu.Lock()
+		if s.proposals == nil {
+			s.proposals = map[string]*fix.Proposal{}
+		}
+		s.proposals[pr.ID] = pr
+		s.propMu.Unlock()
+		res.Output = pr.Describe(p)
+		res.Confirm = &report.Action{ID: "propose-go/" + pr.ID, Label: "I have read it. Run this command on " + p.Host.Name, Hint: howItRuns(p)}
+		return true
+
+	case "propose-go":
+		s.propMu.Lock()
+		pr := s.proposals[rest]
+		delete(s.proposals, rest) // one approval, one run
+		s.propMu.Unlock()
+		if pr == nil {
+			return false
+		}
+		res.Title = "Run a drafted fix"
+		p, err := fix.For(s.Env, pr.Key, s.localHost())
+		if err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return true
+		}
+		s.start(ctx, p.Local, p.Host.Name, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
+		return true
+	}
+	return false
+}
+
+func howItRuns(p *fix.Plan) string {
+	if p.Local {
+		return "Windows will ask for administrator approval. Every change is logged in this environment folder."
+	}
+	return "This runs on " + p.Host.Name + " over your SSH access to " + p.Dest + "; no Windows prompt appears there. Every change is logged in this environment folder."
+}
