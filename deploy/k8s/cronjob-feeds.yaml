@@ -32,7 +32,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: feeds
-              image: whitehat:0.3.7
+              image: whitehat:0.3.8
               imagePullPolicy: IfNotPresent
               args: ["feeds", "update", "-data", "/data"]
               securityContext:
