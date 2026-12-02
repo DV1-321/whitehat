@@ -190,11 +190,21 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 	// appeared remembers accounts and keys that were added during the history,
 	// so a later removal can be recognised as "came and went".
 	appeared := map[string]time.Time{}
-	for i := 1; i < len(list); i++ {
-		prev, cur := list[i-1], list[i]
+	// A snapshot taken without administrator rights sees less than one taken
+	// with them, so comparing the two would report everything the first could
+	// not read as new. Each snapshot is therefore compared with the newest
+	// earlier one taken with the same rights.
+	last := map[bool]*snapshot.Snapshot{}
+	for _, cur := range list {
+		prev := last[elevated(cur)]
+		if prev == nil {
+			last[elevated(cur)] = cur
+			continue
+		}
 		if !cur.CollectedAt.After(prev.CollectedAt) || cur.SHA256 != "" && cur.SHA256 == prev.SHA256 {
 			continue // a second copy of the same snapshot
 		}
+		last[elevated(cur)] = cur
 		add := func(kind string, details []string) {
 			if len(details) == 0 {
 				return
@@ -284,6 +294,17 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 		}
 	}
 	return out
+}
+
+// elevated reports whether the collector had administrator or root rights
+// when it took the snapshot.
+func elevated(s *snapshot.Snapshot) bool {
+	for _, w := range s.Warnings {
+		if strings.HasPrefix(w, "not-elevated") {
+			return false
+		}
+	}
+	return true
 }
 
 // score adds up a set of signals: each kind counts once, at its weight.

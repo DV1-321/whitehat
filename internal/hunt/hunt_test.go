@@ -202,6 +202,38 @@ func TestAutostartAndDecoys(t *testing.T) {
 	}
 }
 
+// A snapshot taken without administrator rights sees less. What it could not
+// read must not show up as new when the next snapshot has the rights, and a
+// real change is still found against the last snapshot with the same rights.
+func TestDifferentRightsAreNotCompared(t *testing.T) {
+	full := with(func(t map[string]rows) {
+		t["startup_items"] = rows{
+			{"name": "OneDrive", "source": "HKCU Run", "username": "dana", "path": `C:\Program Files\OneDrive\OneDrive.exe`},
+			{"name": "Tool", "source": "HKLM Run", "username": "SYSTEM", "path": `C:\Users\dana\AppData\Local\Temp\t.exe`}}
+		t["services"] = append(t["services"], map[string]string{"name": "Backup", "start_type": "AUTO_START"})
+	})
+	partial := with(func(t map[string]rows) { // the same computer, seen without the rights
+		t["startup_items"] = rows{{"name": "OneDrive", "source": "HKCU Run", "username": "dana", "path": `C:\Program Files\OneDrive\OneDrive.exe`}}
+	})
+	low := func(day int, tables map[string]rows) *snapshot.Snapshot {
+		s := snap(day, tables)
+		s.Warnings = []string{"not-elevated: the collector ran without administrator/root rights"}
+		return s
+	}
+	rep := analyze(day0.AddDate(0, 0, 4), nil, snap(0, full), low(1, partial), low(2, partial), snap(3, full))
+	if len(rep.Signals) != 0 || rep.Pattern != nil {
+		t.Errorf("a change of rights was reported as changes on the computer: %+v", rep.Signals)
+	}
+	changed := with(func(t map[string]rows) {
+		t["startup_items"], t["services"] = full["startup_items"], full["services"]
+		t["users"] = append(t["users"], map[string]string{"username": "svc_update"})
+	})
+	rep = analyze(day0.AddDate(0, 0, 5), nil, snap(0, full), low(1, partial), snap(3, changed))
+	if len(rep.Signals) != 1 || rep.Signals[0].Kind != "new-account" {
+		t.Errorf("a real change across a snapshot without rights was missed: %+v", rep.Signals)
+	}
+}
+
 func TestOneSnapshotIsQuiet(t *testing.T) {
 	rep := analyze(day0, nil, snap(0, base()))
 	if rep.Snapshots != 1 || len(rep.Signals) != 0 || rep.Pattern != nil {
