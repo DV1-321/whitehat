@@ -74,6 +74,12 @@ the evidence it rests on, and the report says what was not checked.
      The only reason to keep them longer is chain of custody: anything dated from 30 days before to 7 days after a recorded incident is kept, and nothing is removed while this computer is isolated. -->
 <!-- To let a scheduled task collect the inventory of the computer it runs on every day, add the row: | scheduled_collection | daily |  The default is off: every collection is started by a person.
      You register the task once yourself (scripts/Schedule-Collect.ps1). It runs the same read-only collector, holds no credentials and reaches no other host. -->
+<!-- Fixing findings (whitehat fix, and the Fix button on each finding). Read "Fixing a finding" in docs/HARDENING.md first.
+     With auto_actions approve, whitehat may apply a finding's built-in, reversible fix on the computer it runs on, when you ask.
+     To let it also do that on another Windows host, add the row: | remote_fixes | ssh |  and add an "ssh" column to the Hosts table with user@address for that host.
+     It then uses your own SSH access; it stores no credential. The default is off.
+     To let a local model draft a command for a finding that has no built-in fix, add the row: | model_fixes | approve |
+     A draft runs only after you have read the exact command and approved it. The default is off. -->
 
 | rule | value |
 |------|-------|

@@ -189,3 +189,57 @@ func TestUI(t *testing.T) {
 		t.Error("stop did not stop")
 	}
 }
+
+func TestFixButtons(t *testing.T) {
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| here | windows | high | |\n| there | windows | high | me@100.64.0.9 |\n\n" +
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | approve |\n| remote_fixes | ssh |\n"
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(charter), 0o640)
+	findings := `{"environment":"lab","generated_at":"2026-12-02T12:00:00Z","findings":[` +
+		`{"key":"events/there/service-path","host":"there","severity":"high","title":"odd service","fixes":[{"kind":"service-disable","target":"Odd Service"}]},` +
+		`{"key":"banner/there","host":"there","severity":"info","title":"no banner"}]}`
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), []byte(findings), 0o640)
+	var ran, elevated [][]string
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host,
+		Run: func(_ context.Context, args []string) (string, error) {
+			ran = append(ran, args)
+			return "[fixed] x", nil
+		},
+		Elevate: func(args []string) error { elevated = append(elevated, args); return nil }}
+
+	// A finding with a built-in fix gets the button; without a model the
+	// other one gets none.
+	_, page, _ := do(t, s, "GET", "/", nil)
+	if !strings.Contains(page, `action="/run/fix/events/there/service-path#findings"`) || strings.Contains(page, "/run/propose/") {
+		t.Fatal("the Fix button is missing, or a Draft button is shown without a model")
+	}
+	// The first press shows the plan and changes nothing.
+	code, page, _ := do(t, s, "POST", "/run/fix/events/there/service-path", nil)
+	if code != 200 || !strings.Contains(page, "Disable the service Odd Service") || !strings.Contains(page, "me@100.64.0.9") ||
+		!strings.Contains(page, `action="/run/fix-go/events/there/service-path"`) || len(ran)+len(elevated) != 0 {
+		t.Fatalf("plan: %d ran %v elevated %v", code, ran, elevated)
+	}
+	// The second press starts "whitehat fix" with a fixed argument list. The
+	// host is not this computer, so it runs here (over SSH), not elevated.
+	if code, page, _ := do(t, s, "POST", "/run/fix-go/events/there/service-path", nil); code != 200 || !strings.Contains(page, "[fixed] x") ||
+		len(elevated) != 0 || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -key events/there/service-path -yes" {
+		t.Errorf("apply: %d ran %v elevated %v", code, ran, elevated)
+	}
+	// Nothing but a finding's key gets that far, and a press from another
+	// site gets nowhere.
+	for _, path := range []string{"/run/fix-go/..%2F..%2Fx", "/run/fix-go/events/there/x;calc", "/run/fix-go/", "/run/propose-go/0000000000000000", "/run/other/thing"} {
+		if code, _, _ := do(t, s, "POST", path, nil); code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	if code, _, _ := do(t, s, "POST", "/run/fix-go/events/there/service-path", func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }); code != http.StatusForbidden {
+		t.Errorf("foreign origin: %d", code)
+	}
+	if code, page, _ := do(t, s, "POST", "/run/propose/banner/there", nil); code != 200 || !strings.Contains(page, "No local model") {
+		t.Errorf("draft without a model: %d", code)
+	}
+	if len(ran) != 1 {
+		t.Errorf("more ran than was approved: %v", ran)
+	}
+}

@@ -189,8 +189,9 @@ the action path is a closed list, not a capability.
 - **Only switches protections back on.** A wrong setting is put right; a right
   one is left alone. whitehat will not undo a fix that would switch a
   protection off (firewall, antivirus); it can undo the others.
-- **This computer only.** It uses the rights of whoever started it. whitehat
-  holds no credentials for other hosts; to fix another host, run it there.
+- **This computer only.** `remediate` uses the rights of whoever started it
+  and reaches no other host. (Fixing a finding on another host is a separate
+  rule; see the next section.)
 - **Verified and logged.** After a fix the check runs again, and a fix that
   did not take is reported as failed. Every change goes to
   `remediation-log.jsonl`.
@@ -211,6 +212,64 @@ recommendations, and the emergency stop below is the only response action.
 Without an environment folder (`-env`) there is no charter to consult. Then
 only a person at an elevated prompt who types APPLY can change anything; the
 unattended mode always needs a charter that says `safe`.
+
+## Fixing a finding (`whitehat fix`): three rules, each off until you set it
+
+`whitehat fix -env <dir> -list` shows, for every open finding, what whitehat
+could do about it. The Findings page has the same as a button on each finding.
+The first press (or the command without `-yes`) only shows the plan; nothing
+changes until you confirm.
+
+| Charter rule | Default | What it allows |
+|---|---|---|
+| `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
+| `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
+| `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model drafts one command, which runs only after you have read it and approved it. |
+
+**Built-in fixes.** Besides the protection switches above there are three
+targeted fixes: disable a service, a scheduled task or a startup entry that
+runs from a folder any user can write to.
+
+- The finding only names the target. The name must match a strict pattern,
+  reaches the command in an environment variable, and is never part of the
+  command text.
+- The command is compiled in and looks at the computer itself. It acts only
+  when the named thing exists there and really runs from such a folder. A
+  wrong or forged finding that names something else (the antivirus service,
+  say) gets "left alone".
+- It only disables. Nothing is deleted or uninstalled. The earlier setting is
+  logged, and `whitehat fix -undo -key <finding>` puts it back.
+- A finding that comes from the event log (a service installed last week) can
+  outlive the thing it reports. The fix then says the service is gone and
+  changes nothing; the finding clears when the event is older than the window.
+
+**Other hosts (`remote_fixes | ssh`).** This is a real widening: whoever
+controls whitehat on this computer, as you, can then change those hosts.
+
+- whitehat stores no credential and never asks for a password. It starts your
+  own `ssh` with `BatchMode`, so it reaches exactly the hosts you can already
+  reach without typing one, with your account's rights there.
+- Only the built-in commands travel (and approved drafts, if you allowed
+  those), encoded so that no shell on either side interprets them.
+- There is no Windows prompt on the other host. The second press on the page,
+  or typing APPLY, is the only confirmation. Leave the rule off if that is not
+  enough for you, and run whitehat on the other host instead.
+
+**Model drafts (`model_fixes | approve`).** This is the weakest of the three
+and should be read as a convenience for an experienced owner, not a safeguard.
+
+- The model reads the finding, which was built from what a host reported. A
+  host can lie, and text in a finding can try to steer the model.
+- whitehat screens the draft: one plain command of at most 300 characters,
+  and nothing that deletes, downloads, starts another program, creates an
+  account or weakens a protection. The screen is a list of known bad shapes.
+  It cannot prove a command safe, and it also refuses many harmless ones.
+- You are shown the exact command and the model's reason. What runs is that
+  text: it is stored with its SHA-256 and the run names the hash, so a file
+  changed in between is refused. A draft is good for one run within a day.
+- The command and its outcome are logged. whitehat cannot undo a drafted
+  command; the model's own undo line is shown and logged, never run.
+- If you cannot say what every part of the command does, do not approve it.
 
 ## Emergency stop (`whitehat isolate`): the one action that changes a host
 

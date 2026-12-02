@@ -180,7 +180,7 @@ func (p *Plan) Describe() string {
 		fmt.Fprintf(&b, "  %d. %s\n     %s\n", i+1, s.Title, s.Does)
 	}
 	b.WriteString("\nEach step first checks the computer itself and is skipped when the thing is gone, already off, or not what the finding said.\n" +
-		"Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -undo -key " + p.Finding.Key + "\n")
+		"Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -env <this folder> -undo -key " + p.Finding.Key + "\n")
 	return b.String()
 }
 

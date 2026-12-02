@@ -203,8 +203,8 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="body"><p class="text">{{.Detail}}</p>
 <p><b>What to do</b></p><p class="text">{{.Todo}}</p>
 <p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
-{{if $.Live}}{{if and .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
-{{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
+{{if $.Live}}{{if and .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
+{{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
 </section>

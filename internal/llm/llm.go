@@ -536,8 +536,15 @@ func Propose(ctx context.Context, opt Options, f assess.Finding) (Draft, error) 
 		return Draft{}, fmt.Errorf("its answer was not in the form asked for")
 	}
 	var d Draft
-	if err := json.Unmarshal([]byte(reply[i:j+1]), &d); err != nil {
-		return Draft{}, fmt.Errorf("its answer was not in the form asked for")
+	body := reply[i : j+1]
+	if err := json.Unmarshal([]byte(body), &d); err != nil {
+		// Models often write a Windows path with single backslashes, which is
+		// not valid JSON. Doubling the ones that start no JSON escape mends it.
+		if err := json.Unmarshal([]byte(loneBackslashRe.ReplaceAllString(body, `\\$1`)), &d); err != nil {
+			return Draft{}, fmt.Errorf("its answer was not in the form asked for")
+		}
 	}
 	return d, nil
 }
+
+var loneBackslashRe = regexp.MustCompile(`\\([^"\\/bfnrtu])`)
