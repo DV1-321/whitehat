@@ -1,0 +1,224 @@
+package report
+
+// dashboardPage is the overview page: a side bar, a column of status rows
+// next to a score, then the detail sections. It is one self-contained file:
+// no script, no font, image or style sheet from anywhere else. The side bar
+// only jumps to sections of this same page.
+const dashboardPage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action {{.FormAction}}">
+<meta name="referrer" content="{{if .Live}}same-origin{{else}}no-referrer{{end}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tenkai Security Overview</title>
+<style>
+:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
+--bad:#ff7b6b;--bad-bg:#3a1d1a;--warn:#f2b84b;--warn-bg:#3a2d12;--note:#8fb4ff;--note-bg:#1a2a40;--good:#5fd08f;--good-bg:#15301f}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh}
+.side{flex:0 0 92px;background:var(--side);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;overflow:auto}
+.brand{font-weight:700;font-size:.82rem;line-height:1.15;text-align:center;margin-bottom:14px;letter-spacing:.02em}
+.brand span{display:block;color:var(--muted);font-weight:500}
+.side a{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:10px 2px;border-radius:10px;color:var(--text);text-decoration:none;font-size:.78rem}
+.side a:hover,.side a:focus-visible{background:var(--raise)}
+.side a svg{width:26px;height:26px;padding:4px;border-radius:8px;stroke:var(--note)}
+.side a:first-of-type svg{background:var(--raise)}
+.ico{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+main{flex:1;min-width:0;max-width:1060px;padding:24px 28px 56px}
+h1{font-size:1.35rem;margin:0}
+h2{font-size:1.05rem;margin:34px 0 12px;scroll-margin-top:16px}
+p{margin:0 0 8px}
+.muted{color:var(--muted);font-size:.88rem}
+.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.bad{--c:var(--bad);--cb:var(--bad-bg)}.warn{--c:var(--warn);--cb:var(--warn-bg)}
+.note{--c:var(--note);--cb:var(--note-bg)}.good{--c:var(--good);--cb:var(--good-bg)}
+.plain{--c:var(--text);--cb:var(--card)}
+.dash{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(250px,1fr);gap:18px;margin-top:18px;align-items:start}
+.rows{display:flex;flex-direction:column;gap:14px}
+.row{display:flex;align-items:center;gap:14px}
+.row .badge{flex:0 0 42px;height:42px;border-radius:50%;background:var(--raise);display:grid;place-items:center;color:var(--note)}
+.row .badge svg{width:22px;height:22px}
+.row .what{flex:1;min-width:0}
+.row .what b{display:block;font-size:1rem}
+.row .what span{font-size:.88rem;color:var(--c,var(--muted));font-weight:600;overflow-wrap:anywhere}
+.row .what span.quiet{color:var(--muted);font-weight:400}
+.row form{margin:0}
+.score{text-align:center;padding-bottom:20px}
+.score h2{margin:2px 0 6px;font-size:1rem}
+.score svg{width:100%;max-width:230px;height:auto}
+.gauge-track{stroke:var(--raise)}.gauge-value{stroke:var(--c)}
+.gauge-n{fill:var(--text);font-size:44px;font-weight:700}.gauge-l{fill:var(--text);font-size:15px;font-weight:600}.gauge-s{fill:var(--muted);font-size:11px}
+.score .sub{margin:6px 0 10px}
+.stale{margin-top:14px;color:var(--warn);border:1px solid var(--warn)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:14px}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.tile b{display:block;font-size:1.8rem;line-height:1.1;color:var(--c)}
+.hosts{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.host h3{margin:0 0 4px;font-size:1.05rem;overflow-wrap:anywhere}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:.78rem;font-weight:600;color:var(--c);background:var(--cb);white-space:nowrap}
+.first{margin-top:12px;border-left:5px solid var(--bad)}
+.first h3{margin:0 0 6px;font-size:1rem}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+details{border-top:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;overflow-wrap:anywhere}
+details .body{padding:8px 0 4px 4px}
+ul{margin:0;padding-left:20px}
+li{overflow-wrap:anywhere}
+a{color:var(--note)}
+.trend svg{max-width:100%;height:auto}
+.bar{fill:var(--raise)}.barbad{fill:var(--bad)}
+.trend svg text{fill:var(--muted);font-size:9px}
+.actions{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.actions form,.match{margin:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.find{margin:12px 0}.find label{font-weight:600;display:block;margin-bottom:8px}
+.find>div:first-of-type{display:flex;gap:8px;flex-wrap:wrap}
+.find input{flex:1;min-width:220px;font:inherit;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button,.btn{font:inherit;font-weight:600;font-size:.9rem;padding:7px 20px;border-radius:99px;border:1px solid var(--note);background:transparent;color:var(--note);cursor:pointer;text-decoration:none;display:inline-block;white-space:nowrap;transition:background-color .12s,color .12s}
+button:hover,button:focus-visible,.btn:hover,.btn:focus-visible{background:var(--note);color:var(--side)}
+@media (prefers-reduced-motion:reduce){button,.btn{transition:none}}
+button.stop{border-color:var(--line);color:var(--muted)}
+button.stop:hover,button.stop:focus-visible{background:var(--raise);color:var(--text)}
+button.danger{border-color:var(--bad);background:var(--bad);color:var(--side)}
+button.danger:hover,button.danger:focus-visible{background:transparent;color:var(--bad)}
+button:disabled{cursor:default;background:var(--note);color:var(--side)}
+.result{margin-top:14px;border-left:5px solid var(--c)}
+.result h2{margin:0 0 8px}
+.feeds{margin-top:12px;scroll-margin-top:16px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.feeds button{padding:5px 14px}
+.notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
+.signs{margin-top:14px;border-left:5px solid var(--warn)}
+details.alert{border:0;padding:0;margin-top:14px}
+details.alert>summary{list-style:none;padding:10px 16px;border-radius:12px;background:var(--bad);color:var(--side);font-weight:700}
+details.alert[open]{position:fixed;inset:0;z-index:9;margin:0;background:rgba(0,0,0,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+details.alert[open]>summary{order:2;margin-top:12px;background:var(--card);color:var(--text);border:1px solid var(--line)}
+details.alert .box{order:1;max-width:640px;max-height:80vh;overflow:auto;background:var(--card);border:3px solid var(--bad);border-radius:14px;padding:20px}
+details.alert .box h2{margin:0 0 8px;color:var(--bad);font-size:1.3rem}
+.when-open{display:none}details.alert[open] .when-open{display:inline}details.alert[open] .when-closed{display:none}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto}
+@media (max-width:820px){body{flex-direction:column}.side{flex:none;position:static;height:auto;width:100%;flex-direction:row;justify-content:center;flex-wrap:wrap;padding:8px}
+.brand{margin:0 10px 0 0}.side a{width:auto;padding:6px 10px}main{padding:16px 14px 40px}.dash{grid-template-columns:1fr}.row{flex-wrap:wrap}}
+@media print{.side{display:none}body{display:block}}
+</style>
+</head>
+<body>
+<nav class="side" aria-label="Sections">
+<div class="brand">Tenkai<span>Security</span></div>
+<a href="#top"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Dashboard</a>
+<a href="#findings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>Findings</a>
+{{if .Compared}}<a href="#changes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Changes</a>
+{{end}}{{if .Live}}<a href="#tools"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="15" r="2"/></svg>Tools</a>
+{{end}}<a href="#about"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Not checked</a>
+</nav>
+<main id="top">
+<h1>Tenkai Security Overview</h1>
+<p class="muted">{{if .Checked}}Last assessment {{.Checked}}{{if .AgeDays}} ({{.AgeDays}} {{if eq .AgeDays 1}}day{{else}}days{{end}} ago){{end}}. {{end}}Page written {{.Written}}.</p>
+{{if .Likely}}<details class="alert" open><summary><span class="when-open">Close this warning</span><span class="when-closed">Likely compromise: show the warning again</span></summary>
+<div class="box"><h2>Likely compromise</h2>
+<p>The last assessment found two or more different signs of an intrusion on the same host. This is a rule, not a certainty, and it reflects the last collection, not this minute.</p>
+{{range .Likely}}<p><b>{{.Host}}</b></p><ul>{{range .Signs}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<p><b>If you cannot explain every sign above:</b></p>
+<ul><li>Take that computer off the network: pull the cable or switch Wi-Fi off{{if .Live}}, or use Emergency stop if it is this computer{{end}}.</li>
+<li>Do not sign in to bank, mail or password-manager accounts from it.</li>
+<li>From another device, change the passwords you used on it.</li>
+<li>Leave it switched on and follow the incident-response skill; the findings below say where to look.</li></ul></div></details>{{end}}
+{{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
+<ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
+{{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
+{{with .Result}}<div class="card result {{if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
+{{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
+{{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</div>{{end}}
+
+<div class="dash">
+<div class="rows">
+<div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
+<div class="what"><b>Assessment</b><span class="quiet">{{if .Checked}}Last run {{.Checked}}{{else}}Not run yet{{end}}</span></div>
+{{if .Live}}<form method="post" action="/run/assess"><button>Re-assess</button></form>{{end}}</div>
+<div class="card row {{.Class}}"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+<div class="what"><b>Findings</b><span>{{.Headline}}</span></div>
+<a class="btn" href="#findings">See details</a></div>
+{{with .Live}}{{with .Feeds}}<div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a5 5 0 0 1 .5-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8"/><path d="M12 12v8M9 17l3 3 3-3"/></svg></div>
+<div class="what"><b>Threat data</b><span class="quiet">Updated every {{.Every}} while this page runs</span></div>
+<a class="btn" href="#feeds">Change</a></div>{{end}}
+<div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+<div class="what"><b>Live watch</b><span class="quiet">Checks this computer for signs of an attack in progress</span></div>
+<form method="post" action="/run/watch-status"><button>Status</button></form></div>
+<div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg></div>
+<div class="what"><b>Decoy files</b><span class="quiet">Bait files that report when something changes them</span></div>
+<form method="post" action="/run/decoy-status"><button>Check</button></form></div>{{end}}
+</div>
+<div class="card score {{.ScoreClass}}">
+<h2>Security score</h2>
+{{if .HasScore}}<svg viewBox="0 0 200 172" role="img" aria-label="Security score {{.Score}} out of 100: {{.ScoreLabel}}">
+<circle class="gauge-track" cx="100" cy="100" r="80" fill="none" stroke-width="15" stroke-linecap="round" stroke-dasharray="377 503" transform="rotate(135 100 100)"/>
+{{if .ScoreDash}}<circle class="gauge-value" cx="100" cy="100" r="80" fill="none" stroke-width="15" stroke-linecap="round" stroke-dasharray="{{.ScoreDash}} 503" transform="rotate(135 100 100)"/>{{end}}
+<text class="gauge-s" x="100" y="72" text-anchor="middle">out of 100</text>
+<text class="gauge-n" x="100" y="114" text-anchor="middle">{{.Score}}</text>
+<text class="gauge-l" x="100" y="138" text-anchor="middle">{{.ScoreLabel}}</text></svg>
+<p class="sub">{{.Subline}}</p>
+<p class="muted">It starts at 100 and each open finding takes points off: critical 25, high 15, medium 5, low 1. It shows how much is open, as of the last assessment. It does not measure how safe you are.</p>
+{{else}}<p class="sub"><b>{{.Headline}}</b></p><p class="muted">{{.Subline}}</p><p class="muted">There is no score until an assessment has run.</p>{{end}}
+</div>
+</div>
+
+<div class="grid tiles">
+{{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
+{{end}}</div>
+
+{{if .First}}<h2>What to do first</h2>
+{{range .First}}<div class="card first"><h3>{{.Title}}</h3>
+<p class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .Exploited}} · being exploited in the wild{{end}}</p>
+<p class="text">{{.Todo}}</p></div>
+{{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under the hosts below.</p>{{end}}{{end}}
+
+<h2 id="findings">Hosts</h2>
+<div class="grid hosts">
+{{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
+<p><span class="pill {{.Class}}">{{.Status}}</span></p>
+<p class="muted">{{.Urgent}} urgent · {{.Plan}} to plan · {{.Minor}} minor<br>Checks: {{.Passed}} passed, {{.Failed}} failed, {{.Skips}} not possible</p>
+{{range .Findings}}<details><summary><span class="pill {{.Class}}">{{.Severity}}</span> {{.Title}}</summary>
+<div class="body"><p class="text">{{.Detail}}</p>
+<p><b>What to do</b></p><p class="text">{{.Todo}}</p>
+<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p></div></details>
+{{end}}</div>
+{{end}}</div>
+
+{{if .Compared}}<h2 id="changes">Since the last check</h2>
+<div class="card"><p class="muted">Compared with the assessment of {{.Compared}}.</p>
+{{if .New}}<p><b>New</b></p><ul>{{range .New}}<li><span class="pill {{.Class}}">{{.Severity}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
+{{if .Resolved}}<p><b>Resolved</b></p><ul>{{range .Resolved}}<li>{{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
+{{if not .New}}{{if not .Resolved}}<p>Nothing changed.</p>{{end}}{{end}}</div>{{end}}
+
+{{if .Bars}}<h2>Trend</h2>
+<div class="card trend"><p class="muted">Open findings at each assessment; the red part is critical or high.</p>
+<svg viewBox="0 0 {{.ChartW}} 104" width="{{.ChartW}}" role="img" aria-label="Open findings per assessment">
+{{range .Bars}}<g><title>{{.Tip}}</title><rect class="bar" x="{{.X}}" y="{{.Y}}" width="26" height="{{.H}}"/><rect class="barbad" x="{{.X}}" y="{{.UY}}" width="26" height="{{.UH}}"/><text x="{{.X}}" y="102">{{.Label}}</text></g>
+{{end}}</svg></div>{{end}}
+
+{{with .Live}}<h2 id="tools">Tools</h2>
+<form class="card find" method="post" action="/find"><label for="q">What do you want to do?</label>
+<div><input id="q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="for example: is my firewall on, clean up old files, I think I was hacked" value="{{with .Search}}{{.Query}}{{end}}"><button>Find</button></div>
+{{with .Search}}{{if .Matches}}<p class="muted">{{.By}}</p><div class="grid actions">
+{{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></div>
+{{end}}</div>{{else if .Query}}<p class="muted">{{.By}}No button matches that. Try other words, or pick from the list below.</p>{{end}}{{end}}</form>
+<div class="grid actions">
+{{range .Actions}}<form class="card" method="post" action="/run/{{.ID}}"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
+{{end}}</div>
+{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
+<div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
+<span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
+<p class="muted">The buttons run whitehat on this computer, as you. Only Fix protections, Emergency stop and Reconnect change this computer, and only if the charter allows it. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p>{{end}}
+
+<h2 id="about">What this page does not tell you</h2>
+<div class="card">
+{{if .Coverage}}<details><summary>{{len .Coverage}} things were not checked</summary><div class="body"><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul></div></details>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
+{{if .Unread}}<p class="muted">Earlier assessments that could not be read: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
+<p>{{if .Report}}The evidence for every finding is in the <a href="{{.Report}}">full report</a>{{if .PDF}} (<a href="{{.PDF}}">PDF</a>){{end}}.{{else}}The evidence for every finding is in the full report in this folder.{{end}}</p>
+<p class="muted">whitehat recommends; nothing was changed on any host. This page runs no script and loads nothing from the network.</p>
+</div>
+</main>
+</body>
+</html>
+`

@@ -64,6 +64,29 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 
+	// One high and one medium finding are open: 100 - 15 - 5.
+	if !strings.Contains(page, `aria-label="Security score 80 out of 100: Good"`) || !strings.Contains(page, `stroke-dasharray="301 503"`) {
+		t.Error("the score gauge does not show 80")
+	}
+	for sev, want := range map[string]int{"critical": 75, "high": 85, "medium": 95, "low": 99, "info": 100} {
+		if got, _, _ := score([]assess.Finding{{Severity: sev}}, false); got != want {
+			t.Errorf("one %s finding: score %d, want %d", sev, got, want)
+		}
+	}
+	many := make([]assess.Finding, 9)
+	for i := range many {
+		many[i].Severity = "high"
+	}
+	if got, label, class := score(many, false); got != 0 || label != "At risk" || class != "bad" {
+		t.Errorf("many findings: %d %s %s", got, label, class)
+	}
+	if got, _, _ := score(nil, true); got != 0 {
+		t.Errorf("a likely compromise must score 0, got %d", got)
+	}
+	if got, label, _ := score(nil, false); got != 100 || label != "Excellent" {
+		t.Errorf("nothing open: %d %s", got, label)
+	}
+
 	// The live page is also shown at /run/<button>, so its report links must
 	// start at the root or they break after any button press.
 	os.WriteFile(stem+"-report.pdf", []byte("%PDF-1.4\n"), 0o640)
