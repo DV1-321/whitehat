@@ -10,9 +10,11 @@
 //   - a fix only switches a protection back on or a legacy risk off. No
 //     control deletes files, removes software, kills processes, changes
 //     passwords or touches firewall rules;
-//   - it acts only on the computer it runs on, with the rights of the person
-//     (or scheduled task) that started it. whitehat holds no credentials for
-//     other hosts;
+//   - it acts on the computer it runs on, with the rights of the person (or
+//     scheduled task) that started it. Only when the charter says
+//     remote_fixes: ssh may a person also send a fix to another host, over
+//     that person's own SSH access (see ssh.go). whitehat stores no
+//     credentials either way;
 //   - the charter's auto_actions rule decides how far it may go: none (report
 //     only), approve (fix when a person asks) or safe (also fix unattended);
 //   - every change is written to a log, and each fix is checked afterwards.
@@ -197,6 +199,7 @@ type Options struct {
 	Only   []string // control IDs; empty: every control that is not Manual
 	LogDir string   // where the log is appended
 	Mode   string   // recorded in the log: asked, unattended
+	Where  string   // the computer acted on, for the log; empty: this one
 	Now    time.Time
 }
 
@@ -229,7 +232,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		} else {
 			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode})
+		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode})
 		out = append(out, r)
 	}
 	return out
@@ -264,6 +267,9 @@ const LogName = "remediation-log.jsonl"
 type logEntry struct {
 	At      time.Time `json:"at"`
 	ID      string    `json:"control"`
+	Target  string    `json:"target,omitempty"` // a targeted fix: the service, task or entry
+	Where   string    `json:"host,omitempty"`   // empty: the computer the log is on
+	Was     string    `json:"was,omitempty"`    // the earlier setting, for undo
 	Action  string    `json:"action"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`

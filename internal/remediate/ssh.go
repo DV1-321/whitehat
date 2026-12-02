@@ -1,0 +1,58 @@
+package remediate
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf16"
+)
+
+// destRe is what an SSH destination in the charter may look like: user@host,
+// plain characters only. It cannot start with "-", so it can never be read as
+// an option of the ssh program.
+var destRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
+
+// ValidDest reports whether s can be used as an SSH destination.
+func ValidDest(s string) bool { return destRe.MatchString(s) }
+
+// SSH returns a Runner that runs each fixed command on another Windows host,
+// through the ssh program of the person who started whitehat: their keys,
+// their agent, their known_hosts. whitehat stores no credential and never
+// asks for a password (BatchMode), so it can reach exactly the hosts that
+// person can already reach without typing one.
+//
+// The command travels as PowerShell's -EncodedCommand, so no shell on either
+// side interprets it. The target name is set inside that script from its own
+// base64 text, so it cannot end a string or add a command.
+func SSH(dest string) Runner {
+	return func(ctx context.Context, command, target string) (string, error) {
+		if !ValidDest(dest) {
+			return "", fmt.Errorf("%q is not an SSH destination of the form user@host", dest)
+		}
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", dest,
+			"powershell.exe -NoProfile -NonInteractive -EncodedCommand "+encodeScript(command, target))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return string(out), nil
+	}
+}
+
+func encodeScript(command, target string) string {
+	script := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+		"$env:WHITEHAT_TARGET = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+		base64.StdEncoding.EncodeToString([]byte(target)) + "')); " + command
+	u := utf16.Encode([]rune(script))
+	b := make([]byte, 0, len(u)*2)
+	for _, c := range u {
+		b = append(b, byte(c), byte(c>>8))
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
