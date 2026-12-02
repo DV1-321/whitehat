@@ -224,11 +224,11 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <form class="card find" method="post" action="/find#tools"><label for="q">What do you want to do?</label>
 <div><input id="q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="for example: is my firewall on, clean up old files, I think I was hacked" value="{{with .Search}}{{.Query}}{{end}}"><button>Find</button></div>
 {{with .Search}}{{if .Matches}}<p class="muted">{{.By}}</p><div class="grid actions">
-{{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></div>
+{{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}#tools"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></div>
 {{end}}</div>{{else if .Query}}<p class="muted">{{.By}}No button matches that. Try other words, or pick from the groups below.</p>{{end}}{{end}}</form>
 {{range $i, $g := .Groups}}<details class="group"{{if or (not $i) (eq $g.Name "Emergency")}} open{{end}}><summary>{{$g.Name}} <span class="muted">({{len $g.Actions}})</span></summary>
 <div class="grid actions">
-{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
+{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}#tools"><button{{if eq .ID "stop"}} class="stop"{{end}}{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
 {{end}}</div></details>
 {{end}}{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
 <div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>

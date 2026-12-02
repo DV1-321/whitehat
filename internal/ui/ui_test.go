@@ -73,7 +73,7 @@ func TestUI(t *testing.T) {
 		t.Error("the live page must use the same-origin referrer policy")
 	}
 	for _, a := range Actions() {
-		if !strings.Contains(page, `action="/run/`+a.ID+`"`) {
+		if !strings.Contains(page, `action="/run/`+a.ID+`#tools"`) {
 			t.Errorf("no button for %s", a.ID)
 		}
 	}

@@ -73,7 +73,7 @@ func TestFind(t *testing.T) {
 		Run: func(context.Context, []string) (string, error) { ran++; return "", nil }}
 
 	code, page := post(s, `clean up <script>alert(1)</script> old logs`, nil)
-	if code != 200 || !strings.Contains(page, `formaction="/run/trim"`) || strings.Contains(page, "<script>") {
+	if code != 200 || !strings.Contains(page, `formaction="/run/trim#tools"`) || strings.Contains(page, "<script>") {
 		t.Fatalf("word search: %d", code)
 	}
 	if ran != 0 {
@@ -107,13 +107,13 @@ func TestFind(t *testing.T) {
 		t.Errorf("model was asked %q", asked)
 	}
 	if strings.Contains(page, `formaction="/run/emergency-confirm"`) || strings.Contains(page, "format-disk") ||
-		!strings.Contains(page, `formaction="/run/watch-status"`) || !strings.Contains(page, "testmodel") {
+		!strings.Contains(page, `formaction="/run/watch-status#tools"`) || !strings.Contains(page, "testmodel") {
 		t.Error("model suggestions were not limited to the page's buttons")
 	}
 
 	// When the model fails, the word match answers.
 	s.Suggest = func(context.Context, string, []llm.Choice) ([]string, error) { return nil, errors.New("down") }
-	if _, page := post(s, "old logs", nil); !strings.Contains(page, `formaction="/run/trim"`) || !strings.Contains(page, "did not answer") {
+	if _, page := post(s, "old logs", nil); !strings.Contains(page, `formaction="/run/trim#tools"`) || !strings.Contains(page, "did not answer") {
 		t.Error("no fallback to the word match")
 	}
 }
