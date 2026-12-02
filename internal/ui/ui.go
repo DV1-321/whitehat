@@ -90,6 +90,8 @@ var actions = []action{
 		args: func(s *Server) []string { return []string{"changes", "-env", s.Env, "-last", "1"} }},
 	{Action: report.Action{ID: "hunt", Label: "Look back", Hint: "Go through every kept inventory and live-watch alert for small signs that add up over days: a new account one day, a weaker protection the next. Changes nothing."},
 		args: func(s *Server) []string { return []string{"hunt", "-env", s.Env} }},
+	{Action: report.Action{ID: "decoy-status", Label: "Decoy files", Hint: "Are the decoy files planted on this computer still as they were? A changed or deleted decoy means something went through that folder. Changes nothing."},
+		args: func(s *Server) []string { return []string{"decoy", "status"} }},
 	{Action: report.Action{ID: "charter", Label: "Check charter", Hint: "Validate CHARTER.md and list its hosts."},
 		args: func(s *Server) []string { return []string{"charter", "-env", s.Env} }},
 	{Action: report.Action{ID: "trim", Label: "Trim logs", Hint: "Remove dated reports, snapshots and alerts older than the charter allows (30 days unless it says otherwise). Anything near a recorded incident is kept. This also runs after every assessment."},

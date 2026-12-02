@@ -74,6 +74,8 @@ var what = map[string]string{
 	"new-admin":      "a new administrator account appeared",
 	"new-ssh-key":    "a new SSH login key appeared",
 	"temp-listener":  "a program started listening on the network from a temporary folder",
+	"temp-autostart": "a program in a temporary folder was set to start by itself",
+	"decoy-touched":  "a decoy file was changed or deleted",
 }
 
 // Result is the outcome of one check.
@@ -234,6 +236,27 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		return r["process_path"] + " on port " + r["port"]
 	}); len(v) > 0 {
 		add("temp-listener", limit(v))
+	}
+
+	if v := fresh("temp-autostart", "startup_items", "startup items", func(r map[string]string) string {
+		if !assess.RunsFromTemp(r["path"]) || strings.EqualFold(r["status"], "disabled") {
+			return ""
+		}
+		return r["name"] + " runs " + r["path"]
+	}); len(v) > 0 {
+		add("temp-autostart", limit(v))
+	}
+	// Decoys already touched when the watch started are the assessment's to
+	// report; the watch warns about the ones touched while it runs.
+	if _, planted := s.Tables["decoys"]; planted {
+		if v := fresh("decoy-touched", "decoys", "decoy files", func(r map[string]string) string {
+			if r["status"] == "intact" {
+				return ""
+			}
+			return r["path"] + " (" + r["status"] + ")"
+		}); len(v) > 0 {
+			add("decoy-touched", limit(v))
+		}
 	}
 
 	cur := map[string]bool{}

@@ -46,6 +46,7 @@ var skipped = map[string]bool{
 	"events_application":   true,
 	"new_services":         true,
 	"malwarebytes_records": true,
+	"decoys":               true, // the decoy check judges these
 }
 
 var specs = map[string]spec{
@@ -87,6 +88,9 @@ var specs = map[string]spec{
 	"apps":                {key: []string{"name"}, ignore: []string{"bundle_identifier"}},
 	"homebrew_packages":   {key: []string{"name"}},
 	"sip_config":          {key: []string{"config_flag"}},
+	"startup_items":       {key: []string{"name", "source", "username"}},
+	"scheduled_tasks":     {key: []string{"path"}, ignore: []string{"name"}},
+	"crontab":             {key: []string{"path", "command"}},
 }
 
 // DynamicPortStart is the first port of the range operating systems hand out

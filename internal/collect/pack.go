@@ -13,7 +13,7 @@ type Query struct {
 	SQL       string            `json:"sql"`
 	Platforms []string          `json:"platforms"`
 	Tables    []string          `json:"tables"`
-	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint" or "drop"
+	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint", "program-only" or "drop"
 	Why       string            `json:"why"`
 }
 
@@ -163,6 +163,21 @@ var Pack = []Query{
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\MwacDetections\%'`,
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\ScanResults\%'`),
 		Why: "when Malwarebytes last scanned and how many detections it recorded; the records are counted, never opened"},
+
+	// --- Programs that start by themselves. This is the most common way for an
+	// intruder to keep access after a restart. Arguments are never kept: a
+	// command line can hold a password.
+	{Name: "startup_items", Platforms: []string{windows, darwin}, Tables: []string{"startup_items"},
+		SQL: "SELECT name, path, type, source, status, username FROM startup_items;",
+		Why: "programs that start at boot or sign-in (Run keys, Startup folders, login items); arguments are not read"},
+	{Name: "scheduled_tasks", Platforms: []string{windows}, Tables: []string{"scheduled_tasks"},
+		SQL:    "SELECT name, path, action, enabled, hidden FROM scheduled_tasks;",
+		Redact: map[string]string{"action": "program-only"},
+		Why:    "scheduled tasks and the program each one runs; the action is cut down to the program, its arguments are dropped"},
+	{Name: "crontab", Platforms: []string{linux}, Tables: []string{"crontab"},
+		SQL:    "SELECT event, minute, hour, day_of_month, month, day_of_week, command, path FROM crontab;",
+		Redact: map[string]string{"command": "program-only"},
+		Why:    "cron jobs and the program each one runs; the command is cut down to the program, its arguments are dropped"},
 
 	// --- Accounts.
 	{Name: "users", Platforms: []string{linux, darwin}, Tables: []string{"users"},

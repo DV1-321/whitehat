@@ -54,6 +54,7 @@ func TestErrors(t *testing.T) {
 		"unclosed":     {"---\nenvironment: x\n", "not closed"},
 		"auto actions": {minimal + "## Rules\n| rule | value |\n|---|---|\n| auto_actions | patch |\n", "auto_actions must be 'none', 'approve' or 'safe'"},
 		"secrets":      {minimal + "## Rules\n| rule | value |\n|---|---|\n| read_secret_contents | sometimes |\n", "read_secret_contents"},
+		"scheduled":    {minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | hourly |\n", "scheduled_collection must be off or daily"},
 		"unknown rule": {minimal + "## Rules\n| rule | value |\n|---|---|\n| be_nice | yes |\n", "unknown rule"},
 		"jewel host":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | b | kernel | x |\n", "not in the Hosts table"},
 		"jewel kind":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | a | magic | x |\n", "kind \"magic\""},
@@ -75,6 +76,13 @@ func TestErrors(t *testing.T) {
 	}
 	if c.Rules.EPSSThreshold != 0.10 || c.Rules.MinOsquery != "5.23.1" || c.Hosts[0].Collector != "osquery" {
 		t.Fatalf("defaults not applied: %+v", c.Rules)
+	}
+	// Unattended collection is off unless the charter turns it on.
+	if c.Rules.ScheduledCollection != "off" {
+		t.Errorf("scheduled_collection default = %q", c.Rules.ScheduledCollection)
+	}
+	if c, err = Parse(minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | Daily |\n"); err != nil || c.Rules.ScheduledCollection != "daily" {
+		t.Errorf("scheduled_collection daily: %v %+v", err, c)
 	}
 }
 

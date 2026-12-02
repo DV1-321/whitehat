@@ -135,6 +135,37 @@ func TestSigns(t *testing.T) {
 
 // TestRun drives the loop with two signs and checks the response under each
 // charter setting.
+// A decoy touched, or a temporary-folder program set to start by itself,
+// while the watch runs is a sign; what was already so at the start is not.
+func TestDecoyAndAutostartSigns(t *testing.T) {
+	state := func(decoy, item string) *snapshot.Snapshot {
+		items := rows{{"name": "OneDrive", "path": `C:\Program Files\OneDrive\OneDrive.exe`, "status": "enabled"}}
+		if item != "" {
+			items = append(items, map[string]string{"name": "helper", "path": item, "status": "enabled"})
+		}
+		return snap(map[string]snapshot.Table{
+			"decoys":        {Rows: rows{{"path": `C:\docs\passwords-backup.txt`, "status": decoy}, {"path": `C:\docs\old.csv`, "status": "missing"}}},
+			"startup_items": {Rows: items},
+		})
+	}
+	w := &Watcher{}
+	if r := w.Check(state("intact", ""), t0); r.Level != 0 {
+		t.Fatalf("at the start: %+v", r)
+	}
+	r := w.Check(state("changed", ""), t0.Add(time.Minute))
+	if keys(r) != "decoy-touched" || r.Level != 1 || !strings.Contains(r.Signs[0].Detail, "passwords-backup.txt (changed)") || strings.Contains(r.Signs[0].Detail, "old.csv") {
+		t.Fatalf("decoy changed: %+v", r)
+	}
+	r = w.Check(state("changed", `C:\Users\x\AppData\Local\Temp\h.exe`), t0.Add(2*time.Minute))
+	if keys(r) != "temp-autostart,decoy-touched" || r.Level != 2 || !r.Respond {
+		t.Fatalf("both: %s level %d respond %v", keys(r), r.Level, r.Respond)
+	}
+	// A computer with no decoys planted gets no note about them.
+	if r := (&Watcher{}).Check(snap(nil), t0); len(r.Notes) != 0 {
+		t.Errorf("notes = %v", r.Notes)
+	}
+}
+
 func TestRun(t *testing.T) {
 	attack := snap(map[string]snapshot.Table{
 		"live_system":   {Rows: rows{{"eventid": "104", "n": "1"}}},

@@ -242,6 +242,8 @@ func Run(in Input) *Result {
 		if s.Platform == "windows" {
 			r.secureBoot(h, s)
 		}
+		r.autostart(h, s)
+		r.decoys(h, s)
 		r.changes(h, s)
 		r.outside(h, s, v)
 	}

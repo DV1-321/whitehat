@@ -26,6 +26,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
+	"whitehat/internal/decoy"
 	"whitehat/internal/doctor"
 	"whitehat/internal/drift"
 	"whitehat/internal/feeds"
@@ -62,7 +63,8 @@ Usage:
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
-  whitehat trim     [-env dir] [-dry-run]                   remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
+  whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
+  whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir]                                check CHARTER.md
   whitehat init     -env dir                                  start a new environment from the template
   whitehat version
@@ -105,6 +107,8 @@ func main() {
 		err = cmdChanges(os.Args[2:])
 	case "hunt":
 		err = cmdHunt(os.Args[2:])
+	case "decoy":
+		err = cmdDecoy(os.Args[2:])
 	case "trim":
 		err = cmdTrim(os.Args[2:])
 	case "charter":
@@ -137,7 +141,40 @@ func cmdCollect(ctx context.Context, args []string) error {
 	unsafe := fs.Bool("allow-unsafe-osquery", false, "run even if a non-administrator could replace the osquery binary (testing only)")
 	list := fs.Bool("list", false, "print the query pack for this platform and exit")
 	listAll := fs.Bool("list-all", false, "print the query pack for every platform as JSON and exit")
+	scheduled := fs.Bool("scheduled", false, "unattended run (scheduled task): needs -env, runs only if its charter says scheduled_collection: daily, and writes into <env>/inventory")
+	env := fs.String("env", "", "with -scheduled: environment folder (holds CHARTER.md)")
 	fs.Parse(args)
+	if *scheduled {
+		// The charter decides, and it is read at every run: switching the rule
+		// off stops unattended collection without removing the task.
+		if *env == "" {
+			return fmt.Errorf("-scheduled needs -env <folder with CHARTER.md>")
+		}
+		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
+		if err != nil {
+			return err
+		}
+		if c.Rules.ScheduledCollection != "daily" {
+			return fmt.Errorf("the charter does not allow unattended collection. Add the row \"| scheduled_collection | daily |\" to the Rules table in CHARTER.md, or collect by hand")
+		}
+		name := strings.ToLower(*host)
+		if name == "" {
+			h, _ := os.Hostname()
+			name = strings.ToLower(h)
+		}
+		h, ok := c.Host(name)
+		if !ok || h.Collector != "osquery" {
+			return fmt.Errorf("%q is not a host with collector osquery in the charter; pass -host <its name in the charter>", name)
+		}
+		*host, *minVer = h.Name, c.Rules.MinOsquery
+		if *out == "" {
+			dir := filepath.Join(*env, "inventory")
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return err
+			}
+			*out = filepath.Join(dir, fmt.Sprintf("%s-%s.json", h.Name, time.Now().UTC().Format("20060102T150405Z")))
+		}
+	}
 
 	if *listAll {
 		enc := json.NewEncoder(os.Stdout)
@@ -827,6 +864,65 @@ func cmdChanges(args []string) error {
 		}
 	}
 	return nil
+}
+
+// cmdDecoy plants, checks and removes decoy files on this computer; see
+// internal/decoy. Planting is always started by a person.
+func cmdDecoy(args []string) error {
+	const usage = "usage: whitehat decoy plant -dir <folder> | status | remove"
+	if len(args) == 0 {
+		return fmt.Errorf(usage)
+	}
+	fs := flag.NewFlagSet("decoy "+args[0], flag.ExitOnError)
+	dir := fs.String("dir", "", "plant: the folder to put the decoy files in (for example your Documents folder)")
+	fs.Parse(args[1:])
+	list := decoy.ListPath()
+	switch args[0] {
+	case "plant":
+		if *dir == "" {
+			return fmt.Errorf("plant needs -dir <folder>, for example -dir \"%s\"", filepath.Join(os.Getenv("USERPROFILE"), "Documents"))
+		}
+		added, skipped, err := decoy.Plant(list, *dir, time.Now())
+		for _, r := range added {
+			fmt.Println("planted:", r.Path)
+		}
+		for _, s := range skipped {
+			fmt.Println("skipped:", s)
+		}
+		if err != nil {
+			return err
+		}
+		if len(added) > 0 {
+			fmt.Printf("\nRecorded in %s. Leave these files alone: every collection and the live watch now check that they are unchanged.\nThey hold random filler, no real passwords. A changed or deleted decoy is reported; someone who only reads one is not seen.\n", list)
+		}
+		return nil
+	case "status":
+		rows, err := decoy.Check(list)
+		if err != nil {
+			return err
+		}
+		if rows == nil {
+			fmt.Println("No decoy files are planted on this computer. Plant some with: whitehat decoy plant -dir <folder>")
+			return nil
+		}
+		for _, r := range rows {
+			fmt.Printf("%-10s %s (planted %s)\n", r["status"], r["path"], r["planted"])
+		}
+		return nil
+	case "remove":
+		removed, left, err := decoy.Remove(list)
+		for _, p := range removed {
+			fmt.Println("removed:", p)
+		}
+		for _, p := range left {
+			fmt.Println("left on disk for you to look at:", p)
+		}
+		if err == nil {
+			fmt.Println("The decoy list is empty now.")
+		}
+		return err
+	}
+	return fmt.Errorf(usage)
 }
 
 // watchAlerts returns the live watch's recorded alerts in the shape the

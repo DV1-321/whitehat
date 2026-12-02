@@ -184,6 +184,12 @@
   },
   {
    "host": "oldwin",
+   "name": "autostart",
+   "status": "skip",
+   "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"
+  },
+  {
+   "host": "oldwin",
    "name": "collector hardening",
    "status": "fail",
    "note": "osquery 5.22.0 is older than the minimum 5.24.1; the osquery binary was in a location a non-administrator might change: it is outside Program Files, where a non-administrator may be able to replace it"
@@ -193,6 +199,12 @@
    "name": "collector privileges",
    "status": "pass",
    "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "oldwin",
+   "name": "decoys",
+   "status": "skip",
+   "note": "no decoy files planted on this host (whitehat decoy plant)"
   },
   {
    "host": "oldwin",
@@ -226,6 +238,12 @@
   },
   {
    "host": "pvebox",
+   "name": "autostart",
+   "status": "skip",
+   "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"
+  },
+  {
+   "host": "pvebox",
    "name": "collector hardening",
    "status": "pass",
    "note": "osquery 5.24.1, extensions off, table allowlist on"
@@ -235,6 +253,12 @@
    "name": "collector privileges",
    "status": "pass",
    "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "pvebox",
+   "name": "decoys",
+   "status": "skip",
+   "note": "no decoy files planted on this host (whitehat decoy plant)"
   },
   {
    "host": "pvebox",
@@ -304,6 +328,12 @@
   },
   {
    "host": "winbox",
+   "name": "autostart",
+   "status": "skip",
+   "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"
+  },
+  {
+   "host": "winbox",
    "name": "collector hardening",
    "status": "pass",
    "note": "osquery 5.24.1, extensions off, table allowlist on"
@@ -313,6 +343,12 @@
    "name": "collector privileges",
    "status": "pass",
    "note": "ran with administrator/root rights"
+  },
+  {
+   "host": "winbox",
+   "name": "decoys",
+   "status": "skip",
+   "note": "no decoy files planted on this host (whitehat decoy plant)"
   },
   {
    "host": "winbox",

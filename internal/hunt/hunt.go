@@ -52,6 +52,9 @@ var weights = map[string]struct {
 	"new-ssh-key":    {3, "a new SSH login key"},
 	"temp-listener":  {3, "a program listening on the network from a temporary folder"},
 	"came-and-went":  {3, "an account or login key that appeared and was removed again"},
+	"temp-autostart": {3, "a program in a temporary folder set to start by itself"},
+	"decoy":          {3, "a decoy file was changed or deleted"},
+	"new-autostart":  {1, "a new program set to start by itself"},
 	"protection":     {2, "a protection setting changed or went away"},
 	"watch":          {2, "a warning from the live watch"},
 	"new-account":    {1, "a new local account"},
@@ -68,6 +71,10 @@ var protectionTables = map[string]bool{
 	"kernel_guard": true, "secureboot": true, "bitlocker": true, "disk_encryption": true,
 	"sip_config": true, "mac_firewall": true,
 }
+
+// autostartProgram names, for each table of programs that start by
+// themselves, the column that holds the program.
+var autostartProgram = map[string]string{"startup_items": "path", "scheduled_tasks": "action", "crontab": "command"}
 
 // Sign is one sign of a live-watch alert.
 type Sign struct {
@@ -227,6 +234,16 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 				} else {
 					by["new-listener"] = append(by["new-listener"], c.Subject)
 				}
+			case autostartProgram[c.Table] != "" && c.Kind != "removed":
+				prog := c.Row[autostartProgram[c.Table]]
+				if c.Table == "scheduled_tasks" && c.Row["enabled"] == "0" {
+					continue
+				}
+				kind := "new-autostart"
+				if opt.Temp != nil && opt.Temp(prog) {
+					kind = "temp-autostart"
+				}
+				by[kind] = append(by[kind], c.Subject+" runs "+prog)
 			case c.Table == "services" && c.Kind == "added":
 				by["new-service"] = append(by["new-service"], c.Subject)
 			case c.Table == "firewall_rules" && c.Kind == "added" && strings.EqualFold(c.Row["action"], "allow"):
@@ -237,6 +254,16 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 				by["firewall-allow"] = append(by["firewall-allow"], name)
 			case protectionTables[c.Table] && c.Kind != "added":
 				by["protection"] = append(by["protection"], c.Line())
+			}
+		}
+		// Decoys that were as planted in the previous snapshot and are not now.
+		was := map[string]bool{}
+		for _, row := range prev.Rows("decoys") {
+			was[row["path"]] = row["status"] != "intact"
+		}
+		for _, row := range cur.Rows("decoys") {
+			if row["status"] != "intact" && !was[row["path"]] {
+				by["decoy"] = append(by["decoy"], row["path"]+" ("+row["status"]+")")
 			}
 		}
 		// Tables the same collector version read last time and cannot read now.

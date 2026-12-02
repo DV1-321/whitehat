@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/decoy"
 	"whitehat/internal/snapshot"
 )
 
@@ -42,6 +43,9 @@ type Options struct {
 	// Queries replaces the platform's full pack. Only the live watch sets it,
 	// to LivePack: a subset that is also compiled in.
 	Queries []Query
+	// DecoyList overrides where the list of planted decoy files is read from
+	// (tests). Default: decoy.ListPath().
+	DecoyList string
 }
 
 // DefaultMinOsquery is the oldest osquery the collector will run. 5.23.1 fixed
@@ -143,6 +147,20 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		}
 		s.Tables[q.Name] = t
 	}
+	// Decoy files, if a person planted any on this host (whitehat decoy plant).
+	// Only their existence, size and change time are looked at.
+	list := opt.DecoyList
+	if list == "" {
+		list = decoy.ListPath()
+	}
+	if rows, err := decoy.Check(list); rows != nil || err != nil {
+		t := snapshot.Table{Source: "decoy-check", Query: "existence, size and change time of the files listed in " + decoy.ListName, Rows: rows}
+		if err != nil {
+			t.Error = err.Error()
+		}
+		fmt.Fprintf(opt.Stderr, "  %-20s %d files\n", "decoys", len(rows))
+		s.Tables["decoys"] = t
+	}
 	if opt.Platform == linux && opt.AptSimulation {
 		if _, err := os.Stat("/usr/bin/apt-get"); err == nil {
 			fmt.Fprintf(opt.Stderr, "  %-20s ", "apt_pending")
@@ -222,6 +240,8 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 			switch how {
 			case "ssh-fingerprint":
 				r[col] = sshFingerprint(v)
+			case "program-only":
+				r[col] = ProgramOnly(v)
 			default:
 				delete(r, col)
 			}
@@ -230,6 +250,40 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 	}
 	t.Rows = rows
 	return t
+}
+
+var programExt = regexp.MustCompile(`(?i)^(.*?\.(?:exe|com|bat|cmd|ps1|vbs|js|wsf|dll|msi|scr|sh|py|pl))(?:["\s]|$)`)
+
+var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:\\|%[A-Za-z0-9_()]+%|\\\\)`)
+
+// secondPath finds a second Windows path after a space: an argument.
+var secondPath = regexp.MustCompile(`\s(?:[A-Za-z]:\\|%[A-Za-z0-9_()]+%|\\\\)`)
+
+// ProgramOnly cuts a command line down to the program it starts and drops the
+// arguments, which can hold passwords and tokens. A quoted program keeps what
+// is inside the quotes; otherwise the text up to the first known program
+// extension is kept (so a path with spaces survives), or failing that the
+// first word.
+func ProgramOnly(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if strings.HasPrefix(cmd, `"`) {
+		if end := strings.Index(cmd[1:], `"`); end >= 0 {
+			return cmd[1 : 1+end]
+		}
+		cmd = strings.TrimPrefix(cmd, `"`) // no closing quote: judge the rest as unquoted
+	}
+	// Only a Windows path (drive letter, %VARIABLE% or \\server) may contain
+	// spaces without quotes. Anything that looks like the start of an argument
+	// inside the kept part means the guess was wrong; fall back to one word.
+	if windowsPath.MatchString(cmd) {
+		if m := programExt.FindStringSubmatch(cmd); m != nil && !strings.Contains(m[1], " -") && !strings.Contains(m[1], " /") && !strings.ContainsAny(m[1], `"'`) && !secondPath.MatchString(m[1]) {
+			return m[1]
+		}
+	}
+	if i := strings.IndexAny(cmd, " \t"); i >= 0 {
+		return cmd[:i]
+	}
+	return cmd
 }
 
 func parseRows(b []byte) ([]map[string]string, error) {

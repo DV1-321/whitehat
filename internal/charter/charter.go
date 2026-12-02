@@ -84,7 +84,12 @@ type Rules struct {
 	// watch") may also do that by itself when it sees two or more different
 	// signs of an attack on that computer.
 	EmergencyIsolation string
-	Raw                map[string]string
+	// ScheduledCollection is "off" (the default) or "daily". With daily, a
+	// scheduled task a person registered once may run the read-only collector
+	// on the computer it is on ("whitehat collect -scheduled"). With off, that
+	// run refuses, and every collection is started by a person.
+	ScheduledCollection string
+	Raw                 map[string]string
 }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
@@ -101,7 +106,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -355,15 +360,16 @@ func Parse(text string) (*Charter, error) {
 	}
 
 	c.Rules = Rules{
-		AutoActions:        "none",
-		ReadSecretContents: "never",
-		MinOsquery:         "5.23.1",
-		MaxSnapshotAgeDays: 7,
-		EPSSThreshold:      0.10,
-		MSRCMonths:         6,
-		LogRetentionDays:   30,
-		EmergencyIsolation: "off",
-		Raw:                map[string]string{},
+		AutoActions:         "none",
+		ReadSecretContents:  "never",
+		MinOsquery:          "5.23.1",
+		MaxSnapshotAgeDays:  7,
+		EPSSThreshold:       0.10,
+		MSRCMonths:          6,
+		LogRetentionDays:    30,
+		EmergencyIsolation:  "off",
+		ScheduledCollection: "off",
+		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
 		col := need(t, &problems, "rules", "rule", "value")
@@ -402,6 +408,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.EmergencyIsolation = strings.ToLower(v)
 				if v := c.Rules.EmergencyIsolation; v != "off" && v != "allowed" && v != "auto" {
 					bad(ln, "emergency_isolation must be off, allowed or auto")
+				}
+			case "scheduled_collection":
+				c.Rules.ScheduledCollection = strings.ToLower(v)
+				if v := c.Rules.ScheduledCollection; v != "off" && v != "daily" {
+					bad(ln, "scheduled_collection must be off or daily")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)

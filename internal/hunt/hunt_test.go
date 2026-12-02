@@ -165,6 +165,43 @@ func TestOldPatternAndBlindSpot(t *testing.T) {
 	}
 }
 
+// Programs set to start by themselves, and decoys that stop being intact.
+func TestAutostartAndDecoys(t *testing.T) {
+	b := with(func(t map[string]rows) {
+		t["startup_items"] = rows{{"name": "OneDrive", "source": "HKCU Run", "username": "dana", "path": `C:\Program Files\OneDrive\OneDrive.exe`}}
+		t["scheduled_tasks"] = rows{}
+		t["decoys"] = rows{{"path": `C:\docs\passwords-backup.txt`, "status": "intact"}}
+	})
+	d1 := with(func(t map[string]rows) {
+		t["startup_items"] = append(b["startup_items"], map[string]string{"name": "Updater", "source": "HKCU Run", "username": "dana", "path": `C:\Program Files\Tool\up.exe`})
+		t["scheduled_tasks"] = rows{
+			{"path": `\Sync`, "name": "Sync", "action": `C:\Users\dana\AppData\Local\Temp\s.exe`, "enabled": "1"},
+			{"path": `\Off`, "name": "Off", "action": `C:\Users\dana\AppData\Local\Temp\off.exe`, "enabled": "0"}}
+		t["decoys"] = b["decoys"]
+	})
+	d2 := with(func(t map[string]rows) {
+		t["startup_items"], t["scheduled_tasks"] = d1["startup_items"], d1["scheduled_tasks"]
+		t["decoys"] = rows{{"path": `C:\docs\passwords-backup.txt`, "status": "changed"}}
+	})
+	rep := analyze(day0.AddDate(0, 0, 4), nil, snap(0, b), snap(1, d1), snap(2, d2), snap(3, d2))
+	got := map[string]string{}
+	for _, s := range rep.Signals {
+		if _, dup := got[s.Kind]; dup {
+			t.Errorf("%s reported twice", s.Kind)
+		}
+		got[s.Kind] = s.Detail
+	}
+	if !strings.Contains(got["new-autostart"], "Updater") || !strings.Contains(got["temp-autostart"], `\Sync runs`) || strings.Contains(got["temp-autostart"], "off.exe") {
+		t.Errorf("autostart signals = %v", got)
+	}
+	if !strings.Contains(got["decoy"], "passwords-backup.txt (changed)") {
+		t.Errorf("decoy signal = %v", got)
+	}
+	if rep.Pattern == nil || rep.Pattern.Score != 7 {
+		t.Errorf("pattern = %+v", rep.Pattern)
+	}
+}
+
 func TestOneSnapshotIsQuiet(t *testing.T) {
 	rep := analyze(day0, nil, snap(0, base()))
 	if rep.Snapshots != 1 || len(rep.Signals) != 0 || rep.Pattern != nil {

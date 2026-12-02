@@ -72,6 +72,8 @@ the evidence it rests on, and the report says what was not checked.
      With "auto" instead of "allowed", the live watch (whitehat watch) may also cut the network of the computer it runs on by itself, when it sees two or more different signs of an attack within 30 minutes. Read "Live watch" in docs/HARDENING.md first: a false alarm cuts remote access too. -->
 <!-- log_retention_days: dated reports, snapshots and watch alerts older than this are removed after each assessment (7 to 3650).
      The only reason to keep them longer is chain of custody: anything dated from 30 days before to 7 days after a recorded incident is kept, and nothing is removed while this computer is isolated. -->
+<!-- To let a scheduled task collect the inventory of the computer it runs on every day, add the row: | scheduled_collection | daily |  The default is off: every collection is started by a person.
+     You register the task once yourself (scripts/Schedule-Collect.ps1). It runs the same read-only collector, holds no credentials and reaches no other host. -->
 
 | rule | value |
 |------|-------|

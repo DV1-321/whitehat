@@ -27,7 +27,7 @@ var livePack = []Query{
 
 // liveFromPack names the full-pack queries the live watch also runs, to
 // compare the current state with the state when the watch started.
-var liveFromPack = map[string]bool{"admins": true, "listening_ports": true, "authorized_keys": true, "security_products": true}
+var liveFromPack = map[string]bool{"admins": true, "listening_ports": true, "authorized_keys": true, "security_products": true, "startup_items": true}
 
 // LivePack is the fixed, small set of read-only queries the live watch runs
 // on every check.
