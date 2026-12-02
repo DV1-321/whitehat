@@ -23,7 +23,7 @@ This is Phase 1: *know the environment, know the threats*.
 
 ## Project health
 
-Measured on 2026-12-01 at release 0.3.1. The checks run again on every push;
+Measured on 2026-12-01 at release 0.3.2. The checks run again on every push;
 the badge above and the [Actions tab](https://github.com/DV1-321/whitehat/actions)
 show the current result.
 
