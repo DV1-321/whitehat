@@ -14,7 +14,8 @@ const dashboardPage = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action {{.FormAction}}">
 <meta name="referrer" content="{{if .Live}}same-origin{{else}}no-referrer{{end}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tenkai Security Overview</title>
+{{with .Live}}{{with .Result}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/#findings">
+{{end}}{{end}}{{end}}<title>Tenkai Security Overview</title>
 <style>
 :root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
 --bad:#ff7b6b;--bad-bg:#3a1d1a;--warn:#f2b84b;--warn-bg:#3a2d12;--note:#8fb4ff;--note-bg:#1a2a40;--good:#5fd08f;--good-bg:#15301f}
@@ -207,6 +208,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
+{{if .Settled}}<h2>Fixed by whitehat, to be confirmed</h2>
+<div class="card"><p class="muted">whitehat applied the fix for these and its own check afterwards found the problem gone. They no longer count in the score or the lists above. The next collection of the host confirms it, or opens the finding again.</p>
+<ul>{{range .Settled}}<li><span class="pill good">fixed {{.FixedAt}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul></div>{{end}}
 </section>
 
 {{if or .Compared .Bars}}<section class="page" id="changes">

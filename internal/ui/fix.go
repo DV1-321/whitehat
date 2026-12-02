@@ -47,7 +47,9 @@ func (s *Server) start(ctx context.Context, local bool, host string, args []stri
 			res.Output, res.Failed = err.Error(), true
 			return
 		}
-		res.Output = "Approve the Windows prompt. A window will show what was done.\nThen collect from " + host + " and press Re-assess now to see the finding clear."
+		res.Output = "Approve the Windows prompt. A window will show what was done.\n" +
+			"This page loads again by itself in 20 seconds. A finding whose fix worked then leaves the list and the score;\nif you needed longer at the prompt, reload the page yourself. The next collection from " + host + " confirms it."
+		res.Reload = 20
 		return
 	}
 	if !s.busy.TryLock() {

@@ -24,6 +24,9 @@ type pastRun struct {
 	Checks      []assess.Check   `json:"checks"`
 	Coverage    []string         `json:"coverage"`
 	file        string
+	// settled: findings of this run that whitehat fixed after the host was
+	// last collected, by key, with the time (see settle in dashboard.go).
+	settled map[string]time.Time
 }
 
 func loadRuns(env string, now time.Time) (runs []pastRun, unread []string) {

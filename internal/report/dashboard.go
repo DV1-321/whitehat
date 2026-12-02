@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"regexp"
+
 	"whitehat/internal/assess"
+	"whitehat/internal/remediate"
 )
 
 // DashboardName is the one-page overview kept in an environment's reports folder.
@@ -50,6 +53,9 @@ type ActionResult struct {
 	// the way. The page then says so instead of "did not finish cleanly".
 	Refused bool
 	Confirm *Action // a second button the person must press to go ahead
+	// Reload: the page asks the browser to load the overview again after this
+	// many seconds, for work that finishes in another window. 0: no reload.
+	Reload int
 }
 
 // Live turns the overview into the page "whitehat ui" serves: the same
@@ -132,6 +138,7 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 	var v dashView
 	switch {
 	case len(runs) > 0:
+		settle(env, &runs[len(runs)-1])
 		v = dashboardView(runs, unread, now)
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
@@ -166,6 +173,52 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// inventoryStamp is the collection time in an inventory file's name.
+var inventoryStamp = regexp.MustCompile(`-(\d{8}T\d{6}Z)\.json$`)
+
+// settle marks the findings of the newest run that whitehat has fixed since.
+// A finding counts only when every fix it names is in the remediation log as
+// done and confirmed by the fix's own check afterwards, on that host, later
+// than the host's newest inventory. The next collection ends this: from then
+// on the assessment says by itself whether the problem is gone.
+func settle(env string, run *pastRun) {
+	collected := map[string]time.Time{}
+	files, _ := filepath.Glob(filepath.Join(env, "inventory", "*.json"))
+	for _, f := range files {
+		m := inventoryStamp.FindStringSubmatch(filepath.Base(f))
+		if m == nil {
+			continue
+		}
+		host := strings.TrimSuffix(filepath.Base(f), m[0])
+		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) {
+			collected[host] = t
+		}
+	}
+	for _, f := range run.Findings {
+		if len(f.Fixes) == 0 {
+			continue
+		}
+		var last time.Time
+		all := true
+		for _, fx := range f.Fixes {
+			at, ok := remediate.Settled(env, f.Host, fx.Kind, fx.Target, collected[f.Host])
+			if !ok {
+				all = false
+				break
+			}
+			if at.After(last) {
+				last = at
+			}
+		}
+		if all {
+			if run.settled == nil {
+				run.settled = map[string]time.Time{}
+			}
+			run.settled[f.Key] = last
+		}
+	}
+}
+
 type dashFinding struct {
 	Title, Host, Severity, Class string
 	Detail, Todo, Evidence       string
@@ -173,6 +226,7 @@ type dashFinding struct {
 	Days                         int
 	Exploited                    bool
 	Key                          string // for the Fix buttons of the live page
+	FixedAt                      string // set for a finding whitehat fixed since the last collection
 	Fixable                      bool   // the finding names a built-in fix
 }
 
@@ -211,6 +265,10 @@ type dashView struct {
 	Live                          *Live
 	FormAction                    string // the content policy's form-action source
 	Likely, Warning               []HostAlert
+	// Settled are findings of the last assessment that whitehat has fixed
+	// since. They are left out of the score, the counts and the lists above,
+	// and shown apart until the next collection confirms them.
+	Settled []dashFinding
 	// The score gauge. HasScore is false before the first assessment.
 	HasScore               bool
 	Score, ScoreDash       int
@@ -285,8 +343,16 @@ func dashboardView(runs []pastRun, unread []string, now time.Time) dashView {
 			Key: f.Key, Fixable: len(f.Fixes) > 0,
 		}
 	}
-	open := append([]assess.Finding(nil), latest.Findings...)
+	var open, done []assess.Finding
+	for _, f := range latest.Findings {
+		if _, ok := latest.settled[f.Key]; ok {
+			done = append(done, f)
+		} else {
+			open = append(open, f)
+		}
+	}
 	sortFindings(open)
+	sortFindings(done)
 
 	v := dashView{
 		Environment: latest.Environment,
@@ -303,6 +369,12 @@ func dashboardView(runs []pastRun, unread []string, now time.Time) dashView {
 	}
 	for i := range v.Warning {
 		v.Warning[i].Host = hostLabel(v.Warning[i].Host)
+	}
+
+	for _, f := range done {
+		d := item(f)
+		d.FixedAt = latest.settled[f.Key].UTC().Format(stamp)
+		v.Settled = append(v.Settled, d)
 	}
 
 	v.HasScore = true

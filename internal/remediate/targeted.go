@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // A targeted fix acts on one named thing a finding pointed at: a service, a
@@ -169,6 +170,9 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 		o.Only, o.Target, o.Where = []string{target}, "", where
 		for _, r := range Apply(ctx, run, o) {
 			if r.ID == target {
+				if r.State == "ok" {
+					appendLog(opt.LogDir, logEntry{At: opt.Now, ID: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode})
+				}
 				return r
 			}
 		}
@@ -178,6 +182,11 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 	c := Control{ID: kind, Title: fmt.Sprintf(k.Title, target), Check: k.Check, Fix: k.Fix}
 	r := check(ctx, run, c, target)
 	if r.State != "bad" {
+		if r.State == "ok" {
+			// Already as the fix would leave it: worth a line, so the page
+			// can stop showing the finding as open (see Settled).
+			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode})
+		}
 		return r
 	}
 	was := r.Detail
@@ -221,6 +230,31 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	}
 	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: opt.Mode})
 	return err
+}
+
+// Settled reports whether the log shows that one fix of a finding holds on
+// that host: the last entry about it, later than since, is a fix that the
+// check afterwards confirmed (or that found nothing left to do), and it was
+// not undone. since is when the host was last collected: an older entry says
+// nothing, because the newer inventory speaks for itself.
+func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool) {
+	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	if err != nil {
+		return time.Time{}, false
+	}
+	id, tg := kind, target
+	if kind == "control" {
+		id, tg = target, ""
+	}
+	var at time.Time
+	ok := false
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == tg && e.Where == where {
+			at, ok = e.At, e.Action == "fix" && (e.Outcome == "fixed" || e.Outcome == "already") && e.At.After(since)
+		}
+	}
+	return at, ok
 }
 
 func lastTargeted(dir, kind, target, where string) (logEntry, bool) {
