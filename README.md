@@ -23,14 +23,14 @@ This is Phase 1: *know the environment, know the threats*.
 
 ## Project health
 
-Measured on 2026-12-02 at release 0.3.6. The checks run again on every push;
+Measured on 2026-12-02 at release 0.3.7. The checks run again on every push;
 the badge above and the [Actions tab](https://github.com/DV1-321/whitehat/actions)
 show the current result.
 
 | Check | Result | How it is measured |
 |---|---|---|
 | Tests | 104 passing, 0 failing | `go test ./...` on Windows; the Linux and macOS builds are compiled and vetted, not run |
-| Test coverage | 65.0% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Test coverage | 65.1% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
 | Coverage of the core logic | assess 89%, report 89%, ui 89%, watch 87%, llm 85%, charter 82%, remediate 79%, trim 78% | same run, per package |
 | Known vulnerabilities | 0 found in the 6 released binaries | `govulncheck -mode=binary` against the Go vulnerability database of 2026-11-24 |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
@@ -39,7 +39,7 @@ show the current result.
 What the numbers do not say: the command-line entry points and the Windows
 setup program have no automated tests (0% coverage), the parts that talk to
 osquery, nmap and the network adapters are tested against recorded output
-rather than the real tools (collect 25%, scan 38%, isolate 54%), and none of
+rather than the real tools (collect 29%, scan 38%, isolate 54%), and none of
 this has had an outside security review.
 
 ## What it does
