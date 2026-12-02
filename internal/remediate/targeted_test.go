@@ -79,6 +79,7 @@ func TestTargeted(t *testing.T) {
 		"task-disable":    `\BingWallpaper_DailyCheck_S-1-5-21-754098600-1332504806-4074240998-1003`,
 		"startup-disable": `HKEY_USERS\S-1-5-21-754098600-1332504806-4074240998-1003\SOFTWARE\Microsoft\Windows\CurrentVersion\Run|BingWallpaperDaemon`,
 		"control":         "firewall-on",
+		"signin-notice":   "default",
 	} {
 		if _, _, err := Describe(kind, good); err != nil {
 			t.Errorf("%s %q: %v", kind, good, err)
@@ -89,6 +90,7 @@ func TestTargeted(t *testing.T) {
 		"task-disable":    `no-leading-backslash`,
 		"control":         "env-acl", // works on a local folder, so not offered per finding
 		"file-delete":     `C:\x`,
+		"signin-notice":   "You have been hacked", // the wording is fixed, never taken from a finding
 	} {
 		if _, _, err := Describe(kind, bad); err == nil {
 			t.Errorf("%s %q was accepted", kind, bad)

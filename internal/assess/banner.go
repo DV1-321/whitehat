@@ -30,5 +30,6 @@ func (r *run) windowsBanner(h charter.Host, s *snapshot.Snapshot) {
 		Recommendation: "On " + h.Name + ", open Local Security Policy (secpol.msc), Local Policies, Security Options, and fill in \"Interactive logon: Message title\" and \"Message text\", for example: \"Private system. Authorised use only. Activity is logged.\" " +
 			"Windows Home has no Local Security Policy; set the legalnoticecaption and legalnoticetext values under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System instead.",
 		Evidence: []string{r.snapEv(s, "login_banner")},
+		Fixes:    []Fix{{"signin-notice", "default"}},
 	})
 }

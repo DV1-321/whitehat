@@ -51,6 +51,15 @@ const (
 	markStartup = `if (-not (Test-Path -LiteralPath $ap)) { New-Item -Path $ap -Force | Out-Null }; Set-ItemProperty -LiteralPath $ap -Name $v -Type Binary -Value ([byte[]](%d,0,0,0,0,0,0,0,0,0,0,0))`
 )
 
+// The sign-in notice whitehat sets. The words are fixed here; a person who
+// wants other words sets them by hand (Local Security Policy).
+const (
+	NoticeTitle = "Private system"
+	NoticeText  = "Private system. Authorised use only. Activity is logged."
+	findNotice  = `$k = ` + uacKey + `; $p = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue; $now = if ($p -and "$($p.legalnoticetext)" -match '[\p{L}\p{N}]') { "$($p.legalnoticetext)".Trim() } else { '' }; `
+	setNotice   = `Set-ItemProperty -LiteralPath $k -Name legalnoticecaption -Value '%s'; Set-ItemProperty -LiteralPath $k -Name legalnoticetext -Value '%s'`
+)
+
 // serviceStart maps what Windows reports as a service's start mode to the
 // fixed command that restores it. Only these two can be restored.
 var serviceStart = map[string]string{"Auto": "Automatic", "Manual": "Manual"}
@@ -96,6 +105,20 @@ var Kinds = []Kind{
 			`elseif ($cmd -notmatch ` + loose + `) { 'skip:it does not run from a temporary or per-user folder (' + $cmd + '), so whitehat leaves it alone' } else { 'bad:enabled, runs ' + $cmd }`,
 		Fix:  findStartup + `if (-not $cmd -or $cmd -notmatch ` + loose + `) { throw 'the startup entry is not as the check saw it' }; ` + fmt.Sprintf(markStartup, 3),
 		Undo: func(string) string { return findStartup + fmt.Sprintf(markStartup, 2) },
+	},
+	{
+		// Not about a named thing: the only target is "default", the words
+		// above. It never replaces a notice that is already there, and Undo
+		// only clears the one whitehat set.
+		ID: "signin-notice", Title: "Show a warning notice before sign-in (%s wording)",
+		Does: "sets the notice Windows shows before sign-in to the title \"" + NoticeTitle + "\" and the text \"" + NoticeText +
+			"\". From then on everyone who signs in at this computer must press OK on it first.",
+		Valid: regexp.MustCompile(`^default$`),
+		Check: findNotice + `if ($now) { 'ok' } else { 'bad:no notice is shown before sign-in' }`,
+		Fix:   findNotice + `if ($now) { throw 'a notice is already set; whitehat does not replace it' }; ` + fmt.Sprintf(setNotice, NoticeTitle, NoticeText),
+		Undo: func(string) string {
+			return findNotice + `if ($now -ne '` + NoticeText + `') { throw 'the notice is not the one whitehat set; change it by hand' }; ` + fmt.Sprintf(setNotice, "", "")
+		},
 	},
 }
 
