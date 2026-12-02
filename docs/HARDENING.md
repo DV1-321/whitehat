@@ -117,7 +117,7 @@ folders on a data drive such as D: often let every signed-in user modify them.
 Check with:
 
 ```powershell
-icacls D:\llm\whitehat\environments
+icacls D:\whitehat\environments
 ```
 
 If `Authenticated Users` or `Users` have `(M)` or `(F)`, remove that access
