@@ -37,6 +37,8 @@ your account's lock screen.
 - The welcome, sign-in and Settings pages load one small fixed script, which
   asks the browser for the passkey and nothing else. The overview page still
   has no script.
+- Both cookies are marked `Secure`. Chrome, Edge and Firefox accept that for
+  `http://localhost`. Safari may not; it is not tested.
 - `signin.json` in the environment folder holds the hash and the public keys.
 - Only Go's standard library is used; there is no added dependency.
 

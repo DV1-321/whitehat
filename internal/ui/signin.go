@@ -76,7 +76,7 @@ func (s *Server) signIn(w http.ResponseWriter) error {
 	}
 	s.sessions[id] = session{seen: now, start: now}
 	s.sessMu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 	return nil
 }
 
@@ -289,7 +289,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 			delete(s.sessions, c.Value)
 			s.sessMu.Unlock()
 		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return true
 	case path == "/settings" && !post:
