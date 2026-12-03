@@ -63,6 +63,11 @@ func cmdEval(ctx context.Context, args []string) error {
 		}
 	})
 	fmt.Print(card.Text())
+	for _, m := range names {
+		if llm.NoChatFormat(ctx, llm.Options{Host: *ollama, Model: m}) {
+			fmt.Printf("Note: %s has no chat format in the local model server (its template is the bare prompt), so it never saw the instructions and its score says little. training/Modelfile.foundation-sec shows how to add one.\n", m)
+		}
+	}
 	path, err := card.Save(dir)
 	if err != nil {
 		return err

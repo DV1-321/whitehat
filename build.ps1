@@ -13,7 +13,7 @@ if (Get-Command gitleaks -ErrorAction SilentlyContinue) {
   if ($LASTEXITCODE -ne 0) { throw 'gitleaks found a secret in the git history; nothing was built' }
   # One folder per call: given several, gitleaks scans the whole tree instead,
   # including ignored folders that are not part of a release.
-  foreach ($d in 'cmd', 'internal', 'scripts', 'skills', 'templates', 'docs', 'deploy', 'testdata') {
+  foreach ($d in 'cmd', 'internal', 'scripts', 'skills', 'templates', 'docs', 'deploy', 'testdata', 'training') {
     gitleaks dir --no-banner --redact -c .gitleaks.toml $d
     if ($LASTEXITCODE -ne 0) { throw "gitleaks found a secret in the working files ($d); nothing was built" }
   }
@@ -49,7 +49,7 @@ Get-Content bin\SHA256SUMS.txt
 $dist = Join-Path $PSScriptRoot 'dist'
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $dist
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$shared = 'skills', 'templates', 'docs', 'deploy', 'README.md', 'LICENSE', 'NOTICE'
+$shared = 'skills', 'templates', 'docs', 'deploy', 'training', 'README.md', 'LICENSE', 'NOTICE'
 foreach ($t in $targets) {
   $name = "whitehat-$version-$($t.os)-$($t.arch)"
   $stage = Join-Path $dist $name
@@ -60,6 +60,7 @@ foreach ($t in $targets) {
   # The shell script installs osquery for Linux; a Mac uses osquery's own installer (see README).
   if ($t.os -eq 'windows') { Copy-Item 'scripts\*.ps1' (Join-Path $stage 'scripts') }
   elseif ($t.os -eq 'linux') { Copy-Item 'scripts\*.sh' (Join-Path $stage 'scripts') }
+  elseif ($t.os -eq 'darwin') { Copy-Item 'scripts\pool-sync.sh' (Join-Path $stage 'scripts') }
   else { Remove-Item (Join-Path $stage 'scripts') }
   Compress-Archive -Path $stage -DestinationPath "$stage.zip"
   Remove-Item -Recurse -Force $stage

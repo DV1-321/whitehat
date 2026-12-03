@@ -1,0 +1,23 @@
+# Cisco's Foundation-Sec-1.1-8B-Instruct for Ollama, with the chat format the
+# model was trained on. The GGUF build that "ollama pull hf.co/fdtn-ai/..."
+# fetches arrives with the template "{{ .Prompt }}": the system message is
+# dropped and the model never sees its instructions. This file adds the
+# format from the model's own tokenizer_config.json:
+#
+#   <|system|>\n...\n<|user|>\n...\n<|assistant|>\n...<|end_of_text|>
+#
+# Use:  ollama pull hf.co/fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF
+#       ollama create llama-foundation-sec -f training/Modelfile.foundation-sec
+#
+# Licence: the weights are Llama 3.1 (Llama 3.1 Community License, Meta) with
+# Cisco's changes under Apache 2.0. See docs/TRAINING.md before you pass a
+# model on.
+FROM hf.co/fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF
+TEMPLATE """{{- range .Messages }}<|{{ .Role }}|>
+{{ .Content }}{{ if eq .Role "assistant" }}<|end_of_text|>{{ end }}
+{{ end }}<|assistant|>
+"""
+PARAMETER stop <|end_of_text|>
+PARAMETER stop <|user|>
+PARAMETER stop <|system|>
+PARAMETER temperature 0.1

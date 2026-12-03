@@ -1,0 +1,14 @@
+# For training/tune.py. Install into its own virtual environment:
+#   python -m venv .venv && .venv\Scripts\pip install -r training/requirements.txt
+# Install torch first, in the build that matches your GPU: https://pytorch.org/get-started/locally/
+# The steps were run end to end with torch 2.x, transformers 4.x and peft on
+# a small model on the processor. bitsandbytes is only used on a CUDA GPU.
+torch>=2.3
+transformers>=4.44,<5
+peft>=0.12
+accelerate>=0.33
+safetensors
+sentencepiece
+protobuf
+gguf
+bitsandbytes>=0.43; platform_system != "Darwin"

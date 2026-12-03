@@ -173,3 +173,26 @@ func TestUngroundedPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestNoChatFormat(t *testing.T) {
+	tmpl := "{{ .Prompt }}"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/show" {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"template": tmpl})
+	}))
+	defer srv.Close()
+	opt := Options{Host: srv.URL, Model: "m"}
+	if !NoChatFormat(context.Background(), opt) {
+		t.Error("a bare template was not noticed")
+	}
+	tmpl = "{{ range .Messages }}<|{{ .Role }}|>{{ .Content }}{{ end }}"
+	if NoChatFormat(context.Background(), opt) {
+		t.Error("a real chat format was called bare")
+	}
+	if NoChatFormat(context.Background(), Options{Host: "http://127.0.0.1:1", Model: "m"}) {
+		t.Error("a server that is down")
+	}
+}

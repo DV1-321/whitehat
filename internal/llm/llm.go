@@ -119,6 +119,37 @@ func Converse(ctx context.Context, opt Options, turns []Turn) (string, error) {
 	return cleanReply(reply), err
 }
 
+// NoChatFormat reports whether the local model server holds the model
+// without a chat format: its template is the bare prompt, so the system
+// message, which carries whitehat's instructions, never reaches the model.
+// Models fetched as plain GGUF files can arrive like that. It reports false
+// when it cannot tell.
+func NoChatFormat(ctx context.Context, opt Options) bool {
+	if opt.Client == nil {
+		opt.Client = &http.Client{Timeout: 20 * time.Second}
+	}
+	body, _ := json.Marshal(map[string]string{"model": opt.Model})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opt.Host, "/")+"/api/show", bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := opt.Client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Template *string `json:"template"`
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(b, &out) != nil || out.Template == nil {
+		return false
+	}
+	t := strings.Join(strings.Fields(*out.Template), "")
+	return t == "{{.Prompt}}"
+}
+
 // Clip replaces control characters with spaces and cuts s to n bytes.
 func Clip(s string, n int) string { return clip(s, n) }
 
