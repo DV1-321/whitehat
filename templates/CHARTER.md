@@ -79,6 +79,7 @@ the evidence it rests on, and the report says what was not checked.
      To let it also do that on another Windows host, add the row: | remote_fixes | ssh |  and add an "ssh" column to the Hosts table with user@address for that host.
      It then uses your own SSH access; it stores no credential. The default is off.
      To share your decisions in general form (no host, user, address or note) with people you trust, and read theirs, add the row: | share_decisions | pool |  See docs/POOL.md; "whitehat pool preview" shows what would be shared.
+     To read the overview on your phone, add the row: | remote_view | tailnet |  "whitehat view" then serves it, without any button, on this computer's Tailscale address behind a private link. See docs/VIEW.md. The default is off.
      To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
      It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off. -->
 

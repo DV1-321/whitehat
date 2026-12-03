@@ -55,6 +55,7 @@ func TestErrors(t *testing.T) {
 		"auto actions": {minimal + "## Rules\n| rule | value |\n|---|---|\n| auto_actions | patch |\n", "auto_actions must be 'none', 'approve' or 'safe'"},
 		"secrets":      {minimal + "## Rules\n| rule | value |\n|---|---|\n| read_secret_contents | sometimes |\n", "read_secret_contents"},
 		"scheduled":    {minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | hourly |\n", "scheduled_collection must be off or daily"},
+		"remote view":  {minimal + "## Rules\n| rule | value |\n|---|---|\n| remote_view | lan |\n", "remote_view must be off or tailnet"},
 		"unknown rule": {minimal + "## Rules\n| rule | value |\n|---|---|\n| be_nice | yes |\n", "unknown rule"},
 		"jewel host":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | b | kernel | x |\n", "not in the Hosts table"},
 		"jewel kind":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | a | magic | x |\n", "kind \"magic\""},
@@ -78,6 +79,9 @@ func TestErrors(t *testing.T) {
 		t.Fatalf("defaults not applied: %+v", c.Rules)
 	}
 	// Unattended collection is off unless the charter turns it on.
+	if c.Rules.RemoteView != "off" {
+		t.Fatalf("remote_view defaults to %q, want off", c.Rules.RemoteView)
+	}
 	if c.Rules.ScheduledCollection != "off" {
 		t.Errorf("scheduled_collection default = %q", c.Rules.ScheduledCollection)
 	}

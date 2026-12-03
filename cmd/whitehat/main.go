@@ -61,6 +61,7 @@ Usage:
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
   whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it; Settings there holds the sign-in and the sharing switch
   whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
+  whitehat view     -env dir [-port n] [-new-link] [-off]     the overview without buttons, served on this computer's Tailscale address for your phone, behind a private link (charter: remote_view)
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
@@ -127,6 +128,8 @@ func main() {
 		err = cmdPool(os.Args[2:])
 	case "signin":
 		err = cmdSignin(os.Args[2:])
+	case "view":
+		err = cmdView(ctx, os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
 	case "scan":
