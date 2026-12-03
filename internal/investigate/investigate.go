@@ -109,21 +109,26 @@ type Step struct {
 
 // Report is the record of one investigation.
 type Report struct {
-	ID       string      `json:"id"`
-	Key      string      `json:"finding"`
-	Title    string      `json:"title"`
-	Severity string      `json:"severity"`
-	Host     string      `json:"host"`
-	Snapshot string      `json:"inventory,omitempty"` // when the inventory that was read was collected
-	Model    string      `json:"model"`
-	At       time.Time   `json:"at"`
-	Steps    []Step      `json:"lookups"`
-	Verdict  string      `json:"verdict"` // expected, suspicious or unsure
-	Why      string      `json:"why,omitempty"`
-	Fix      *assess.Fix `json:"suggested_fix,omitempty"` // as the model named it; internal/fix decides
-	Notes    []string    `json:"notes,omitempty"`
-	Replies  int         `json:"replies"`
-	Refused  []string    `json:"refused_replies,omitempty"` // why a reply was not acted on
+	ID       string    `json:"id"`
+	Key      string    `json:"finding"`
+	Title    string    `json:"title"`
+	Severity string    `json:"severity"`
+	Host     string    `json:"host"`
+	Snapshot string    `json:"inventory,omitempty"` // when the inventory that was read was collected
+	Model    string    `json:"model"`
+	At       time.Time `json:"at"`
+	Steps    []Step    `json:"lookups"`
+	Verdict  string    `json:"verdict"` // expected, suspicious or unsure
+	Why      string    `json:"why,omitempty"`
+	// Dropped is an explanation that failed the evidence check twice, with
+	// what it named. It is kept in the record so the reason can be seen, and
+	// is never shown beside the opinion.
+	Dropped    string      `json:"dropped_explanation,omitempty"`
+	DroppedFor []string    `json:"dropped_because,omitempty"`
+	Fix        *assess.Fix `json:"suggested_fix,omitempty"` // as the model named it; internal/fix decides
+	Notes      []string    `json:"notes,omitempty"`
+	Replies    int         `json:"replies"`
+	Refused    []string    `json:"refused_replies,omitempty"` // why a reply was not acted on
 }
 
 // Ask sends the conversation so far to a model and returns its next reply.
@@ -302,16 +307,17 @@ func Run(ctx context.Context, c *Case, model string, withFixes bool, ask Ask, no
 			problems = []string{"there is no explanation"}
 		}
 		if len(problems) > 0 {
+			if len(problems) > 6 {
+				problems = problems[:6]
+			}
 			if !retried {
 				retried = true
-				if len(problems) > 6 {
-					problems = problems[:6]
-				}
 				say("an explanation that failed the evidence check", "Your \"why\" failed the evidence check:\n- "+strings.Join(problems, "\n- ")+
 					"\nSend the verdict object again. In \"why\" use only names and numbers that appear in the FINDING or in a RESULT.")
 				continue
 			}
-			rep.Notes = append(rep.Notes, "The model's explanation named things that are in neither the finding nor a lookup result, so it is not shown and its opinion is not counted.")
+			rep.Dropped, rep.DroppedFor = why, problems
+			rep.Notes = append(rep.Notes, "The model's explanation named things that are in neither the finding nor a lookup result, so it is not shown and its opinion is not counted. The record keeps the explanation and what it named.")
 			return rep
 		}
 		rep.Verdict, rep.Why, done = v, why, true

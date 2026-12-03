@@ -313,7 +313,7 @@ decide is small.
   steering harder; it does not make it impossible.
 - **What its opinion is worth.** whitehat checks that every number and dotted
   name in the reason occurs in the finding or in a lookup result, and drops
-  an opinion that fails twice. It cannot check that the reasoning is right.
+  an opinion that fails twice (the record keeps the dropped text, the page does not show it). It cannot check that the reasoning is right.
   In testing, three local models gave three different verdicts on the same
   harmless finding. So the opinion never closes a finding, never changes the
   score, and is shown under the lookups it rests on. For a finding rated

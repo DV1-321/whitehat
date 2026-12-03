@@ -149,7 +149,7 @@ func TestGuards(t *testing.T) {
 	// dropped, fix and all.
 	ungrounded := `{"verdict": "expected", "why": "Port 7680 belongs to updater.exe version 9.9, see https://example.test.", "fix": {"kind": "control", "target": "firewall-on"}}`
 	ask, _ = script(`{"lookup": "port", "arg": "7680"}`, ungrounded, ungrounded)
-	if rep := Run(ctx, c, "m", true, ask, now); rep.Verdict != "unsure" || rep.Why != "" || rep.Fix != nil || len(rep.Notes) != 1 {
+	if rep := Run(ctx, c, "m", true, ask, now); rep.Verdict != "unsure" || rep.Why != "" || rep.Fix != nil || len(rep.Notes) != 1 || rep.Dropped == "" || len(rep.DroppedFor) == 0 || strings.Contains(rep.Text(), rep.Dropped) {
 		t.Errorf("an ungrounded opinion was kept: %+v", rep)
 	}
 
