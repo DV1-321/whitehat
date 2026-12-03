@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/decoy"
@@ -46,7 +47,7 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X main.Version=...".
-var Version = "0.3.12-dev"
+var Version = "0.3.13-dev"
 
 const usage = `whitehat %s - a defensive agent that recommends and never acts
 
@@ -64,6 +65,7 @@ Usage:
   whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
+  whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
@@ -113,6 +115,8 @@ func main() {
 		err = cmdDecisions(os.Args[2:])
 	case "investigate":
 		err = cmdInvestigate(ctx, os.Args[2:])
+	case "brief":
+		err = cmdBrief(ctx, os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
 	case "scan":
@@ -273,6 +277,8 @@ func cmdAssess(ctx context.Context, args []string) error {
 	now := fs.String("now", "", "assessment time, RFC3339 (testing)")
 	withPDF := fs.Bool("pdf", false, "also write the report as a PDF file")
 	alert := fs.Bool("popup", false, "on Windows, show a message box if a host shows two or more signs of compromise")
+	briefModel := fs.String("brief", "", "after the assessment, have this local model look into the findings you have not been briefed on yet and put a briefing on the overview (see: whitehat brief)")
+	briefSecond := fs.String("brief-second", "", "a second local model for the briefing, asked separately")
 	skills := fs.String("skills", "", "folders with remediation skills, comma-separated (default: <env>/skills and the skills folder two levels up)")
 	fs.Parse(args)
 
@@ -335,6 +341,16 @@ func cmdAssess(ctx context.Context, args []string) error {
 	}
 	if len(likely) > 0 && *alert {
 		popup(len(likely))
+	}
+	// The briefing: the model looks into what the owner has not been briefed
+	// on. It only reads, and a failure here never fails the assessment.
+	if *briefModel != "" && *now == "" {
+		fmt.Fprintf(os.Stderr, "writing the briefing with %s (reads the collected inventories only; changes nothing)...\n", *briefModel)
+		if text, err := briefNow(ctx, *env, llm.Options{Host: *host, Model: *briefModel}, *briefSecond, brief.Max, 10*time.Minute); err != nil {
+			fmt.Fprintln(os.Stderr, "briefing not written:", err)
+		} else {
+			fmt.Fprintln(os.Stderr, text)
+		}
 	}
 	// Keep the one-page overview in step with the newest assessment.
 	if p, err := report.WriteDashboard(*env, at); err != nil {
@@ -749,8 +765,10 @@ func cmdUI(ctx context.Context, args []string) error {
 		s.Investigate = func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error) {
 			return investigateOne(ctx, s.Env, key, local, opt, *second)
 		}
+		s.Second, s.Ollama = *second, *ollama
 	}
 	go s.AutoFeeds(ctx)
+	go s.AutoAssess(ctx)
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
