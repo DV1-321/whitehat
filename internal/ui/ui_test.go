@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"whitehat/internal/auth"
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/testutil"
@@ -18,8 +19,17 @@ import (
 
 const host = "127.0.0.1:4999"
 
+// noSignin answers the first-run question for a test that is about something
+// else: use the page without sign-in. signin_test.go covers the question.
+func noSignin(s *Server) {
+	if st, err := auth.Load(s.Env); err == nil && !st.Decided() {
+		auth.Skip(s.Env)
+	}
+}
+
 func do(t *testing.T, s *Server, method, path string, change func(r *http.Request)) (int, string, http.Header) {
 	t.Helper()
+	noSignin(s)
 	r := httptest.NewRequest(method, "http://"+host+path, nil)
 	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
 	if method == http.MethodPost {

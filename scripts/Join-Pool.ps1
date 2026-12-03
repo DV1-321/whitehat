@@ -9,7 +9,7 @@
 #      prints exactly what others would read from you, and your code;
 #   3. stops there if CHARTER.md does not say "share_decisions | pool".
 #      Nothing has left the computer at that point. You add the row yourself
-#      (whitehat never edits the charter) and run this again;
+#      (or tick the box under Settings on the page instead of using this script) and run this again;
 #   4. shares once, fetches what the others shared, and registers a daily task
 #      that does the same (scripts\Schedule-Pool.ps1).
 #

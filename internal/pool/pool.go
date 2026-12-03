@@ -502,6 +502,9 @@ func Prepare(shared string) error {
 	}
 	for name, text := range files {
 		path := filepath.Join(shared, name)
+		if err := noLink(path); err != nil {
+			return err
+		}
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}
@@ -589,6 +592,15 @@ func clean(b *Bundle, member string) (*Bundle, error) {
 	return out, nil
 }
 
+// noLink refuses a path that is a symbolic link. A path that does not exist
+// yet is fine.
+func noLink(path string) error {
+	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a link, which the shared folder must not hold; nothing was written. Remove it in the group's repository", path)
+	}
+	return nil
+}
+
 // Publish signs the bundle and writes it into the shared folder, under this
 // member's name.
 func Publish(shared string, id *Identity, b *Bundle) error {
@@ -603,6 +615,13 @@ func Publish(shared string, id *Identity, b *Bundle) error {
 	raw = append(raw, '\n')
 	sig := ed25519.Sign(ed25519.NewKeyFromSeed(seed), raw)
 	dir := filepath.Join(shared, membersDir, id.Name)
+	// The shared folder holds what others committed. A link there, in place
+	// of a folder or file of ours, would make these writes land elsewhere.
+	for _, p := range []string{filepath.Join(shared, membersDir), dir, filepath.Join(dir, bundleName), filepath.Join(dir, cardName), filepath.Join(dir, sigName)} {
+		if err := noLink(p); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -58,6 +59,18 @@ func privateWords(env string, c *charter.Charter, now time.Time) []string {
 	return out
 }
 
+// poolBundle builds what this environment would share, as member id.
+func poolBundle(dir string, c *charter.Charter, id *pool.Identity, now time.Time) (*pool.Bundle, []pool.Kept, error) {
+	prof := pool.Profile{Whitehat: strings.TrimSuffix(Version, "-dev")}
+	if local := fix.LocalHost(dir, c, now); local != "" {
+		if snaps, _, _ := snapshot.LoadLatest(filepath.Join(dir, "inventory"), now); snaps[local] != nil {
+			v := snaps[local].First("os_version")
+			prof.OS = strings.ToLower(strings.TrimSpace(v["name"] + " " + v["version"]))
+		}
+	}
+	return pool.Build(dir, id.Name, prof, pool.Words(c), privateWords(dir, c, now), now)
+}
+
 // cmdPool shares the owner's decisions, in general form, with people the
 // owner trusts, through a folder that git carries (see internal/pool).
 func cmdPool(args []string) error {
@@ -75,10 +88,13 @@ func cmdPool(args []string) error {
 	release := fs.Bool("release", false, "hold: share that kind again")
 	forget := fs.Bool("forget", false, "trust: stop trusting -name and remove what was kept of theirs")
 	repo := fs.String("repo", "", "the shared folder, a clone of the group's private git repository (remembered after join)")
+	url := fs.String("url", "", "join: the address of the group's private git repository; whitehat has git fetch it into the environment folder")
+	withGit := fs.Bool("git", false, "sync: also have git fetch the others' files before, and send yours after")
 	fs.Parse(args[1:])
 	if *env == "" {
 		return fmt.Errorf("pool %s needs -env", sub)
 	}
+	ctx := context.Background()
 	dir, err := filepath.Abs(*env)
 	if err != nil {
 		return err
@@ -132,14 +148,7 @@ func cmdPool(args []string) error {
 		fmt.Printf("To keep one back: whitehat pool hold -env %s -kind <kind>\n", *env)
 	}
 	build := func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
-		prof := pool.Profile{Whitehat: strings.TrimSuffix(Version, "-dev")}
-		if local := fix.LocalHost(dir, c, now); local != "" {
-			if snaps, _, _ := snapshot.LoadLatest(filepath.Join(dir, "inventory"), now); snaps[local] != nil {
-				v := snaps[local].First("os_version")
-				prof.OS = strings.ToLower(strings.TrimSpace(v["name"] + " " + v["version"]))
-			}
-		}
-		return pool.Build(dir, id.Name, prof, pool.Words(c), privateWords(dir, c, now), now)
+		return poolBundle(dir, c, id, now)
 	}
 	sync := func(id *pool.Identity, shared string) error {
 		b, _, err := build(id)
@@ -164,11 +173,40 @@ func cmdPool(args []string) error {
 		offers(shared)
 		return nil
 	}
+	// gitSync is sync with git fetching before and sending after.
+	gitSync := func(id *pool.Identity, shared string) error {
+		if !pool.IsClone(shared) {
+			return fmt.Errorf("%s is not a clone of a git repository, so there is nothing for git to fetch or send", shared)
+		}
+		if err := pool.Pull(ctx, shared); err != nil {
+			return fmt.Errorf("%v. Nothing was shared", err)
+		}
+		if err := sync(id, shared); err != nil {
+			return err
+		}
+		sent, err := pool.Send(ctx, shared)
+		if err != nil {
+			return err
+		}
+		if sent {
+			fmt.Println("sent.")
+		} else {
+			fmt.Println("nothing new to send.")
+		}
+		return nil
+	}
 	switch sub {
 	case "join":
 		// One command for a new member: a name and key if there is none, the
 		// shared folder remembered, what would be shared shown, and the steps
 		// that are left. It shares nothing unless the charter already allows it.
+		if *url != "" && *repo == "" {
+			dest := filepath.Join(dir, pool.Dir, pool.RepoDir)
+			if err := pool.Clone(ctx, *url, dest); err != nil {
+				return err
+			}
+			*repo, *withGit = dest, true
+		}
 		shared, err := sharedDir()
 		if err != nil {
 			return err
@@ -197,15 +235,18 @@ func cmdPool(args []string) error {
 		fmt.Printf("\nYour code, for the others to check your key: %s\n", pool.Code(id.Public))
 		fmt.Println("Tell it to them yourself (a call, a message you know is yours). They do the same for you.")
 		if c.Rules.ShareDecisions != "pool" {
-			fmt.Printf("\nNothing has left this computer. Sharing is off until you add this row to the Rules table in %s:\n  | share_decisions | pool |\nThen run this command again. whitehat never edits that file.\n", filepath.Join(dir, "CHARTER.md"))
+			fmt.Printf("\nNothing has left this computer. Sharing is off until you switch it on: tick \"Share my decisions\" under Settings on the page (whitehat ui), or add this row to the Rules table in %s:\n  | share_decisions | pool |\n", filepath.Join(dir, "CHARTER.md"))
 			offers(shared)
 			return nil
 		}
 		fmt.Println()
+		if *withGit {
+			return gitSync(id, shared)
+		}
 		if err := sync(id, shared); err != nil {
 			return err
 		}
-		fmt.Println("Written to the shared folder. git sends it: scripts/Join-Pool.ps1 (or scripts/pool-sync.sh) does that now and every day.")
+		fmt.Println("Written to the shared folder. git sends it: \"whitehat pool sync -git\", the Settings page, or scripts/Schedule-Pool.ps1 every day.")
 		return nil
 	case "hold":
 		if err := pool.Hold(dir, *kind, !*release); err != nil {
@@ -269,7 +310,7 @@ func cmdPool(args []string) error {
 		return nil
 	case "sync":
 		if c.Rules.ShareDecisions != "pool" {
-			return fmt.Errorf("the charter does not allow sharing. Add the row \"| share_decisions | pool |\" to the Rules table in CHARTER.md; \"whitehat pool preview\" shows what would be shared")
+			return fmt.Errorf("sharing is off. Switch it on under Settings on the page (whitehat ui), or add the row \"| share_decisions | pool |\" to the Rules table in CHARTER.md; \"whitehat pool preview\" shows what would be shared")
 		}
 		shared, err := sharedDir()
 		if err != nil {
@@ -278,6 +319,9 @@ func cmdPool(args []string) error {
 		id, err := pool.LoadIdentity(dir)
 		if err != nil {
 			return fmt.Errorf("this environment is not a member yet; run: whitehat pool join -env %s -repo <the shared folder> -name <your name>", *env)
+		}
+		if *withGit {
+			return gitSync(id, shared)
 		}
 		return sync(id, shared)
 	case "status":

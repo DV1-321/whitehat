@@ -4,10 +4,28 @@ Several people can each run whitehat on their own network and learn from
 each other's answers, without showing each other their networks. This is off
 until your charter says `share_decisions | pool`.
 
-## Join in one command
+## Join from the page
 
 You need whitehat installed, git, and access to the group's private
-repository. On Windows:
+repository. Open the page (`whitehat ui`) and press **Settings**.
+
+1. Under Sharing, type a name for yourself and the repository's address, and
+   press **Connect**. Nothing is shared by that.
+2. Tick **Share my decisions** and press Save. The page shows the list of
+   what others would read from you. Press **Yes, share this**.
+3. Tell the others your code, shown on the same page, and enter theirs.
+
+While the page runs it then shares once a day; **Share now** does it at once.
+Unticking the box switches sharing off.
+
+The second press in step 2 is the one time whitehat writes your CHARTER.md,
+and it writes one row: `share_decisions`. Every other line stays as it was,
+no other rule can be changed from the page, and each change is noted in
+`charter-changes.log` next to the charter.
+
+## Join in one command
+
+The same from a terminal. On Windows:
 
 ```
 scripts\Join-Pool.ps1 -EnvDir D:\envs\home -Name ann -RepoUrl <the group's repository>
@@ -66,8 +84,11 @@ which account pushed.
 
 Through a private git repository that the group has, cloned into a folder on
 each member's computer. whitehat only reads and writes files in that folder.
-git carries them, with your own git access. whitehat opens no connection for
-this and holds no credentials.
+git carries them, with your own git access: the scripts start git, and so do
+the Settings page and `whitehat pool sync -git`, with a fixed list of
+arguments. whitehat itself opens no connection for this and holds no
+credentials. From the page, a repository address has to be `https://`,
+`ssh://` or `user@host:path`.
 
 Everyone who can read the repository can read every bundle in it. Keep the
 repository private and its member list short.
@@ -127,7 +148,8 @@ them, and who is in the shared folder that you have not trusted yet.
 
 ## Stopping
 
-- Set the rule back to `share_decisions | off`. Sync then refuses.
+- Untick the box under Settings, or set the rule back to
+  `share_decisions | off` by hand. Sync then refuses.
 - `whitehat pool trust -env <folder> -name bob -forget` stops counting a
   member and removes what was kept of theirs.
 - Your bundle stays in the repository and its history until someone removes

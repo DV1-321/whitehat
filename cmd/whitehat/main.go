@@ -36,6 +36,7 @@ import (
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
+	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 	"whitehat/internal/scan"
@@ -58,7 +59,8 @@ Usage:
   whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
-  whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it
+  whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it; Settings there holds the sign-in and the sharing switch
+  whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
@@ -67,7 +69,7 @@ Usage:
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
-  whitehat pool     join|preview|trust|hold|sync|status -env dir   share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
+  whitehat pool     join|preview|trust|hold|sync|status -env dir [-url address] [-git]  share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file [-part train|test]] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
@@ -123,6 +125,8 @@ func main() {
 		err = cmdEval(ctx, os.Args[2:])
 	case "pool":
 		err = cmdPool(os.Args[2:])
+	case "signin":
+		err = cmdSignin(os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
 	case "scan":
@@ -795,7 +799,19 @@ func cmdUI(ctx context.Context, args []string) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: hex.EncodeToString(tok), Host: ln.Addr().String(), Stop: stop}
+	// The page is addressed as "localhost": a passkey is bound to a name,
+	// and browsers accept that one and no IP address. Some browsers try
+	// localhost over IPv6 first, so that side listens too when it can.
+	tcp := ln.Addr().(*net.TCPAddr)
+	ln6, _ := net.Listen("tcp", fmt.Sprintf("[::1]:%d", tcp.Port))
+	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: hex.EncodeToString(tok), Host: fmt.Sprintf("localhost:%d", tcp.Port), Stop: stop}
+	s.PoolBundle = func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
+		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
+		if err != nil {
+			return nil, nil, err
+		}
+		return poolBundle(envAbs, c, id, time.Now().UTC())
+	}
 	if *model != "" {
 		opt := llm.Options{Host: *ollama, Model: *model}
 		s.Model = *model
@@ -813,6 +829,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	}
 	go s.AutoFeeds(ctx)
 	go s.AutoAssess(ctx)
+	go s.AutoPool(ctx)
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -826,6 +843,9 @@ func cmdUI(ctx context.Context, args []string) error {
 		if err := openInBrowser(addr); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
+	}
+	if ln6 != nil {
+		go srv.Serve(ln6)
 	}
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err

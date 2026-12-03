@@ -55,6 +55,7 @@ func TestByWords(t *testing.T) {
 }
 
 func post(s *Server, q string, change func(*http.Request)) (int, string) {
+	noSignin(s)
 	r := httptest.NewRequest(http.MethodPost, "http://"+host+"/find", strings.NewReader(url.Values{"q": {q}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://"+host)

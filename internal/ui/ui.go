@@ -25,7 +25,12 @@
 //     nothing else;
 //   - while the page runs it assesses by itself when a new inventory has
 //     arrived, and with a local model it then writes a briefing (see
-//     auto.go). That is the same fixed "whitehat assess" the button runs.
+//     auto.go). That is the same fixed "whitehat assess" the button runs;
+//   - the owner can put a sign-in in front of all of it: a passkey or a
+//     passphrase (see signin.go and internal/auth). The first time the page
+//     opens it asks which;
+//   - a Settings page holds that sign-in and the sharing of decisions (see
+//     settings.go, which lists what it does that no other page does).
 package ui
 
 import (
@@ -47,6 +52,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
+	"whitehat/internal/pool"
 	"whitehat/internal/report"
 	"whitehat/internal/watch"
 )
@@ -91,6 +97,18 @@ type Server struct {
 
 	propMu    sync.Mutex
 	proposals map[string]*fix.Proposal // drafts shown and not yet approved
+
+	// PoolBundle builds what this environment would share (see settings.go);
+	// nil: Settings shows the sharing switch without the list.
+	PoolBundle func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error)
+
+	sessMu     sync.Mutex // guards the two maps below (see signin.go)
+	sessions   map[string]session
+	challenges map[string]time.Time
+
+	poolMu   sync.Mutex // guards the two fields below (see settings.go)
+	poolAt   time.Time  // when the page last shared
+	poolNote string
 
 	feedMu   sync.Mutex // guards the two fields below (see feedsauto.go)
 	feedAt   time.Time  // when the last automatic threat-data update ended
@@ -280,6 +298,14 @@ func (s *Server) Handler() http.Handler {
 		}
 		if c, err := r.Cookie(cookieName); err != nil || !same(c.Value, s.Token) {
 			http.Error(w, "Open the address that \"whitehat ui\" printed; it carries the token for this session.", http.StatusForbidden)
+			return
+		}
+		// Nothing is changed by a request that did not come from this page.
+		if r.Method != http.MethodGet && r.Header.Get("Origin") != s.origin() {
+			http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
+			return
+		}
+		if s.gate(w, r) {
 			return
 		}
 		switch {

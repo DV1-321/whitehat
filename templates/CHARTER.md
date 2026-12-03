@@ -8,7 +8,7 @@ updated: YYYY-MM-DD
 # Charter: my-environment
 
 <!--
-This file is yours. The agent reads it but never writes it.
+This file is yours. The agent reads it and does not write it, with one exception that you start yourself: the share_decisions row, when you switch sharing on or off under Settings on the page.
 Only the five tables below bind the agent; everything else is notes for people.
 Rules for the tables:
   - Keep the column names exactly as shown. You may add columns; the agent ignores them.

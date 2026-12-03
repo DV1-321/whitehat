@@ -1,0 +1,229 @@
+package ui
+
+import "html/template"
+
+// The welcome, sign-in and Settings pages. They are served by this program
+// only; the saved overview file has none of them.
+//
+// These three pages carry the one script whitehat has (authScript below). It
+// does one thing: it asks the browser for a passkey and puts the answer into
+// the form. It reads nothing else, sends nothing itself, and the overview
+// page does not load it.
+
+const pageStyle = `:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
+--bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 22px 60px}
+main.narrow{max-width:560px}
+h1{font-size:1.35rem;margin:0 0 6px}
+h2{font-size:1.1rem;margin:34px 0 10px;scroll-margin-top:14px}
+h3{font-size:1rem;margin:0 0 6px}
+p{margin:0 0 8px}
+a{color:var(--note)}
+.muted{color:var(--muted);font-size:.88rem}
+.brand{font-weight:700;letter-spacing:.02em;margin-bottom:18px}.brand span{color:var(--muted);font-weight:500;margin-left:6px}
+.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28);margin-top:12px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
+.tabs a,.btn{display:inline-block;padding:6px 16px;border-radius:99px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:.9rem}
+.tabs a:hover,.tabs a:focus-visible{background:var(--raise)}
+form{margin:10px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+form.col{flex-direction:column;align-items:flex-start}
+label{font-weight:600}
+label.check{font-weight:400;display:flex;gap:8px;align-items:center}
+input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:240px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--note)}
+button{font:inherit;font-weight:600;font-size:.9rem;padding:7px 20px;border-radius:99px;border:1px solid var(--note);background:transparent;color:var(--note);cursor:pointer;white-space:nowrap}
+button:hover,button:focus-visible{background:var(--note);color:var(--side)}
+button:disabled{opacity:.5;cursor:default}
+button.quiet{border-color:var(--line);color:var(--muted)}
+button.quiet:hover,button.quiet:focus-visible{background:var(--raise);color:var(--text)}
+button.small{padding:3px 12px;font-size:.82rem}
+.msg{border-left:5px solid var(--good)}.msg.failed{border-left-color:var(--bad)}
+.on{color:var(--good);font-weight:600}.off{color:var(--muted);font-weight:600}
+.code{font:600 1.05rem ui-monospace,Consolas,monospace;letter-spacing:.04em;user-select:all}
+pre{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:360px;overflow:auto}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-size:.9rem}
+td,th{text-align:left;padding:5px 10px 5px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th{color:var(--muted);font-weight:600;border-top:0}
+td form{margin:0}
+ul{margin:0;padding-left:20px}li{margin:4px 0}
+.pkmsg{color:var(--warn);font-size:.88rem}
+`
+
+const pageHead = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="same-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Tenkai Security</title>
+<style>` + pageStyle + `</style>
+</head>
+<body>
+`
+
+const pageFoot = `<script src="/auth.js"></script>
+</body>
+</html>
+`
+
+// passkeyFields are the hidden inputs the script fills.
+const passkeyFields = `<input type="hidden" name="challenge" value="{{.Challenge}}"><input type="hidden" name="pk_id"><input type="hidden" name="pk_client"><input type="hidden" name="pk_auth"><input type="hidden" name="pk_key"><input type="hidden" name="pk_sig">`
+
+const addPasskeyForm = `<form class="col" method="post" action="{{.AddAction}}" data-passkey="create" data-challenge="{{.Challenge}}" data-rp="{{.RP}}" data-user="{{.User}}" data-ids="{{.IDs}}">` + passkeyFields + `
+<input type="text" name="name" maxlength="40" autocomplete="off" placeholder="A name for it, e.g. Laptop fingerprint" aria-label="A name for this passkey">
+<button>Add a passkey</button><span class="pkmsg" role="status"></span></form>`
+
+const passphraseForm = `<form class="col" method="post" action="{{.PassAction}}">
+<input type="password" name="new" minlength="6" maxlength="256" required autocomplete="new-password" placeholder="Passphrase or PIN, 6 characters or more" aria-label="New passphrase">
+<input type="password" name="again" minlength="6" maxlength="256" required autocomplete="new-password" placeholder="The same again" aria-label="The same passphrase again">
+<button>{{if .HasPass}}Change the passphrase{{else}}Set a passphrase{{end}}</button></form>`
+
+var welcomeTmpl = template.Must(template.New("welcome").Parse(pageHead + `<main class="narrow">
+<div class="brand">Tenkai<span>Security</span></div>
+<h1>Welcome</h1>
+<p>This page shows what whitehat found on your computers and lets you act on it. It answers this computer only.</p>
+<p class="muted">Before you start: do you want the page to ask who you are each time it opens? That keeps someone else at this keyboard out of it. It does not lock the files in the environment folder; whoever can change those does not need this page.</p>
+{{if .Msg}}<div class="card msg failed">{{.Msg}}</div>{{end}}
+<div class="card"><h3>Use a passkey</h3>
+<p class="muted">Windows Hello (PIN, fingerprint or face), Touch ID, or a USB security key. Nothing secret is kept by whitehat, and it works without the internet.</p>
+` + addPasskeyForm + `</div>
+<div class="card"><h3>Use a passphrase</h3>
+<p class="muted">Kept here as a salted hash only. You can add a passkey later under Settings.</p>
+` + passphraseForm + `</div>
+<div class="card"><h3>No sign-in</h3>
+<p class="muted">The page opens for whoever starts whitehat on this computer, as before. You can add a sign-in later under Settings.</p>
+<form method="post" action="/welcome/skip"><button class="quiet">Continue without sign-in</button></form></div>
+</main>
+` + pageFoot))
+
+var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main class="narrow">
+<div class="brand">Tenkai<span>Security</span></div>
+<h1>Sign in</h1>
+{{if .Msg}}<div class="card msg failed">{{.Msg}}</div>{{end}}
+{{if .IDs}}<div class="card"><h3>With your passkey</h3>
+<form method="post" action="/signin/passkey" data-passkey="get" data-challenge="{{.Challenge}}" data-rp="{{.RP}}" data-ids="{{.IDs}}">` + passkeyFields + `
+<button>Use a passkey</button><span class="pkmsg" role="status"></span></form></div>{{end}}
+{{if .HasPass}}<div class="card"><h3>With your passphrase</h3>
+<form method="post" action="/signin/passphrase"><input type="password" name="pass" maxlength="256" required autofocus autocomplete="current-password" aria-label="Passphrase"> <button>Sign in</button></form></div>{{end}}
+<p class="muted" style="margin-top:18px">Locked out? In a terminal on this computer: <code>whitehat signin -reset -env &lt;folder&gt;</code> removes the sign-in. That needs access to the environment folder, which is what this page protects least.</p>
+</main>
+` + pageFoot))
+
+var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<main>
+<div class="brand">Tenkai<span>Security</span></div>
+<h1>Settings</h1>
+<p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
+<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
+{{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
+
+{{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
+<p class="muted">{{len .Decisions}} decisions in general form, the whitehat version ({{.Whitehat}}) and the operating system ({{.OS}}). No host, account, address, folder, note or inventory row. Read the titles: a name whitehat does not know would still be there.</p>
+{{if .Decisions}}<table><tr><th>Your answer</th><th>Kind</th><th>Title, names taken out</th></tr>
+{{range .Decisions}}<tr><td>{{.Verdict}}</td><td>{{.Kind}}</td><td>{{.Title}}</td></tr>{{end}}</table>{{end}}
+<form method="post" action="/settings/share/on"><input type="hidden" name="confirm" value="yes"><button>Yes, share this</button> <a class="btn" href="/settings#sharing">Not now</a></form>
+<p class="muted">This writes one row of your CHARTER.md, share_decisions, and nothing else in it.</p></div>{{end}}
+
+<h2 id="sharing">Sharing</h2>
+<div class="card">
+<p>Learn from people you trust, without showing each other your networks. Each of you shares only your answers about <i>kinds</i> of findings ("I expect this", "I do not expect this"), with names taken out. Their answers show as counts next to your findings. They decide nothing here.</p>
+{{with .Share}}{{if not .Joined}}
+<p class="muted">To join a group you need git installed and access to the group's private repository. Nothing is shared by connecting; the switch comes after.</p>
+{{if .NoGit}}<p class="pkmsg">git was not found on this computer. Install it, then reload this page.</p>{{end}}
+<form class="col" method="post" action="/settings/share/join">
+<label for="sn">Your name in the group</label><input id="sn" type="text" name="name" maxlength="32" required pattern="[a-z0-9][a-z0-9-]*" autocomplete="off" placeholder="lowercase letters, digits, dashes">
+<label for="su">The group's repository</label><input id="su" type="text" name="url" maxlength="300" required autocomplete="off" placeholder="https://host/group/pool.git" style="min-width:min(100%,420px)">
+<button>Connect</button></form>
+{{else}}
+<p>You are <b>{{.Name}}</b>. Sharing is {{if .On}}<span class="on">on</span>{{else}}<span class="off">off</span>{{end}}.</p>
+<form method="post" action="/settings/share/set"><label class="check"><input type="checkbox" name="on" value="yes"{{if .On}} checked{{end}}> Share my decisions, in general form, with the people I trust</label> <button>Save</button></form>
+<p class="muted">Switching it on first shows you exactly what would be shared.{{if .On}} While this page runs it shares once a day; <b>Share now</b> does it at once.{{end}}</p>
+{{if .On}}<form method="post" action="/settings/share/sync"><button>Share now</button>{{if .Last}} <span class="muted">{{.Last}}</span>{{end}}</form>{{end}}
+</div>
+<div class="card"><h3>Your code</h3>
+<p class="code">{{.Code}}</p>
+<p class="muted">Tell it to the others yourself, in a call or a message they know is yours. It lets them check that a key in the repository is really yours.</p></div>
+<div class="card"><h3>Whom you believe</h3>
+{{if .Trusted}}<table><tr><th>Member</th><th>What you have from them</th><th></th></tr>
+{{range .Trusted}}<tr><td>{{.Name}}</td><td>{{.Info}}</td><td><form method="post" action="/settings/share/forget"><input type="hidden" name="name" value="{{.Name}}"><button class="quiet small">Forget</button></form></td></tr>{{end}}</table>
+{{else}}<p class="muted">Nobody yet. A member's answers count only after you entered their code.</p>{{end}}
+{{range .Offers}}<form method="post" action="/settings/share/trust"><span><b>{{.}}</b> is in the group. Ask them for their code:</span><input type="hidden" name="name" value="{{.}}"><input type="text" name="code" maxlength="40" required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" aria-label="The code {{.}} told you"><button>Trust</button></form>{{end}}
+<p class="muted">whitehat never shows another member's code, so it has to be asked for.</p></div>
+<div class="card"><h3>What you share{{if not .On}} if you switch it on{{end}}</h3>
+{{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{end}}
+{{if .Decisions}}<table><tr><th>Your answer</th><th>Kind</th><th>Title, names taken out</th><th></th></tr>
+{{range .Decisions}}<tr><td>{{.Verdict}}</td><td>{{.Kind}}</td><td>{{.Title}}</td><td><form method="post" action="/settings/share/hold"><input type="hidden" name="kind" value="{{.Kind}}"><button class="quiet small">Keep back</button></form></td></tr>{{end}}</table>
+{{else}}<p class="muted">No decisions to share yet. Answer a question on the overview first.</p>{{end}}
+{{if .Kept}}<h3 style="margin-top:14px">Stays here</h3><table>
+{{range .Kept}}<tr><td>{{.Kind}}</td><td>{{.Why}}</td><td>{{if .Held}}<form method="post" action="/settings/share/hold"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="release" value="yes"><button class="quiet small">Share again</button></form>{{end}}</td></tr>{{end}}</table>{{end}}
+<p class="muted">A name whitehat does not know would stay in a title. Keep back what you do not want read.</p>
+{{end}}{{end}}</div>
+
+<h2 id="signin">Sign-in</h2>
+<div class="card">
+{{if .Required}}<p>This page asks who you are when it opens. <span class="on">On</span></p>
+<form method="post" action="/signout"><button class="quiet">Sign out</button></form>
+{{else}}<p>This page opens without sign-in. <span class="off">Off</span></p>{{end}}
+<p class="muted">Sign-in keeps someone else at this keyboard out of the page. It does not lock the files in the environment folder.</p></div>
+<div class="card"><h3>Passkeys</h3>
+<p class="muted">Windows Hello (PIN, fingerprint or face), Touch ID, or a USB security key. whitehat keeps only a public key.</p>
+{{if .Passkeys}}<table>{{range .Passkeys}}<tr><td>{{.Name}}</td><td class="muted">added {{.Added}}</td><td><form method="post" action="/settings/passkey/remove"><input type="hidden" name="n" value="{{.N}}"><button class="quiet small">Remove</button></form></td></tr>{{end}}</table>{{end}}
+` + addPasskeyForm + `</div>
+<div class="card"><h3>Passphrase</h3>
+<p class="muted">{{if .HasPass}}A passphrase is set.{{else}}No passphrase is set.{{end}} After five wrong tries the page makes you wait, longer each time.</p>
+` + passphraseForm + `
+{{if .HasPass}}<form method="post" action="/settings/passphrase/remove"><button class="quiet">Remove the passphrase</button></form>{{end}}</div>
+{{if .Required}}<div class="card"><h3>Switch sign-in off</h3>
+<form method="post" action="/settings/signin/off"><label class="check"><input type="checkbox" name="sure" value="yes" required> Remove my passphrase and passkeys from whitehat</label> <button class="quiet">Switch sign-in off</button></form></div>{{end}}
+
+<h2 id="feeds">Threat data</h2>
+<div class="card">{{with .Feeds}}<p>Updated by itself every <b>{{.Every}}</b> while this page runs.{{if .Last}} <span class="muted">{{.Last}}</span>{{end}}</p>
+<form method="post">Update every: {{range .Choices}}<button class="small" formaction="/settings/feeds/{{.Minutes}}"{{if .Current}} disabled{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
+<p class="muted">Publisher addresses only. Nothing about your computers is sent.</p></div>
+
+<h2 id="about">About</h2>
+<div class="card"><table>
+<tr><td>Version</td><td>{{.Version}}</td></tr>
+<tr><td>Environment folder</td><td>{{.Env}}</td></tr>
+<tr><td>Threat data folder</td><td>{{.Data}}</td></tr>
+<tr><td>Local model</td><td>{{if .Model}}{{.Model}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
+<tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the one row this page writes is share_decisions, when you switch sharing above.</td></tr>
+</table></div>
+</main>
+` + pageFoot))
+
+// authScript is served as /auth.js to the three pages above.
+const authScript = `(function(){
+'use strict';
+function b64(buf){var s='',b=new Uint8Array(buf);for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function bytes(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s),b=new Uint8Array(r.length);for(var i=0;i<r.length;i++)b[i]=r.charCodeAt(i);return b;}
+function ids(s){return s?s.split(' ').map(function(x){return{type:'public-key',id:bytes(x)};}):[];}
+function say(f,t){var e=f.querySelector('.pkmsg');if(e)e.textContent=t;}
+function put(f,n,v){f.elements[n].value=b64(v);}
+Array.prototype.forEach.call(document.querySelectorAll('form[data-passkey]'),function(f){
+var btn=f.querySelector('button');
+if(!window.PublicKeyCredential||!navigator.credentials){say(f,'This browser has no passkey support.');btn.disabled=true;return;}
+f.addEventListener('submit',function(ev){
+ev.preventDefault();
+var d=f.dataset,p;
+say(f,'Waiting for your passkey...');
+if(d.passkey==='create'){
+p=navigator.credentials.create({publicKey:{challenge:bytes(d.challenge),rp:{name:'whitehat',id:d.rp},
+user:{id:bytes(d.user),name:'owner',displayName:'whitehat owner'},
+pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-8},{type:'public-key',alg:-257}],
+authenticatorSelection:{userVerification:'required',residentKey:'discouraged'},
+excludeCredentials:ids(d.ids),attestation:'none',timeout:120000}}).then(function(c){
+var r=c.response,k=r.getPublicKey&&r.getPublicKey();
+if(!k||!r.getAuthenticatorData)throw new Error('this browser does not hand over the public key of a passkey');
+put(f,'pk_id',c.rawId);put(f,'pk_client',r.clientDataJSON);put(f,'pk_auth',r.getAuthenticatorData());put(f,'pk_key',k);});
+}else{
+p=navigator.credentials.get({publicKey:{challenge:bytes(d.challenge),rpId:d.rp,allowCredentials:ids(d.ids),userVerification:'required',timeout:120000}}).then(function(c){
+var r=c.response;
+put(f,'pk_id',c.rawId);put(f,'pk_client',r.clientDataJSON);put(f,'pk_auth',r.authenticatorData);put(f,'pk_sig',r.signature);});
+}
+p.then(function(){f.submit();}).catch(function(e){say(f,'That did not work: '+((e&&e.message)||e));});
+});
+});
+})();
+`
