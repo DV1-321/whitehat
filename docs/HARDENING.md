@@ -295,7 +295,7 @@ end by naming one: a kind from the catalogue and a target.
 This is the one place where a model decides what happens next, so what it can
 decide is small.
 
-- **What it can do.** Ask for one of twelve lookups, up to six times, then
+- **What it can do.** Ask for one of thirteen lookups, up to six times, then
   give one of three verdicts with a short reason. `whitehat investigate -list`
   prints the lookups. Each is a compiled-in function over the inventories
   already in the environment folder, or the charter. No lookup reaches a
@@ -324,6 +324,45 @@ decide is small.
   point `-ollama` at another machine, the rows go there.
 - **Records.** Each run is written to `investigations/` with every lookup,
   result and refused reply, and is trimmed like the other dated logs.
+- **A second opinion (`-second <model>`).** A second model looks into the
+  same finding with the same lookups and limits. Neither sees the other's
+  conversation, and whitehat, not a model, says whether they agree. When they
+  disagree the result says the finding is not settled. A built-in fix is
+  offered only when both models named the same kind and the same target, so
+  one steered or mistaken model is no longer enough to put a fix in front of
+  you. Two models can still be wrong together: both read the same inventory,
+  and a host that plants text in it plants it for both.
+
+## Remembering your decisions (`whitehat decisions`)
+
+Each finding carries "I expect this" and "I do not expect this", with room
+for a few words. whitehat keeps your answer in `decisions/decisions.jsonl`.
+
+- **Only you write it.** A decision is recorded when you press a button or
+  run `whitehat decisions -key ... -verdict ...`. No model can record, change
+  or forget one. The page takes a note of at most 200 characters, stored as
+  one line and always shown escaped.
+- **It changes nothing else.** The finding stays open and the score stays as
+  it is. A decision is your note to yourself and to the model, not a rule;
+  what should stop being reported belongs in the charter, which only you
+  edit.
+- **It is shown to the model as data.** The `owner-decisions` lookup lists
+  your answers about findings on the host under investigation. The model may
+  lean on them, which is the point, and also the risk: an answer of
+  "expected" given in March can wave through something different in June.
+  So each decision keeps the finding's evidence, the lookup and the page say
+  when that evidence has changed, and whitehat says when a model's opinion
+  differs from yours. The model's opinion still changes nothing.
+- **It holds inventory rows, and it is not trimmed.** A decision keeps the
+  lookups of the newest investigations of that finding (at most two models'),
+  so that it can serve as a training example. Those are rows of a host's
+  inventory: programs, ports, services, account names. Unlike the dated logs,
+  decisions stay until you remove them with `whitehat decisions -forget <id>`
+  or delete the file. Keep the folder as private as the inventory.
+- **Export (`-export <file>`).** Writes one example per decision that has
+  lookups: the finding and the lookups go in, your answer comes out. The file
+  holds the same inventory rows; it is written where you say and nowhere
+  else. Nothing in whitehat trains a model or sends this anywhere.
 
 ## Emergency stop (`whitehat isolate`): the one action that changes a host
 

@@ -63,7 +63,8 @@ Usage:
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
   whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
-  whitehat investigate -env dir -key finding -model name    let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -list shows the lookups
+  whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
+  whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
@@ -108,6 +109,8 @@ func main() {
 		err = cmdRemediate(ctx, os.Args[2:])
 	case "fix":
 		err = cmdFix(ctx, os.Args[2:])
+	case "decisions":
+		err = cmdDecisions(os.Args[2:])
 	case "investigate":
 		err = cmdInvestigate(ctx, os.Args[2:])
 	case "watch":
@@ -704,6 +707,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	port := fs.Int("port", 0, "port on 127.0.0.1 (0: any free port)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser; print the address only")
 	model := fs.String("model", "", "Ollama model that helps the search box pick buttons, investigates findings and drafts fixes (empty: none of that)")
+	second := fs.String("second", "", "a second Ollama model: Investigate then asks both, separately, and says whether they agree")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "Ollama address")
 	fs.Parse(args)
 	envAbs, err := filepath.Abs(*env)
@@ -743,7 +747,7 @@ func cmdUI(ctx context.Context, args []string) error {
 			return fix.Draft(ctx, s.Env, key, local, *model, ask, time.Now().UTC())
 		}
 		s.Investigate = func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error) {
-			return investigateOne(ctx, s.Env, key, local, opt)
+			return investigateOne(ctx, s.Env, key, local, opt, *second)
 		}
 	}
 	go s.AutoFeeds(ctx)

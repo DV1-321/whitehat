@@ -5,11 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/testutil"
 )
@@ -289,5 +291,45 @@ func TestFixButtons(t *testing.T) {
 		if code, _, _ := do(t, s, "POST", path, nil); code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, code)
 		}
+	}
+
+	// The person's own answer: one press records it, the page then shows it,
+	// and nothing runs. Words that are not an answer or a key get nowhere.
+	if strings.Count(page, `action="/run/decide/expected/`) != 2 || strings.Count(page, `formaction="/run/decide/unexpected/`) != 2 {
+		t.Error("not every finding has the two answer buttons")
+	}
+	note := func(text string) func(*http.Request) {
+		return func(r *http.Request) {
+			r.Body = io.NopCloser(strings.NewReader("note=" + url.QueryEscape(text)))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	}
+	code, page, _ = do(t, s, "POST", "/run/decide/unexpected/banner/there", note("<b>who</b> set this?"))
+	if code != 200 || !strings.Contains(page, "you do not expect this on there") || !strings.Contains(page, "You marked this <b>not expected</b>") ||
+		!strings.Contains(page, "&lt;b&gt;who&lt;/b&gt; set this?") || strings.Contains(page, "<b>who</b>") {
+		t.Errorf("decide: %d", code)
+	}
+	if code, page, _ := do(t, s, "POST", "/run/decide/expected/banner/there", nil); code != 200 || !strings.Contains(page, "You marked this <b>expected</b>") {
+		t.Errorf("a changed answer: %d", code)
+	}
+	if ds, _ := decide.Load(env); len(ds) != 2 || ds[0].Note != "<b>who</b> set this?" || ds[1].Verdict != "expected" {
+		t.Errorf("decisions: %+v", ds)
+	}
+	for _, path := range []string{"/run/decide/fine/banner/there", "/run/decide/expected/..%2Fx", "/run/decide/expected/", "/run/decide/expected/a;b"} {
+		if code, _, _ := do(t, s, "POST", path, nil); code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	if code, _, _ := do(t, s, "POST", "/run/decide/expected/banner/there", note(strings.Repeat("x", 9<<10))); code != http.StatusBadRequest {
+		t.Errorf("a note that is too long: %d", code)
+	}
+	if code, page, _ := do(t, s, "POST", "/run/decide/expected/banner/gone", nil); code != 200 || !strings.Contains(page, "no finding") {
+		t.Errorf("a decision about no finding: %d", code)
+	}
+	if code, _, _ := do(t, s, "POST", "/run/decide/expected/banner/there", func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }); code != http.StatusForbidden {
+		t.Errorf("foreign origin: %d", code)
+	}
+	if ds, _ := decide.Load(env); len(ds) != 2 || len(ran) != 2 {
+		t.Errorf("more was recorded or run than was pressed: %d decisions, ran %v", len(ds), ran)
 	}
 }

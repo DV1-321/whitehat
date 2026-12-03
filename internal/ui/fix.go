@@ -2,12 +2,15 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/decide"
 	"whitehat/internal/fix"
+	"whitehat/internal/investigate"
 	"whitehat/internal/isolate"
 	"whitehat/internal/report"
 )
@@ -21,7 +24,11 @@ import (
 // an opinion. If it names a built-in fix and that choice passes every check,
 // the result carries a button to apply it, which works like a draft's.
 //
-// Either way the first press only shows what would happen, and a second
+// Every finding also carries "I expect this" and "I do not expect this".
+// Those record the person's own answer (internal/decide) and change nothing
+// else, so they take one press.
+//
+// For a fix, the first press only shows what would happen, and a second
 // press is needed. The work itself is done by "whitehat fix", started with a
 // fixed argument list: the finding's key (checked against a strict pattern)
 // or a proposal's ID and hash. On this computer that program is started
@@ -193,6 +200,35 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		return true
 	}
 	return false
+}
+
+// decidePress records the person's own answer about a finding: rest is
+// "expected/<key>" or "unexpected/<key>". It changes nothing but the list of
+// decisions in the environment folder, so one press is enough; the answer
+// can be changed by pressing the other button.
+func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
+	verdict, key, _ := strings.Cut(rest, "/")
+	if !decide.ValidVerdict(verdict) || !fix.ValidKey(key) {
+		return false
+	}
+	res.Title = "Remember your answer"
+	d, err := investigate.Decide(s.Env, key, verdict, note, s.now())
+	if err != nil {
+		res.Output, res.Failed = err.Error(), true
+		return true
+	}
+	answer := "you expect this"
+	if d.Verdict == "unexpected" {
+		answer = "you do not expect this"
+	}
+	res.Title = "Remembered: " + d.Title
+	res.Output = "whitehat will remember that " + answer + " on " + d.Host + ".\n" +
+		"The finding stays open and the score is unchanged. Your answer is shown on the finding and to the model the next time it looks into " + d.Host + ".\n"
+	if n := len(d.Opinions); n > 0 {
+		res.Output += fmt.Sprintf("The lookups of %d investigation(s) of this finding were kept with it, so it can serve as a training example later.\n", n)
+	}
+	res.Output += "To take it back: whitehat decisions -env " + s.Env + " -forget " + d.ID
+	return true
 }
 
 func howItRuns(p *fix.Plan) string {

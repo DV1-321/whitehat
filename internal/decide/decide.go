@@ -1,0 +1,253 @@
+// Package decide keeps what the owner decided about findings: "I expect
+// this" or "I do not expect this", with a few words of why. It is whitehat's
+// memory of the person's own judgement.
+//
+//   - A decision is written only when the person gives one, on the page or
+//     with "whitehat decisions". No model writes here.
+//   - A decision changes nothing else. The finding stays open and the score
+//     stays as it is; what the person expects for good belongs in the charter.
+//   - A decision is shown on the finding, handed to a model that investigates
+//     the same host later (as data, with a line saying whether the evidence
+//     is still the same), and can be exported as examples for training a
+//     model.
+//   - A decision keeps the lookups a model made for that finding, so it holds
+//     rows of the host's inventory. It is kept until the person forgets it
+//     ("whitehat decisions -forget"); the dated logs' trimming leaves it alone.
+package decide
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	// Dir is the folder of the environment that keeps the decisions.
+	Dir  = "decisions"
+	file = "decisions.jsonl"
+	// MaxNote is how long the person's own words may be.
+	MaxNote = 300
+)
+
+// Step is one lookup a model made, as the decision keeps it.
+type Step struct {
+	Lookup string `json:"lookup"`
+	Arg    string `json:"arg,omitempty"`
+	Result string `json:"result"`
+}
+
+// Opinion is what one model said about the finding before the person decided.
+type Opinion struct {
+	Model   string `json:"model"`
+	Verdict string `json:"verdict"`
+	Why     string `json:"why,omitempty"`
+	Steps   []Step `json:"lookups,omitempty"`
+}
+
+// Decision is one answer the owner gave about one finding.
+type Decision struct {
+	ID       string    `json:"id"`
+	At       time.Time `json:"at"`
+	Key      string    `json:"finding"`
+	Title    string    `json:"title"`
+	Host     string    `json:"host"`
+	Severity string    `json:"severity"`
+	Category string    `json:"category,omitempty"`
+	Detail   string    `json:"detail,omitempty"`
+	Evidence []string  `json:"evidence,omitempty"`
+	Verdict  string    `json:"verdict"` // expected or unexpected
+	Note     string    `json:"note,omitempty"`
+	Opinions []Opinion `json:"opinions,omitempty"`
+}
+
+var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// ValidVerdict reports whether v is one of the two answers.
+func ValidVerdict(v string) bool { return v == "expected" || v == "unexpected" }
+
+// CleanNote makes the person's words one line of at most MaxNote characters.
+func CleanNote(s string) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) > MaxNote {
+		r = r[:MaxNote]
+	}
+	return string(r)
+}
+
+// Add writes one decision to the environment and returns it as stored.
+func Add(env string, d Decision, now time.Time) (*Decision, error) {
+	if !ValidVerdict(d.Verdict) {
+		return nil, fmt.Errorf("a decision is \"expected\" or \"unexpected\", not %q", d.Verdict)
+	}
+	if d.Key == "" || d.Host == "" {
+		return nil, fmt.Errorf("a decision needs a finding")
+	}
+	nb := make([]byte, 8)
+	if _, err := rand.Read(nb); err != nil {
+		return nil, err
+	}
+	d.ID, d.At, d.Note = hex.EncodeToString(nb), now.UTC(), CleanNote(d.Note)
+	line, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(env, Dir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &d, f.Close()
+}
+
+// Load reads every decision, oldest first. An environment without any gives
+// none; a line that cannot be read is left out.
+func Load(env string) ([]Decision, error) {
+	b, err := os.ReadFile(filepath.Join(env, Dir, file))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Decision
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		var d Decision
+		if json.Unmarshal(sc.Bytes(), &d) == nil && idRe.MatchString(d.ID) && ValidVerdict(d.Verdict) {
+			out = append(out, d)
+		}
+	}
+	return out, sc.Err()
+}
+
+// Latest returns the newest decision about the finding with that key, or nil.
+func Latest(ds []Decision, key string) *Decision {
+	for i := len(ds) - 1; i >= 0; i-- {
+		if ds[i].Key == key {
+			return &ds[i]
+		}
+	}
+	return nil
+}
+
+// SameEvidence reports whether two findings rest on the same evidence, in
+// any order. A decision speaks only for the evidence it was given on.
+func SameEvidence(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	n := map[string]int{}
+	for _, s := range a {
+		n[s]++
+	}
+	for _, s := range b {
+		n[s]--
+		if n[s] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Forget removes the decision with that ID. It reports whether there was one.
+func Forget(env, id string) (bool, error) {
+	if !idRe.MatchString(id) {
+		return false, fmt.Errorf("%q is not a decision's ID", id)
+	}
+	ds, err := Load(env)
+	if err != nil {
+		return false, err
+	}
+	var buf bytes.Buffer
+	found := false
+	for _, d := range ds {
+		if d.ID == id {
+			found = true
+			continue
+		}
+		line, _ := json.Marshal(d)
+		buf.Write(append(line, '\n'))
+	}
+	if !found {
+		return false, nil
+	}
+	path := filepath.Join(env, Dir, file)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return false, err
+	}
+	return true, os.Rename(tmp, path)
+}
+
+// exportSystem is the instruction each exported example begins with.
+const exportSystem = "You investigate one security finding for the owner of a small computer network. " +
+	"You are given the finding and what was looked up in the host's inventory. " +
+	`Reply with one JSON object: {"verdict": "expected" or "suspicious", "why": "<short reason>"}.`
+
+// Export writes one training example per decision that has a model's lookups
+// with it, as JSON lines in the chat form that fine-tuning tools read: the
+// finding and the lookups go in, the owner's answer comes out. Where the
+// same finding was decided more than once on the same evidence, only the
+// newest answer is written. It returns how many examples it wrote.
+func Export(ds []Decision, w io.Writer) (int, error) {
+	type msg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	n := 0
+	seen := map[string]bool{}
+	for i := len(ds) - 1; i >= 0; i-- {
+		d := ds[i]
+		var steps []Step
+		for _, o := range d.Opinions {
+			if len(o.Steps) > len(steps) {
+				steps = o.Steps
+			}
+		}
+		id := d.Key + "\x00" + strings.Join(d.Evidence, "\x00")
+		if len(steps) == 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		var in strings.Builder
+		fmt.Fprintf(&in, "FINDING\nHost: %s\nSeverity: %s\nCategory: %s\nTitle: %s\nDetail: %s\n", d.Host, d.Severity, d.Category, d.Title, d.Detail)
+		for j, s := range steps {
+			fmt.Fprintf(&in, "\nLOOKUP %d: %s %s\n%s", j+1, s.Lookup, s.Arg, s.Result)
+		}
+		verdict, why := "expected", d.Note
+		if d.Verdict == "unexpected" {
+			verdict = "suspicious"
+		}
+		if why == "" {
+			why = "The owner of the network decided this."
+		}
+		out, _ := json.Marshal(map[string]string{"verdict": verdict, "why": why})
+		line, err := json.Marshal(map[string]any{"messages": []msg{
+			{"system", exportSystem}, {"user", in.String()}, {"assistant", string(out)}}})
+		if err != nil {
+			return n, err
+		}
+		if _, err := w.Write(append(line, '\n')); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}

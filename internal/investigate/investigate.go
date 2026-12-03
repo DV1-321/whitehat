@@ -21,7 +21,10 @@
 //   - the model may name one built-in fix. That is only a suggestion handed
 //     to internal/fix, which checks it against the catalogue, the charter
 //     and the inventory, and a person must still approve it;
-//   - every investigation is written to the environment folder.
+//   - every investigation is written to the environment folder;
+//   - a second model may look into the same finding separately, and the
+//     owner's own earlier decisions are shown to the model as one more
+//     lookup (see memory.go). Neither changes what an opinion can do.
 package investigate
 
 import (
@@ -38,6 +41,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
+	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
@@ -63,6 +67,8 @@ type Case struct {
 	Charter *charter.Charter
 	Snap    *snapshot.Snapshot   // the host's newest inventory, or nil
 	History []*snapshot.Snapshot // every kept inventory of the host, oldest first
+	// Decisions is what the owner decided about findings before, oldest first.
+	Decisions []decide.Decision
 }
 
 // Load gathers the case for one finding of the newest assessment.
@@ -97,6 +103,7 @@ func Load(env, key string, now time.Time) (*Case, error) {
 	if n := len(cs.History); n > 0 {
 		cs.Snap = cs.History[n-1]
 	}
+	cs.Decisions, _ = decide.Load(env)
 	return cs, nil
 }
 
@@ -127,8 +134,13 @@ type Report struct {
 	DroppedFor []string    `json:"dropped_because,omitempty"`
 	Fix        *assess.Fix `json:"suggested_fix,omitempty"` // as the model named it; internal/fix decides
 	Notes      []string    `json:"notes,omitempty"`
-	Replies    int         `json:"replies"`
-	Refused    []string    `json:"refused_replies,omitempty"` // why a reply was not acted on
+	// Owner is the person's own newest decision about this finding, if any.
+	Owner *Owner `json:"owner_decision,omitempty"`
+	// Pair is the ID of the other investigation when two models looked into
+	// the finding at the same time.
+	Pair    string   `json:"second_opinion,omitempty"`
+	Replies int      `json:"replies"`
+	Refused []string `json:"refused_replies,omitempty"` // why a reply was not acted on
 }
 
 // Ask sends the conversation so far to a model and returns its next reply.
@@ -220,6 +232,7 @@ func Run(ctx context.Context, c *Case, model string, withFixes bool, ask Ask, no
 		return rep
 	}
 	rep.ID = hex.EncodeToString(nb)
+	rep.Owner = c.owner()
 	nonce := rep.ID[:12]
 	if c.Snap != nil {
 		rep.Snapshot = c.Snap.CollectedAt.UTC().Format("2006-01-02 15:04 UTC")
@@ -378,6 +391,24 @@ func (r *Report) Text() string {
 	}
 	for _, n := range r.Notes {
 		b.WriteString(n + "\n")
+	}
+	if o := r.Owner; o != nil {
+		answer := "you expect this"
+		if o.Verdict == "unexpected" {
+			answer = "you do not expect this"
+		}
+		fmt.Fprintf(&b, "\nYour own decision on %s: %s", o.At.UTC().Format("2006-01-02"), answer)
+		if o.Note != "" {
+			fmt.Fprintf(&b, " (%q)", o.Note)
+		}
+		b.WriteString(".")
+		if !o.SameEvidence {
+			b.WriteString(" The evidence has changed since, so that decision may not cover what is here now.")
+		}
+		if r.counted() && ((o.Verdict == "expected" && r.Verdict == "suspicious") || (o.Verdict == "unexpected" && r.Verdict == "expected")) {
+			b.WriteString(" The model's opinion differs from yours.")
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("\nThis is a model's opinion, and whitehat checked only that the names and numbers in it occur in the lookups above. " +
 		"The lookups themselves are whitehat's own reading of the inventory. The finding stays open and the score is unchanged.\n")

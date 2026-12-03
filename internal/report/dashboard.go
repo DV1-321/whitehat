@@ -13,6 +13,7 @@ import (
 	"regexp"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/decide"
 	"whitehat/internal/remediate"
 )
 
@@ -142,7 +143,8 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 	switch {
 	case len(runs) > 0:
 		settle(env, &runs[len(runs)-1])
-		v = dashboardView(runs, unread, now)
+		decided, _ := decide.Load(env)
+		v = dashboardView(runs, unread, now, decided)
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
 			if _, err := os.Stat(filepath.Join(env, "reports", stem+ext)); err == nil {
@@ -232,6 +234,9 @@ type dashFinding struct {
 	Key                          string // for the Fix buttons of the live page
 	FixedAt                      string // set for a finding whitehat fixed since the last collection
 	Fixable                      bool   // the finding names a built-in fix
+	// The owner's own newest answer about this finding, if any.
+	Decided, DecidedAt, DecisionNote string
+	Stale                            bool // the evidence has changed since that answer
 }
 
 type dashHost struct {
@@ -331,7 +336,7 @@ func hostLabel(h string) string {
 	return h
 }
 
-func dashboardView(runs []pastRun, unread []string, now time.Time) dashView {
+func dashboardView(runs []pastRun, unread []string, now time.Time, decided []decide.Decision) dashView {
 	const day = "2006-01-02"
 	const stamp = "2006-01-02 15:04 UTC"
 	latest := runs[len(runs)-1]
@@ -345,7 +350,13 @@ func dashboardView(runs []pastRun, unread []string, now time.Time) dashView {
 	}
 	item := func(f assess.Finding) dashFinding {
 		first := firstSeen[f.Key]
+		var own dashFinding
+		if d := decide.Latest(decided, f.Key); d != nil {
+			own.Decided, own.DecidedAt, own.DecisionNote = d.Verdict, d.At.UTC().Format(day), d.Note
+			own.Stale = !decide.SameEvidence(d.Evidence, f.Evidence)
+		}
 		return dashFinding{
+			Decided: own.Decided, DecidedAt: own.DecidedAt, DecisionNote: own.DecisionNote, Stale: own.Stale,
 			Title: f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
 			Detail: f.Detail, Todo: f.Recommendation, Evidence: strings.Join(f.Evidence, ", "),
 			Since: first.UTC().Format(day), Days: int(now.Sub(first).Hours() / 24), Exploited: len(f.KEV) > 0,

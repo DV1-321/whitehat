@@ -159,3 +159,17 @@ func TestWholeWord(t *testing.T) {
 		}
 	}
 }
+
+// A port written as findings write it is evidence, not a path; any other
+// slash is still refused.
+func TestUngroundedPorts(t *testing.T) {
+	corpus := "- 7680/tcp on 0.0.0.0 (process svchost.exe)"
+	if p := Ungrounded("The new port 7680/tcp is held by svchost.exe.", corpus); len(p) != 0 {
+		t.Errorf("a port from the finding was refused: %v", p)
+	}
+	for _, text := range []string{"Port 4444/tcp is open.", "Port 7680/udp is open.", "Run C:/Windows/x now.", "See /etc/passwd.", "Use 7680/tcp/evil."} {
+		if p := Ungrounded(text, corpus); len(p) == 0 {
+			t.Errorf("%q passed", text)
+		}
+	}
+}

@@ -9,7 +9,8 @@
 //   - lines of watch-alerts.jsonl
 //
 // What it never removes: CHARTER.md, the initial assessment, the overview
-// page, the remediation and isolation records, the newest two assessments, the
+// page, the remediation and isolation records, the owner's decisions
+// (decisions/, kept until the owner forgets them), the newest two assessments, the
 // newest two snapshots of each host, alerts of level 2, and any file whose
 // name it does not recognise. The age of a file is read from its name.
 //

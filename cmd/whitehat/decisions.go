@@ -1,0 +1,103 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"whitehat/internal/decide"
+	"whitehat/internal/investigate"
+)
+
+// cmdDecisions is "whitehat decisions": the owner's own answers about
+// findings (see internal/decide). With -key and -verdict it records one;
+// with -export it writes training examples; with -forget it removes one;
+// otherwise it lists them.
+func cmdDecisions(args []string) error {
+	fs := flag.NewFlagSet("decisions", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder (required)")
+	key := fs.String("key", "", "the finding you are answering about, by its key (see: whitehat fix -list)")
+	verdict := fs.String("verdict", "", "your answer: expected or unexpected")
+	note := fs.String("note", "", "why, in your own words (optional, one line)")
+	export := fs.String("export", "", "write the decisions that have a model's lookups as training examples (JSON lines) to this file")
+	forget := fs.String("forget", "", "remove the decision with this ID")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("decisions needs -env")
+	}
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	switch {
+	case *forget != "":
+		ok, err := decide.Forget(dir, *forget)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("there is no decision %s", *forget)
+		}
+		fmt.Println("Forgotten.")
+		return nil
+	case *key != "" || *verdict != "":
+		if *key == "" || *verdict == "" {
+			return fmt.Errorf("recording a decision needs both -key and -verdict expected|unexpected")
+		}
+		d, err := investigate.Decide(dir, *key, *verdict, *note, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Remembered: you marked %q on %s as %s. The finding stays open and the score is unchanged.\n", d.Title, d.Host, d.Verdict)
+		if len(d.Opinions) == 0 {
+			fmt.Println("No investigation of this finding is on record, so this decision cannot serve as a training example. Investigate first if you want that.")
+		}
+		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", *env, d.ID)
+		return nil
+	}
+	ds, err := decide.Load(dir)
+	if err != nil {
+		return err
+	}
+	if *export != "" {
+		f, err := os.OpenFile(*export, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
+		}
+		n, err := decide.Export(ds, f)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Wrote %d training examples from %d decisions to %s.\n", n, len(ds), *export)
+		fmt.Println("Each example holds rows of a host's inventory: keep the file as private as the environment folder.")
+		fmt.Println("A fine-tune needs a few hundred examples to be worth running.")
+		return nil
+	}
+	if len(ds) == 0 {
+		fmt.Println("No decisions yet. Record one with -key <finding> -verdict expected|unexpected, or with the buttons on a finding.")
+		return nil
+	}
+	usable := 0
+	for _, d := range ds {
+		with := ""
+		for _, o := range d.Opinions {
+			if len(o.Steps) > 0 {
+				with = "  (has lookups)"
+			}
+		}
+		if with != "" {
+			usable++
+		}
+		fmt.Printf("%s  %s  %-10s  %s  %s%s\n", d.ID, d.At.Format("2006-01-02"), d.Verdict, d.Host, d.Title, with)
+		if d.Note != "" {
+			fmt.Printf("    %q\n", d.Note)
+		}
+	}
+	fmt.Printf("\n%d decisions, %d with a model's lookups (those can become training examples: -export <file>).\n", len(ds), usable)
+	return nil
+}

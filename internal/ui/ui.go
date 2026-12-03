@@ -347,7 +347,19 @@ func (s *Server) file(w http.ResponseWriter, name string) {
 func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 	if strings.Contains(id, "/") {
 		res := &report.ActionResult{}
-		if !s.fixPress(r.Context(), id, res) {
+		ok := false
+		if strings.HasPrefix(id, "decide/") {
+			// The one press that carries words: the person's own note.
+			r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "that was too long", http.StatusBadRequest)
+				return
+			}
+			ok = s.decidePress(strings.TrimPrefix(id, "decide/"), r.PostFormValue("note"), res)
+		} else {
+			ok = s.fixPress(r.Context(), id, res)
+		}
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}

@@ -122,6 +122,9 @@ func Converse(ctx context.Context, opt Options, turns []Turn) (string, error) {
 // Clip replaces control characters with spaces and cuts s to n bytes.
 func Clip(s string, n int) string { return clip(s, n) }
 
+// portProtoRe is a port the way findings write it, such as 7680/tcp.
+var portProtoRe = regexp.MustCompile(`^[0-9]{1,5}/(tcp|udp)$`)
+
 // Ungrounded lists what a model's text names that the evidence does not
 // hold: every word with a digit in it (ports, versions, counts, IDs) and
 // every dotted name (files, services, domains) must occur as a whole word in
@@ -137,6 +140,14 @@ func Ungrounded(text, corpus string) []string {
 		}
 	}
 	for _, tok := range tokens(text) {
+		// A port written the way findings write it ("7680/tcp") is not a
+		// path. It is taken when the evidence holds exactly that.
+		if p := strings.ToLower(strings.Trim(tok, ".,;:!?()\"'")); portProtoRe.MatchString(p) {
+			if !strings.Contains(corpus, p) {
+				problems = append(problems, fmt.Sprintf("%q is not in the finding or in any lookup result", p))
+			}
+			continue
+		}
 		if strings.ContainsAny(tok, `/\$|<>={}`) || strings.HasPrefix(tok, "-") && len(tok) > 1 && !unicode.IsDigit(rune(tok[1])) {
 			problems = append(problems, fmt.Sprintf("contains %q, which looks like a path or command", tok))
 			continue

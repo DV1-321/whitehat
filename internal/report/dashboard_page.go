@@ -109,6 +109,7 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .feeds{margin-top:12px;scroll-margin-top:16px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .feeds button{padding:5px 14px}
 .fixit{margin:10px 0 2px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.fixit input{font:inherit;padding:6px 12px;min-width:200px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
@@ -206,7 +207,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="body"><p class="text">{{.Detail}}</p>
 <p><b>What to do</b></p><p class="text">{{.Todo}}</p>
 <p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
-{{if $.Live}}{{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
+{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .Stale}}<b>The evidence has changed since then</b>, so look again. {{end}}It stays open and the score is unchanged.</p>
+{{end}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button> <span class="muted">whitehat remembers your answer and shows it to the model. Changes nothing else.</span></form>
+{{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
 {{end}}{{if and .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
 {{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>

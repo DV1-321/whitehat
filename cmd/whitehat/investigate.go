@@ -18,7 +18,11 @@ import (
 // internal/fix check that choice. It returns the text for the person and,
 // when a choice passed, the proposal a person may approve. Nothing on any
 // host is read or changed here.
-func investigateOne(ctx context.Context, env, key, local string, opt llm.Options) (string, *fix.Proposal, *fix.Plan, error) {
+//
+// With a second model the same finding is looked into twice, separately, and
+// the text begins with whether the two agree. A fix is then offered only when
+// both models named the same one.
+func investigateOne(ctx context.Context, env, key, local string, opt llm.Options, second string) (string, *fix.Proposal, *fix.Plan, error) {
 	now := time.Now().UTC()
 	c, err := investigate.Load(env, key, now)
 	if err != nil {
@@ -34,12 +38,36 @@ func investigateOne(ctx context.Context, env, key, local string, opt llm.Options
 	opt.JSON = true
 	ask := func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt, turns) }
 	rep := investigate.Run(ctx, c, opt.Model, canChoose, ask, now)
+	reps := []*investigate.Report{rep}
+	if second != "" && second != opt.Model {
+		opt2 := opt
+		opt2.Model = second
+		ask2 := func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt2, turns) }
+		rep2 := investigate.Run(ctx, c, second, canChoose, ask2, now)
+		rep.Pair, rep2.Pair = rep2.ID, rep.ID
+		reps = append(reps, rep2)
+	}
 	var b strings.Builder
-	b.WriteString(rep.Text())
-	if file, err := rep.Save(env); err != nil {
-		fmt.Fprintf(&b, "\nThe record of this investigation could not be written: %v\n", err)
-	} else {
-		fmt.Fprintf(&b, "\nRecorded in %s\n", filepath.Join(investigate.Dir, filepath.Base(file)))
+	if len(reps) == 2 {
+		b.WriteString(investigate.Compare(reps[0], reps[1]) + "\n")
+	}
+	for i, r := range reps {
+		if len(reps) == 2 {
+			fmt.Fprintf(&b, "%s\n%s opinion: %s\n%s\n", strings.Repeat("=", 60), []string{"First", "Second"}[i], r.Model, strings.Repeat("=", 60))
+		}
+		b.WriteString(r.Text())
+		if file, err := r.Save(env); err != nil {
+			fmt.Fprintf(&b, "\nThe record of this investigation could not be written: %v\n", err)
+		} else {
+			fmt.Fprintf(&b, "\nRecorded in %s\n\n", filepath.Join(investigate.Dir, filepath.Base(file)))
+		}
+	}
+	b.WriteString("To have whitehat remember your own answer, press \"I expect this\" or \"I do not expect this\" on the finding, or: whitehat decisions -env " + env + " -key " + key + " -verdict expected\n")
+	if len(reps) == 2 && !investigate.SameFix(reps[0], reps[1]) {
+		if reps[0].Fix != nil || reps[1].Fix != nil {
+			b.WriteString("\nNo fix is offered: the two models did not name the same built-in fix.\n")
+		}
+		rep.Fix = nil
 	}
 	switch {
 	case len(p.Steps) > 0 && p.Blocked == "":
@@ -65,6 +93,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	env := fs.String("env", "", "environment folder (required)")
 	key := fs.String("key", "", "the finding to look into, by its key (see: whitehat fix -list)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
+	second := fs.String("second", "", "a second local model that looks into the same finding separately, for a second opinion")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
 	list := fs.Bool("list", false, "list the lookups an investigation may make, and exit")
 	fs.Parse(args)
@@ -95,7 +124,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), llm.Options{Host: *ollama, Model: *model})
+	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), llm.Options{Host: *ollama, Model: *model}, *second)
 	if err != nil {
 		return err
 	}

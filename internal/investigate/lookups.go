@@ -55,6 +55,7 @@ var Lookups = []Lookup{
 			}
 			return "From the owner's charter:\n  " + strings.Join(out, "\n  ") + "\n"
 		}},
+	{ID: "owner-decisions", Text: "what the owner decided earlier about findings on this host, in the owner's own words", run: ownerDecisions},
 	{ID: "program-ports", Arg: "part of a program's name", Text: "every port that program listens on", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"listening_ports"}, has(arg, "process", "process_path"))
