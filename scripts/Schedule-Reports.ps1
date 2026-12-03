@@ -64,9 +64,13 @@ Add-ReportTask $names[2] (New-ScheduledTaskTrigger -Daily -At '07:30') @('report
 if ($AutoRemediate) {
   $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)
-  Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -RunLevel Highest -Force | Out-Null
+  # S4U: the task runs as you whether or not you are signed in, with no stored
+  # password and no network access. An always-on computer nobody is signed in
+  # to would otherwise never run it.
+  $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
+  Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
   Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
 }
 if ($Watch) {
