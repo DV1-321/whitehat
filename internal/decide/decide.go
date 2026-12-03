@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
@@ -208,6 +209,7 @@ const exportSystem = "You investigate one security finding for the owner of a sm
 // finding and what was looked up go in, the owner's answer comes out.
 type Example struct {
 	ID      string // the decision's
+	Key     string // the finding's
 	System  string
 	User    string
 	Verdict string // expected or suspicious: the owner's answer
@@ -249,7 +251,7 @@ func Examples(ds []Decision) []Example {
 		for j, s := range steps {
 			fmt.Fprintf(&in, "\nLOOKUP %d: %s %s\n%s", j+1, s.Lookup, s.Arg, s.Result)
 		}
-		e := Example{ID: d.ID, System: exportSystem, User: in.String(), Verdict: "expected", Why: d.Note}
+		e := Example{ID: d.ID, Key: d.Key, System: exportSystem, User: in.String(), Verdict: "expected", Why: d.Note}
 		if d.Verdict == "unexpected" {
 			e.Verdict = "suspicious"
 		}
@@ -261,15 +263,52 @@ func Examples(ds []Decision) []Example {
 	return out
 }
 
-// Export writes the examples as JSON lines in the chat form that fine-tuning
-// tools read. It returns how many it wrote.
-func Export(ds []Decision, w io.Writer) (int, error) {
+// Parts of the examples: a model is trained on one and scored on the other,
+// so a score says something about findings the model has not seen.
+const (
+	PartAll   = "all"
+	PartTrain = "train"
+	PartTest  = "test"
+)
+
+// ValidPart reports whether p names a part.
+func ValidPart(p string) bool { return p == PartAll || p == PartTrain || p == PartTest }
+
+// PartOf says which part an example belongs to: about one finding in five is
+// kept for scoring. It goes by the finding, not the decision, so two answers
+// about the same finding never land on both sides.
+func PartOf(e Example) string {
+	h := fnv.New32a()
+	h.Write([]byte(e.Key))
+	if h.Sum32()%5 == 0 {
+		return PartTest
+	}
+	return PartTrain
+}
+
+// Pick keeps the examples of one part.
+func Pick(ex []Example, part string) []Example {
+	if part == PartAll || part == "" {
+		return ex
+	}
+	var out []Example
+	for _, e := range ex {
+		if PartOf(e) == part {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Export writes the examples of one part as JSON lines in the chat form that
+// fine-tuning tools read. It returns how many it wrote.
+func Export(ds []Decision, part string, w io.Writer) (int, error) {
 	type msg struct {
 		Role    string `json:"role"`
 		Content string `json:"content"`
 	}
 	n := 0
-	for _, e := range Examples(ds) {
+	for _, e := range Pick(Examples(ds), part) {
 		out, _ := json.Marshal(map[string]string{"verdict": e.Verdict, "why": e.Why})
 		line, err := json.Marshal(map[string]any{"messages": []msg{
 			{"system", e.System}, {"user", e.User}, {"assistant", string(out)}}})

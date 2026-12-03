@@ -35,6 +35,14 @@ func privateWords(env string, c *charter.Charter, now time.Time) []string {
 	}
 	for _, h := range c.Hosts {
 		add(h.Name)
+		if i := strings.Index(h.SSH, "@"); i > 0 {
+			add(h.SSH[:i])
+			add(h.SSH[i+1:])
+		}
+	}
+	for _, j := range c.Jewels {
+		add(j.ID)
+		add(j.Target)
 	}
 	add(c.Owner)
 	add(c.Environment)
@@ -53,7 +61,7 @@ func privateWords(env string, c *charter.Charter, now time.Time) []string {
 // cmdPool shares the owner's decisions, in general form, with people the
 // owner trusts, through a folder that git carries (see internal/pool).
 func cmdPool(args []string) error {
-	usage := fmt.Errorf("usage: whitehat pool init|trust|preview|sync|status -env dir  (see: whitehat pool <word> -h)")
+	usage := fmt.Errorf("usage: whitehat pool join|preview|trust|hold|sync|status -env dir  (see: whitehat pool <word> -h; docs/POOL.md)")
 	if len(args) == 0 {
 		return usage
 	}
@@ -61,9 +69,12 @@ func cmdPool(args []string) error {
 	fs := flag.NewFlagSet("pool "+sub, flag.ExitOnError)
 	env := fs.String("env", "", "environment folder (required)")
 	name := fs.String("name", "", "init: your name in the group; trust: the member's name (lowercase letters, digits, dashes)")
-	key := fs.String("key", "", "trust: the member's key, as their \"whitehat pool status\" prints it")
+	key := fs.String("key", "", "trust: the member's whole key, as their \"whitehat pool status\" prints it (instead of -code)")
+	code := fs.String("code", "", "trust: the member's code, which they read to you from their \"whitehat pool status\"")
+	kind := fs.String("kind", "", "hold: the kind of finding to hold back from sharing, as preview shows it")
+	release := fs.Bool("release", false, "hold: share that kind again")
 	forget := fs.Bool("forget", false, "trust: stop trusting -name and remove what was kept of theirs")
-	repo := fs.String("repo", "", "sync: the shared folder, a clone of the group's private git repository")
+	repo := fs.String("repo", "", "the shared folder, a clone of the group's private git repository (remembered after join)")
 	fs.Parse(args[1:])
 	if *env == "" {
 		return fmt.Errorf("pool %s needs -env", sub)
@@ -77,7 +88,50 @@ func cmdPool(args []string) error {
 		return err
 	}
 	now := time.Now().UTC()
-	build := func(id *pool.Identity) (*pool.Bundle, error) {
+	// The shared folder: the one given, or the one join remembered.
+	sharedDir := func() (string, error) {
+		r := *repo
+		if r == "" {
+			r = pool.Repo(dir)
+		}
+		if r == "" {
+			return "", fmt.Errorf("pool %s needs -repo <the shared folder>, a clone of the group's private git repository", sub)
+		}
+		shared, err := filepath.Abs(r)
+		if err != nil {
+			return "", err
+		}
+		if st, err := os.Stat(shared); err != nil || !st.IsDir() {
+			return "", fmt.Errorf("%s is not a folder; clone the group's repository there first", shared)
+		}
+		return shared, nil
+	}
+	offers := func(shared string) {
+		for _, o := range pool.Offers(dir, shared) {
+			if o.Code == "" {
+				fmt.Printf("  %s is in the shared folder without a key yet.\n", o.Name)
+				continue
+			}
+			// The code is not printed here: it has to come from the person.
+			fmt.Printf("  %s is in the shared folder and not trusted by you. Ask them for their code, then:\n    whitehat pool trust -env %s -name %s -code <the code they tell you>\n", o.Name, *env, o.Name)
+		}
+	}
+	table := func(b *pool.Bundle, kept []pool.Kept) {
+		osName := b.Profile.OS
+		if osName == "" {
+			osName = "not known yet"
+		}
+		fmt.Printf("What others would read from you: %d decisions, the whitehat version (%s) and the operating system (%s).\n", len(b.Decisions), b.Profile.Whitehat, osName)
+		for _, d := range b.Decisions {
+			fmt.Printf("  %-10s %-34s %s\n", d.Verdict, d.Kind, d.Title)
+		}
+		for _, k := range kept {
+			fmt.Printf("  stays here %-34s %s\n", k.Kind, k.Why)
+		}
+		fmt.Println("No host, account, address, folder, note or inventory row is in it. Read the titles: a name whitehat does not know would still be there.")
+		fmt.Printf("To keep one back: whitehat pool hold -env %s -kind <kind>\n", *env)
+	}
+	build := func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
 		prof := pool.Profile{Whitehat: strings.TrimSuffix(Version, "-dev")}
 		if local := fix.LocalHost(dir, c, now); local != "" {
 			if snaps, _, _ := snapshot.LoadLatest(filepath.Join(dir, "inventory"), now); snaps[local] != nil {
@@ -85,16 +139,91 @@ func cmdPool(args []string) error {
 				prof.OS = strings.ToLower(strings.TrimSpace(v["name"] + " " + v["version"]))
 			}
 		}
-		return pool.Build(dir, id.Name, prof, privateWords(dir, c, now), now)
+		return pool.Build(dir, id.Name, prof, pool.Words(c), privateWords(dir, c, now), now)
+	}
+	sync := func(id *pool.Identity, shared string) error {
+		b, _, err := build(id)
+		if err != nil {
+			return err
+		}
+		if err := pool.Prepare(shared); err != nil {
+			return err
+		}
+		if err := pool.Publish(shared, id, b); err != nil {
+			return err
+		}
+		fmt.Printf("shared: %d decisions in general form, as %s\n", len(b.Decisions), id.Name)
+		got, _ := pool.Receive(dir, shared)
+		for _, r := range got {
+			if r.Problem != "" {
+				fmt.Printf("%s: not taken: %s\n", r.Member, r.Problem)
+			} else {
+				fmt.Printf("%s: %d decisions taken\n", r.Member, r.Decisions)
+			}
+		}
+		offers(shared)
+		return nil
 	}
 	switch sub {
+	case "join":
+		// One command for a new member: a name and key if there is none, the
+		// shared folder remembered, what would be shared shown, and the steps
+		// that are left. It shares nothing unless the charter already allows it.
+		shared, err := sharedDir()
+		if err != nil {
+			return err
+		}
+		id, err := pool.LoadIdentity(dir)
+		if err != nil {
+			if *name == "" {
+				return fmt.Errorf("join needs -name <your name in the group> (lowercase letters, digits, dashes)")
+			}
+			if id, err = pool.Init(dir, *name); err != nil {
+				return err
+			}
+			fmt.Printf("You are now the member %q. Your private key is in %s and never leaves this folder.\n", id.Name, filepath.Join(dir, pool.Dir))
+		} else if *name != "" && *name != id.Name {
+			return fmt.Errorf("this environment is already the member %q", id.Name)
+		}
+		if err := pool.SetRepo(dir, shared); err != nil {
+			return err
+		}
+		b, kept, err := build(id)
+		if err != nil {
+			return err
+		}
+		fmt.Println()
+		table(b, kept)
+		fmt.Printf("\nYour code, for the others to check your key: %s\n", pool.Code(id.Public))
+		fmt.Println("Tell it to them yourself (a call, a message you know is yours). They do the same for you.")
+		if c.Rules.ShareDecisions != "pool" {
+			fmt.Printf("\nNothing has left this computer. Sharing is off until you add this row to the Rules table in %s:\n  | share_decisions | pool |\nThen run this command again. whitehat never edits that file.\n", filepath.Join(dir, "CHARTER.md"))
+			offers(shared)
+			return nil
+		}
+		fmt.Println()
+		if err := sync(id, shared); err != nil {
+			return err
+		}
+		fmt.Println("Written to the shared folder. git sends it: scripts/Join-Pool.ps1 (or scripts/pool-sync.sh) does that now and every day.")
+		return nil
+	case "hold":
+		if err := pool.Hold(dir, *kind, !*release); err != nil {
+			return err
+		}
+		if *release {
+			fmt.Printf("%s is shared again from the next sync.\n", *kind)
+		} else {
+			fmt.Printf("%s stays here from the next sync. Copies others already fetched are not taken back.\n", *kind)
+		}
+		return nil
 	case "init":
 		id, err := pool.Init(dir, *name)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("This environment is now the member %q. Its private key is in %s; it never leaves this folder.\n", id.Name, filepath.Join(dir, pool.Dir))
-		fmt.Printf("Give the others this line, yourself (a call, a message you know is yours):\n  whitehat pool trust -env <their folder> -name %s -key %s\n", id.Name, id.Public)
+		fmt.Printf("Your code, for the others to check your key: %s\nTell it to them yourself (a call, a message you know is yours).\n", pool.Code(id.Public))
 		fmt.Println("Nothing is shared yet. See what would be: whitehat pool preview -env", *env)
 		return nil
 	case "trust":
@@ -108,7 +237,15 @@ func cmdPool(args []string) error {
 			}
 			return err
 		}
-		if err := pool.Trust(dir, *name, *key); err != nil {
+		if *code != "" {
+			shared, err := sharedDir()
+			if err != nil {
+				return err
+			}
+			if err := pool.TrustByCode(dir, shared, *name, *code); err != nil {
+				return err
+			}
+		} else if err := pool.Trust(dir, *name, *key); err != nil {
 			return err
 		}
 		fmt.Printf("Bundles signed with that key now count as %s's. They inform you and the model; they decide nothing here.\n", *name)
@@ -118,14 +255,14 @@ func cmdPool(args []string) error {
 		if err != nil {
 			return fmt.Errorf("this environment is not a member yet; run: whitehat pool init -env %s -name <your name>", *env)
 		}
-		b, err := build(id)
+		b, kept, err := build(id)
 		if err != nil {
 			return err
 		}
 		out, _ := json.MarshalIndent(b, "", " ")
 		out = []byte(strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(out)))
 		fmt.Printf("%s\n\nThis is everything \"whitehat pool sync\" would write for others to read: %d decisions in general form.\n", out, len(b.Decisions))
-		fmt.Println("Read the titles. whitehat takes out the host, account and owner names it knows, addresses and personal folders; a name it does not know would still be there.")
+		table(b, kept)
 		if c.Rules.ShareDecisions != "pool" {
 			fmt.Println("Sharing is off: the charter does not say \"| share_decisions | pool |\". Nothing leaves until it does and you run sync.")
 		}
@@ -134,45 +271,20 @@ func cmdPool(args []string) error {
 		if c.Rules.ShareDecisions != "pool" {
 			return fmt.Errorf("the charter does not allow sharing. Add the row \"| share_decisions | pool |\" to the Rules table in CHARTER.md; \"whitehat pool preview\" shows what would be shared")
 		}
-		if *repo == "" {
-			return fmt.Errorf("sync needs -repo <the shared folder>")
-		}
-		shared, err := filepath.Abs(*repo)
+		shared, err := sharedDir()
 		if err != nil {
 			return err
-		}
-		if st, err := os.Stat(shared); err != nil || !st.IsDir() {
-			return fmt.Errorf("%s is not a folder; clone the group's repository there first", shared)
 		}
 		id, err := pool.LoadIdentity(dir)
 		if err != nil {
-			return fmt.Errorf("this environment is not a member yet; run: whitehat pool init -env %s -name <your name>", *env)
+			return fmt.Errorf("this environment is not a member yet; run: whitehat pool join -env %s -repo <the shared folder> -name <your name>", *env)
 		}
-		b, err := build(id)
-		if err != nil {
-			return err
-		}
-		if err := pool.Publish(shared, id, b); err != nil {
-			return err
-		}
-		fmt.Printf("shared: %d decisions in general form, as %s\n", len(b.Decisions), id.Name)
-		got, strangers := pool.Receive(dir, shared)
-		for _, r := range got {
-			if r.Problem != "" {
-				fmt.Printf("%s: not taken: %s\n", r.Member, r.Problem)
-			} else {
-				fmt.Printf("%s: %d decisions taken\n", r.Member, r.Decisions)
-			}
-		}
-		if strangers > 0 {
-			fmt.Printf("%d other folders in the shared folder belong to names you have not trusted; they were not opened.\n", strangers)
-		}
-		return nil
+		return sync(id, shared)
 	case "status":
 		if id, err := pool.LoadIdentity(dir); err != nil {
 			fmt.Println("This environment is not a member yet (whitehat pool init).")
 		} else {
-			fmt.Printf("You are %s. Your key, for the others: %s\n", id.Name, id.Public)
+			fmt.Printf("You are %s. Your code, for the others: %s\n(your whole key: %s)\n", id.Name, pool.Code(id.Public), id.Public)
 		}
 		fmt.Printf("The charter says share_decisions: %s.\n", c.Rules.ShareDecisions)
 		trusted := pool.Trusted(dir)
@@ -189,6 +301,12 @@ func cmdPool(args []string) error {
 			} else {
 				fmt.Printf("  %s (key %s...): nothing received yet\n", n, k[:12])
 			}
+		}
+		if shared, err := sharedDir(); err == nil {
+			offers(shared)
+		}
+		if held := pool.Held(dir); len(held) > 0 {
+			fmt.Printf("You hold %d kinds back from sharing (whitehat pool hold -release shares one again).\n", len(held))
 		}
 		return nil
 	}

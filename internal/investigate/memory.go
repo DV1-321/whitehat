@@ -160,7 +160,7 @@ func peerDecisions(c *Case, _ string) string {
 	if len(c.Peers) == 0 {
 		return "The owner shares decisions with nobody, or nobody has shared any yet.\n"
 	}
-	text := pool.SaidText(c.Peers, pool.KindOf(c.Finding.Key, c.Host, []string{c.Host}))
+	text := pool.SaidText(c.Peers, pool.KindOf(c.Finding.Key, c.Host, pool.Words(c.Charter)))
 	if text == "" {
 		return "Nobody the owner shares decisions with has answered about this kind of finding.\n"
 	}

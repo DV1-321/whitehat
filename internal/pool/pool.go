@@ -35,6 +35,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -45,6 +46,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 	"whitehat/internal/remediate"
 )
@@ -61,6 +63,9 @@ const (
 	peersDir    = "peers"
 	membersDir  = "members" // in the shared folder
 	bundleName  = "bundle.json"
+	cardName    = "member.json"
+	heldFile    = "held.json"
+	repoFile    = "repo.txt"
 	sigName     = "bundle.sig"
 	maxBundle   = 1 << 20
 	maxShared   = 2000
@@ -216,6 +221,9 @@ var (
 	mailRe  = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	homeRe  = regexp.MustCompile(`(?i)([a-z]:\\users\\|/home/|/users/)[^\\/\s"']+`)
 	sidRe   = regexp.MustCompile(`\bS-1-\d+(-\d+){2,}\b`)
+	uncRe   = regexp.MustCompile(`\\\\[^\\/\s"']+(\\[^\s"']*)?`)
+	driveRe = regexp.MustCompile(`(?i)\b[a-z]:\\[^\s"']*`)
+	unixRe  = regexp.MustCompile(`(^|[\s"'(=])(/[A-Za-z0-9._-]+){2,}/?`)
 	spaceRe = regexp.MustCompile(`\s+`)
 )
 
@@ -225,7 +233,10 @@ var (
 // is shared. It cannot know every name, so the preview is for a person to read.
 func Generalize(s string, private []string) string {
 	s = mailRe.ReplaceAllString(s, "<mail>")
-	s = homeRe.ReplaceAllString(s, "${1}<user>")
+	s = uncRe.ReplaceAllString(s, "<share>")
+	s = driveRe.ReplaceAllString(s, "<folder>")
+	s = unixRe.ReplaceAllString(s, "${1}<folder>")
+	s = homeRe.ReplaceAllString(s, "<folder>")
 	s = macRe.ReplaceAllString(s, "<mac>")
 	s = ipRe.ReplaceAllString(s, "<address>")
 	s = ip6Re.ReplaceAllString(s, "<address>")
@@ -236,41 +247,103 @@ func Generalize(s string, private []string) string {
 		if len(w) < 3 {
 			continue // too short to tell from ordinary text
 		}
-		s = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(w)).ReplaceAllString(s, "<name>")
+		s = wordPattern(w).ReplaceAllString(s, "<name>")
 	}
 	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
+}
+
+// wordPattern matches w as a whole word, in any case: the account "admin"
+// must not be taken out of "administrators".
+func wordPattern(w string) *regexp.Regexp {
+	p := regexp.QuoteMeta(w)
+	if isWord(rune(w[0])) {
+		p = `\b` + p
+	}
+	if isWord(rune(w[len(w)-1])) {
+		p += `\b`
+	}
+	return regexp.MustCompile(`(?i)` + p)
+}
+
+func isWord(r rune) bool {
+	return r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+// Words are the names a charter gives that can stand inside a finding's key:
+// its hosts and the ids of what it protects. Both the one who shares and the
+// one who reads take their own out with KindOf, so "encryption/pc1/vault"
+// here and "encryption/box/safe" there are the same kind.
+func Words(c *charter.Charter) []string {
+	var out []string
+	if c == nil {
+		return out
+	}
+	for _, h := range c.Hosts {
+		out = append(out, h.Name)
+	}
+	for _, j := range c.Jewels {
+		out = append(out, j.ID)
+	}
+	return out
 }
 
 // KindOf is a finding's key without the host it is about: "kernel/pc1/secureboot"
 // on pc1 becomes "kernel/secureboot".
 func KindOf(key, host string, private []string) string {
 	var parts []string
+next:
 	for _, p := range strings.Split(key, "/") {
-		if p != "" && !strings.EqualFold(p, host) {
-			parts = append(parts, p)
+		if p == "" || strings.EqualFold(p, host) {
+			continue
 		}
+		for _, w := range private {
+			if strings.EqualFold(p, w) {
+				parts = append(parts, "<name>")
+				continue next
+			}
+		}
+		parts = append(parts, p)
 	}
-	return strings.ToLower(Generalize(strings.Join(parts, "/"), private))
+	return strings.ToLower(strings.Join(parts, "/"))
 }
 
+// Kept is a decision that stays here, and why.
+type Kept struct{ Kind, Why string }
+
 // Build makes this member's bundle from the environment: the newest decision
-// per kind of finding, and the counts of acting alone. private are the words
-// to take out of every text (see Generalize).
-func Build(env, member string, profile Profile, private []string, now time.Time) (*Bundle, error) {
+// per kind of finding, and the counts of acting alone. words are the charter's
+// names that stand in a finding's key (see Words); private are all the words
+// to take out of every text (see Generalize). A decision whose kind would
+// still hold a private word, or that the owner holds back, is not shared; the
+// second result lists those.
+func Build(env, member string, profile Profile, words, private []string, now time.Time) (*Bundle, []Kept, error) {
 	ds, err := decide.Load(env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	held := Held(env)
+	var kept []Kept
 	b := &Bundle{Schema: Schema, Member: member, At: now.UTC().Truncate(24 * time.Hour), Profile: profile, Decisions: []Shared{}}
 	seen := map[string]bool{}
 	for i := len(ds) - 1; i >= 0 && len(b.Decisions) < maxShared; i-- {
 		d := ds[i]
-		s := Shared{Kind: KindOf(d.Key, d.Host, append(private, d.Host)), Category: strings.ToLower(d.Category), Severity: strings.ToLower(d.Severity),
+		s := Shared{Kind: KindOf(d.Key, d.Host, words), Category: strings.ToLower(d.Category), Severity: strings.ToLower(d.Severity),
 			Title: clip(Generalize(d.Title, append(private, d.Host)), maxTitle), Verdict: d.Verdict, Month: d.At.UTC().Format("2006-01")}
-		if seen[s.Kind] || !validShared(&s) {
+		if seen[s.Kind] {
 			continue
 		}
 		seen[s.Kind] = true
+		switch {
+		case held[s.Kind]:
+			kept = append(kept, Kept{s.Kind, "you hold it back"})
+			continue
+		case Generalize(s.Kind, append(private, d.Host)) != s.Kind:
+			kept = append(kept, Kept{Generalize(s.Kind, append(private, d.Host)), "its kind holds a name of your network"})
+			continue
+		case !validShared(&s):
+			kept = append(kept, Kept{"(one decision)", "its kind or title is not in a form that can be shared"})
+			continue
+		}
 		b.Decisions = append(b.Decisions, s)
 	}
 	counts := map[string]*AloneCount{}
@@ -291,7 +364,171 @@ func Build(env, member string, profile Profile, private []string, now time.Time)
 			b.Alone = append(b.Alone, *n)
 		}
 	}
-	return b, nil
+	return b, kept, nil
+}
+
+// Held returns the kinds of finding the owner holds back from sharing.
+func Held(env string) map[string]bool {
+	out := map[string]bool{}
+	var list []string
+	if b, err := os.ReadFile(filepath.Join(env, Dir, heldFile)); err == nil && json.Unmarshal(b, &list) == nil {
+		for _, k := range list {
+			if kindRe.MatchString(k) {
+				out[k] = true
+			}
+		}
+	}
+	return out
+}
+
+// Hold holds one kind of finding back from sharing, or with on false shares
+// it again.
+func Hold(env, kind string, on bool) error {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if !kindRe.MatchString(kind) {
+		return fmt.Errorf("%q is not a kind of finding; \"whitehat pool preview\" lists yours", kind)
+	}
+	held := Held(env)
+	if on {
+		held[kind] = true
+	} else {
+		delete(held, kind)
+	}
+	list := make([]string, 0, len(held))
+	for k := range held {
+		list = append(list, k)
+	}
+	sort.Strings(list)
+	dir := filepath.Join(env, Dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(list, "", " ")
+	return os.WriteFile(filepath.Join(dir, heldFile), append(b, '\n'), 0o600)
+}
+
+// Code is a key in a form short enough to read out: twenty characters in
+// five groups. Two people compare it over a call or a message they know is
+// theirs, and so know the key in the shared folder is the right one.
+func Code(public string) string {
+	raw, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(public)))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	h := hex.EncodeToString(sum[:10])
+	return h[0:4] + "-" + h[4:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20]
+}
+
+// card is what a member puts in the shared folder so others can find their
+// key. It proves nothing by itself: a key counts only once the owner entered
+// it, or confirmed its code.
+type card struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
+}
+
+// cardKey reads the key a member's folder in the shared folder offers.
+func cardKey(shared, name string) (string, error) {
+	if !ValidName(name) {
+		return "", fmt.Errorf("%q is not a member's name", name)
+	}
+	path := filepath.Join(shared, membersDir, name, cardName)
+	if st, err := os.Stat(path); err != nil || st.Size() > 4096 {
+		return "", fmt.Errorf("%s has put no key in the shared folder yet (they run \"whitehat pool join\" and it is sent with their first sync)", name)
+	}
+	b, err := os.ReadFile(path)
+	var c card
+	if err != nil || json.Unmarshal(b, &c) != nil || c.Name != name || Code(c.Key) == "" {
+		return "", fmt.Errorf("the key file of %s in the shared folder cannot be read", name)
+	}
+	return strings.ToLower(strings.TrimSpace(c.Key)), nil
+}
+
+// TrustByCode trusts the key name offers in the shared folder, if and only if
+// its code is the one the owner typed, having got it from that person.
+func TrustByCode(env, shared, name, code string) error {
+	key, err := cardKey(shared, name)
+	if err != nil {
+		return err
+	}
+	norm := func(s string) string {
+		return strings.ToLower(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(s)))
+	}
+	if norm(code) != norm(Code(key)) || norm(code) == "" {
+		return fmt.Errorf("that code does not match the key %s offers in the shared folder. Nothing was trusted. Ask %s to read their code again (\"whitehat pool status\" prints it); if it still differs, someone else put that key there", name, name)
+	}
+	return Trust(env, name, key)
+}
+
+// Offer is a member found in the shared folder whom the owner has not trusted.
+type Offer struct{ Name, Code string }
+
+// Offers lists the members in the shared folder whom the owner has not
+// trusted, with the code of the key each offers. Names and keys there are
+// anyone's word; only well-formed ones are listed, and none counts.
+func Offers(env, shared string) []Offer {
+	trusted := Trusted(env)
+	self := ""
+	if id, err := LoadIdentity(env); err == nil {
+		self = id.Name
+	}
+	var out []Offer
+	entries, _ := os.ReadDir(filepath.Join(shared, membersDir))
+	for _, e := range entries {
+		n := e.Name()
+		if _, ok := trusted[n]; ok || !e.IsDir() || n == self || !ValidName(n) || len(out) >= 200 {
+			continue
+		}
+		o := Offer{Name: n}
+		if key, err := cardKey(shared, n); err == nil {
+			o.Code = Code(key)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// Prepare puts into the shared folder the two files a group's repository
+// needs, where they are missing: a note on what the folder is, and the git
+// setting that keeps line ends as written, so signatures stay valid.
+func Prepare(shared string) error {
+	files := map[string]string{
+		".gitattributes": "* -text\n",
+		"README.md": "# whitehat pool\n\nA private folder a small group shares. Each member's whitehat writes one signed file here,\n" +
+			"`members/<name>/bundle.json`: their answers about kinds of security findings, in general form,\n" +
+			"with no host, user, address or note. Nobody edits these files by hand.\n\n" +
+			"To join: install whitehat, clone this repository, and run `whitehat pool join`.\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(shared, name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(text), 0o640); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetRepo remembers where the shared folder is, so later commands need not
+// be told.
+func SetRepo(env, shared string) error {
+	dir := filepath.Join(env, Dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, repoFile), []byte(shared+"\n"), 0o600)
+}
+
+// Repo is the shared folder remembered by SetRepo, or "".
+func Repo(env string) string {
+	b, err := os.ReadFile(filepath.Join(env, Dir, repoFile))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 func clip(s string, n int) string {
@@ -370,6 +607,10 @@ func Publish(shared string, id *Identity, b *Bundle) error {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, bundleName), raw, 0o640); err != nil {
+		return err
+	}
+	c, _ := json.MarshalIndent(card{Name: id.Name, Key: id.Public}, "", " ")
+	if err := os.WriteFile(filepath.Join(dir, cardName), append(c, '\n'), 0o640); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, sigName), []byte(hex.EncodeToString(sig)+"\n"), 0o640)

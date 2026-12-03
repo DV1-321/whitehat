@@ -3,6 +3,7 @@ package decide
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,9 +68,18 @@ func TestDecisions(t *testing.T) {
 	// Export: only a decision with lookups makes an example, and the owner's
 	// answer is what the example teaches.
 	var buf bytes.Buffer
-	n, err := Export(ds, &buf)
+	n, err := Export(ds, PartAll, &buf)
 	if err != nil || n != 1 {
 		t.Fatalf("export: %d %v", n, err)
+	}
+	// Every example is in exactly one part, by its finding.
+	var many []Example
+	for i := 0; i < 200; i++ {
+		many = append(many, Example{Key: fmt.Sprintf("kind/host/%d", i)})
+	}
+	tr, te := Pick(many, PartTrain), Pick(many, PartTest)
+	if len(tr)+len(te) != 200 || len(te) < 20 || len(te) > 70 || len(Pick(many, PartAll)) != 200 || ValidPart("some") {
+		t.Errorf("parts: %d train, %d test", len(tr), len(te))
 	}
 	var ex struct {
 		Messages []struct{ Role, Content string }

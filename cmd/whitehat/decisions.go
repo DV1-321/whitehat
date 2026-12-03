@@ -43,6 +43,7 @@ func cmdDecisions(args []string) error {
 	verdict := fs.String("verdict", "", "your answer: expected or unexpected")
 	note := fs.String("note", "", "why, in your own words (optional, one line)")
 	export := fs.String("export", "", "write the decisions that have a model's lookups as training examples (JSON lines) to this file")
+	part := fs.String("part", "all", "with -export: all, train (about four findings in five) or test (the rest, kept for \"whitehat eval -part test\")")
 	forget := fs.String("forget", "", "remove the decision with this ID")
 	questions := fs.Bool("questions", false, "show what whitehat asks you about findings a briefing left unsettled")
 	fs.Parse(args)
@@ -95,21 +96,24 @@ func cmdDecisions(args []string) error {
 	if err != nil {
 		return err
 	}
+	if !decide.ValidPart(*part) {
+		return fmt.Errorf("-part is all, train or test")
+	}
 	if *export != "" {
 		f, err := os.OpenFile(*export, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
 			return err
 		}
-		n, err := decide.Export(ds, f)
+		n, err := decide.Export(ds, *part, f)
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Wrote %d training examples from %d decisions to %s.\n", n, len(ds), *export)
+		fmt.Printf("Wrote %d examples (part: %s) from %d decisions to %s.\n", n, *part, len(ds), *export)
 		fmt.Println("Each example holds rows of a host's inventory: keep the file as private as the environment folder.")
-		fmt.Println("A fine-tune needs a few hundred examples to be worth running.")
+		fmt.Println("A fine-tune needs a few hundred examples to be worth running; see docs/TRAINING.md.")
 		return nil
 	}
 	if len(ds) == 0 {

@@ -22,6 +22,7 @@ func cmdEval(ctx context.Context, args []string) error {
 	models := fs.String("models", envOr("WHITEHAT_MODEL", ""), "the local models to score, comma-separated")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local models answer")
 	max := fs.Int("max", 100, "score on at most this many decisions, the newest")
+	part := fs.String("part", "all", "score on all examples, or only on test: the findings \"decisions -export -part train\" left out")
 	each := fs.Duration("timeout", 3*time.Minute, "time limit for one answer")
 	fs.Parse(args)
 	names := splitList(*models)
@@ -36,7 +37,14 @@ func cmdEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ex := decide.Examples(ds)
+	if !decide.ValidPart(*part) {
+		return fmt.Errorf("-part is all, train or test")
+	}
+	all := decide.Examples(ds)
+	ex := decide.Pick(all, *part)
+	if len(all) > 0 && len(ex) == 0 {
+		return fmt.Errorf("none of your %d examples falls in the part %q yet; score on -part all", len(all), *part)
+	}
 	if len(ex) == 0 {
 		return fmt.Errorf("none of your %d decisions has a model's lookups with it, so there is nothing to score on. Investigate a finding, then answer it", len(ds))
 	}

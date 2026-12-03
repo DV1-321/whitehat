@@ -163,12 +163,28 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		}
 		qs, more := brief.Questions(open, decided, brief.Load(env), brief.MaxQuestions)
 		var peers []*pool.Bundle
+		var words []string
 		if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil && c.Rules.ShareDecisions == "pool" {
-			peers = pool.Peers(env)
+			peers, words = pool.Peers(env), pool.Words(c)
 		}
 		for _, q := range qs {
 			v.Questions = append(v.Questions, dashQuestion{Question: q, Class: sevClass(q.Severity),
-				Peers: pool.SaidText(peers, pool.KindOf(q.Key, q.Host, []string{q.Host}))})
+				Peers: pool.SaidText(peers, pool.KindOf(q.Key, q.Host, words))})
+		}
+		if len(peers) > 0 {
+			// The same line on every open finding, not only on the questions.
+			said := map[string]string{}
+			for _, f := range latest.Findings {
+				said[f.Key] = pool.SaidText(peers, pool.KindOf(f.Key, f.Host, words))
+			}
+			for i := range v.First {
+				v.First[i].Peers = said[v.First[i].Key]
+			}
+			for i := range v.Hosts {
+				for j := range v.Hosts[i].Findings {
+					v.Hosts[i].Findings[j].Peers = said[v.Hosts[i].Findings[j].Key]
+				}
+			}
 		}
 		v.MoreQuestions = more
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
@@ -350,6 +366,9 @@ type dashFinding struct {
 	// The owner's own newest answer about this finding, if any.
 	Decided, DecidedAt, DecisionNote string
 	Stale                            bool // the evidence has changed since that answer
+	// Peers is what people the owner shares decisions with answered about
+	// this kind of finding on their own networks, in words; "" when nobody did.
+	Peers string
 }
 
 type dashHost struct {

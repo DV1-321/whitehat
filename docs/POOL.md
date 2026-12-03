@@ -4,6 +4,34 @@ Several people can each run whitehat on their own network and learn from
 each other's answers, without showing each other their networks. This is off
 until your charter says `share_decisions | pool`.
 
+## Join in one command
+
+You need whitehat installed, git, and access to the group's private
+repository. On Windows:
+
+```
+scripts\Join-Pool.ps1 -EnvDir D:\envs\home -Name ann -RepoUrl <the group's repository>
+```
+
+It clones the repository, gives you a name and a key, and prints the list of
+what others would read from you, and your **code**. If your CHARTER.md does
+not yet say `| share_decisions | pool |`, it stops there and nothing has left
+your computer. Read the list, add the row to the Rules table yourself, and run
+the same command again: it then shares once and registers a daily task.
+
+On Linux or macOS:
+
+```
+git clone <the group's repository> ~/whitehat-pool
+whitehat pool join -env ~/envs/home -repo ~/whitehat-pool -name ann
+scripts/pool-sync.sh ~/envs/home ~/whitehat-pool     # now, and daily from cron
+```
+
+Then tell the others your code, and enter theirs (see "Whom you believe").
+
+Starting a group: create an empty private repository, give the others access,
+and join it yourself. The first to join writes the two files it needs.
+
 ## What leaves your computer
 
 One small signed file, your bundle. `whitehat pool preview -env <folder>`
@@ -18,11 +46,21 @@ prints exactly that file, and nothing else is ever written for others.
 | How often whitehat switched each protection back on by itself (counts) | Inventories, lookups, logs, reports |
 | The whitehat version and operating system | Anything a model wrote |
 
-whitehat takes out the names it knows: the charter's hosts, owner and
-environment name, and the computer and account names in your inventories,
-plus anything that looks like an address, a mail address, an account
-identifier or a personal folder. A name it does not know would stay in a
-title. Read the preview before you switch sharing on.
+whitehat takes out the names it knows: the charter's hosts, owner,
+environment name and the names of what it protects, and the computer and
+account names in your inventories, plus anything that looks like an address,
+a mail address, an account identifier, a folder or a network share. A
+decision whose kind would still carry one of those names is not shared at
+all. A name whitehat does not know would stay in a title, so read the list
+before you switch sharing on, and hold back what you do not want read:
+
+```
+whitehat pool hold -env D:\envs\home -kind events/service-path
+```
+
+`-release` shares that kind again. The commits the scripts make carry no name
+or mail address of yours. The service that hosts the repository still knows
+which account pushed.
 
 ## How it travels
 
@@ -36,19 +74,32 @@ repository private and its member list short.
 
 ## Whom you believe
 
-Each member signs their bundle with their own key. A bundle counts on your
-computer only if its signature matches a key **you** entered with
-`whitehat pool trust`, having got it from that person directly. Nothing in
-the shared folder can add a member: a folder under a name you have not
-trusted is not opened. A bundle that was changed, that claims another
+Each member signs their bundle with their own key, and puts the public half
+in the shared folder. That file proves nothing by itself: anyone who can write
+to the repository could put a key there. So each member also has a **code**,
+twenty characters that stand for their key (`whitehat pool status` prints
+yours). You ask the person for their code, in a call or a message you know is
+theirs, and enter it:
+
+```
+whitehat pool trust -env D:\envs\home -name bob -code 3f9a-22c1-77e0-b4d2-9a10
+```
+
+whitehat trusts the key in the shared folder only if it matches that code.
+It never shows you another member's code, so the code cannot be copied from
+the screen instead of asked for. (`-key <their whole key>` works too.)
+
+Nothing in the shared folder can add a member: until you have entered a
+member's code, their bundle is not opened. A bundle that was changed, that claims another
 member's name, or that is older than the one you already have is refused.
 
 ## What other people's answers may do
 
 Inform, and nothing else.
 
-- On a question whitehat puts to you, a line says how many of the people you
-  share with expect this kind of finding and how many do not. It names nobody.
+- On a question whitehat puts to you, and on each open finding of the
+  overview, a line says how many of the people you share with expect this kind
+  of finding and how many do not. It names nobody.
 - A model that investigates a finding can ask for the same counts (the lookup
   `peer-decisions`), labelled as other people's networks.
 - They answer no question for you, close no finding, change no score, and
@@ -57,34 +108,22 @@ Inform, and nothing else.
 What arrives is read as untrusted even after the signature matched: only
 well-formed kinds, the two answers, short titles and counts are kept.
 
-## Setting it up
+## Step by step
 
-Each member, once:
+`Join-Pool.ps1` runs these for you; they also work one at a time.
 
 ```
 git clone <the group's private repository> D:\pool
-whitehat pool init -env D:\envs\home -name ann
-whitehat pool preview -env D:\envs\home
-```
-
-`init` prints a line with your name and key. Give it to the others yourself.
-For each member whose answers you want, enter the line they gave you:
-
-```
-whitehat pool trust -env D:\envs\home -name bob -key <their key>
-```
-
-Then add the row `| share_decisions | pool |` to the Rules table of your
-CHARTER.md and run it:
-
-```
+whitehat pool join -env D:\envs\home -repo D:\pool -name ann
+whitehat pool trust -env D:\envs\home -name bob -code <the code bob tells you>
 scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool -RunOnce
 scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool
 ```
 
-The first line shares and fetches once; the second registers a daily task
-that does the same. `whitehat pool status` shows who you trust and what you
-have from them.
+`join` remembers the shared folder, so later commands need no `-repo`.
+`whitehat pool preview` prints the exact file that would be written;
+`whitehat pool status` shows your code, who you trust, what you have from
+them, and who is in the shared folder that you have not trusted yet.
 
 ## Stopping
 
@@ -111,4 +150,5 @@ have from them.
 
 Bundles hold answers in general form, without the lookups a training example
 needs, so they do not train a model by themselves. Your own examples come from
-`whitehat decisions -export`, and `whitehat eval` scores a model on them.
+`whitehat decisions -export`, and `whitehat eval` scores a model on them; see
+[TRAINING.md](TRAINING.md).

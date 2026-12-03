@@ -11,9 +11,7 @@
 #   - it runs only while CHARTER.md says "share_decisions | pool";
 #   - it needs no administrator rights and runs as you.
 #
-# Before the first run:
-#   git clone <the group's private repository> D:\pool
-#   whitehat pool init -env D:\envs\home -name <your name>
+# New here? scripts\Join-Pool.ps1 does every step, this one included.
 #
 # Register the daily task:   .\scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool
 # Run it once, now:          .\scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool -RunOnce
@@ -49,16 +47,23 @@ foreach ($p in $EnvDir, $Repo, $Whitehat) { if ($p -match "['`"]") { throw 'path
 
 if ($RunOnce) {
   # Fetch what the others shared, write ours, read theirs, send ours.
-  git -C $Repo pull --quiet --rebase
-  if ($LASTEXITCODE -ne 0) { throw 'git pull failed; nothing was shared' }
+  # A repository nobody has written to yet has nothing to pull.
+  $heads = git -C $Repo ls-remote --heads origin
+  if ($LASTEXITCODE -ne 0) { throw 'the group''s repository cannot be reached; nothing was shared' }
+  if ($heads) {
+    git -C $Repo pull --quiet --rebase
+    if ($LASTEXITCODE -ne 0) { throw 'git pull failed; nothing was shared' }
+  }
   & $Whitehat pool sync -env $EnvDir -repo $Repo
   if ($LASTEXITCODE -ne 0) { throw 'whitehat pool sync refused or failed; nothing was sent' }
-  git -C $Repo add -- members
+  git -C $Repo add -- members .gitattributes README.md
   git -C $Repo diff --cached --quiet
   if ($LASTEXITCODE -ne 0) {
-    git -C $Repo commit --quiet -m 'whitehat pool sync'
+    # The commit carries no name or mail address of yours. The service that
+    # hosts the repository still records which account pushed.
+    git -C $Repo -c user.name=whitehat -c user.email=whitehat@pool.invalid commit --quiet -m 'whitehat pool sync'
     if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
-    git -C $Repo push --quiet
+    git -C $Repo push --quiet -u origin HEAD
     if ($LASTEXITCODE -ne 0) { throw 'git push failed; your bundle is written but not sent' }
     Write-Host 'sent.'
   } else {
