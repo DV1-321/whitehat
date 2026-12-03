@@ -47,8 +47,9 @@ if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pa
 if (-not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
 $EnvDir = (Resolve-Path $EnvDir).Path
 
-function Add-ReportTask($name, $trigger, $commands) {
+function Add-ReportTask($name, $trigger, $commands, $only = '') {
   $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
+  if ($only) { $ps = "if ($only) { $ps }" }
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
   Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
@@ -57,11 +58,9 @@ function Add-ReportTask($name, $trigger, $commands) {
 
 Add-ReportTask $names[0] (New-ScheduledTaskTrigger -Daily -At '07:00') @('assess -popup', 'report -period daily')
 Add-ReportTask $names[1] (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '07:15') @('report -period weekly')
-# Task Scheduler's cmdlets have no monthly trigger, so the monthly task is made with schtasks.
-$monthly = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"& '$Whitehat' report -period monthly -env '$EnvDir' -pdf`""
-schtasks.exe /Create /F /TN $names[2] /SC MONTHLY /D 1 /ST 07:30 /TR $monthly | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'could not register the monthly task' }
-Write-Host "registered: $($names[2])"
+# Task Scheduler's cmdlets have no monthly trigger, so the monthly task starts
+# every day and writes the digest only on the 1st.
+Add-ReportTask $names[2] (New-ScheduledTaskTrigger -Daily -At '07:30') @('report -period monthly') '(Get-Date).Day -eq 1'
 if ($AutoRemediate) {
   $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
