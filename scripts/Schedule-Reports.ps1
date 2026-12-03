@@ -35,6 +35,10 @@ if ($Remove) {
   Write-Host 'Removed the whitehat report tasks.'
   return
 }
+if ($AutoRemediate -or $Watch) {
+  $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $admin) { throw '-AutoRemediate and -Watch register tasks with administrator rights. Open PowerShell with "Run as administrator" and run this again. Nothing was registered.' }
+}
 if (-not $Whitehat) {
   $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
   $Whitehat = Join-Path $pf 'whitehat\whitehat.exe'
