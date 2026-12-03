@@ -14,7 +14,9 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/brief"
+	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 )
 
@@ -160,8 +162,13 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 			}
 		}
 		qs, more := brief.Questions(open, decided, brief.Load(env), brief.MaxQuestions)
+		var peers []*pool.Bundle
+		if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil && c.Rules.ShareDecisions == "pool" {
+			peers = pool.Peers(env)
+		}
 		for _, q := range qs {
-			v.Questions = append(v.Questions, dashQuestion{Question: q, Class: sevClass(q.Severity)})
+			v.Questions = append(v.Questions, dashQuestion{Question: q, Class: sevClass(q.Severity),
+				Peers: pool.SaidText(peers, pool.KindOf(q.Key, q.Host, []string{q.Host}))})
 		}
 		v.MoreQuestions = more
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
@@ -244,6 +251,9 @@ func Questions(env string, now time.Time, max int) ([]brief.Question, int, error
 type dashQuestion struct {
 	brief.Question
 	Class string
+	// Peers is what people the owner shares decisions with answered about
+	// this kind of finding, in words, or "" (internal/pool).
+	Peers string
 }
 
 // dashBrief is the newest briefing (internal/brief), as the page shows it.

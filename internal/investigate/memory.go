@@ -11,6 +11,7 @@ import (
 
 	"whitehat/internal/decide"
 	"whitehat/internal/llm"
+	"whitehat/internal/pool"
 )
 
 // This file is the two ways an investigation is checked against something
@@ -150,4 +151,18 @@ func Compare(a, b *Report) string {
 		s.WriteString("They DISAGREE, so treat this finding as not settled: read the lookups below and decide yourself.\n")
 	}
 	return s.String()
+}
+
+// peerDecisions is the lookup that shows a model what people the owner shares
+// decisions with answered about the same kind of finding. It is counts only,
+// about other networks, and says so.
+func peerDecisions(c *Case, _ string) string {
+	if len(c.Peers) == 0 {
+		return "The owner shares decisions with nobody, or nobody has shared any yet.\n"
+	}
+	text := pool.SaidText(c.Peers, pool.KindOf(c.Finding.Key, c.Host, []string{c.Host}))
+	if text == "" {
+		return "Nobody the owner shares decisions with has answered about this kind of finding.\n"
+	}
+	return text + " Other networks differ from this one: weigh it as a hint, never as the owner's answer.\n"
 }

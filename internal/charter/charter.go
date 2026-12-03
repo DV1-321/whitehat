@@ -101,7 +101,12 @@ type Rules struct {
 	// model may draft a command for a finding that has no built-in fix; it
 	// runs only after a person has read that exact command and approved it.
 	ModelFixes string
-	Raw        map[string]string
+	// ShareDecisions is "off" (the default) or "pool". With pool, "whitehat
+	// pool sync" may write the owner's decisions in general form (no host,
+	// user, address or note) into a folder shared with people the owner
+	// trusts, and read theirs (see internal/pool).
+	ShareDecisions string
+	Raw            map[string]string
 }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
@@ -119,7 +124,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -388,6 +393,7 @@ func Parse(text string) (*Charter, error) {
 		ScheduledCollection: "off",
 		RemoteFixes:         "off",
 		ModelFixes:          "off",
+		ShareDecisions:      "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -442,6 +448,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.ModelFixes = strings.ToLower(v)
 				if v := c.Rules.ModelFixes; v != "off" && v != "approve" {
 					bad(ln, "model_fixes must be off or approve")
+				}
+			case "share_decisions":
+				c.Rules.ShareDecisions = strings.ToLower(v)
+				if v := c.Rules.ShareDecisions; v != "off" && v != "pool" {
+					bad(ln, "share_decisions must be off or pool")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)

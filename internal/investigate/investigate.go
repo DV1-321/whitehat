@@ -44,6 +44,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
+	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
 )
@@ -69,6 +70,9 @@ type Case struct {
 	History []*snapshot.Snapshot // every kept inventory of the host, oldest first
 	// Decisions is what the owner decided about findings before, oldest first.
 	Decisions []decide.Decision
+	// Peers is what people the owner shares decisions with answered on their
+	// own networks (internal/pool); empty unless the charter allows sharing.
+	Peers []*pool.Bundle
 }
 
 // Load gathers the case for one finding of the newest assessment.
@@ -104,6 +108,9 @@ func Load(env, key string, now time.Time) (*Case, error) {
 		cs.Snap = cs.History[n-1]
 	}
 	cs.Decisions, _ = decide.Load(env)
+	if c.Rules.ShareDecisions == "pool" {
+		cs.Peers = pool.Peers(env)
+	}
 	return cs, nil
 }
 
