@@ -32,7 +32,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: assess
-              image: whitehat:0.3.9
+              image: whitehat:0.3.10
               imagePullPolicy: IfNotPresent
               # Leave -model empty to skip the model summary. If Ollama is not
               # reachable the report still gets the deterministic summary.
