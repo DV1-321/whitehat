@@ -22,7 +22,10 @@
 //   - with a local model, a finding also carries an Investigate button. The
 //     model then asks for lookups in the inventories already collected and
 //     gives an opinion. That reads files in the environment folder and
-//     nothing else.
+//     nothing else;
+//   - while the page runs it assesses by itself when a new inventory has
+//     arrived, and with a local model it then writes a briefing (see
+//     auto.go). That is the same fixed "whitehat assess" the button runs.
 package ui
 
 import (
@@ -75,6 +78,13 @@ type Server struct {
 	// passed every check, the proposal a person may approve. nil: no
 	// "Investigate" buttons.
 	Investigate func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error)
+	// Second is a second local model, and Ollama where both answer. With
+	// Model set, an assessment started from this page is followed by a
+	// briefing (see auto.go).
+	Second, Ollama string
+
+	autoMu   sync.Mutex // guards autoNote
+	autoNote string     // what the last assessment the page started by itself did
 
 	busy sync.Mutex
 
@@ -105,7 +115,9 @@ var actions = []action{
 	{Action: report.Action{ID: "doctor", Label: "Run doctor", Hint: "Check whitehat's own setup: tools, threat data, collectors and how old each inventory is."},
 		args: func(s *Server) []string { return []string{"doctor", "-env", s.Env, "-data", s.Data} }},
 	{Action: report.Action{ID: "assess", Label: "Re-assess now", Hint: "Assess the newest inventories again and write the full report with a PDF."},
-		args: func(s *Server) []string { return []string{"assess", "-env", s.Env, "-data", s.Data, "-pdf"} }},
+		args: func(s *Server) []string { return s.assessArgs() }},
+	{Action: report.Action{ID: "brief", Label: "Brief me", Hint: "The local model looks into the findings you have not been briefed on yet, a few at a time, and the Dashboard shows what it made of them. Changes nothing; can take a few minutes. This also runs after every assessment started from this page."},
+		args: func(s *Server) []string { return s.briefArgs() }},
 	{Action: report.Action{ID: "feeds-status", Label: "Threat data status", Hint: "Show when each source was last fetched. The data is updated by itself while this page runs."},
 		args: func(s *Server) []string { return []string{"feeds", "status", "-data", s.Data} }},
 	digest("daily"), digest("weekly"), digest("monthly"),
@@ -313,7 +325,7 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
-	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil}
+	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
@@ -394,6 +406,9 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		s.emergency(id, res)
 	case a.args == nil:
 		res.Output = a.text(s)
+	case id == "brief" && s.Model == "":
+		res.Refused = true
+		res.Output = "A briefing needs a local model, and this page was started without one.\n\nStart it with a model:\n    whitehat ui -env <folder> -model <name>"
 	case !s.busy.TryLock():
 		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
 	default:

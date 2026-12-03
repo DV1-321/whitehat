@@ -364,6 +364,47 @@ for a few words. whitehat keeps your answer in `decisions/decisions.jsonl`.
   holds the same inventory rows; it is written where you say and nowhere
   else. Nothing in whitehat trains a model or sends this anywhere.
 
+## The briefing (`whitehat brief`): the investigator without a button press
+
+After an assessment, whitehat can have the local model look into findings by
+itself and put the results at the top of the overview. This is the first
+thing whitehat does with a model that nobody asked for at that moment, so its
+limits are tighter than the Investigate button's.
+
+- **When it runs.** With `whitehat assess -brief <model>`, with `whitehat
+  brief`, with the "Brief me" button, and after every assessment started from
+  the page when the page has a model. While the page runs it looks once a
+  minute for an inventory newer than the newest assessment and, when one has
+  been left alone for two minutes, runs the same fixed `whitehat assess` the
+  Re-assess button runs. One inventory is tried once.
+- **It never collects.** An inventory arrives because you collected it, or
+  because the charter allows the daily scheduled collection. The briefing
+  reads what is already in the environment folder and reaches no host.
+- **No fixes.** In a briefing the model is not shown the catalogue of fixes
+  and cannot name one. A briefing can say that whitehat has a built-in fix
+  for a finding; applying it still starts with you, on the finding.
+- **It changes nothing.** No finding is closed, no score moves, no decision
+  is recorded. Only you record decisions.
+- **Whose words.** The sentences of a briefing are whitehat's. The only text
+  of a model in it is an explanation that passed the evidence check, shown
+  escaped, next to the model's name. A finding where no model made a lookup
+  is not counted as briefed and comes up again.
+- **Bounded.** At most five findings a time (`-max`, never more than 20), and
+  ten minutes in all. New findings come first, then the most severe. Findings
+  about no single host and notes of severity info are left out.
+- **Once per evidence.** A finding is looked into again only when its
+  evidence changes, or when the earlier briefing has been trimmed. A finding
+  you answered on the same evidence is left out: your answer outranks a
+  model's.
+- **What can go wrong.** A small model is often wrong, and two can be wrong
+  together. A host that plants text in its inventory can steer what a model
+  says about that host; it cannot make the briefing act, because a briefing
+  cannot act. Read "probably expected" as a reason to look later, not as a
+  reason to stop looking: a finding rated high or critical says so again.
+- **Records.** Briefings are kept in `briefings/` and the investigations
+  behind them in `investigations/`. Both are trimmed like the other dated
+  logs.
+
 ## Emergency stop (`whitehat isolate`): the one action that changes a host
 
 whitehat never isolates anything as the result of an assessment, whatever

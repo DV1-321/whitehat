@@ -13,6 +13,7 @@ import (
 	"regexp"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/brief"
 	"whitehat/internal/decide"
 	"whitehat/internal/remediate"
 )
@@ -73,6 +74,8 @@ type Live struct {
 	// CanInvestigate puts an Investigate button on every finding: a local
 	// model looks into it through read-only lookups.
 	CanInvestigate bool
+	// Auto says what the page does by itself about assessments, in words.
+	Auto string
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.
@@ -85,7 +88,7 @@ type ActionGroup struct {
 // name lands in "Other".
 var actionGroup = map[string]string{
 	"doctor": "Check and assess", "assess": "Check and assess", "feeds-status": "Check and assess", "changes": "Check and assess",
-	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess",
+	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess", "brief": "Check and assess",
 	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
 	"protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
 	"emergency": "Emergency", "reconnect": "Emergency",
@@ -145,6 +148,7 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		settle(env, &runs[len(runs)-1])
 		decided, _ := decide.Load(env)
 		v = dashboardView(runs, unread, now, decided)
+		v.Brief = briefView(env, runs[len(runs)-1].At)
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
 			if _, err := os.Stat(filepath.Join(env, "reports", stem+ext)); err == nil {
@@ -177,6 +181,71 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// Open returns the findings of the newest assessment that are still open
+// (those whitehat fixed since are left out), which of them were not in the
+// assessment before it, and when that newest assessment ran.
+func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bool, at time.Time, err error) {
+	runs, _ := loadRuns(env, now)
+	if len(runs) == 0 {
+		return nil, nil, at, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+	}
+	latest := &runs[len(runs)-1]
+	settle(env, latest)
+	was := map[string]bool{}
+	if len(runs) > 1 {
+		for _, f := range runs[len(runs)-2].Findings {
+			was[f.Key] = true
+		}
+	}
+	isNew = map[string]bool{}
+	for _, f := range latest.Findings {
+		if _, done := latest.settled[f.Key]; done {
+			continue
+		}
+		open = append(open, f)
+		if len(runs) > 1 && !was[f.Key] {
+			isNew[f.Key] = true
+		}
+	}
+	return open, isNew, latest.At, nil
+}
+
+// dashBrief is the newest briefing (internal/brief), as the page shows it.
+type dashBrief struct {
+	At, Summary string
+	// Older: an assessment has run since the briefing was written.
+	Older  bool
+	Groups []dashBriefGroup
+}
+
+type dashBriefGroup struct {
+	Title, Lead string
+	Items       []dashBriefItem
+}
+
+type dashBriefItem struct {
+	brief.Item
+	Class string
+}
+
+func briefView(env string, latest time.Time) *dashBrief {
+	b := brief.Newest(env)
+	if b == nil {
+		return nil
+	}
+	v := &dashBrief{At: b.At.UTC().Format("2006-01-02 15:04 UTC"), Summary: b.Summary(), Older: latest.After(b.Assessment)}
+	for _, g := range brief.Groups {
+		dg := dashBriefGroup{Title: g.Title, Lead: g.Lead}
+		for _, it := range b.In(g.ID) {
+			dg.Items = append(dg.Items, dashBriefItem{Item: it, Class: sevClass(it.Severity)})
+		}
+		if len(dg.Items) > 0 {
+			v.Groups = append(v.Groups, dg)
+		}
+	}
+	return v
 }
 
 // inventoryStamp is the collection time in an inventory file's name.
@@ -279,6 +348,7 @@ type dashView struct {
 	Live                          *Live
 	FormAction                    string // the content policy's form-action source
 	Likely, Warning               []HostAlert
+	Brief                         *dashBrief // the newest briefing, or nil
 	// Settled are findings of the last assessment that whitehat has fixed
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.

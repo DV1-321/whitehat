@@ -6,6 +6,7 @@
 //     reports/<date>-daily|weekly|monthly.md|.pdf
 //   - inventory/<host>-<time>.json snapshots
 //   - investigations/<time>-<id>.json, the records of a model's lookups
+//   - briefings/<time>-<id>.json, the briefings whitehat wrote by itself
 //   - lines of watch-alerts.jsonl
 //
 // What it never removes: CHARTER.md, the initial assessment, the overview
@@ -139,6 +140,14 @@ func Run(opt Options) Result {
 		}
 		t, err := time.Parse("2006-01-02T1504Z", m[1])
 		return t, "investigation", err == nil
+	})...)
+	cands = append(cands, list(opt.Env, "briefings", &res, func(name string) (time.Time, string, bool) {
+		m := inquiryRe.FindStringSubmatch(name)
+		if m == nil {
+			return time.Time{}, "", false
+		}
+		t, err := time.Parse("2006-01-02T1504Z", m[1])
+		return t, "briefing", err == nil
 	})...)
 
 	// The newest keepNewest distinct times of each group always stay.

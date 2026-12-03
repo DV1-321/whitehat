@@ -65,6 +65,7 @@ func TestInvestigations(t *testing.T) {
 		"investigations/2027-05-23T0700Z-00000000000000ad.json",
 		"investigations/notes.json",
 		"proposals/00000000000000aa.json",
+		"briefings/2026-11-13T0700Z-00000000000000aa.json", // old, but one of the newest two
 	} {
 		write(t, env, rel, "x")
 	}

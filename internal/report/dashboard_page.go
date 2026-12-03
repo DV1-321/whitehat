@@ -110,6 +110,9 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .feeds button{padding:5px 14px}
 .fixit{margin:10px 0 2px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .fixit input{font:inherit;padding:6px 12px;min-width:200px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.brief{margin-top:14px;border-left:5px solid var(--note)}
+.brief h3{margin:14px 0 2px;font-size:.98rem}
+.brief li{margin:8px 0}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
@@ -157,7 +160,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="dash">
 <div class="rows">
 <div class="card row"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>
-<div class="what"><b>Assessment</b><span class="quiet">{{if .Checked}}Last run {{.Checked}}{{else}}Not run yet{{end}}</span></div>
+<div class="what"><b>Assessment</b><span class="quiet">{{if .Checked}}Last run {{.Checked}}{{else}}Not run yet{{end}}{{with .Live}}{{if .Auto}}. {{.Auto}}{{end}}{{end}}</span></div>
 {{if .Live}}<form method="post" action="/run/assess"><button>Re-assess</button></form>{{end}}</div>
 <div class="card row {{.Class}}"><div class="badge"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
 <div class="what"><b>Findings</b><span>{{.Headline}}</span></div>
@@ -190,7 +193,16 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
 {{end}}</div>
 
-{{if .First}}<h2>What to do first</h2>
+{{with .Brief}}<h2>Briefing</h2>
+<div class="card brief"><p>{{.Summary}}</p>
+<p class="muted">Written by whitehat on {{.At}}. {{if .Older}}<b>An assessment has run since</b>, so some of this may be out of date. {{end}}Nothing on any host was touched and nothing was changed: every finding stays open and the score is as it was. The opinions are a model's; whitehat checked only that the names and numbers in them occur in what the model looked up.</p>
+{{range .Groups}}<h3>{{.Title}}</h3><p class="muted">{{.Lead}}</p>
+<ul>{{range .Items}}<li><span class="pill {{.Class}}">{{.Severity}}</span> {{if .New}}<span class="pill note">new</span> {{end}}<b>{{.Host}}: {{.Title}}</b>
+{{range .Opinions}}<br><span class="muted">{{.Model}}:</span> {{.Says}}{{if .Why}}. {{.Why}}{{end}}
+{{end}}{{with .Note}}<br><span class="muted">{{.}}</span>{{end}}</li>
+{{end}}</ul>
+{{end}}<p class="muted">Open a finding under <a href="#findings">Findings</a> to see it in full, to answer it yourself{{if $.Live}} with &ldquo;I expect this&rdquo; or &ldquo;I do not expect this&rdquo;{{end}}, or to fix it.</p></div>
+{{end}}{{if .First}}<h2>What to do first</h2>
 {{range .First}}<details class="card first"><summary><b>{{.Title}}</b>
 <span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
 <div class="body"><p class="text">{{.Todo}}</p></div></details>
