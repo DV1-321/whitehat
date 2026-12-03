@@ -27,6 +27,8 @@ func TestSettledFindings(t *testing.T) {
 	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1100Z-findings.json"), b, 0o640)
 	os.WriteFile(filepath.Join(env, "inventory", "h1-20261202T100000Z.json"), []byte("{}"), 0o640)
 	logFile := filepath.Join(env, "remediation-log.jsonl")
+	Version = "1.2.3"
+	defer func() { Version = "" }()
 	page := func() string {
 		t.Helper()
 		out, err := DashboardHTML(env, now, &Live{CanFix: true})
@@ -47,6 +49,8 @@ func TestSettledFindings(t *testing.T) {
 
 	if p := page(); !open(p) {
 		t.Error("with no log the finding must be open")
+	} else if !strings.Contains(p, "whitehat v1.2.3") {
+		t.Error("the page does not show the program's version")
 	}
 	// One of its two fixes done is not enough.
 	os.WriteFile(logFile, []byte(task), 0o640)

@@ -166,6 +166,7 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 			v.PDF = "/" + v.PDF
 		}
 	}
+	v.Version = Version
 	var b bytes.Buffer
 	if err := dashboardTmpl.Execute(&b, v); err != nil {
 		return nil, err
@@ -247,8 +248,13 @@ type dashBar struct {
 	Label, Tip      string
 }
 
+// Version is the version of the program that writes the page. The command
+// sets it at start; the page shows it in its top right corner.
+var Version string
+
 type dashView struct {
 	Environment, Checked, Written string
+	Version                       string
 	AgeDays                       int
 	Stale                         bool
 	Class, Headline, Subline      string

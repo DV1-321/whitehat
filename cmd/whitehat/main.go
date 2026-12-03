@@ -81,6 +81,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, usage, Version)
 		os.Exit(2)
 	}
+	report.Version = Version
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var err error

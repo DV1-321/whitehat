@@ -50,6 +50,8 @@ h1{font-size:1.35rem;margin:0}
 h2{font-size:1.05rem;margin:34px 0 12px;scroll-margin-top:16px}
 p{margin:0 0 8px}
 .muted{color:var(--muted);font-size:.88rem}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ver{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 .card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
 .bad{--c:var(--bad);--cb:var(--bad-bg)}.warn{--c:var(--warn);--cb:var(--warn-bg)}
 .note{--c:var(--note);--cb:var(--note-bg)}.good{--c:var(--good);--cb:var(--good-bg)}
@@ -132,7 +134,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}<a href="#about"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Not checked</a>
 </nav>
 <main id="top">
-<h1>Tenkai Security Overview</h1>
+<div class="head"><h1>Tenkai Security Overview</h1>{{if .Version}}<span class="ver" title="The version of whitehat that wrote this page">whitehat v{{.Version}}</span>{{end}}</div>
 <p class="muted">{{if .Checked}}Last assessment {{.Checked}}{{if .AgeDays}} ({{.AgeDays}} {{if eq .AgeDays 1}}day{{else}}days{{end}} ago){{end}}. {{end}}Page written {{.Written}}.</p>
 {{if .Likely}}<details class="alert" open><summary><span class="when-open">Close this warning</span><span class="when-closed">Likely compromise: show the warning again</span></summary>
 <div class="box"><h2>Likely compromise</h2>
