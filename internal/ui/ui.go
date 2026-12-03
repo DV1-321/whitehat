@@ -341,8 +341,13 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 }
 
 // file serves one report from the environment's reports folder. The name has
-// already been matched against fileRe, so it cannot leave the folder.
+// already been matched against fileRe, so it cannot leave the folder; the
+// check here says so again where the file is opened.
 func (s *Server) file(w http.ResponseWriter, name string) {
+	if name != filepath.Base(name) || strings.Contains(name, "..") || strings.ContainsAny(name, `/\:`) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	b, err := os.ReadFile(filepath.Join(s.Env, "reports", name))
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
