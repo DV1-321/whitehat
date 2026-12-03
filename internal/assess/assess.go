@@ -220,6 +220,19 @@ func Run(in Input) *Result {
 			}
 			continue
 		}
+		// A phone is read over adb, not by osquery: its snapshot has other
+		// tables and other checks. A snapshot of the wrong kind for its host
+		// is not assessed at all.
+		if phone, adb := s.Platform == "android", h.Collector == "adb"; phone || adb {
+			if phone && adb {
+				r.android(h, s, v)
+				r.outside(h, s, v)
+			} else {
+				r.check(h.Name, "platform", "fail", "the newest snapshot is for "+s.Platform+", which does not fit this host in the charter")
+				r.cover(fmt.Sprintf("The newest snapshot for %s is a %s one, but the charter says os %s with collector %s; it was not assessed (%s).", h.Name, s.Platform, h.OS, h.Collector, s.File))
+			}
+			continue
+		}
 		r.collectorIntegrity(h, s)
 		r.exposure(h, s, v)
 		switch s.Platform {

@@ -33,11 +33,11 @@ type Host struct {
 	Role        string
 	OS          string // windows, linux, debian, ubuntu, proxmox, macos, android, ios
 	Criticality string // critical, high, medium, low
-	Collector   string // osquery, none
+	Collector   string // osquery, adb (Android only), none
 	Notes       string
 	// Address is an IPv4 address the owner wrote in the charter. It is used
-	// only for hosts without a collector (phones, for one), which cannot
-	// report their own addresses: it tells "whitehat scan" where to look.
+	// only for hosts that cannot report their own addresses (phones, and any
+	// host without a collector): it tells "whitehat scan" where to look.
 	Address string
 	// SSH is where the owner reaches this host, as user@host. It is used only
 	// to send a fix there when the remote_fixes rule allows it.
@@ -49,7 +49,7 @@ var tailnet4 = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(
 
 // ScanOnly reports whether nothing can be installed on this kind of host, so
 // the only view of it is a network scan from another machine.
-func (h Host) ScanOnly() bool { return h.OS == "android" || h.OS == "ios" }
+func (h Host) ScanOnly() bool { return (h.OS == "android" || h.OS == "ios") && h.Collector != "adb" }
 
 // Jewel is something the owner asked the agent to guard closely.
 type Jewel struct {
@@ -122,7 +122,7 @@ var (
 	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos", "android", "ios")
 	validCrit        = set("critical", "high", "medium", "low")
 	validKinds       = set("kernel", "encrypted-volume", "tunnel", "key-files", "service", "data")
-	validCollectors  = set("osquery", "none")
+	validCollectors  = set("osquery", "adb", "none")
 	validProtos      = set("tcp", "udp")
 	sshDestRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -294,10 +294,15 @@ func Parse(text string) (*Charter, error) {
 				bad(ln, "host %q: criticality %q is not one of critical, high, medium, low", h.Name, h.Criticality)
 			}
 			if !validCollectors[h.Collector] {
-				bad(ln, "host %q: collector %q is not one of osquery, none", h.Name, h.Collector)
+				bad(ln, "host %q: collector %q is not one of osquery, adb, none", h.Name, h.Collector)
 			}
-			if h.ScanOnly() && h.Collector != "none" {
-				bad(ln, "host %q: nothing can be installed on %s, so its collector must be none", h.Name, h.OS)
+			switch {
+			case h.OS == "android" && h.Collector == "osquery":
+				bad(ln, "host %q: osquery does not run on android; its collector is adb (you connect it by cable) or none", h.Name)
+			case h.OS == "ios" && h.Collector != "none":
+				bad(ln, "host %q: nothing can be installed on ios, so its collector must be none", h.Name)
+			case h.Collector == "adb" && h.OS != "android":
+				bad(ln, "host %q: collector adb is only for android", h.Name)
 			}
 			if h.SSH != "" && !sshDestRe.MatchString(h.SSH) {
 				bad(ln, "host %q: ssh %q must look like user@host", h.Name, h.SSH)
@@ -309,8 +314,8 @@ func Parse(text string) (*Charter, error) {
 					bad(ln, "host %q: address %q is not an IPv4 address", h.Name, h.Address)
 				case !ip.IsPrivate() && !tailnet4.Contains(ip):
 					bad(ln, "host %q: address %s is a public address; only private and tailnet addresses are allowed", h.Name, h.Address)
-				case h.Collector != "none":
-					bad(ln, "host %q: an address is only for hosts with collector none; other hosts report their own", h.Name)
+				case h.Collector == "osquery":
+					bad(ln, "host %q: an address is only for hosts with collector none or adb; other hosts report their own", h.Name)
 				default:
 					h.Address = ip.String()
 				}

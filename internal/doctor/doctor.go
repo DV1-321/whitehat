@@ -138,7 +138,11 @@ func Run(ctx context.Context, opt Options) []Item {
 			}
 			s := snaps[h.Name]
 			if s == nil {
-				add("fail", name, "no inventory has been collected", "run \"whitehat collect\" on "+h.Name+" and copy the file to "+filepath.Join(opt.Env, "inventory"))
+				fix := "run \"whitehat collect\" on " + h.Name + " and copy the file to " + filepath.Join(opt.Env, "inventory")
+				if h.Collector == "adb" {
+					fix = "connect " + h.Name + " by USB cable and run: whitehat collect-android -env " + opt.Env + " -host " + h.Name
+				}
+				add("fail", name, "no inventory has been collected", fix)
 				continue
 			}
 			var notes, fixes []string
@@ -154,7 +158,10 @@ func Run(ctx context.Context, opt Options) []Item {
 				worse("warn")
 				fixes = append(fixes, "collect from "+h.Name+" again")
 			}
-			if v := s.Collector.Version; v != opt.Version {
+			if v := s.Collector.Version; h.Collector == "adb" {
+				// The collector for a phone is this whitehat, on this computer.
+				notes = append(notes, "collected over adb by whitehat "+v)
+			} else if v != opt.Version {
 				worse("warn")
 				notes = append(notes, fmt.Sprintf("collector %s differs from this whitehat (%s)", v, opt.Version))
 				fixes = append(fixes, "install this whitehat on "+h.Name+" with the install script (it checks the hash)")

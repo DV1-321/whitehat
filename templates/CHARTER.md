@@ -29,8 +29,10 @@ the evidence it rests on, and the report says what was not checked.
 
 <!-- os: windows, linux, debian, ubuntu, proxmox, macos, android, ios
      criticality: critical, high, medium, low
-     collector: osquery (default) or none
-     Phones and tablets (android, ios): nothing can be installed on them, so their collector is always none and
+     collector: osquery (default), adb (android only) or none
+     An Android phone with collector adb is read over a USB cable when you run "whitehat collect-android" and
+     approve it on the phone (see docs/ANDROID.md). Example row: | phone1 | my phone | android | medium | adb | |
+     Other phones and tablets (ios, or android with collector none): nothing can be installed on them, so
      whitehat only checks, with "whitehat scan", which of their ports answer on your network. Add an "address"
      column with the phone's IPv4 address on your network, and reserve that address for the phone in your router,
      or the scan may reach whichever device has the address that day. Example row, with the extra column:

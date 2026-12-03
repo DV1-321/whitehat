@@ -55,6 +55,7 @@ const usage = `whitehat %s - a defensive agent that recommends and never acts
 Usage:
   whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
   whitehat collect  -list                                     show every query the collector can run
+  whitehat collect-android [-env dir] [-host name] [-list]    read an Android phone on a USB cable (adb; you approve it on the phone)
   whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC)
   whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
@@ -98,6 +99,8 @@ func main() {
 	switch os.Args[1] {
 	case "collect":
 		err = cmdCollect(ctx, os.Args[2:])
+	case "collect-android":
+		err = cmdCollectAndroid(ctx, os.Args[2:])
 	case "feeds":
 		err = cmdFeeds(ctx, os.Args[2:])
 	case "assess":

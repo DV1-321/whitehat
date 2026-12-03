@@ -139,6 +139,11 @@ func Plan(c *charter.Charter, snaps map[string]*snapshot.Snapshot, local []*net.
 		// may have written one in the charter. It passes the same checks.
 		var reported []string
 		switch {
+		case h.Collector == "adb" && h.Address == "":
+			skipped = append(skipped, h.Name+": a phone does not report its address and the charter gives none for it (add an address column to the Hosts table)")
+			continue
+		case h.Collector == "adb":
+			reported = []string{h.Address}
 		case s != nil:
 			for _, row := range s.Rows("interface_addresses") {
 				reported = append(reported, row["address"])

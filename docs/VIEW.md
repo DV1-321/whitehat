@@ -85,5 +85,6 @@ a restart: the charter is read again before the page is written.
 
 ## Not checked
 
-The phone itself is not a host whitehat assesses: there is no collector for
-Android or iOS.
+Showing the overview on a phone does not check that phone. An Android phone
+can be checked separately, over a USB cable: see [ANDROID.md](ANDROID.md).
+There is no collector for iOS.

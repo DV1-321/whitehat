@@ -104,6 +104,24 @@ func TestParseXML(t *testing.T) {
 	}
 }
 
+// A phone read over a cable has a snapshot, but no addresses in it: the
+// charter's address is used for it too.
+func TestPlanAdbPhone(t *testing.T) {
+	c, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | collector | address |\n|---|---|---|---|---|\n" +
+		"| phone1 | android | medium | adb | 192.168.1.60 |\n| phone2 | android | medium | adb | |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps := map[string]*snapshot.Snapshot{"phone1": {Host: "phone1", Platform: "android", Tables: map[string]snapshot.Table{}}}
+	targets, skipped := Plan(c, snaps, nets(t, "192.168.1.25/24"), "")
+	if len(targets) != 1 || targets[0].Host != "phone1" || targets[0].Address != "192.168.1.60" {
+		t.Errorf("targets = %+v", targets)
+	}
+	if all := strings.Join(skipped, "\n"); !strings.Contains(all, "phone2: a phone does not report its address") {
+		t.Errorf("skipped:\n%s", all)
+	}
+}
+
 // A phone cannot report its addresses, so the one the owner wrote in the
 // charter is used, under the same limits as any other address.
 func TestPlanPhones(t *testing.T) {
