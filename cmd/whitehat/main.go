@@ -160,7 +160,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 	list := fs.Bool("list", false, "print the query pack for this platform and exit")
 	listAll := fs.Bool("list-all", false, "print the query pack for every platform as JSON and exit")
 	scheduled := fs.Bool("scheduled", false, "unattended run (scheduled task): needs -env, runs only if its charter says scheduled_collection: daily, and writes into <env>/inventory")
-	env := fs.String("env", "", "with -scheduled: environment folder (holds CHARTER.md)")
+	env := fs.String("env", "", "this computer's environment folder (holds CHARTER.md). Needed with -scheduled. With it, the inventory also carries this computer's record of acting alone (when whitehat last looked and what it switched back on), read from that folder")
 	fs.Parse(args)
 	if *scheduled {
 		// The charter decides, and it is read at every run: switching the rule
@@ -223,6 +223,18 @@ func cmdCollect(ctx context.Context, args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *env != "" {
+		// This computer's own record of acting alone travels with its
+		// inventory, so that the overview elsewhere can show it. Two files are
+		// read; nothing is changed.
+		allowed := false
+		if c, err := charter.Load(filepath.Join(*env, "CHARTER.md")); err == nil {
+			allowed = c.Rules.AutoActions == "safe"
+		}
+		rows := remediate.Rows(*env, allowed, s.CollectedAt.Add(-30*24*time.Hour))
+		s.Tables[remediate.AloneTable] = snapshot.Table{Source: "acting-alone", Query: "the last run and the changes of 30 days in acting-alone.json and remediation-log.jsonl of the environment folder", Rows: rows}
+		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", remediate.AloneTable, len(rows))
 	}
 	path := *out
 	if path == "" {

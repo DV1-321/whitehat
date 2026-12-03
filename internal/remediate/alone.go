@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -144,4 +146,104 @@ func lastAlone(dir, id string, since time.Time) time.Time {
 		}
 	}
 	return at
+}
+
+// AloneTable is the snapshot table in which a host's own record of acting
+// alone travels with its inventory, so that the place where the inventories
+// are read can show what whitehat did on every host. The collector only
+// reads the two files; it changes nothing.
+const AloneTable = "whitehat_alone"
+
+// remoteActs bounds how many changes one inventory may report.
+const remoteActs = 200
+
+// Rows renders the record in dir for a snapshot: whether the charter there
+// allows acting alone, the last run, and the changes since then.
+func Rows(dir string, allowed bool, since time.Time) []map[string]string {
+	state := "0"
+	if allowed {
+		state = "1"
+	}
+	rows := []map[string]string{{"kind": "state", "allowed": state}}
+	if r, ok := LastRun(dir); ok {
+		rows = append(rows, map[string]string{"kind": "run", "at": r.At.UTC().Format(time.RFC3339),
+			"checked": strconv.Itoa(r.Checked), "fixed": strconv.Itoa(r.Fixed), "left": strconv.Itoa(r.Left), "failed": strconv.Itoa(r.Failed)})
+	}
+	acts := Alone(dir, since)
+	if len(acts) > remoteActs {
+		acts = acts[:remoteActs] // newest first
+	}
+	for _, a := range acts {
+		outcome := "failed"
+		if a.Fixed {
+			outcome = "fixed"
+		}
+		rows = append(rows, map[string]string{"kind": "act", "at": a.At.UTC().Format(time.RFC3339), "control": a.Control.ID, "outcome": outcome, "detail": a.Detail})
+	}
+	return rows
+}
+
+// Remote is what another host's inventory says about whitehat acting alone
+// there. All of it is that host's word.
+type Remote struct {
+	Allowed bool // its own copy of the charter says auto_actions: safe
+	Run     Run
+	HasRun  bool
+	Acts    []Act // newest first
+}
+
+// FromRows reads the rows Rows wrote, on the side that only has the
+// inventory. The rows are untrusted: a row that names no control of the safe
+// list, has no readable time or a count that cannot be is dropped, and the
+// host's name is the one the inventory was filed under, never a row's.
+func FromRows(host string, rows []map[string]string, since time.Time) Remote {
+	safe := map[string]Control{}
+	for _, c := range SafeControls() {
+		safe[c.ID] = c
+	}
+	out := Remote{}
+	count := func(s string) (int, bool) {
+		n, err := strconv.Atoi(s)
+		return n, err == nil && n >= 0 && n <= len(Controls)
+	}
+	var acts []Act
+	for _, row := range rows {
+		at, err := time.Parse(time.RFC3339, row["at"])
+		switch row["kind"] {
+		case "state":
+			out.Allowed = row["allowed"] == "1"
+		case "run":
+			c, ok1 := count(row["checked"])
+			f, ok2 := count(row["fixed"])
+			l, ok3 := count(row["left"])
+			x, ok4 := count(row["failed"])
+			if err != nil || !ok1 || !ok2 || !ok3 || !ok4 || out.HasRun {
+				continue
+			}
+			out.Run, out.HasRun = Run{At: at.UTC(), Host: host, Checked: c, Fixed: f, Left: l, Failed: x}, true
+		case "act":
+			c, known := safe[row["control"]]
+			if err != nil || !known || (row["outcome"] != "fixed" && row["outcome"] != "failed") || len(acts) >= remoteActs {
+				continue
+			}
+			acts = append(acts, Act{At: at.UTC(), Control: c, Host: host, Fixed: row["outcome"] == "fixed", Detail: oneLine(row["detail"])})
+		}
+	}
+	sort.SliceStable(acts, func(i, j int) bool { return acts[i].At.Before(acts[j].At) })
+	last := map[string]time.Time{}
+	for i := range acts {
+		a := &acts[i]
+		if t := last[a.Control.ID]; a.Fixed && !t.IsZero() && a.At.Sub(t) <= againWithin {
+			a.Again = true
+		}
+		if a.Fixed {
+			last[a.Control.ID] = a.At
+		}
+	}
+	for i := len(acts) - 1; i >= 0; i-- {
+		if acts[i].At.After(since) {
+			out.Acts = append(out.Acts, acts[i])
+		}
+	}
+	return out
 }

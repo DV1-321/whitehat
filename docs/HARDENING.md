@@ -240,6 +240,14 @@ pressing or typing something at that moment. It is off until you write
   list it may act on, when it last looked, and every change of the last 30
   days. Each change is also in `remediation-log.jsonl` with the mode
   `unattended`.
+- **Other computers.** Each computer that acts alone has its own whitehat,
+  its own copy of the charter and its own scheduled task; none reaches
+  another. To see them in one place, collect with `-env <its folder>` on that
+  computer: the inventory then carries its record (whether its charter allows
+  this, when whitehat last looked, what it switched back on in 30 days), and
+  the overview where you read the inventories lists it per host. The record is
+  that host's word, as old as its inventory. Only changes to the five
+  protections above are shown, whatever the rows say.
 - **Twice in a day.** If whitehat has to switch the same protection on again
   within 24 hours, the card says so. Something is switching it off: you, a
   program you installed, or an intruder. whitehat keeps switching it on; the

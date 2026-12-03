@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
 func TestAloneOnThePage(t *testing.T) {
@@ -78,5 +81,71 @@ func TestAloneOnThePage(t *testing.T) {
 	charter("approve")
 	if p = page(); !strings.Contains(p, "changes nothing by itself now") || strings.Contains(p, "Last look") {
 		t.Error("the card after the rule was taken back")
+	}
+}
+
+// What another host's whitehat did alone is on the page, from the record in
+// that host's newest inventory, and is told apart from this computer's.
+func TestAloneOtherHosts(t *testing.T) {
+	now := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| here | windows | high |\n| there | windows | high |\n| third | windows | low |\n\n"+
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | approve |\n"), 0o640)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-03T0700Z-findings.json"),
+		[]byte(`{"environment":"lab","generated_at":"2026-12-03T07:00:00Z","findings":[]}`), 0o640)
+	snap := func(host string, at time.Time, rows []map[string]string) {
+		t.Helper()
+		s := &snapshot.Snapshot{Schema: snapshot.Schema, Host: host, CollectedAt: at, Platform: "windows", Tables: map[string]snapshot.Table{}}
+		if rows != nil {
+			s.Tables[remediate.AloneTable] = snapshot.Table{Source: "acting-alone", Rows: rows}
+		}
+		if err := s.Save(filepath.Join(env, "inventory", host+"-"+at.Format("20060102T150405Z")+".json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := func() string {
+		t.Helper()
+		b, err := DashboardHTML(env, now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	// Inventories without the record, or with one that says "not allowed and
+	// nothing done", put no card on the page.
+	snap("here", now.Add(-2*time.Hour), nil)
+	snap("third", now.Add(-2*time.Hour), []map[string]string{{"kind": "state", "allowed": "0"}})
+	if strings.Contains(page(), "What whitehat did by itself") {
+		t.Error("a card without anything to say")
+	}
+
+	snap("there", now.Add(-time.Hour), []map[string]string{
+		{"kind": "state", "allowed": "1"},
+		{"kind": "run", "at": "2026-12-03T06:00:00Z", "checked": "5", "fixed": "1", "left": "0", "failed": "0"},
+		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "uac-on", "outcome": "fixed", "detail": "was: <i>off</i>"},
+		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "smb1-off", "outcome": "fixed", "detail": "never alone"},
+	})
+	p := page()
+	for _, want := range []string{"What whitehat did by itself", "On this computer whitehat changes nothing by itself", "Other computers.",
+		"<b>there</b>: As of its inventory of 2026-12-03 07:00 UTC: last look 2026-12-03 06:00 UTC, 5 protections checked; 1 protection switched back on.",
+		"2026-12-03 06:00 UTC · there", "was: &lt;i&gt;off&lt;/i&gt;", "on there, from an elevated prompt", "-env &lt;its folder&gt; -undo uac-on", `class="card alone"`} {
+		if !strings.Contains(p, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(p, "never alone") || strings.Contains(p, "<b>third</b>") || strings.Contains(p, "<b>here</b>") {
+		t.Error("the card shows a change outside the safe list, or a host with nothing to say")
+	}
+
+	// A newer inventory in which the last run is long before the collection.
+	snap("there", now.Add(-time.Minute), []map[string]string{
+		{"kind": "state", "allowed": "1"},
+		{"kind": "run", "at": "2026-12-01T06:00:00Z", "checked": "5", "fixed": "0", "left": "0", "failed": "0"},
+	})
+	if p = page(); !strings.Contains(p, "the scheduled task there may have stopped") || !strings.Contains(p, `class="card alone quiet-run"`) {
+		t.Error("a task that stopped on another host is not mentioned")
 	}
 }

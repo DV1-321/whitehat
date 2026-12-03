@@ -2,12 +2,14 @@ package report
 
 import (
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
 // aloneShown is how far back the overview lists what whitehat did alone.
@@ -18,70 +20,144 @@ const aloneShown = 30 * 24 * time.Hour
 const aloneQuiet = 26 * time.Hour
 
 // dashAlone is what the overview says about whitehat acting alone (see
-// internal/remediate, alone.go). It is nil while the charter does not allow
+// internal/remediate, alone.go): on the computer the page runs on, from the
+// environment folder, and on the charter's other hosts, from the record each
+// of them sends along with its inventory. It is nil while no charter allows
 // it and nothing was done alone in the last 30 days.
 type dashAlone struct {
-	On     bool     // the charter says auto_actions: safe
+	On     bool     // the charter here says auto_actions: safe
+	Was    bool     // not allowed here now, but it changed something here
 	May    []string // the protections it may switch back on, from the catalogue
-	Last   string   // what the last run found, in words
-	Silent bool     // allowed, but no run is recorded lately
+	Last   string   // what the last run here found, in words
+	Silent bool     // allowed here, but no run is recorded lately
+	Quiet  bool     // the same, here or on another host
+	Hosts  []dashAloneHost
 	Acts   []dashAct
+}
+
+// dashAloneHost is another host's own record, as its newest inventory has it.
+type dashAloneHost struct {
+	Host, Last string
+	Silent     bool
 }
 
 type dashAct struct {
 	At, Host, Title, Detail string
 	Failed, Again           bool
+	Remote                  bool   // made on another host, by the whitehat there
 	Undo                    string // the command that reverses it, or ""
 	ID                      string
+	at                      time.Time
 }
 
 func aloneView(env string, now time.Time) *dashAlone {
 	v := &dashAlone{}
-	if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil {
+	c, cerr := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if cerr == nil {
 		v.On = c.Rules.AutoActions == "safe"
 	}
-	for _, a := range remediate.Alone(env, now.Add(-aloneShown)) {
+	here := map[string]bool{} // hosts whose record is in this folder
+	add := func(a remediate.Act, remote bool) {
 		d := dashAct{At: a.At.UTC().Format("2006-01-02 15:04 UTC"), Host: a.Host, Title: a.Control.Title, Detail: a.Detail,
-			Failed: !a.Fixed, Again: a.Again, ID: a.Control.ID}
+			Failed: !a.Fixed, Again: a.Again, ID: a.Control.ID, Remote: remote, at: a.At}
 		if a.Fixed && a.Control.Undo != "" {
 			d.Undo = "whitehat remediate -env <this folder> -undo " + a.Control.ID
+			if remote {
+				d.Undo = "whitehat remediate -env <its folder> -undo " + a.Control.ID
+			}
 		}
 		v.Acts = append(v.Acts, d)
 	}
-	if !v.On && len(v.Acts) == 0 {
+	for _, a := range remediate.Alone(env, now.Add(-aloneShown)) {
+		here[a.Host] = true
+		add(a, false)
+	}
+	v.Was = !v.On && len(v.Acts) > 0
+	r, ran := remediate.LastRun(env)
+	if ran {
+		here[r.Host] = true
+	}
+
+	// The other hosts of the charter. What they say is their own word, read
+	// from the inventory filed under their name.
+	if cerr == nil {
+		snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+		for _, h := range c.Hosts {
+			s := snaps[h.Name]
+			if here[h.Name] || s == nil || !s.Has(remediate.AloneTable) {
+				continue
+			}
+			rem := remediate.FromRows(h.Name, s.Rows(remediate.AloneTable), now.Add(-aloneShown))
+			if !rem.Allowed && len(rem.Acts) == 0 {
+				continue
+			}
+			for _, a := range rem.Acts {
+				add(a, true)
+			}
+			asOf := "As of its inventory of " + s.CollectedAt.UTC().Format("2006-01-02 15:04 UTC") + ": "
+			d := dashAloneHost{Host: h.Name}
+			switch {
+			case !rem.Allowed:
+				d.Last = asOf + "its charter no longer allows this, so whitehat changes nothing by itself there now."
+			case !rem.HasRun:
+				d.Silent, d.Last = true, asOf+"its charter allows this, but no run is recorded there. A scheduled task on that computer has to start it."
+			default:
+				d.Last = asOf + lastLook(rem.Run, false)
+				if s.CollectedAt.Sub(rem.Run.At) > aloneQuiet {
+					d.Silent = true
+					d.Last += " That was more than a day before the inventory, so the scheduled task there may have stopped."
+				}
+			}
+			v.Quiet = v.Quiet || d.Silent
+			v.Hosts = append(v.Hosts, d)
+		}
+	}
+	if !v.On && len(v.Acts) == 0 && len(v.Hosts) == 0 {
 		return nil
 	}
+	sort.SliceStable(v.Acts, func(i, j int) bool { return v.Acts[i].at.After(v.Acts[j].at) })
 	for _, c := range remediate.SafeControls() {
 		v.May = append(v.May, c.Title)
 	}
 	if !v.On {
 		return v
 	}
-	r, ok := remediate.LastRun(env)
 	switch {
-	case !ok:
+	case !ran:
 		v.Silent, v.Last = true, "No run is recorded yet. The charter only allows this; a scheduled task has to start it (scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell)."
 	default:
-		var parts []string
-		for _, p := range []struct {
-			n    int
-			word string
-		}{{r.Fixed, "switched back on"}, {r.Left, "left as you said you expect it"}, {r.Failed, "could not be checked or fixed"}} {
-			if p.n > 0 {
-				parts = append(parts, countOf(p.n, "protection")+" "+p.word)
-			}
-		}
-		found := "all were as they should be"
-		if len(parts) > 0 {
-			found = strings.Join(parts, ", ")
-		}
-		v.Last = "Last look: " + r.At.UTC().Format("2006-01-02 15:04 UTC") + " on " + r.Host + ", " + countOf(r.Checked, "protection") + " checked; " + found + "."
+		v.Last = lastLook(r, true)
 		if now.Sub(r.At) > aloneQuiet {
 			v.Silent = true
 			v.Last += " That is more than a day ago, so the scheduled task may have stopped."
 		}
 	}
+	v.Quiet = v.Quiet || v.Silent
 	return v
+}
+
+// lastLook says what one run found.
+func lastLook(r remediate.Run, withHost bool) string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		word string
+	}{{r.Fixed, "switched back on"}, {r.Left, "left as you said you expect it"}, {r.Failed, "could not be checked or fixed"}} {
+		if p.n > 0 {
+			parts = append(parts, countOf(p.n, "protection")+" "+p.word)
+		}
+	}
+	found := "all were as they should be"
+	if len(parts) > 0 {
+		found = strings.Join(parts, ", ")
+	}
+	s := "Last look: " + r.At.UTC().Format("2006-01-02 15:04 UTC")
+	if withHost {
+		s += " on " + r.Host
+	} else {
+		s = "last look " + r.At.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	return s + ", " + countOf(r.Checked, "protection") + " checked; " + found + "."
 }
 
 func countOf(n int, word string) string {

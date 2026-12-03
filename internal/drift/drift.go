@@ -47,6 +47,7 @@ var skipped = map[string]bool{
 	"new_services":         true,
 	"malwarebytes_records": true,
 	"decoys":               true, // the decoy check judges these
+	"whitehat_alone":       true, // whitehat's own record; the overview shows it
 }
 
 var specs = map[string]spec{

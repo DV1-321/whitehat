@@ -199,18 +199,21 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}</div>
 
 {{with .Alone}}<h2>What whitehat did by itself</h2>
-<div class="card alone{{if .Silent}} quiet-run{{end}}">
+<div class="card alone{{if .Quiet}} quiet-run{{end}}">
 {{if .On}}<p>The charter says <code>auto_actions: safe</code>, so whitehat switches these protections back on without asking, on the computer it runs on and nowhere else:</p>
 <ul>{{range .May}}<li>{{.}}</li>{{end}}</ul>
 <p class="muted">That list is compiled into whitehat. No model, finding or inventory adds to it or starts a run; it disables nothing, removes nothing and reaches no other host. A protection you answered &ldquo;I expect this&rdquo; about is left as it is. To stop all of it, set the rule back to <code>auto_actions | approve</code> in CHARTER.md.</p>
 <p>{{if .Silent}}<b>{{.Last}}</b>{{else}}{{.Last}}{{end}}</p>
-{{else}}<p>The charter no longer says <code>auto_actions: safe</code>, so whitehat changes nothing by itself now. This is what it did while it was allowed to:</p>{{end}}
+{{else if .Was}}<p>The charter no longer says <code>auto_actions: safe</code>, so whitehat changes nothing by itself now. This is what it did while it was allowed to:</p>
+{{else}}<p>On this computer whitehat changes nothing by itself: the charter here does not say <code>auto_actions: safe</code>.</p>{{end}}
+{{if .Hosts}}<p>Other computers. Each has its own whitehat, which acts only on that computer and under the copy of the charter kept there. This is its own record, read from the inventory it sent:</p>
+<ul>{{range .Hosts}}<li><b>{{.Host}}</b>: {{if .Silent}}<b>{{.Last}}</b>{{else}}{{.Last}}{{end}}</li>{{end}}</ul>{{end}}
 {{if .Acts}}<ul>{{range .Acts}}<li><span class="muted">{{.At}}{{if .Host}} · {{.Host}}{{end}}</span> <b>{{.Title}}</b>: {{if .Failed}}<span class="pill bad">not fixed</span>{{else}}<span class="pill good">switched back on</span>{{end}}{{if .Again}} <span class="pill warn">again within a day</span>{{end}}
 <br><span class="muted">{{.Detail}}</span>
 {{if .Again}}<br>Something keeps switching this off. If it is not you, treat it as a sign of an attack and look at the findings for this computer.{{end}}
-{{if .Undo}}<br><span class="muted">To put it back as it was, from an elevated prompt: <code>{{.Undo}}</code></span>{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</li>
+{{if .Undo}}<br><span class="muted">To put it back as it was, {{if .Remote}}on {{.Host}}, {{end}}from an elevated prompt: <code>{{.Undo}}</code></span>{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</li>
 {{end}}</ul>
-<p class="muted">The last 30 days, newest first. Every change is also in <code>remediation-log.jsonl</code> in the environment folder.</p>
+<p class="muted">The last 30 days, newest first. Every change is also in <code>remediation-log.jsonl</code> in the environment folder of the computer it was made on.</p>
 {{else}}<p class="muted">It has changed nothing by itself in the last 30 days.</p>{{end}}</div>
 {{end}}{{if .Questions}}<h2>Questions for you</h2>
 <p class="muted">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. It closes no finding and changes no score. The questions are whitehat's own words, not a model's.</p>
