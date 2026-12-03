@@ -55,6 +55,30 @@ func fill(t *testing.T) string {
 	return env
 }
 
+// The records of a model's investigations are dated logs like the rest.
+func TestInvestigations(t *testing.T) {
+	env := t.TempDir()
+	for _, rel := range []string{
+		"investigations/2026-11-13T0700Z-00000000000000aa.json", // 200 days old
+		"investigations/2026-11-14T0700Z-00000000000000ab.json",
+		"investigations/2027-05-22T0700Z-00000000000000ac.json",
+		"investigations/2027-05-23T0700Z-00000000000000ad.json",
+		"investigations/notes.json",
+		"proposals/00000000000000aa.json",
+	} {
+		write(t, env, rel, "x")
+	}
+	res := Run(Options{Env: env, Days: 30, Now: now})
+	if len(res.Removed) != 2 || len(res.Problems) != 0 {
+		t.Fatalf("removed %v, problems %v", res.Removed, res.Problems)
+	}
+	for _, kept := range []string{"investigations/2027-05-22T0700Z-00000000000000ac.json", "investigations/2027-05-23T0700Z-00000000000000ad.json", "investigations/notes.json", "proposals/00000000000000aa.json"} {
+		if !exists(env, kept) {
+			t.Errorf("%s should have been kept", kept)
+		}
+	}
+}
+
 func TestRemovesOnlyOldRecognisedFiles(t *testing.T) {
 	env := fill(t)
 	write(t, env, "watch-alerts.jsonl",

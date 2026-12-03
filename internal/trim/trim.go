@@ -5,6 +5,7 @@
 //   - reports/<time>-report.md, -report.pdf, -findings.json and
 //     reports/<date>-daily|weekly|monthly.md|.pdf
 //   - inventory/<host>-<time>.json snapshots
+//   - investigations/<time>-<id>.json, the records of a model's lookups
 //   - lines of watch-alerts.jsonl
 //
 // What it never removes: CHARTER.md, the initial assessment, the overview
@@ -63,6 +64,7 @@ var (
 	reportRe   = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{4}Z)-(report\.md|report\.pdf|findings\.json)$`)
 	digestRe   = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})-(daily|weekly|monthly)\.(md|pdf)$`)
 	snapshotRe = regexp.MustCompile(`^(.+)-(\d{8}T\d{6}Z)\.json$`)
+	inquiryRe  = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{4}Z)-[0-9a-f]{16}\.json$`)
 )
 
 type candidate struct {
@@ -127,6 +129,15 @@ func Run(opt Options) Result {
 		}
 		t, err := time.Parse("20060102T150405Z", m[2])
 		return t, "snapshot-" + strings.ToLower(m[1]), err == nil
+	})...)
+
+	cands = append(cands, list(opt.Env, "investigations", &res, func(name string) (time.Time, string, bool) {
+		m := inquiryRe.FindStringSubmatch(name)
+		if m == nil {
+			return time.Time{}, "", false
+		}
+		t, err := time.Parse("2006-01-02T1504Z", m[1])
+		return t, "investigation", err == nil
 	})...)
 
 	// The newest keepNewest distinct times of each group always stay.

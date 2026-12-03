@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/fix"
+	"whitehat/internal/investigate"
+	"whitehat/internal/llm"
+)
+
+// investigateOne lets the local model look into one finding (see
+// internal/investigate) and, when the model names a built-in fix, has
+// internal/fix check that choice. It returns the text for the person and,
+// when a choice passed, the proposal a person may approve. Nothing on any
+// host is read or changed here.
+func investigateOne(ctx context.Context, env, key, local string, opt llm.Options) (string, *fix.Proposal, *fix.Plan, error) {
+	now := time.Now().UTC()
+	c, err := investigate.Load(env, key, now)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	p, err := fix.For(env, key, local)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	// The model is shown the catalogue of fixes only where a choice could be
+	// offered at all: no built-in fix on the finding, and the charter's leave.
+	canChoose := p.NoFix && p.Charter.Rules.ModelFixes == "approve"
+	opt.JSON = true
+	ask := func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt, turns) }
+	rep := investigate.Run(ctx, c, opt.Model, canChoose, ask, now)
+	var b strings.Builder
+	b.WriteString(rep.Text())
+	if file, err := rep.Save(env); err != nil {
+		fmt.Fprintf(&b, "\nThe record of this investigation could not be written: %v\n", err)
+	} else {
+		fmt.Fprintf(&b, "\nRecorded in %s\n", filepath.Join(investigate.Dir, filepath.Base(file)))
+	}
+	switch {
+	case len(p.Steps) > 0 && p.Blocked == "":
+		b.WriteString("\nwhitehat has a built-in fix for this finding: \"Fix this\" on the page, or whitehat fix -env " + env + " -key " + key + "\n")
+	case rep.Fix != nil:
+		pr, _, err := fix.Choose(env, key, local, opt.Model, rep.Fix.Kind, rep.Fix.Target, rep.Why, now)
+		if err != nil {
+			fmt.Fprintf(&b, "\nNo fix is offered: %v\n", err)
+			break
+		}
+		b.WriteString("\n" + strings.Repeat("-", 60) + "\n" + pr.Describe(p))
+		return b.String(), pr, p, nil
+	case p.NoFix && !canChoose:
+		b.WriteString("\nThe model was not asked to suggest a fix, because the charter does not allow that (model_fixes).\n")
+	}
+	return b.String(), nil, p, nil
+}
+
+// cmdInvestigate is "whitehat investigate": the same as the page's
+// Investigate button.
+func cmdInvestigate(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("investigate", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder (required)")
+	key := fs.String("key", "", "the finding to look into, by its key (see: whitehat fix -list)")
+	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	list := fs.Bool("list", false, "list the lookups an investigation may make, and exit")
+	fs.Parse(args)
+	if *list {
+		for _, l := range investigate.Lookups {
+			arg := ""
+			if l.Arg != "" {
+				arg = " <" + l.Arg + ">"
+			}
+			fmt.Printf("%s%s\n    %s\n", l.ID, arg, l.Text)
+		}
+		fmt.Printf("\nEvery lookup reads the inventories already in the environment folder, or the charter. None reaches a host.\nOne investigation may make %d of them.\n", investigate.MaxLookups)
+		return nil
+	}
+	switch {
+	case *env == "":
+		return fmt.Errorf("investigate needs -env")
+	case *key == "":
+		return fmt.Errorf("say which finding with -key (whitehat fix -env %s -list shows the keys)", *env)
+	case *model == "":
+		return fmt.Errorf("investigate needs -model (or WHITEHAT_MODEL): the local model that does the looking")
+	}
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	cs, err := investigate.Load(dir, *key, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), llm.Options{Host: *ollama, Model: *model})
+	if err != nil {
+		return err
+	}
+	fmt.Print(text)
+	if pr != nil {
+		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", *env, pr.ID, pr.SHA256)
+	}
+	return nil
+}

@@ -24,10 +24,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	env := fs.String("env", "", "environment folder (required): its charter decides what is allowed, and the log is kept there")
 	key := fs.String("key", "", "the finding to fix, by its key (see -list)")
 	list := fs.Bool("list", false, "list the open findings and what whitehat could do about each")
-	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding")
+	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding; with -proposal: reverse a built-in fix a model chose")
 	propose := fs.Bool("propose", false, "with -key: ask the local model to draft a command for a finding with no built-in fix; nothing runs")
-	proposal := fs.String("proposal", "", "run a drafted command, by the ID -propose printed")
-	sha := fs.String("sha", "", "with -proposal: the SHA-256 of the command you read")
+	proposal := fs.String("proposal", "", "run what a model suggested (a drafted command, or a built-in fix it chose), by its ID")
+	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "with -propose: the local model")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
@@ -100,6 +100,20 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		}
 		return nil
 
+	case *proposal != "" && *undo:
+		pr, err := fix.LoadChoice(dir, *proposal)
+		if err != nil {
+			return err
+		}
+		if pr.Host == local && !collect.Elevated() {
+			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+		}
+		if err := pr.UndoChoice(ctx, dir, local, opt); err != nil {
+			return fmt.Errorf("not undone: %v", err)
+		}
+		fmt.Println("[undone] " + pr.Kind + " " + pr.Target + " on " + pr.Host)
+		return nil
+
 	case *proposal != "":
 		pr, err := fix.LoadProposal(dir, *proposal, *sha)
 		if err != nil {
@@ -117,6 +131,13 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		}
 		out, err := pr.Run(ctx, dir, local, opt)
 		fmt.Print(out)
+		if pr.Kind != "" {
+			if err != nil {
+				return err
+			}
+			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\nCollect from %s and assess again to see the finding clear.\n", *env, pr.ID, pr.Host)
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("the command failed: %v", err)
 		}

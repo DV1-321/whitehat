@@ -12,6 +12,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/llm"
+	"whitehat/internal/snapshot"
 )
 
 var now = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
@@ -220,4 +221,166 @@ func TestProposal(t *testing.T) {
 	if _, err := got2.Run(ctx, env2, "here", Options{LogDir: env2, Now: now, Run: run}); err == nil || len(ran) != 1 {
 		t.Errorf("a proposal ran although the charter no longer allows it: %v", err)
 	}
+}
+
+// inventory writes one snapshot of a Windows host into the environment.
+func inventory(t *testing.T, env, host string) {
+	t.Helper()
+	s := &snapshot.Snapshot{Schema: snapshot.Schema, Host: host, Platform: "windows", CollectedAt: now.Add(-time.Hour), Tables: map[string]snapshot.Table{
+		"services": {Source: "osquery", Rows: []map[string]string{
+			{"name": "OddSvc", "display_name": "Odd Service"},
+			{"name": "WinDefend", "display_name": "Microsoft Defender Antivirus Service"},
+		}},
+		"scheduled_tasks": {Source: "osquery", Rows: []map[string]string{{"name": "Odd", "path": `\Odd\Task`}}},
+	}}
+	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
+	if err := s.Save(filepath.Join(env, "inventory", host+"-20261202T110000Z.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A model may point at a built-in fix. It writes no command, and what it
+// points at is checked against the catalogue, the charter and the inventory.
+func TestChoose(t *testing.T) {
+	bare := assess.Finding{Key: "change/here/listeners", Host: "here", Severity: "medium", Title: "new port"}
+	ctx := context.Background()
+	choose := func(env, key, kind, target string) (*Proposal, *Plan, error) {
+		return Choose(env, key, "here", "m", kind, target, "because", now)
+	}
+
+	env := environment(t, "| auto_actions | approve |\n", bare, svc("here"))
+	inventory(t, env, "here")
+	if _, _, err := choose(env, "change/here/listeners", "service-disable", "OddSvc"); err == nil || !strings.Contains(err.Error(), "model_fixes") {
+		t.Errorf("model_fixes off: %v", err)
+	}
+	env = environment(t, "| auto_actions | none |\n| model_fixes | approve |\n", bare)
+	inventory(t, env, "here")
+	if _, _, err := choose(env, "change/here/listeners", "service-disable", "OddSvc"); err == nil {
+		t.Error("a choice was taken although the charter says auto_actions: none")
+	}
+
+	env = environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", bare, svc("here"))
+	inventory(t, env, "here")
+	if _, _, err := choose(env, "events/here/service-path", "service-disable", "OddSvc"); err == nil {
+		t.Error("a choice was taken for a finding that has a built-in fix")
+	}
+	for _, bad := range [][2]string{
+		{"file-delete", `C:\x`}, {"", ""}, {"service-disable", "x'; calc; '"}, // not in the catalogue, or not a name
+		{"service-disable", "Made Up"}, {"task-disable", `\No\Such`}, // not in the inventory
+		{"service-disable", "WinDefend"}, {"service-disable", "Microsoft Defender Antivirus Service"}, {"service-disable", "sshd"}, // protects or records
+		{"control", "env-acl"}, {"control", "no-such"}, // only by name, or unknown
+	} {
+		if _, _, err := choose(env, "change/here/listeners", bad[0], bad[1]); err == nil {
+			t.Errorf("the choice %s %q was taken", bad[0], bad[1])
+		}
+	}
+	if files, _ := filepath.Glob(filepath.Join(env, "proposals", "*.json")); len(files) != 0 {
+		t.Errorf("a refused choice was stored: %v", files)
+	}
+
+	for _, ok := range [][2]string{{"control", "firewall-on"}, {"task-disable", `\Odd\Task`}, {"signin-notice", "default"}, {"service-disable", "Odd Service"}} {
+		if _, _, err := choose(env, "change/here/listeners", ok[0], ok[1]); err != nil {
+			t.Errorf("the choice %s %q was refused: %v", ok[0], ok[1], err)
+		}
+	}
+	pr, p, err := choose(env, "change/here/listeners", "service-disable", "OddSvc")
+	if err != nil || pr.Command != "" || pr.Kind != "service-disable" {
+		t.Fatalf("choose: %v %+v", err, pr)
+	}
+	if text := pr.Describe(p); !strings.Contains(text, "Disable the service OddSvc") || !strings.Contains(text, "wrote no command") || !strings.Contains(text, "-undo -proposal "+pr.ID) {
+		t.Errorf("the person is not shown the fix: %s", text)
+	}
+
+	// What runs is what was shown.
+	if _, err := LoadProposal(env, pr.ID, strings.Repeat("0", 64)); err == nil {
+		t.Error("a choice was loaded under another hash")
+	}
+	file := filepath.Join(env, "proposals", pr.ID+".json")
+	orig, _ := os.ReadFile(file)
+	for _, change := range [][2]string{{"OddSvc", "WinDefend"}, {`"kind": "service-disable"`, `"kind": "service-disable", "command": "calc"`}} {
+		os.WriteFile(file, []byte(strings.Replace(string(orig), change[0], change[1], 1)), 0o640)
+		if _, err := LoadProposal(env, pr.ID, pr.SHA256); err == nil {
+			t.Errorf("a choice changed on disk (%s) was loaded", change[1])
+		}
+		if _, err := LoadChoice(env, pr.ID); err == nil {
+			t.Errorf("a choice changed on disk (%s) could be undone", change[1])
+		}
+	}
+	os.WriteFile(file, orig, 0o640)
+	got, err := LoadProposal(env, pr.ID, pr.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// It runs whitehat's own commands, with the name in the target only.
+	state := `bad:start type Auto, runs C:\Users\x\AppData\Local\Temp\odd.exe`
+	var commands, targets []string
+	run := func(_ context.Context, command, target string) (string, error) {
+		commands, targets = append(commands, command), append(targets, target)
+		switch {
+		case strings.Contains(command, "-StartupType Disabled"):
+			state = "ok"
+			return "was:Auto\n", nil
+		case strings.Contains(command, "-StartupType Automatic"):
+			state = "bad:back"
+		}
+		return state + "\n", nil
+	}
+	out, err := got.Run(ctx, env, "here", Options{LogDir: env, Now: now, Run: run})
+	if err != nil || !strings.Contains(out, "[fixed]") {
+		t.Fatalf("run: %v %q", err, out)
+	}
+	for i, c := range commands {
+		if strings.Contains(c, "OddSvc") || targets[i] != "OddSvc" {
+			t.Errorf("the name reached a command line, or the target is wrong: %q %q", c, targets[i])
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(env, "remediation-log.jsonl")); !strings.Contains(string(b), "chosen by model:m") || !strings.Contains(string(b), `"target":"OddSvc"`) {
+		t.Errorf("log: %s", b)
+	}
+
+	// The compiled-in fix has the last word: a thing that is not as its own
+	// check requires is left alone, whatever the model chose.
+	pr2, _, _ := choose(env, "change/here/listeners", "service-disable", "OddSvc")
+	got2, _ := LoadProposal(env, pr2.ID, pr2.SHA256)
+	n := len(commands)
+	skip := func(_ context.Context, command, _ string) (string, error) {
+		commands = append(commands, command)
+		return "skip:it does not run from a temporary or per-user folder\n", nil
+	}
+	if out, _ := got2.Run(ctx, env, "here", Options{LogDir: env, Now: now, Run: skip}); !strings.Contains(out, "[left alone]") || len(commands) != n+1 {
+		t.Errorf("a skipped fix: %q, %d commands", out, len(commands)-n)
+	}
+
+	// Undo goes by the log.
+	c, err := LoadChoice(env, pr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.UndoChoice(ctx, env, "here", Options{LogDir: env, Now: now, Run: run}); err != nil || state != "bad:back" {
+		t.Errorf("undo: %v, state %q", err, state)
+	}
+	if d, _, _ := Draft(ctx, env, "change/here/listeners", "here", "m", func(context.Context, assess.Finding) (llm.Draft, error) {
+		return llm.Draft{Command: "Set-Service -Name Spooler -StartupType Disabled"}, nil
+	}, now); d == nil {
+		t.Fatal("no draft")
+	} else if _, err := LoadChoice(env, d.ID); err == nil {
+		t.Error("a drafted command was accepted as a choice to undo")
+	}
+
+	// The charter is read again at run time.
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(strings.Replace(readFile(t, filepath.Join(env, "CHARTER.md")), "| model_fixes | approve |\n", "", 1)), 0o640)
+	pr3 := *got
+	if _, err := pr3.Run(ctx, env, "here", Options{LogDir: env, Now: now, Run: run}); err == nil {
+		t.Error("a choice ran although the charter no longer allows it")
+	}
+}
+
+func readFile(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

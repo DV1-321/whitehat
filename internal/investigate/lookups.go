@@ -1,0 +1,250 @@
+package investigate
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"whitehat/internal/llm"
+)
+
+// Lookup is one question an investigation may ask. The list below is all of
+// them, compiled in: a model picks an id and gives an argument, and cannot
+// add a lookup or change what one reads.
+type Lookup struct {
+	ID   string
+	Arg  string // what the argument is, in words; empty when there is none
+	Text string // what the lookup shows, for the model
+	// valid is the pattern the argument must match; nil when there is none.
+	valid *regexp.Regexp
+	run   func(c *Case, arg string) string
+}
+
+var (
+	portRe = regexp.MustCompile(`^[0-9]{1,5}$`)
+	// wordRe is a name or part of one: at least two plain characters, so a
+	// search cannot be made to return every row.
+	wordRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{1,39}$`)
+)
+
+const (
+	maxRows = 12
+	maxCell = 120
+)
+
+// Lookups is the whole list.
+var Lookups = []Lookup{
+	{ID: "port", Arg: "a port number", Text: "which program listens on that port, on which address, and its file", valid: portRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"listening_ports"}, func(row map[string]string) bool { return row["port"] == arg })
+		}},
+	{ID: "port-history", Arg: "a port number", Text: "in how many of the kept inventories that port was listening, since when, and by which programs", valid: portRe, run: portHistory},
+	{ID: "usual-port", Arg: "a port number", Text: "what normally uses that port (general knowledge, not from the host)", valid: portRe, run: usualPort},
+	{ID: "expected-listeners", Text: "the listening ports the owner wrote down as expected on this host",
+		run: func(c *Case, _ string) string {
+			var out []string
+			for _, l := range c.Charter.Listeners {
+				if l.Host == c.Host {
+					out = append(out, fmt.Sprintf("port=%d, protocol=%s, bind=%s, service=%s, why=%s", l.Port, l.Proto, l.Bind, llm.Clip(l.Service, maxCell), llm.Clip(l.Why, maxCell)))
+				}
+			}
+			if len(out) == 0 {
+				return "The owner's charter lists no expected listeners for " + c.Host + ".\n"
+			}
+			return "From the owner's charter:\n  " + strings.Join(out, "\n  ") + "\n"
+		}},
+	{ID: "program-ports", Arg: "part of a program's name", Text: "every port that program listens on", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"listening_ports"}, has(arg, "process", "process_path"))
+		}},
+	{ID: "service", Arg: "part of a service's name", Text: "matching services: state, start type and the account each runs as", valid: wordRe,
+		run: func(c *Case, arg string) string { return c.search([]string{"services"}, has(arg)) }},
+	{ID: "new-service", Arg: "part of a name", Text: "services installed in the last 30 days that match, with the program each runs", valid: wordRe,
+		run: func(c *Case, arg string) string { return c.search([]string{"new_services"}, has(arg)) }},
+	{ID: "installed", Arg: "part of a program's or publisher's name", Text: "matching installed programs or packages: version, publisher, install date", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"programs", "deb_packages", "rpm_packages", "apps", "homebrew_packages"}, has(arg))
+		}},
+	{ID: "autostart", Arg: "part of a name or folder", Text: "matching programs that start by themselves: startup entries, scheduled tasks, cron jobs", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"startup_items", "scheduled_tasks", "crontab"}, has(arg))
+		}},
+	{ID: "firewall-rule", Arg: "a port number, or part of a rule's or program's name", Text: "enabled incoming firewall rules for that port or name", valid: regexp.MustCompile(portRe.String() + "|" + wordRe.String()),
+		run: func(c *Case, arg string) string {
+			if !portRe.MatchString(arg) {
+				return c.search([]string{"firewall_rules"}, has(arg))
+			}
+			return c.search([]string{"firewall_rules"}, func(row map[string]string) bool {
+				for _, p := range strings.Split(row["local_ports"], ",") {
+					if strings.TrimSpace(p) == arg {
+						return true
+					}
+				}
+				return false
+			})
+		}},
+	{ID: "security", Text: "antivirus and firewall products, Windows Security Center's state, Secure Boot and disk encryption",
+		run: func(c *Case, _ string) string {
+			return c.search([]string{"security_products", "security_center", "secureboot", "bitlocker", "disk_encryption"}, nil)
+		}},
+	{ID: "accounts", Text: "the local accounts and who is an administrator",
+		run: func(c *Case, _ string) string { return c.search([]string{"users", "admins"}, nil) }},
+	{ID: "system", Text: "the operating system, its version and how long the host has been up",
+		run: func(c *Case, _ string) string { return c.search([]string{"os_version", "uptime"}, nil) }},
+}
+
+func lookupByID(id string) (Lookup, bool) {
+	for _, l := range Lookups {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Lookup{}, false
+}
+
+// has returns a test for rows in which one of cols (any column when none is
+// named) contains word, whatever the case.
+func has(word string, cols ...string) func(map[string]string) bool {
+	word = strings.ToLower(word)
+	return func(row map[string]string) bool {
+		if len(cols) == 0 {
+			for _, v := range row {
+				if strings.Contains(strings.ToLower(v), word) {
+					return true
+				}
+			}
+			return false
+		}
+		for _, col := range cols {
+			if strings.Contains(strings.ToLower(row[col]), word) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// search renders the rows of the named tables that pass keep (every row when
+// keep is nil). A table the inventory does not hold is left out unless none
+// of them is there.
+func (c *Case) search(tables []string, keep func(map[string]string) bool) string {
+	if c.Snap == nil {
+		return "No inventory of " + c.Host + " has been collected, so there is nothing to look up.\n"
+	}
+	var b strings.Builder
+	found := 0
+	for _, t := range tables {
+		if !c.Snap.Has(t) {
+			continue
+		}
+		found++
+		var hit []map[string]string
+		for _, row := range c.Snap.Rows(t) {
+			if keep == nil || keep(row) {
+				hit = append(hit, row)
+			}
+		}
+		if len(hit) == 0 {
+			fmt.Fprintf(&b, "%s: no matching rows.\n", t)
+			continue
+		}
+		fmt.Fprintf(&b, "%s: %d matching:\n", t, len(hit))
+		for i, row := range hit {
+			if i == maxRows {
+				fmt.Fprintf(&b, "  (%d more not shown)\n", len(hit)-maxRows)
+				break
+			}
+			b.WriteString("  " + renderRow(row) + "\n")
+		}
+	}
+	if found == 0 {
+		return "The inventory of " + c.Host + " does not hold this (" + strings.Join(tables, ", ") + ").\n"
+	}
+	return b.String()
+}
+
+func renderRow(row map[string]string) string {
+	var cells []string
+	for _, k := range sortedKeys(row) {
+		if v := strings.TrimSpace(row[k]); v != "" {
+			cells = append(cells, k+"="+llm.Clip(v, maxCell))
+		}
+	}
+	return strings.Join(cells, ", ")
+}
+
+func portHistory(c *Case, arg string) string {
+	total, with := 0, 0
+	first, last := "", ""
+	procs := map[string]bool{}
+	for _, s := range c.History {
+		if !s.Has("listening_ports") {
+			continue
+		}
+		total++
+		hit := false
+		for _, row := range s.Rows("listening_ports") {
+			if row["port"] == arg {
+				hit = true
+				if p := strings.TrimSpace(row["process"]); p != "" {
+					procs[llm.Clip(p, maxCell)] = true
+				}
+			}
+		}
+		if hit {
+			with++
+			at := s.CollectedAt.UTC().Format("2006-01-02")
+			if first == "" {
+				first = at
+			}
+			last = at
+		}
+	}
+	switch {
+	case total == 0:
+		return "No kept inventory of " + c.Host + " lists listening ports.\n"
+	case with == 0:
+		return fmt.Sprintf("Port %s was listening in none of the %d kept inventories of %s.\n", arg, total, c.Host)
+	}
+	names := make([]string, 0, len(procs))
+	for p := range procs {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	if len(names) > maxRows {
+		names = names[:maxRows]
+	}
+	oldest := c.History[0].CollectedAt.UTC().Format("2006-01-02")
+	return fmt.Sprintf("Port %s was listening in %d of the %d kept inventories of %s: first on %s, last on %s. The oldest kept inventory is from %s. Programs: %s.\n",
+		arg, with, total, c.Host, first, last, oldest, strings.Join(names, ", "))
+}
+
+// usual is what commonly uses a port. It is general knowledge compiled in,
+// not something a host reported, and it says nothing about what uses the
+// port on this host.
+var usual = map[int]string{
+	21: "FTP file transfer", 22: "SSH remote login", 23: "Telnet (old, unencrypted remote login)", 25: "SMTP mail", 53: "DNS",
+	80: "HTTP web server", 88: "Kerberos sign-in", 111: "RPC port mapper (Linux, NFS)", 123: "NTP time", 135: "Windows RPC endpoint mapper, part of Windows",
+	137: "NetBIOS name service, part of Windows file sharing", 138: "NetBIOS datagrams, part of Windows file sharing", 139: "NetBIOS session, part of Windows file sharing",
+	443: "HTTPS web server", 445: "SMB, Windows file and printer sharing", 500: "IKE, used by VPNs", 546: "DHCPv6 client", 631: "IPP printing (CUPS)",
+	1900: "SSDP device discovery, part of Windows", 2049: "NFS file sharing", 3306: "MySQL or MariaDB database", 3389: "Remote Desktop", 4500: "IPsec NAT traversal, used by VPNs",
+	5040: "Windows Connected Devices Platform service, part of Windows", 5050: "Windows Connected Devices Platform service, part of Windows", 5353: "mDNS name discovery, used by Windows, browsers and Apple software",
+	5355: "LLMNR name resolution, part of Windows", 5357: "Web Services for Devices (network discovery), part of Windows", 5432: "PostgreSQL database", 5900: "VNC remote screen",
+	5985: "Windows Remote Management (PowerShell remoting) over HTTP", 5986: "Windows Remote Management (PowerShell remoting) over HTTPS",
+	7680: "Windows Delivery Optimization, which shares Windows Update downloads between PCs", 8006: "Proxmox web interface", 8080: "a web server or proxy on an alternative port",
+	11434: "Ollama, a local AI model server", 41641: "Tailscale",
+}
+
+func usualPort(_ *Case, arg string) string {
+	n, _ := strconv.Atoi(arg)
+	const caveat = " This is general knowledge and not from the host: any program can open any port, so check which program has it.\n"
+	switch what, ok := usual[n]; {
+	case ok:
+		return fmt.Sprintf("Port %d is normally %s.", n, what) + caveat
+	case n >= 49152 && n <= 65535:
+		return fmt.Sprintf("Port %d is in the range from which the system hands out ports at random; on Windows, system services (RPC) get such ports anew at each start.", n) + caveat
+	}
+	return fmt.Sprintf("whitehat knows no usual use of port %d.", n) + caveat
+}

@@ -14,13 +14,22 @@ import (
 	"time"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
-// A proposal is a command a local model drafted for a finding that has no
-// built-in fix. Everything the model read came from a host or a feed, and its
+// A proposal is what a local model suggested for a finding that has no
+// built-in fix of its own. There are two sorts.
+//
+// A choice (Kind and Target set) names one of whitehat's built-in fixes. The
+// model wrote no command: it pointed at a compiled-in fix, and that fix still
+// looks at the computer itself before it acts. See Choose.
+//
+// A draft (Command set) is a command the model wrote. See Draft.
+// Everything the model read came from a host or a feed, and its
 // answer is not trusted either, so:
 //   - the charter must say model_fixes: approve;
 //   - the draft is screened (Screen) and refused when it deletes, downloads,
@@ -36,12 +45,129 @@ type Proposal struct {
 	ID      string    `json:"id"`
 	Key     string    `json:"finding"`
 	Host    string    `json:"host"`
-	Command string    `json:"command"`
+	Command string    `json:"command,omitempty"`
+	Kind    string    `json:"kind,omitempty"`   // a choice: the built-in fix
+	Target  string    `json:"target,omitempty"` // and what it acts on
 	Undo    string    `json:"undo,omitempty"`
 	Why     string    `json:"why,omitempty"`
 	Model   string    `json:"model"`
 	At      time.Time `json:"at"`
-	SHA256  string    `json:"sha256"` // of Command
+	SHA256  string    `json:"sha256"` // of Command, or of Kind and Target
+}
+
+// sum is the hash that ties an approval to what was shown.
+func (pr *Proposal) sum() string {
+	text := pr.Command
+	if pr.Kind != "" {
+		text = "choice\x00" + pr.Kind + "\x00" + pr.Target
+	}
+	s := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(s[:])
+}
+
+func (pr *Proposal) store(env string) error {
+	nb := make([]byte, 8)
+	if _, err := rand.Read(nb); err != nil {
+		return err
+	}
+	pr.ID, pr.SHA256 = hex.EncodeToString(nb), pr.sum()
+	dir := filepath.Join(env, proposalDir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(pr, "", "  ")
+	return os.WriteFile(filepath.Join(dir, pr.ID+".json"), b, 0o640)
+}
+
+// guarded matches the services that protect or record. No model's choice may
+// disable one, whatever folder it runs from.
+var guarded = regexp.MustCompile(`(?i)^(windefend|mpssvc|bfe|wscsvc|securityhealthservice|sense|eventlog|wuauserv|osqueryd|mbamservice|sshd|wdnissvc|mdcoresvc|tailscale)$`)
+
+// Choose records a model's choice of a built-in fix for one finding, after
+// checking it. Nothing runs. The choice is refused unless:
+//   - the finding has no built-in fix of its own and the charter says
+//     model_fixes: approve (and everything else a fix needs);
+//   - the fix is in whitehat's catalogue and the target looks as that kind's
+//     targets must;
+//   - the target is something the host's newest inventory lists, so a name
+//     the model made up goes nowhere;
+//   - it is not a service that protects or records.
+//
+// A choice that passes is still only shown to a person. And when it runs, the
+// compiled-in fix looks at the computer itself and leaves alone anything that
+// is not as its own check requires.
+func Choose(env, key, local, model, kind, target, why string, now time.Time) (*Proposal, *Plan, error) {
+	p, err := For(env, key, local)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case p.Blocked != "" && !p.NoFix:
+		return nil, p, fmt.Errorf("%s", p.Blocked)
+	case !p.NoFix:
+		return nil, p, fmt.Errorf("whitehat has a built-in fix for this finding; use \"Fix this\" instead of a model's choice")
+	case p.Charter.Rules.ModelFixes != "approve":
+		return nil, p, fmt.Errorf("the charter does not allow fixes suggested by a model.\nTo allow suggestions that you read and approve one by one, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | model_fixes | approve |")
+	}
+	if err := p.checkChoice(env, kind, target, now); err != nil {
+		return nil, p, fmt.Errorf("the model suggested the fix %q for %q, which whitehat will not offer: %v", feeds.Clean(kind), feeds.Clean(target), err)
+	}
+	pr := &Proposal{Key: key, Host: p.Host.Name, Kind: kind, Target: target, Why: feeds.Clean(why), Model: model, At: now}
+	if err := pr.store(env); err != nil {
+		return nil, p, err
+	}
+	return pr, p, nil
+}
+
+// checkChoice is the test a choice must pass when it is made and again
+// when it is about to run.
+func (p *Plan) checkChoice(env, kind, target string, now time.Time) error {
+	if _, _, err := remediate.Describe(kind, target); err != nil {
+		return err
+	}
+	if kind == "control" {
+		for _, c := range remediate.Controls {
+			if c.ID == target && c.Manual {
+				return fmt.Errorf("that protection is only ever fixed when a person names it")
+			}
+		}
+		return nil
+	}
+	if kind == "signin-notice" {
+		return nil
+	}
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	s := snaps[p.Host.Name]
+	if s == nil {
+		return fmt.Errorf("there is no inventory of %s to check the name against", p.Host.Name)
+	}
+	listed := false
+	switch kind {
+	case "service-disable":
+		if guarded.MatchString(strings.TrimSpace(target)) {
+			return fmt.Errorf("it is a service that protects or records")
+		}
+		for _, row := range s.Rows("services") {
+			if strings.EqualFold(row["name"], target) || strings.EqualFold(row["display_name"], target) {
+				if guarded.MatchString(row["name"]) {
+					return fmt.Errorf("it is a service that protects or records")
+				}
+				listed = true
+			}
+		}
+	case "task-disable":
+		for _, row := range s.Rows("scheduled_tasks") {
+			listed = listed || row["path"] == target
+		}
+	case "startup-disable":
+		for _, row := range s.Rows("startup_items") {
+			listed = listed || row["source"]+"|"+row["name"] == target
+		}
+	}
+	if !listed {
+		return fmt.Errorf("the newest inventory of %s lists nothing of that name", p.Host.Name)
+	}
+	return nil
 }
 
 const proposalDir = "proposals"
@@ -137,18 +263,8 @@ func Draft(ctx context.Context, env, key, local, model string, ask Asker, now ti
 	if Screen(undo) != nil {
 		undo = ""
 	}
-	nb := make([]byte, 8)
-	if _, err := rand.Read(nb); err != nil {
-		return nil, p, err
-	}
-	sum := sha256.Sum256([]byte(cmd))
-	pr := &Proposal{ID: hex.EncodeToString(nb), Key: key, Host: p.Host.Name, Command: cmd, Undo: undo, Why: why, Model: model, At: now, SHA256: hex.EncodeToString(sum[:])}
-	dir := filepath.Join(env, proposalDir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, p, err
-	}
-	b, _ := json.MarshalIndent(pr, "", "  ")
-	if err := os.WriteFile(filepath.Join(dir, pr.ID+".json"), b, 0o640); err != nil {
+	pr := &Proposal{Key: key, Host: p.Host.Name, Command: cmd, Undo: undo, Why: why, Model: model, At: now}
+	if err := pr.store(env); err != nil {
 		return nil, p, err
 	}
 	return pr, p, nil
@@ -158,6 +274,16 @@ func Draft(ctx context.Context, env, key, local, model string, ask Asker, now ti
 func (pr *Proposal) Describe(p *Plan) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Finding: %s\nOn: %s\n\n", p.Finding.Title, p.Where())
+	if pr.Kind != "" {
+		title, does, _ := remediate.Describe(pr.Kind, pr.Target)
+		fmt.Fprintf(&b, "The model %s suggests this built-in fix. The model wrote no command; the fix is whitehat's own:\n\n    %s\n    %s\n\n", pr.Model, title, does)
+		if pr.Why != "" {
+			fmt.Fprintf(&b, "Its reason: %s\n\n", pr.Why)
+		}
+		b.WriteString("The fix first checks the computer itself and does nothing when the thing is gone, already off, or not what its own check requires.\n" +
+			"Nothing is deleted. The change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -env <this folder> -undo -proposal " + pr.ID + "\nNothing has been done yet.\n")
+		return b.String()
+	}
 	fmt.Fprintf(&b, "The model %s drafted this command. whitehat did not write it and cannot vouch for it:\n\n    %s\n\n", pr.Model, pr.Command)
 	if pr.Why != "" {
 		fmt.Fprintf(&b, "Its reason: %s\n", pr.Why)
@@ -186,11 +312,60 @@ func LoadProposal(env, id, sha string) (*Proposal, error) {
 	if err := json.Unmarshal(b, &pr); err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256([]byte(pr.Command))
-	if got := hex.EncodeToString(sum[:]); pr.ID != id || got != sha || got != pr.SHA256 {
-		return nil, fmt.Errorf("proposal %s is not the command that was shown; nothing was run", id)
+	if got := pr.sum(); pr.ID != id || got != sha || got != pr.SHA256 || (pr.Kind != "" && pr.Command != "") {
+		return nil, fmt.Errorf("proposal %s is not what was shown; nothing was run", id)
 	}
 	return &pr, nil
+}
+
+// LoadChoice reads a stored choice of a built-in fix by its ID alone, for
+// undoing it. The file must still be the one that was stored.
+func LoadChoice(env, id string) (*Proposal, error) {
+	if !proposalIDRe.MatchString(id) {
+		return nil, fmt.Errorf("%q is not a proposal", id)
+	}
+	b, err := os.ReadFile(filepath.Join(env, proposalDir, id+".json"))
+	if err != nil {
+		return nil, fmt.Errorf("proposal %s was not found", id)
+	}
+	var pr Proposal
+	if err := json.Unmarshal(b, &pr); err != nil {
+		return nil, err
+	}
+	if pr.ID != id || pr.Kind == "" || pr.Command != "" || pr.sum() != pr.SHA256 {
+		return nil, fmt.Errorf("proposal %s is not a stored choice of a built-in fix; only those can be undone this way", id)
+	}
+	return &pr, nil
+}
+
+// UndoChoice reverses a chosen built-in fix that the log shows whitehat
+// made.
+func (pr *Proposal) UndoChoice(ctx context.Context, env, local string, opt Options) error {
+	p, err := For(env, pr.Key, local)
+	if err != nil {
+		// The finding may be gone because the fix worked; the host is enough.
+		c, cerr := charter.Load(filepath.Join(env, "CHARTER.md"))
+		if cerr != nil {
+			return cerr
+		}
+		h, ok := c.Host(pr.Host)
+		if !ok {
+			return fmt.Errorf("%q is not a host of the charter", pr.Host)
+		}
+		p = &Plan{Charter: c, Host: h, Local: h.Name == local, Dest: h.SSH}
+		p.Blocked = p.blocked()
+	}
+	if p.Blocked != "" && !p.NoFix {
+		return fmt.Errorf("%s", p.Blocked)
+	}
+	if p.Host.Name != pr.Host {
+		return fmt.Errorf("the proposal was made for %s, and the finding is now about %s", pr.Host, p.Host.Name)
+	}
+	ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: pr.Host}
+	if pr.Kind == "control" {
+		return remediate.Undo(ctx, p.runner(opt), pr.Target, ro)
+	}
+	return remediate.UndoOne(ctx, p.runner(opt), pr.Kind, pr.Target, pr.Host, ro)
 }
 
 // Run carries out an approved proposal. Every rule is checked again here,
@@ -210,6 +385,17 @@ func (pr *Proposal) Run(ctx context.Context, env, local string, opt Options) (st
 		return "", fmt.Errorf("the proposal was made for %s, and the finding is now about %s", pr.Host, p.Host.Name)
 	case opt.Now.Sub(pr.At) > 24*time.Hour:
 		return "", fmt.Errorf("the proposal is more than a day old; ask for a new one")
+	}
+	if pr.Kind != "" {
+		if err := p.checkChoice(env, pr.Kind, pr.Target, opt.Now); err != nil {
+			return "", fmt.Errorf("whitehat will not apply this fix: %v", err)
+		}
+		r := remediate.ApplyOne(ctx, p.runner(opt), pr.Kind, pr.Target, pr.Host, remediate.Options{LogDir: opt.LogDir, Mode: "asked, chosen by model:" + pr.Model, Now: opt.Now})
+		out := Lines([]remediate.Result{r})
+		if r.State == "failed" || r.State == "error" {
+			return out, fmt.Errorf("the fix did not go through")
+		}
+		return out, nil
 	}
 	if err := Screen(pr.Command); err != nil {
 		return "", fmt.Errorf("whitehat will not run this command, because %v", err)

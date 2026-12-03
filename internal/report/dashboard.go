@@ -69,6 +69,9 @@ type Live struct {
 	// CanFix puts a Fix button on findings that name a built-in fix; CanDraft
 	// puts a "Draft a fix" button on the others (a local model is set up).
 	CanFix, CanDraft bool
+	// CanInvestigate puts an Investigate button on every finding: a local
+	// model looks into it through read-only lookups.
+	CanInvestigate bool
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.

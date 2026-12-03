@@ -18,7 +18,11 @@
 //     charter's emergency_isolation rule, a second press, and Windows'
 //     own administrator prompt;
 //   - a finding can carry a Fix button (see fix.go). It too needs the
-//     charter's leave and a second press, after showing what it would do.
+//     charter's leave and a second press, after showing what it would do;
+//   - with a local model, a finding also carries an Investigate button. The
+//     model then asks for lookups in the inventories already collected and
+//     gives an opinion. That reads files in the environment folder and
+//     nothing else.
 package ui
 
 import (
@@ -65,6 +69,12 @@ type Server struct {
 	// Draft asks a local model for a command that would fix one finding (see
 	// fix.go); nil: no "Draft a fix" buttons.
 	Draft func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error)
+	// Investigate lets a local model look into one finding through read-only
+	// lookups in the collected inventories (see internal/investigate). It
+	// returns the text to show and, when the model chose a built-in fix that
+	// passed every check, the proposal a person may approve. nil: no
+	// "Investigate" buttons.
+	Investigate func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error)
 
 	busy sync.Mutex
 
@@ -303,7 +313,7 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
-	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil}
+	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil}
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {

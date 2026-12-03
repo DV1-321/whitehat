@@ -1,8 +1,12 @@
 // Package llm asks a local model (through Ollama) to write a short,
 // plain-English summary of the findings, then checks every sentence against
-// the findings before accepting it. The model never sees raw host data or web
-// content directly, has no tools, and cannot add a finding; if its text fails
-// the check, the report carries only the computed summary.
+// the findings before accepting it. For the summary the model never sees raw
+// host data or web content directly, has no tools, and cannot add a finding;
+// if its text fails the check, the report carries only the computed summary.
+//
+// Converse and Ungrounded serve internal/investigate, where a model does see
+// rows of a collected inventory: the lookups it may ask for are a fixed list
+// there, and none of them reaches a host.
 //
 // What the check can and cannot do: it verifies citations, numbers, versions,
 // CVE IDs, dotted names and host names against the cited findings, and it
@@ -35,6 +39,8 @@ type Options struct {
 	Host   string // e.g. http://127.0.0.1:11434
 	Model  string
 	Client *http.Client
+	// JSON asks Ollama to constrain the reply to one JSON value.
+	JSON bool
 }
 
 // Summary is the outcome of asking the model.
@@ -99,13 +105,65 @@ type message struct {
 	Content string `json:"content"`
 }
 
+// Turn is one message of a conversation: Role is system, user or assistant.
+type Turn = message
+
+// Converse sends a whole conversation and returns the model's next reply,
+// with any thinking block removed. The caller decides what the reply may
+// mean; nothing in it is acted on here.
+func Converse(ctx context.Context, opt Options, turns []Turn) (string, error) {
+	if opt.Client == nil {
+		opt.Client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	reply, err := chat(ctx, opt, turns)
+	return cleanReply(reply), err
+}
+
+// Clip replaces control characters with spaces and cuts s to n bytes.
+func Clip(s string, n int) string { return clip(s, n) }
+
+// Ungrounded lists what a model's text names that the evidence does not
+// hold: every word with a digit in it (ports, versions, counts, IDs) and
+// every dotted name (files, services, domains) must occur as a whole word in
+// corpus, which the caller passes in lower case. It also refuses links, code
+// and anything that looks like a path or a command. Like Check, it cannot
+// judge meaning.
+func Ungrounded(text, corpus string) []string {
+	var problems []string
+	low := strings.ToLower(text)
+	for _, bad := range []string{"http://", "https://", "www.", "`", "$(", "&&", "||", "<script", "](", "!["} {
+		if strings.Contains(low, bad) {
+			problems = append(problems, fmt.Sprintf("contains %q (no links or code allowed)", bad))
+		}
+	}
+	for _, tok := range tokens(text) {
+		if strings.ContainsAny(tok, `/\$|<>={}`) || strings.HasPrefix(tok, "-") && len(tok) > 1 && !unicode.IsDigit(rune(tok[1])) {
+			problems = append(problems, fmt.Sprintf("contains %q, which looks like a path or command", tok))
+			continue
+		}
+		t := strings.ToLower(strings.Trim(tok, ".,;:!?()\"'"))
+		t = strings.TrimSuffix(strings.TrimSuffix(t, "'s"), "\u2019s")
+		if t == "" || (!hasDigit(t) && !dottedRe.MatchString(t)) {
+			continue
+		}
+		if !wholeWord(corpus, t) {
+			problems = append(problems, fmt.Sprintf("%q is not in the finding or in any lookup result", t))
+		}
+	}
+	return dedupe(problems)
+}
+
 func chat(ctx context.Context, opt Options, msgs []message) (string, error) {
-	body, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"model":    opt.Model,
 		"messages": msgs,
 		"stream":   false,
 		"options":  map[string]any{"temperature": 0, "seed": 42, "num_ctx": 8192},
-	})
+	}
+	if opt.JSON {
+		payload["format"] = "json"
+	}
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opt.Host, "/")+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -530,21 +588,30 @@ func Propose(ctx context.Context, opt Options, f assess.Finding) (Draft, error) 
 	if err != nil {
 		return Draft{}, err
 	}
+	var d Draft
+	if err := ParseObject(reply, &d); err != nil {
+		return Draft{}, err
+	}
+	return d, nil
+}
+
+// ParseObject reads the one JSON object in a model's reply into v, leaving
+// aside any words around it.
+func ParseObject(reply string, v any) error {
 	reply = cleanReply(reply)
 	i, j := strings.Index(reply, "{"), strings.LastIndex(reply, "}")
 	if i < 0 || j < i {
-		return Draft{}, fmt.Errorf("its answer was not in the form asked for")
+		return fmt.Errorf("its answer was not in the form asked for")
 	}
-	var d Draft
 	body := reply[i : j+1]
-	if err := json.Unmarshal([]byte(body), &d); err != nil {
+	if err := json.Unmarshal([]byte(body), v); err != nil {
 		// Models often write a Windows path with single backslashes, which is
 		// not valid JSON. Doubling the ones that start no JSON escape mends it.
-		if err := json.Unmarshal([]byte(loneBackslashRe.ReplaceAllString(body, `\\$1`)), &d); err != nil {
-			return Draft{}, fmt.Errorf("its answer was not in the form asked for")
+		if err := json.Unmarshal([]byte(loneBackslashRe.ReplaceAllString(body, `\\$1`)), v); err != nil {
+			return fmt.Errorf("its answer was not in the form asked for")
 		}
 	}
-	return d, nil
+	return nil
 }
 
 var loneBackslashRe = regexp.MustCompile(`\\([^"\\/bfnrtu])`)

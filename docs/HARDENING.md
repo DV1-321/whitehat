@@ -224,7 +224,7 @@ changes until you confirm.
 |---|---|---|
 | `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
-| `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model drafts one command, which runs only after you have read it and approved it. |
+| `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes, or draft one command. Either runs only after you have read it and approved it. |
 
 **Built-in fixes.** Besides the protection switches above there are three
 targeted fixes: disable a service, a scheduled task or a startup entry that
@@ -270,6 +270,60 @@ and should be read as a convenience for an experienced owner, not a safeguard.
 - The command and its outcome are logged. whitehat cannot undo a drafted
   command; the model's own undo line is shown and logged, never run.
 - If you cannot say what every part of the command does, do not approve it.
+
+**A model's choice of a built-in fix (also `model_fixes | approve`).** When
+you press Investigate on a finding that has no built-in fix, the model may
+end by naming one: a kind from the catalogue and a target.
+
+- The model writes no command. What would run is the same compiled-in fix a
+  finding can name, and it looks at the computer itself first: a service is
+  only disabled when it really runs from a folder any user can write to.
+- whitehat refuses the choice unless the kind is in the catalogue, the target
+  matches that kind's pattern, the host's newest inventory lists a thing of
+  exactly that name, and it is not a service that protects or records
+  (antivirus, firewall, event log, Windows Update, osquery, SSH, Tailscale).
+- You are shown the fix and the model's reason. It is stored with a SHA-256
+  like a draft, is good for one run within a day, is logged with the model's
+  name, and `whitehat fix -undo -proposal <id>` puts it back.
+- What this does not protect against: a model that is steered, or simply
+  wrong, can point at a real service you want. The fix's own check (does it
+  run from a temporary or per-user folder?) is then the only thing between
+  the choice and a disabled service, besides you. Read the name.
+
+## Investigating a finding (`whitehat investigate`): a model that reads, and only reads
+
+This is the one place where a model decides what happens next, so what it can
+decide is small.
+
+- **What it can do.** Ask for one of twelve lookups, up to six times, then
+  give one of three verdicts with a short reason. `whitehat investigate -list`
+  prints the lookups. Each is a compiled-in function over the inventories
+  already in the environment folder, or the charter. No lookup reaches a
+  host, runs a command, opens a file outside the environment or uses the
+  network. An investigation therefore changes nothing and needs no rights.
+- **How its replies are read.** As one JSON object: a lookup's id from the
+  list with an argument that must match that lookup's pattern (a port number,
+  or a short plain name), or a verdict. Anything else is answered with a
+  fixed sentence, never echoed back, and three such replies in a row end the
+  investigation. It gets twelve replies at most.
+- **What it reads is hostile.** Service names, program paths and task names
+  come from the host, and a host that is already compromised can put
+  instructions there. Results are clipped, capped at twelve rows per table,
+  stripped of line breaks and handed over between random markers. That makes
+  steering harder; it does not make it impossible.
+- **What its opinion is worth.** whitehat checks that every number and dotted
+  name in the reason occurs in the finding or in a lookup result, and drops
+  an opinion that fails twice. It cannot check that the reasoning is right.
+  In testing, three local models gave three different verdicts on the same
+  harmless finding. So the opinion never closes a finding, never changes the
+  score, and is shown under the lookups it rests on. For a finding rated
+  critical or high, an opinion of "expected" carries a line saying so.
+- **The model sees more than before.** For the summary a model reads only
+  findings. Here it reads rows of the inventory (process names, paths,
+  services, accounts). With Ollama on this computer that stays here; if you
+  point `-ollama` at another machine, the rows go there.
+- **Records.** Each run is written to `investigations/` with every lookup,
+  result and refused reply, and is trimmed like the other dated logs.
 
 ## Emergency stop (`whitehat isolate`): the one action that changes a host
 

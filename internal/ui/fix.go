@@ -16,6 +16,11 @@ import (
 //   - "Fix this", when the finding names built-in fixes (internal/remediate);
 //   - "Draft a fix", when it names none and a local model is configured.
 //
+// With a local model each finding also carries "Investigate", which changes
+// nothing: the model looks things up in the collected inventories and gives
+// an opinion. If it names a built-in fix and that choice passes every check,
+// the result carries a button to apply it, which works like a draft's.
+//
 // Either way the first press only shows what would happen, and a second
 // press is needed. The work itself is done by "whitehat fix", started with a
 // fixed argument list: the finding's key (checked against a strict pattern)
@@ -131,6 +136,42 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		res.Confirm = &report.Action{ID: "propose-go/" + pr.ID, Label: "I have read it. Run this command on " + p.Host.Name, Hint: howItRuns(p)}
 		return true
 
+	case "investigate":
+		if !fix.ValidKey(rest) {
+			return false
+		}
+		res.Title = "Investigate a finding"
+		if s.Investigate == nil {
+			res.Output, res.Refused = "No local model is configured, so there is nothing to investigate with. Start the page with -model <name>.", true
+			return true
+		}
+		if !s.busy.TryLock() {
+			res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+			return true
+		}
+		defer s.busy.Unlock()
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		defer cancel()
+		text, pr, p, err := s.Investigate(ctx, rest, s.localHost())
+		if p != nil {
+			res.Title = "Investigate: " + p.Finding.Title
+		}
+		if err != nil {
+			res.Output, res.Failed = err.Error(), true
+			return true
+		}
+		res.Output = text
+		if pr != nil {
+			s.propMu.Lock()
+			if s.proposals == nil {
+				s.proposals = map[string]*fix.Proposal{}
+			}
+			s.proposals[pr.ID] = pr
+			s.propMu.Unlock()
+			res.Confirm = &report.Action{ID: "propose-go/" + pr.ID, Label: "Apply this built-in fix on " + p.Host.Name, Hint: howItRuns(p)}
+		}
+		return true
+
 	case "propose-go":
 		s.propMu.Lock()
 		pr := s.proposals[rest]
@@ -140,6 +181,9 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			return false
 		}
 		res.Title = "Run a drafted fix"
+		if pr.Kind != "" {
+			res.Title = "Apply a suggested fix"
+		}
 		p, err := fix.For(s.Env, pr.Key, s.localHost())
 		if err != nil {
 			res.Output, res.Failed = err.Error(), true

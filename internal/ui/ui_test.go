@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"whitehat/internal/fix"
 	"whitehat/internal/testutil"
 )
 
@@ -241,5 +242,52 @@ func TestFixButtons(t *testing.T) {
 	}
 	if len(ran) != 1 {
 		t.Errorf("more ran than was approved: %v", ran)
+	}
+
+	// Investigate: no button and no action without a model.
+	if strings.Contains(page, "/run/investigate/") {
+		t.Error("an Investigate button is shown without a model")
+	}
+	if code, page, _ := do(t, s, "POST", "/run/investigate/banner/there", nil); code != 200 || !strings.Contains(page, "No local model") {
+		t.Errorf("investigate without a model: %d", code)
+	}
+	// With one, every finding gets the button. Pressing it shows the text and
+	// runs nothing; a fix the model chose needs a second press, which starts
+	// "whitehat fix" with the proposal's ID and hash and nothing else.
+	var asked []string
+	choice := &fix.Proposal{ID: "00000000000000aa", Key: "banner/there", Host: "there", Kind: "signin-notice", Target: "default", SHA256: "abc"}
+	s.Investigate = func(_ context.Context, key, _ string) (string, *fix.Proposal, *fix.Plan, error) {
+		asked = append(asked, key)
+		p, err := fix.For(env, key, "")
+		if key != "banner/there" {
+			return "<i>looked</i> into it", nil, p, err
+		}
+		return "looked into it", choice, p, err
+	}
+	_, page, _ = do(t, s, "GET", "/", nil)
+	if strings.Count(page, `action="/run/investigate/`) != 2 {
+		t.Error("not every finding has an Investigate button")
+	}
+	if code, page, _ := do(t, s, "POST", "/run/investigate/events/there/service-path", nil); code != 200 || !strings.Contains(page, "&lt;i&gt;looked&lt;/i&gt; into it") || strings.Contains(page, "/run/propose-go/") {
+		t.Errorf("investigate: %d", code)
+	}
+	if code, page, _ := do(t, s, "POST", "/run/investigate/banner/there", nil); code != 200 || !strings.Contains(page, `action="/run/propose-go/00000000000000aa"`) || !strings.Contains(page, "Apply this built-in fix on there") {
+		t.Errorf("investigate with a choice: %d", code)
+	}
+	if len(ran) != 1 || len(asked) != 2 {
+		t.Errorf("investigating ran something: %v, asked %v", ran, asked)
+	}
+	if code, _, _ := do(t, s, "POST", "/run/propose-go/00000000000000aa", nil); code != 200 || len(ran) != 2 ||
+		strings.Join(ran[1], " ") != "fix -env "+env+" -proposal 00000000000000aa -sha abc -yes" {
+		t.Errorf("apply a choice: %d ran %v", code, ran)
+	}
+	// One approval, one run.
+	if code, _, _ := do(t, s, "POST", "/run/propose-go/00000000000000aa", nil); code != http.StatusNotFound || len(ran) != 2 {
+		t.Errorf("a choice ran twice: %d %v", code, ran)
+	}
+	for _, path := range []string{"/run/investigate/..%2F..%2Fx", "/run/investigate/a;b", "/run/investigate/"} {
+		if code, _, _ := do(t, s, "POST", path, nil); code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, code)
+		}
 	}
 }

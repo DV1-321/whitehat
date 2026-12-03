@@ -78,8 +78,8 @@ the evidence it rests on, and the report says what was not checked.
      With auto_actions approve, whitehat may apply a finding's built-in, reversible fix on the computer it runs on, when you ask.
      To let it also do that on another Windows host, add the row: | remote_fixes | ssh |  and add an "ssh" column to the Hosts table with user@address for that host.
      It then uses your own SSH access; it stores no credential. The default is off.
-     To let a local model draft a command for a finding that has no built-in fix, add the row: | model_fixes | approve |
-     A draft runs only after you have read the exact command and approved it. The default is off. -->
+     To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
+     It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off. -->
 
 | rule | value |
 |------|-------|
