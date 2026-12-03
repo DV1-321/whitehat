@@ -179,7 +179,7 @@ the action path is a closed list, not a capability.
 |---|---|
 | `none` (default) | Report only. `remediate` shows what is wrong; `-apply` is refused. |
 | `approve` | Apply fixes when a person asks: `remediate -apply` (type APPLY) or the Fix protections button (two presses, then UAC). |
-| `safe` | Also apply them unattended from the scheduled task (`remediate -apply -auto`). |
+| `safe` | whitehat also acts alone: a scheduled task (`remediate -apply -auto`) switches the protections marked safe back on. See "Acting alone" below. |
 
 - **Closed catalogue.** Every control in `internal/remediate` is one fixed
   check command and one fixed fix command. Findings, host data, feed data and
@@ -210,8 +210,65 @@ firewall rules, or respond to an intrusion in progress. Those stay
 recommendations, and the emergency stop below is the only response action.
 
 Without an environment folder (`-env`) there is no charter to consult. Then
-only a person at an elevated prompt who types APPLY can change anything; the
-unattended mode always needs a charter that says `safe`.
+only a person at an elevated prompt who types APPLY can change anything;
+acting alone always needs a charter that says `safe`.
+
+## Acting alone (`auto_actions | safe`): the one thing whitehat changes unasked
+
+This is the only place where whitehat changes a computer without a person
+pressing or typing something at that moment. It is off until you write
+`auto_actions | safe` into the charter and register the task that runs it.
+
+- **What it may touch.** Five protections, on the computer it runs on:
+  Windows Firewall on, incoming connections blocked by default, Microsoft
+  Defender real-time protection on, User Account Control on, and the UAC
+  prompt on. `whitehat remediate -list` marks them "alone: yes". A test fails
+  the build if that list changes without the test changing with it.
+- **What it never does alone.** It disables nothing (not SMBv1, not the Guest
+  account, not a service or task), removes nothing, downloads nothing, runs
+  no command a model drafted or chose, and reaches no other host. Those stay
+  fixes you ask for.
+- **Who starts it.** A scheduled task you register from an elevated
+  PowerShell (`scripts\Schedule-Reports.ps1 -AutoRemediate`), once an hour. No
+  model, briefing, finding, inventory or page starts a run or adds to the
+  list. The page only shows what was done.
+- **Your word comes first.** If the newest assessment has a finding about this
+  computer that offers one of these protections as its fix, and you answered
+  "I expect this" on the evidence it still rests on, whitehat leaves that
+  protection as it is.
+- **What you see.** The overview has a card "What whitehat did by itself": the
+  list it may act on, when it last looked, and every change of the last 30
+  days. Each change is also in `remediation-log.jsonl` with the mode
+  `unattended`.
+- **Twice in a day.** If whitehat has to switch the same protection on again
+  within 24 hours, the card says so. Something is switching it off: you, a
+  program you installed, or an intruder. whitehat keeps switching it on; the
+  question of who is yours.
+- **Undoing.** `whitehat remediate -env <dir> -undo uac-on` (or `uac-prompt`)
+  puts User Account Control back as it was. whitehat does not switch a
+  firewall or antivirus off; do that in Windows Security if you meant it, and
+  answer "I expect this" on the finding.
+- **Stopping.** Set the rule back to `auto_actions | approve`. The task then
+  refuses to act at its next run. `scripts\Schedule-Reports.ps1 -Remove`
+  removes the task.
+
+What can go wrong:
+
+- **It works against something you did on purpose.** You switch the firewall
+  off to test something, and within the hour it is on again. The inbound
+  default going back to "block" can also cut off a program that relied on
+  "allow". Say "I expect this" on the finding first, or set the rule to
+  `approve` for the time being.
+- **It goes by the last inventory for your word, and by the live computer for
+  the fix.** A protection switched off since the last assessment has no
+  finding yet, so there is nothing you could have answered, and whitehat
+  switches it on.
+- **Anyone who can write the environment folder can write the charter**, and
+  with it this rule. That was already so for `approve`; with `safe` the change
+  needs no second person. Keep the folder's permissions tight (`env-acl`).
+- **It is not a response to an intruder.** An intruder with administrator
+  rights can switch a protection off again, or stop the task. The card showing
+  "again within a day" is the sign to look for.
 
 ## Fixing a finding (`whitehat fix`): three rules, each off until you set it
 

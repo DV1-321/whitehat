@@ -115,6 +115,9 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .brief li{margin:8px 0}
 .ask{margin-top:12px;border-left:5px solid var(--warn)}
 .ask h3{margin:6px 0 4px;font-size:1rem}
+.alone{margin-top:12px;border-left:5px solid var(--good)}
+.alone.quiet-run{border-left-color:var(--warn)}
+.alone li{margin:6px 0}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
@@ -195,7 +198,21 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
 {{end}}</div>
 
-{{if .Questions}}<h2>Questions for you</h2>
+{{with .Alone}}<h2>What whitehat did by itself</h2>
+<div class="card alone{{if .Silent}} quiet-run{{end}}">
+{{if .On}}<p>The charter says <code>auto_actions: safe</code>, so whitehat switches these protections back on without asking, on the computer it runs on and nowhere else:</p>
+<ul>{{range .May}}<li>{{.}}</li>{{end}}</ul>
+<p class="muted">That list is compiled into whitehat. No model, finding or inventory adds to it or starts a run; it disables nothing, removes nothing and reaches no other host. A protection you answered &ldquo;I expect this&rdquo; about is left as it is. To stop all of it, set the rule back to <code>auto_actions | approve</code> in CHARTER.md.</p>
+<p>{{if .Silent}}<b>{{.Last}}</b>{{else}}{{.Last}}{{end}}</p>
+{{else}}<p>The charter no longer says <code>auto_actions: safe</code>, so whitehat changes nothing by itself now. This is what it did while it was allowed to:</p>{{end}}
+{{if .Acts}}<ul>{{range .Acts}}<li><span class="muted">{{.At}}{{if .Host}} · {{.Host}}{{end}}</span> <b>{{.Title}}</b>: {{if .Failed}}<span class="pill bad">not fixed</span>{{else}}<span class="pill good">switched back on</span>{{end}}{{if .Again}} <span class="pill warn">again within a day</span>{{end}}
+<br><span class="muted">{{.Detail}}</span>
+{{if .Again}}<br>Something keeps switching this off. If it is not you, treat it as a sign of an attack and look at the findings for this computer.{{end}}
+{{if .Undo}}<br><span class="muted">To put it back as it was, from an elevated prompt: <code>{{.Undo}}</code></span>{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</li>
+{{end}}</ul>
+<p class="muted">The last 30 days, newest first. Every change is also in <code>remediation-log.jsonl</code> in the environment folder.</p>
+{{else}}<p class="muted">It has changed nothing by itself in the last 30 days.</p>{{end}}</div>
+{{end}}{{if .Questions}}<h2>Questions for you</h2>
 <p class="muted">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. It closes no finding and changes no score. The questions are whitehat's own words, not a model's.</p>
 {{range .Questions}}<div class="card ask"><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}: {{.Title}}</span>
 <h3>{{.Ask}}</h3>

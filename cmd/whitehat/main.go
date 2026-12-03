@@ -60,7 +60,7 @@ Usage:
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
   whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
-  whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions)
+  whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
   whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
@@ -497,7 +497,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	only := fs.String("only", "", "with -apply: fix only these controls, comma-separated")
 	undo := fs.String("undo", "", "reverse one fix whitehat made, by control ID")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
-	auto := fs.Bool("auto", false, "unattended run (scheduled task): acts only if the charter says auto_actions: safe")
+	auto := fs.Bool("auto", false, "run alone (scheduled task): needs -env and a charter that says auto_actions: safe; touches only the protections marked safe, on this computer")
 	list := fs.Bool("list", false, "print every control with its check and fix commands, and exit")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	fs.Parse(args)
@@ -514,6 +514,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if *list {
 		for _, c := range remediate.Controls {
 			fmt.Printf("%s: %s\n  why:   %s\n  from:  %s\n  check: %s\n  fix:   %s\n", c.ID, c.Title, c.Why, c.Ref, c.Check, c.Fix)
+			if c.Safe {
+				fmt.Println("  alone: yes, when the charter says auto_actions: safe")
+			}
 			if c.Undo != "" {
 				fmt.Printf("  undo:  %s\n", c.Undo)
 			}
@@ -526,7 +529,8 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
-	mode, target, logDir := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat")
+	mode, target, logDir, local := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat"), ""
+	now := time.Now().UTC()
 	if *env != "" {
 		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 		if err != nil {
@@ -537,11 +541,16 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		logDir = target
+		local = fix.LocalHost(target, c, now)
 	}
 	changing := *apply || *undo != ""
 	switch {
 	case *auto && mode != "safe":
-		return fmt.Errorf("unattended fixes are off: the charter must say auto_actions: safe (it says %q)", mode)
+		return fmt.Errorf("acting alone is off: the charter must say auto_actions: safe (it says %q)", mode)
+	case *auto && local == "":
+		return fmt.Errorf("acting alone is only for a host of the charter, and this computer is not one of its hosts")
+	case *auto && *undo != "":
+		return fmt.Errorf("-undo is for a person; run it without -auto")
 	case changing && mode == "none":
 		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask, set auto_actions to approve in CHARTER.md")
 	case changing && !collect.Elevated():
@@ -553,9 +562,11 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("not confirmed; nothing was changed")
 		}
 	}
-	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: time.Now().UTC()}
+	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now}
 	if *auto {
-		opt.Mode = "unattended"
+		// Where is set so that the overview can tell which host a change was
+		// made on; it is always the computer this runs on.
+		opt.Mode, opt.Alone, opt.Where, opt.Leave = remediate.ModeAlone, true, local, fix.Leave(target, local)
 	}
 	if *undo != "" {
 		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {
@@ -567,6 +578,18 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	var results []remediate.Result
 	if *apply {
 		results = remediate.Apply(ctx, remediate.Local, opt)
+		if *auto {
+			if err := remediate.SaveRun(logDir, local, now, results); err != nil {
+				fmt.Fprintln(os.Stderr, "whitehat: could not note this run:", err)
+			}
+		}
+	} else if *auto {
+		// Looking only: the same narrow list a run alone would go through.
+		for _, r := range remediate.Check(ctx, remediate.Local, target) {
+			if r.Safe {
+				results = append(results, r)
+			}
+		}
 	} else {
 		results = remediate.Check(ctx, remediate.Local, target)
 	}
@@ -580,6 +603,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		fmt.Println(line)
 	}
 	fmt.Printf("\n%d ok, %d wrong, %d fixed, %d failed, %d not applicable, %d could not be checked.\n", n["ok"], n["bad"], n["fixed"], n["failed"], n["skip"], n["error"])
+	if n["left"] > 0 {
+		fmt.Printf("%d left as you said you expect it.\n", n["left"])
+	}
 	switch {
 	case *apply:
 		fmt.Printf("Changes are logged in %s.\n", filepath.Join(logDir, remediate.LogName))

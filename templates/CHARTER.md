@@ -67,7 +67,7 @@ the evidence it rests on, and the report says what was not checked.
 
 ## Rules
 
-<!-- read_secret_contents must stay "never". auto_actions: none = whitehat only reports; approve = it may switch a fixed list of protections back on when you ask (whitehat remediate -apply); safe = it may also do that unattended from a scheduled task. See docs/HARDENING.md. -->
+<!-- read_secret_contents must stay "never". auto_actions: none = whitehat only reports; approve = it may switch a fixed list of protections back on when you ask (whitehat remediate -apply); safe = whitehat also switches a shorter list back on by itself, on the computer it runs on (firewall, Defender real-time protection, User Account Control), from a scheduled task you register. See docs/HARDENING.md. -->
 <!-- To let a person use "whitehat isolate" (cut a computer off the network in an emergency), add the row: | emergency_isolation | allowed |  The default is off.
      With "auto" instead of "allowed", the live watch (whitehat watch) may also cut the network of the computer it runs on by itself, when it sees two or more different signs of an attack within 30 minutes. Read "Live watch" in docs/HARDENING.md first: a false alarm cuts remote access too. -->
 <!-- log_retention_days: dated reports, snapshots and watch alerts older than this are removed after each assessment (7 to 3650).

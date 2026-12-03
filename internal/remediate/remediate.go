@@ -16,7 +16,8 @@
 //     that person's own SSH access (see ssh.go). whitehat stores no
 //     credentials either way;
 //   - the charter's auto_actions rule decides how far it may go: none (report
-//     only), approve (fix when a person asks) or safe (also fix unattended);
+//     only), approve (fix when a person asks) or safe (whitehat also puts the
+//     controls marked Safe right alone, see alone.go);
 //   - every change is written to a log, and each fix is checked afterwards.
 package remediate
 
@@ -48,6 +49,11 @@ type Control struct {
 	Manual bool
 	// NeedsTarget: works on the environment folder, so needs -env.
 	NeedsTarget bool
+	// Safe: whitehat may put this right alone when the charter says
+	// auto_actions: safe. Only a control whose fix switches a protection back
+	// on is marked: it disables nothing, removes nothing, fetches nothing, and
+	// the owner can switch the protection off again.
+	Safe bool
 }
 
 const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'`
@@ -62,6 +68,7 @@ var Controls = []Control{
 		Ref:   "CIS Controls v8 4.5 (host firewall on end-user devices)",
 		Check: `$off = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object Name); if ($off) { 'bad:off for ' + ($off -join ', ') } else { 'ok' }`,
 		Fix:   `Set-NetFirewallProfile -All -Enabled True`,
+		Safe:  true,
 	},
 	{
 		ID: "firewall-inbound", Title: "Incoming connections are blocked unless a rule allows them",
@@ -69,6 +76,7 @@ var Controls = []Control{
 		Ref:   "CIS Controls v8 4.5 (default-deny host firewall)",
 		Check: `$a = @(Get-NetFirewallProfile | Where-Object { "$($_.DefaultInboundAction)" -eq 'Allow' } | ForEach-Object Name); if ($a) { 'bad:allowed by default on ' + ($a -join ', ') } else { 'ok' }`,
 		Fix:   `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
+		Safe:  true,
 	},
 	{
 		ID: "defender-realtime", Title: "Microsoft Defender real-time protection is on",
@@ -76,6 +84,7 @@ var Controls = []Control{
 		Ref:   "CIS Controls v8 10.1 (deploy and maintain anti-malware)",
 		Check: defender + `elseif ($s.RealTimeProtectionEnabled) { 'ok' } else { 'bad:real-time protection is off' }`,
 		Fix:   `Set-MpPreference -DisableRealtimeMonitoring $false`,
+		Safe:  true,
 	},
 	{
 		ID: "defender-signatures", Title: "Microsoft Defender's signatures are recent",
@@ -108,6 +117,7 @@ var Controls = []Control{
 		Fix:    `Set-ItemProperty ` + uacKey + ` -Name EnableLUA -Value 1`,
 		Undo:   `Set-ItemProperty ` + uacKey + ` -Name EnableLUA -Value 0`,
 		Reboot: true,
+		Safe:   true,
 	},
 	{
 		ID: "uac-prompt", Title: "Administrators are asked before a program is elevated",
@@ -116,6 +126,7 @@ var Controls = []Control{
 		Check: `if ((Get-ItemProperty ` + uacKey + `).ConsentPromptBehaviorAdmin -eq 0) { 'bad:administrators are elevated without any prompt' } else { 'ok' }`,
 		Fix:   `Set-ItemProperty ` + uacKey + ` -Name ConsentPromptBehaviorAdmin -Value 5`,
 		Undo:  `Set-ItemProperty ` + uacKey + ` -Name ConsentPromptBehaviorAdmin -Value 0`,
+		Safe:  true,
 	},
 	{
 		// whitehat protecting itself: its inventories, reports and charter
@@ -140,7 +151,7 @@ var Controls = []Control{
 // Result is the outcome for one control.
 type Result struct {
 	Control
-	State  string // ok, bad, skip, error; after a fix: fixed, failed
+	State  string // ok, bad, skip, error; after a fix: fixed, failed; left: wrong, and left so on purpose
 	Detail string
 }
 
@@ -201,6 +212,11 @@ type Options struct {
 	Mode   string   // recorded in the log: asked, unattended
 	Where  string   // the computer acted on, for the log; empty: this one
 	Now    time.Time
+	// Alone: nobody asked for this run. Only the controls marked Safe are
+	// looked at, and Leave names those among them the owner said to leave as
+	// they are (control ID -> why, in words).
+	Alone bool
+	Leave map[string]string
 }
 
 // Apply checks every control and fixes the ones that are wrong and selected,
@@ -212,7 +228,15 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range Controls {
+		if opt.Alone && !c.Safe {
+			continue
+		}
 		r := check(ctx, run, c, opt.Target)
+		if why := opt.Leave[c.ID]; opt.Alone && r.State == "bad" && why != "" {
+			r.State, r.Detail = "left", r.Detail+"; left as it is: "+why
+			out = append(out, r)
+			continue
+		}
 		selected := only[c.ID] || (len(only) == 0 && !c.Manual)
 		if r.State != "bad" || !selected {
 			if r.State == "bad" && c.Manual {
@@ -231,6 +255,11 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			}
 		} else {
 			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
+		}
+		if opt.Alone && r.State == "fixed" {
+			if before := lastAlone(opt.LogDir, c.ID, opt.Now.Add(-againWithin)); !before.IsZero() {
+				r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
+			}
 		}
 		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode})
 		out = append(out, r)

@@ -174,6 +174,7 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
 	}
+	v.Alone = aloneView(env, now)
 	v.FormAction = "'none'"
 	if live != nil {
 		v.Live, v.FormAction = live, "'self'"
@@ -383,6 +384,9 @@ type dashView struct {
 	// left unsettled; MoreQuestions is how many more wait behind them.
 	Questions     []dashQuestion
 	MoreQuestions int
+	// Alone is what whitehat did, and may do, to this computer without being
+	// asked; nil while the charter does not allow it and it did nothing.
+	Alone *dashAlone
 	// Settled are findings of the last assessment that whitehat has fixed
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.

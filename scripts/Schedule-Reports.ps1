@@ -11,9 +11,11 @@
 param(
   [string]$EnvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab'),
   [string]$Whitehat = '',
-  # Also register a daily task that runs "whitehat remediate -apply -auto" with
-  # administrator rights. It acts only while CHARTER.md says auto_actions: safe,
-  # and only on this computer. Needs an elevated PowerShell to register.
+  # Also register a task that runs "whitehat remediate -apply -auto" every
+  # hour with administrator rights: whitehat acting alone. It acts only while
+  # CHARTER.md says auto_actions: safe, only on this computer, and only on the
+  # protections whitehat marks safe (whitehat remediate -list). Needs an
+  # elevated PowerShell to register.
   [switch]$AutoRemediate,
   # Also register the live watch: "whitehat watch" starts when you sign in, with
   # administrator rights, and checks this computer every minute. It shows a
@@ -60,8 +62,9 @@ if ($AutoRemediate) {
   $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-  Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At '06:55') -Settings $settings -RunLevel Highest -Force | Out-Null
-  Write-Host "registered: $($names[3]) (acts only while the charter says auto_actions: safe)"
+  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)
+  Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -RunLevel Highest -Force | Out-Null
+  Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
 }
 if ($Watch) {
   $ps = "& '$Whitehat' watch -popup -env '$EnvDir'"
