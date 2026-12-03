@@ -9,7 +9,7 @@
 # Before relying on this outside a lab, pin both base images by digest
 # (image@sha256:...) so a changed upstream image cannot slip in.
 
-ARG GO_VERSION=1.25
+ARG GO_VERSION=1.27
 FROM golang:${GO_VERSION} AS build
 WORKDIR /src
 COPY . .

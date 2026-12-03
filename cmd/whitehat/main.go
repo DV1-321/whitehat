@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -881,7 +882,7 @@ func cmdChanges(args []string) error {
 func cmdDecoy(args []string) error {
 	const usage = "usage: whitehat decoy plant -dir <folder> | status | remove"
 	if len(args) == 0 {
-		return fmt.Errorf(usage)
+		return errors.New(usage)
 	}
 	fs := flag.NewFlagSet("decoy "+args[0], flag.ExitOnError)
 	dir := fs.String("dir", "", "plant: the folder to put the decoy files in (for example your Documents folder)")
@@ -932,7 +933,7 @@ func cmdDecoy(args []string) error {
 		}
 		return err
 	}
-	return fmt.Errorf(usage)
+	return errors.New(usage)
 }
 
 // watchAlerts returns the live watch's recorded alerts in the shape the

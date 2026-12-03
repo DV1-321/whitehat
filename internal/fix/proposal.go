@@ -49,14 +49,30 @@ const proposalDir = "proposals"
 var proposalIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // refused lists what a drafted command may not contain. See Screen.
-var refused = []struct{ re, why string }{
+var refused = compile([]struct{ re, why string }{
 	{`(?i)\b(remove-\w+|uninstall\w*|del|erase|rd|rmdir|rm|ri|clear-\w+|format(-\w+)?|cipher|diskpart|vssadmin|wbadmin)\b`, "it deletes or wipes something"},
 	{`(?i)\b(stop-process|taskkill|kill|stop-computer|restart-computer|shutdown)\b`, "it kills a program or shuts the computer down"},
 	{`(?i)\b(invoke-webrequest|invoke-restmethod|iwr|irm|curl|wget|start-bitstransfer|bitsadmin|certutil)\b|downloadstring|downloadfile|net\.webclient|https?:|ftp:|\\\\`, "it reaches the network or another computer"},
 	{`(?i)\b(invoke-expression|iex|invoke-command|icm|start-process|saps|start|add-type|new-object|cmd|wmic|rundll32|regsvr32|mshta|wscript|cscript|powershell|pwsh)\b|encodedcommand|frombase64string|\[\s*(system\.)?reflection`, "it starts another program or hides what it runs"},
 	{`(?i)\b(new-localuser|add-localgroupmember|net1?\s+(user|localgroup)|set-localuser|enable-localuser|set-executionpolicy|new-service|sc(\.exe)?\s+(create|delete)|schtasks|register-scheduledtask|new-itemproperty|new-item|set-content|add-content|out-file|copy-item|move-item|rename-item|takeown|icacls|set-acl|bcdedit|netsh)\b`, "it creates, moves or re-permissions something"},
 	{`(?i)\b(set-mppreference|add-mppreference)\b.*(\$true|\b1\b|exclusion)|\b(disable-netfirewallrule|remove-netfirewallrule|new-netfirewallrule)\b|-enabled\s+(false|\$false|0)\b.*firewall|firewall.*-enabled\s+(false|\$false|0)\b|enablelua.*\b0\b|disablerealtimemonitoring\s+(\$true|1)`, "it weakens a protection"},
+	{`(?i)\b(wevtutil|auditpol|fsutil|manage-bde|disable-bitlocker|suspend-bitlocker|disable-computerrestore|limit-eventlog)\b|\breg(\.exe)?\s+(add|delete|import|load|unload|restore|copy)\b`, "it clears logs, turns off encryption or edits the registry with a tool whitehat does not screen"},
+	{`(?i)\b(windefend|mpssvc|bfe|wscsvc|securityhealthservice|sense|eventlog|wuauserv|osqueryd|mbamservice)\b`, "it changes a service that protects or records"},
+	{`(?i)defaultinboundaction\s+allow|\b(enable-psremoting|set-netfirewallrule|enable-netfirewallrule|winrm|enable-windowsoptionalfeature)\b|-action\s+allow`, "it opens the computer to others"},
 	{"[`>|&;]|\\$\\(", "it is more than one plain command"},
+})
+
+type refusal struct {
+	re  *regexp.Regexp
+	why string
+}
+
+func compile(in []struct{ re, why string }) []refusal {
+	out := make([]refusal, len(in))
+	for i, x := range in {
+		out[i] = refusal{regexp.MustCompile(x.re), x.why}
+	}
+	return out
 }
 
 // Screen refuses a drafted command that plainly breaks the rules for fixes:
@@ -76,7 +92,7 @@ func Screen(command string) error {
 		}
 	}
 	for _, x := range refused {
-		if regexp.MustCompile(x.re).MatchString(command) {
+		if x.re.MatchString(command) {
 			return fmt.Errorf("%s", x.why)
 		}
 	}
