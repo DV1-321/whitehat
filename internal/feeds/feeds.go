@@ -289,8 +289,17 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 			if err := s.updateMSRC(ctx, opt, run); err != nil && len(s.msrcDocs()) == 0 {
 				missing = append(missing, "msrc (monthly documents)")
 			}
+		case "release":
+			// whitehat's own release list. Not threat data: when it cannot be
+			// fetched nothing is missing, so it never fails an update.
+			fmt.Fprintf(opt.Log, "  %-22s ", "release")
+			if _, err := s.Fetch(ctx, ReleaseSource(), opt.UserAgent); err != nil {
+				fmt.Fprintf(opt.Log, "not checked: %v\n", short(err))
+			} else {
+				fmt.Fprintf(opt.Log, "checked\n")
+			}
 		default:
-			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc)", name)
+			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, release)", name)
 		}
 	}
 	if len(missing) > 0 {

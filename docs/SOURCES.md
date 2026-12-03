@@ -14,6 +14,16 @@ report lists them.
 | OSV.dev, Ubuntu (optional) | Canonical's Ubuntu security notices in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Ubuntu/all.zip | CC-BY-SA 4.0 (Canonical) | Ubuntu hosts |
 | Microsoft MSRC | Monthly security releases in CVRF form, including fixed build numbers | https://api.msrc.microsoft.com/cvrf/v3.0/updates and `/cvrf/v3.0/cvrf/<yyyy-Mmm>` | Microsoft terms of use; public API, no key needed. Local use only. | Windows build vs. fixed build; exploited flags |
 
+## whitehat's own release list
+
+With the threat data, `whitehat feeds update` also asks GitHub for the list of
+published whitehat versions (`https://api.github.com/repos/DV1-321/whitehat/releases`),
+one request that sends nothing about your computer beyond the program's
+version in the User-Agent. Only version numbers are read from the reply. When
+a newer one exists, the live overview shows "Update available" with a link to
+its release page. whitehat never downloads or installs a release. Leave it out
+with `-sources kev,epss,osv,msrc`.
+
 ## Curated facts in the code
 
 A few facts are written into the code, each with its source, and cited as

@@ -76,6 +76,9 @@ type Live struct {
 	CanInvestigate bool
 	// Auto says what the page does by itself about assessments, in words.
 	Auto string
+	// Update is set when a newer whitehat was published: its version and the
+	// address of its page. The page only links to it.
+	Update, UpdateURL string
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.

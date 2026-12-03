@@ -149,3 +149,30 @@ func TestAloneOtherHosts(t *testing.T) {
 		t.Error("a task that stopped on another host is not mentioned")
 	}
 }
+
+// A newer published version is a link in the page's head, on the live page only.
+func TestUpdateLink(t *testing.T) {
+	now := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| here | windows | high |\n"), 0o640)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-03T0700Z-findings.json"),
+		[]byte(`{"environment":"lab","generated_at":"2026-12-03T07:00:00Z","findings":[]}`), 0o640)
+	old := Version
+	Version = "0.3.13"
+	defer func() { Version = old }()
+	page := func(l *Live) string {
+		b, err := DashboardHTML(env, now, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	p := page(&Live{Update: "0.4.0", UpdateURL: "https://example.test/releases/tag/v0.4.0"})
+	if !strings.Contains(p, `href="https://example.test/releases/tag/v0.4.0"`) || !strings.Contains(p, "Update available: v0.4.0") || !strings.Contains(p, `rel="noopener noreferrer"`) {
+		t.Error("the update link is missing")
+	}
+	if strings.Contains(page(&Live{}), "Update available") || strings.Contains(page(nil), "Update available") {
+		t.Error("an update link without an update")
+	}
+}

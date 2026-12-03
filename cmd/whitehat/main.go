@@ -259,7 +259,7 @@ func cmdFeeds(ctx context.Context, args []string) error {
 	sub := args[0]
 	fs := flag.NewFlagSet("feeds "+sub, flag.ExitOnError)
 	data := fs.String("data", defaultData(), "folder for downloaded threat data (env WHITEHAT_DATA)")
-	sources := fs.String("sources", "kev,epss,osv,msrc", "which sources to update")
+	sources := fs.String("sources", "kev,epss,osv,msrc,release", "which sources to update; release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
 	osvEco := fs.String("osv-ecosystems", "Debian", "OSV ecosystems to download (Debian, Ubuntu)")
 	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
 	fs.Parse(args[1:])

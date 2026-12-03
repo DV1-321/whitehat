@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
@@ -326,6 +327,7 @@ func (s *Server) now() time.Time {
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
+	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
