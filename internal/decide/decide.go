@@ -204,24 +204,39 @@ const exportSystem = "You investigate one security finding for the owner of a sm
 	"You are given the finding and what was looked up in the host's inventory. " +
 	`Reply with one JSON object: {"verdict": "expected" or "suspicious", "why": "<short reason>"}.`
 
-// Export writes one training example per decision that has a model's lookups
-// with it, as JSON lines in the chat form that fine-tuning tools read: the
-// finding and the lookups go in, the owner's answer comes out. Where the
-// same finding was decided more than once on the same evidence, only the
-// newest answer is written. It returns how many examples it wrote.
-func Export(ds []Decision, w io.Writer) (int, error) {
-	type msg struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
-	}
-	n := 0
+// Example is one decision in the form a model is trained and scored on: the
+// finding and what was looked up go in, the owner's answer comes out.
+type Example struct {
+	ID      string // the decision's
+	System  string
+	User    string
+	Verdict string // expected or suspicious: the owner's answer
+	Why     string
+}
+
+// answerLookup is the lookup that shows a model the owner's earlier
+// decisions. Its result can hold the very answer an example asks for, so an
+// example leaves it out.
+const answerLookup = "owner-decisions"
+
+// Examples turns the decisions that have a model's lookups with them into
+// examples, newest first. Where the same finding was decided more than once
+// on the same evidence, only the newest answer counts.
+func Examples(ds []Decision) []Example {
+	var out []Example
 	seen := map[string]bool{}
 	for i := len(ds) - 1; i >= 0; i-- {
 		d := ds[i]
 		var steps []Step
 		for _, o := range d.Opinions {
-			if len(o.Steps) > len(steps) {
-				steps = o.Steps
+			var kept []Step
+			for _, s := range o.Steps {
+				if s.Lookup != answerLookup {
+					kept = append(kept, s)
+				}
+			}
+			if len(kept) > len(steps) {
+				steps = kept
 			}
 		}
 		id := d.Key + "\x00" + strings.Join(d.Evidence, "\x00")
@@ -234,16 +249,30 @@ func Export(ds []Decision, w io.Writer) (int, error) {
 		for j, s := range steps {
 			fmt.Fprintf(&in, "\nLOOKUP %d: %s %s\n%s", j+1, s.Lookup, s.Arg, s.Result)
 		}
-		verdict, why := "expected", d.Note
+		e := Example{ID: d.ID, System: exportSystem, User: in.String(), Verdict: "expected", Why: d.Note}
 		if d.Verdict == "unexpected" {
-			verdict = "suspicious"
+			e.Verdict = "suspicious"
 		}
-		if why == "" {
-			why = "The owner of the network decided this."
+		if e.Why == "" {
+			e.Why = "The owner of the network decided this."
 		}
-		out, _ := json.Marshal(map[string]string{"verdict": verdict, "why": why})
+		out = append(out, e)
+	}
+	return out
+}
+
+// Export writes the examples as JSON lines in the chat form that fine-tuning
+// tools read. It returns how many it wrote.
+func Export(ds []Decision, w io.Writer) (int, error) {
+	type msg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	n := 0
+	for _, e := range Examples(ds) {
+		out, _ := json.Marshal(map[string]string{"verdict": e.Verdict, "why": e.Why})
 		line, err := json.Marshal(map[string]any{"messages": []msg{
-			{"system", exportSystem}, {"user", in.String()}, {"assistant", string(out)}}})
+			{"system", e.System}, {"user", e.User}, {"assistant", string(out)}}})
 		if err != nil {
 			return n, err
 		}

@@ -66,6 +66,7 @@ Usage:
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
+  whitehat eval     -env dir -models name[,name] [-max n]     score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
@@ -117,6 +118,8 @@ func main() {
 		err = cmdInvestigate(ctx, os.Args[2:])
 	case "brief":
 		err = cmdBrief(ctx, os.Args[2:])
+	case "eval":
+		err = cmdEval(ctx, os.Args[2:])
 	case "watch":
 		err = cmdWatch(ctx, os.Args[2:])
 	case "scan":
