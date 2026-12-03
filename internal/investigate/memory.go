@@ -94,9 +94,10 @@ func Newest(env, key string) []*Report {
 
 // Decide records the owner's answer about one finding of the newest
 // assessment: verdict is "expected" or "unexpected", note is the person's own
-// words. The decision keeps what models looked up for that finding, so it can
-// later serve as an example. It changes nothing else.
-func Decide(env, key, verdict, note string, now time.Time) (*decide.Decision, error) {
+// words, asked is the question whitehat had put about it, or "". The decision
+// keeps what models looked up for that finding, so it can later serve as an
+// example. It changes nothing else.
+func Decide(env, key, verdict, note, asked string, now time.Time) (*decide.Decision, error) {
 	if !decide.ValidVerdict(verdict) {
 		return nil, fmt.Errorf("a decision is \"expected\" or \"unexpected\", not %q", verdict)
 	}
@@ -106,7 +107,7 @@ func Decide(env, key, verdict, note string, now time.Time) (*decide.Decision, er
 	}
 	f := c.Finding
 	d := decide.Decision{Key: f.Key, Title: f.Title, Host: c.Host, Severity: f.Severity, Category: f.Category,
-		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Verdict: verdict, Note: note}
+		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Verdict: verdict, Note: note, Asked: asked}
 	for _, r := range Newest(env, key) {
 		o := decide.Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why}
 		for _, s := range r.Steps {

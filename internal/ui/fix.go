@@ -212,7 +212,17 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 		return false
 	}
 	res.Title = "Remember your answer"
-	d, err := investigate.Decide(s.Env, key, verdict, note, s.now())
+	asked, left := "", 0
+	if qs, _, err := report.Questions(s.Env, s.now(), 0); err == nil {
+		for _, q := range qs {
+			if q.Key == key {
+				asked = q.Ask
+			} else {
+				left++
+			}
+		}
+	}
+	d, err := investigate.Decide(s.Env, key, verdict, note, asked, s.now())
 	if err != nil {
 		res.Output, res.Failed = err.Error(), true
 		return true
@@ -226,6 +236,12 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 		"The finding stays open and the score is unchanged. Your answer is shown on the finding and to the model the next time it looks into " + d.Host + ".\n"
 	if n := len(d.Opinions); n > 0 {
 		res.Output += fmt.Sprintf("The lookups of %d investigation(s) of this finding were kept with it, so it can serve as a training example later.\n", n)
+	}
+	if asked != "" {
+		res.Output += "That answers whitehat's question: " + asked + "\n"
+		if left > 0 {
+			res.Output += fmt.Sprintf("%d more of its questions wait for you.\n", left)
+		}
 	}
 	res.Output += "To take it back: whitehat decisions -env " + s.Env + " -forget " + d.ID
 	return true

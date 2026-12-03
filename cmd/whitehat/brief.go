@@ -46,7 +46,11 @@ func briefNow(ctx context.Context, env string, opt llm.Options, second string, m
 	if err != nil {
 		return "", err
 	}
-	return b.Text() + "\nRecorded in " + filepath.Join(brief.Dir, filepath.Base(file)) + "\n", nil
+	text := b.Text() + "\nRecorded in " + filepath.Join(brief.Dir, filepath.Base(file)) + "\n"
+	if qs, _, err := report.Questions(env, now(), 0); err == nil && len(qs) > 0 {
+		text += fmt.Sprintf("whitehat has %d question(s) for you about findings the models could not settle: whitehat decisions -env %s -questions\n", len(qs), env)
+	}
+	return text, nil
 }
 
 // cmdBrief is "whitehat brief": the briefing, started by hand.

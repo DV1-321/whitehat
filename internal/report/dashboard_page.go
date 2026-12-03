@@ -113,6 +113,8 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .brief{margin-top:14px;border-left:5px solid var(--note)}
 .brief h3{margin:14px 0 2px;font-size:.98rem}
 .brief li{margin:8px 0}
+.ask{margin-top:12px;border-left:5px solid var(--warn)}
+.ask h3{margin:6px 0 4px;font-size:1rem}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
@@ -193,7 +195,15 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
 {{end}}</div>
 
-{{with .Brief}}<h2>Briefing</h2>
+{{if .Questions}}<h2>Questions for you</h2>
+<p class="muted">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. It closes no finding and changes no score. The questions are whitehat's own words, not a model's.</p>
+{{range .Questions}}<div class="card ask"><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}: {{.Title}}</span>
+<h3>{{.Ask}}</h3>
+<p class="muted">{{.Why}}</p>
+{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>Yes, I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}">No, I do not expect this</button></form>
+{{else}}<p class="muted">Answer on the live page (<code>whitehat ui</code>), or with <code>whitehat decisions -key {{.Key}} -verdict expected|unexpected</code>.</p>{{end}}</div>
+{{end}}{{if .MoreQuestions}}<p class="muted">{{.MoreQuestions}} more {{if eq .MoreQuestions 1}}question waits{{else}}questions wait{{end}} behind these.</p>{{end}}
+{{end}}{{with .Brief}}<h2>Briefing</h2>
 <div class="card brief"><p>{{.Summary}}</p>
 <p class="muted">Written by whitehat on {{.At}}. {{if .Older}}<b>An assessment has run since</b>, so some of this may be out of date. {{end}}Nothing on any host was touched and nothing was changed: every finding stays open and the score is as it was. The opinions are a model's; whitehat checked only that the names and numbers in them occur in what the model looked up.</p>
 {{range .Groups}}<h3>{{.Title}}</h3><p class="muted">{{.Lead}}</p>

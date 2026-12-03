@@ -5,11 +5,32 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"whitehat/internal/decide"
 	"whitehat/internal/investigate"
+	"whitehat/internal/report"
 )
+
+// questionsText is what whitehat asks the owner now, for a terminal.
+func questionsText(env string) (string, error) {
+	qs, _, err := report.Questions(env, time.Now().UTC(), 0)
+	if err != nil {
+		return "", err
+	}
+	if len(qs) == 0 {
+		return "whitehat has no questions for you. It asks when a briefing leaves a finding unsettled.\n", nil
+	}
+	var s strings.Builder
+	fmt.Fprintf(&s, "whitehat has %d question(s) for you. The models could not settle these, and only you know the answer.\n", len(qs))
+	for i, q := range qs {
+		fmt.Fprintf(&s, "\n%d. [%s] %s: %s\n   %s\n   %s\n   yes: whitehat decisions -env %s -key %s -verdict expected\n   no:  whitehat decisions -env %s -key %s -verdict unexpected\n",
+			i+1, q.Severity, q.Host, q.Title, q.Ask, q.Why, env, q.Key, env, q.Key)
+	}
+	s.WriteString("\nAdd -note \"why\" to either. An answer is remembered as your decision; it closes no finding and changes no score.\n")
+	return s.String(), nil
+}
 
 // cmdDecisions is "whitehat decisions": the owner's own answers about
 // findings (see internal/decide). With -key and -verdict it records one;
@@ -23,6 +44,7 @@ func cmdDecisions(args []string) error {
 	note := fs.String("note", "", "why, in your own words (optional, one line)")
 	export := fs.String("export", "", "write the decisions that have a model's lookups as training examples (JSON lines) to this file")
 	forget := fs.String("forget", "", "remove the decision with this ID")
+	questions := fs.Bool("questions", false, "show what whitehat asks you about findings a briefing left unsettled")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("decisions needs -env")
@@ -32,6 +54,10 @@ func cmdDecisions(args []string) error {
 		return err
 	}
 	switch {
+	case *questions:
+		text, err := questionsText(dir)
+		fmt.Print(text)
+		return err
 	case *forget != "":
 		ok, err := decide.Forget(dir, *forget)
 		if err != nil {
@@ -46,7 +72,15 @@ func cmdDecisions(args []string) error {
 		if *key == "" || *verdict == "" {
 			return fmt.Errorf("recording a decision needs both -key and -verdict expected|unexpected")
 		}
-		d, err := investigate.Decide(dir, *key, *verdict, *note, time.Now().UTC())
+		asked := ""
+		if qs, _, err := report.Questions(dir, time.Now().UTC(), 0); err == nil {
+			for _, q := range qs {
+				if q.Key == *key {
+					asked = q.Ask
+				}
+			}
+		}
+		d, err := investigate.Decide(dir, *key, *verdict, *note, asked, time.Now().UTC())
 		if err != nil {
 			return err
 		}

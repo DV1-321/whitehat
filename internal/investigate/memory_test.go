@@ -27,15 +27,15 @@ func TestOwnerDecisions(t *testing.T) {
 	}
 
 	// Nothing but the two answers, and only for a finding that is there.
-	if _, err := Decide(env, key, "fine", "", now); err == nil {
+	if _, err := Decide(env, key, "fine", "", "", now); err == nil {
 		t.Error("a third answer was taken")
 	}
-	if _, err := Decide(env, "change/gone/listeners", "expected", "", now); err == nil {
+	if _, err := Decide(env, "change/gone/listeners", "expected", "", "", now); err == nil {
 		t.Error("a decision about no finding was taken")
 	}
 
 	// A decision made before any investigation keeps no lookups.
-	d, err := Decide(env, key, "unexpected", "never seen it", now)
+	d, err := Decide(env, key, "unexpected", "never seen it", "", now)
 	if err != nil || len(d.Opinions) != 0 || d.Host != "here" || d.Title == "" {
 		t.Fatalf("decide: %+v %v", d, err)
 	}
@@ -74,7 +74,7 @@ func TestOwnerDecisions(t *testing.T) {
 
 	// The next decision keeps both models' lookups, and the newest answer is
 	// the one that counts.
-	d, err = Decide(env, key, "expected", "it is Windows Update", now.Add(time.Hour))
+	d, err = Decide(env, key, "expected", "it is Windows Update", "", now.Add(time.Hour))
 	if err != nil || len(d.Opinions) != 2 || len(d.Opinions[0].Steps) != 1 || d.Opinions[0].Steps[0].Lookup != "port" {
 		t.Fatalf("decide: %+v %v", d, err)
 	}

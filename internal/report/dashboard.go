@@ -149,6 +149,18 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		decided, _ := decide.Load(env)
 		v = dashboardView(runs, unread, now, decided)
 		v.Brief = briefView(env, runs[len(runs)-1].At)
+		latest := runs[len(runs)-1]
+		var open []assess.Finding
+		for _, f := range latest.Findings {
+			if _, done := latest.settled[f.Key]; !done {
+				open = append(open, f)
+			}
+		}
+		qs, more := brief.Questions(open, decided, brief.Load(env), brief.MaxQuestions)
+		for _, q := range qs {
+			v.Questions = append(v.Questions, dashQuestion{Question: q, Class: sevClass(q.Severity)})
+		}
+		v.MoreQuestions = more
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
 			if _, err := os.Stat(filepath.Join(env, "reports", stem+ext)); err == nil {
@@ -210,6 +222,24 @@ func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bo
 		}
 	}
 	return open, isNew, latest.At, nil
+}
+
+// Questions returns what whitehat asks the owner about the newest assessment
+// (see internal/brief), at most max of them (0: all), and how many more wait.
+func Questions(env string, now time.Time, max int) ([]brief.Question, int, error) {
+	open, _, _, err := Open(env, now)
+	if err != nil {
+		return nil, 0, err
+	}
+	decided, _ := decide.Load(env)
+	qs, more := brief.Questions(open, decided, brief.Load(env), max)
+	return qs, more, nil
+}
+
+// dashQuestion is one question to the owner, as the page shows it.
+type dashQuestion struct {
+	brief.Question
+	Class string
 }
 
 // dashBrief is the newest briefing (internal/brief), as the page shows it.
@@ -349,6 +379,10 @@ type dashView struct {
 	FormAction                    string // the content policy's form-action source
 	Likely, Warning               []HostAlert
 	Brief                         *dashBrief // the newest briefing, or nil
+	// Questions are what whitehat asks the owner about findings a briefing
+	// left unsettled; MoreQuestions is how many more wait behind them.
+	Questions     []dashQuestion
+	MoreQuestions int
 	// Settled are findings of the last assessment that whitehat has fixed
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.

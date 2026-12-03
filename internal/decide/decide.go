@@ -66,6 +66,9 @@ type Decision struct {
 	Evidence []string  `json:"evidence,omitempty"`
 	Verdict  string    `json:"verdict"` // expected or unexpected
 	Note     string    `json:"note,omitempty"`
+	// Asked is the question whitehat had put to the owner about this finding
+	// when the answer came, if it had put one (see internal/brief).
+	Asked    string    `json:"asked,omitempty"`
 	Opinions []Opinion `json:"opinions,omitempty"`
 }
 

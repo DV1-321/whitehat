@@ -405,6 +405,28 @@ limits are tighter than the Investigate button's.
   behind them in `investigations/`. Both are trimmed like the other dated
   logs.
 
+## Questions for you: what whitehat asks after a briefing
+
+When a briefing leaves a finding unsettled, the overview asks you about it.
+
+- **When.** Two models disagree, a model was not sure, only one of two gave
+  an opinion that could be used, or none did. Findings the models agree on
+  are not asked about.
+- **Whose words.** A question is picked from a fixed list compiled into
+  whitehat, by the kind of finding. No model writes, rewords or chooses a
+  question, so text planted in an inventory cannot end up in one. A model can
+  only cause a question to be asked, by not agreeing.
+- **What an answer does.** "Yes" is the same press as "I expect this" and
+  "No" the same as "I do not expect this": one decision in `decisions/`, kept
+  with the question that was asked. The finding stays open and the score is
+  unchanged. Nothing runs and no host is reached.
+- **When it goes away.** When you answer, when the finding closes, or when
+  its evidence changes (then a new briefing looks first). At most five are
+  shown at a time, most severe first.
+- **What can go wrong.** Answering "yes" out of habit teaches the model, on
+  its next look at that host, that you expect something you never checked.
+  If you do not know, do not answer; look at the finding first.
+
 ## Emergency stop (`whitehat isolate`): the one action that changes a host
 
 whitehat never isolates anything as the result of an assessment, whatever
