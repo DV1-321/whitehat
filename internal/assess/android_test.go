@@ -193,3 +193,58 @@ func TestAndroidMismatch(t *testing.T) {
 		t.Errorf("coverage: %v", r.Coverage)
 	}
 }
+
+// A phone's newest snapshot is compared with the one before it: an app from
+// outside the stores and a new special right are findings, a store app is not.
+func TestAndroidChanges(t *testing.T) {
+	c, err := charter.Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | collector |\n|---|---|---|---|\n| phone1 | android | medium | adb |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := phoneSnap(nil)
+	prev.CollectedAt = Now.Add(-48 * 3600e9)
+	cur := phoneSnap(map[string]rowset{
+		"packages": {{"name": "org.example.notes", "installer": "com.android.vending", "version_code": "9"}, {"name": "org.example.watch", "installer": "com.sec.android.app.samsungapps"},
+			{"name": "org.example.game", "installer": "com.android.vending"}, {"name": "org.example.tool"}},
+		"settings": kvRows("global/adb_enabled", "1", "global/adb_wifi_enabled", "0", "global/package_verifier_user_consent", "1",
+			"secure/enabled_accessibility_services", "com.android.settings/.Talk:org.example.notes/.Fill", "secure/enabled_notification_listeners", "org.example.watch/.L:org.example.game/.L"),
+		"install_sources": {{"package": "org.example.tool"}},
+	})
+	run := func(p *snapshot.Snapshot) *Result {
+		return Run(Input{Charter: c, Snapshots: map[string]*snapshot.Snapshot{"phone1": cur}, Previous: map[string]*snapshot.Snapshot{"phone1": p}, Now: Now})
+	}
+	r := run(prev)
+	f := keys(r)
+	apps, rights := f["change/phone1/apps"], f["change/phone1/app-rights"]
+	if apps.Severity != "medium" || !strings.Contains(apps.Detail, "org.example.tool (no installer recorded") || strings.Contains(apps.Detail, "org.example.game") {
+		t.Errorf("new apps: %+v", apps)
+	}
+	if rights.Severity != "high" || !strings.Contains(rights.Detail, "org.example.notes (from Google Play): can read the screen") ||
+		!strings.Contains(rights.Detail, "org.example.tool (no installer recorded: put there over a cable or by a tool; new on the phone): may install other apps") ||
+		strings.Contains(rights.Detail, "org.example.game") || strings.Contains(rights.Detail, "com.android.settings") {
+		t.Errorf("new rights: %+v", rights)
+	}
+	if hc := r.Changes["phone1"]; hc == nil || len(hc.Review) != 2 {
+		t.Errorf("changes: %+v", hc)
+	}
+	// The same snapshot twice: nothing changed, and an update is not a change.
+	r = Run(Input{Charter: c, Snapshots: map[string]*snapshot.Snapshot{"phone1": cur}, Previous: map[string]*snapshot.Snapshot{"phone1": cur}, Now: Now})
+	for k := range keys(r) {
+		if strings.HasPrefix(k, "change/") {
+			t.Errorf("a finding without a change: %s", k)
+		}
+	}
+	// A list that could not be read last time makes nothing look new.
+	blind := phoneSnap(nil)
+	blind.Tables["device_admins"] = snapshot.Table{Source: "adb", Error: "timed out"}
+	if _, ok := keys(run(blind))["change/phone1/app-rights"]; ok {
+		t.Error("rights were compared with a list that was not read")
+	}
+	// No comparison without an earlier snapshot.
+	r = Run(Input{Charter: c, Snapshots: map[string]*snapshot.Snapshot{"phone1": cur}, Previous: map[string]*snapshot.Snapshot{}, Now: Now})
+	for _, ch := range r.Checks {
+		if ch.Name == "changes" && ch.Status != "skip" {
+			t.Errorf("changes without a previous snapshot: %+v", ch)
+		}
+	}
+}

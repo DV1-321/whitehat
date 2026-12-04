@@ -87,6 +87,21 @@ overview, `whitehat view` included.
   device administrator, notification access. Rated high when the app did not
   come from a store. A store app that only reads notifications is not listed.
 - **Installed apps that may install other apps.**
+- **What changed since the collection before**: an app that arrived from
+  outside the stores, and an installed app that gained one of the rights
+  above. Like every change finding, these last until the next collection.
+
+## What the agent does with it
+
+A phone's findings go the same way as a computer's. The briefing has the
+local model look into them, with lookups that read the collected snapshot
+only (`whitehat investigate -list`: phone-app, phone-app-history,
+phone-rights, phone-system). Where the model cannot settle one, the overview
+asks you a question in whitehat's own words, such as "Did you install these
+apps yourself?", and your answer is kept with your other decisions.
+
+whitehat changes nothing on a phone. There is no fix for a phone finding: the
+report says where on the phone to change it.
 
 ## What is not checked
 
@@ -96,7 +111,6 @@ overview, `whitehat view` included.
 - Whether the maker still supports the model.
 - The kind and strength of the screen lock; only whether one is set.
 - Permissions such as camera, microphone and location.
-- Changes between two collections. Each assessment stands alone.
 - Work profiles and second users: the apps of the main user are read.
 - Whether USB debugging was switched off after the collection. It has to be
   on while the phone is read, so the snapshot always says "on".

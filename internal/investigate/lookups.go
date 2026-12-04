@@ -93,6 +93,24 @@ var Lookups = []Lookup{
 		}},
 	{ID: "accounts", Text: "the local accounts and who is an administrator",
 		run: func(c *Case, _ string) string { return c.search([]string{"users", "admins"}, nil) }},
+	{ID: "phone-app", Arg: "part of an app's internal name", Text: "on a phone: matching apps, which store or program installed each, and whether each is a device administrator or may install other apps", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"packages", "system_packages", "device_admins", "install_sources"}, has(arg))
+		}},
+	{ID: "phone-app-history", Arg: "part of an app's internal name", Text: "on a phone: in how many of the kept inventories a matching app was installed, and since when", valid: wordRe, run: appHistory},
+	{ID: "phone-rights", Text: "on a phone: which apps can read the screen (accessibility), read notifications, administer the device or install other apps",
+		run: func(c *Case, _ string) string {
+			return c.search([]string{"settings", "device_admins", "install_sources"}, func(row map[string]string) bool {
+				n, isSetting := row["name"]
+				return !isSetting || n == "secure/enabled_accessibility_services" || n == "secure/enabled_notification_listeners"
+			})
+		}},
+	{ID: "phone-system", Text: "on a phone: Android version, security patch level, model, whether the bootloader is locked and the storage encrypted, the screen lock and the debugging settings",
+		run: func(c *Case, _ string) string {
+			return c.search([]string{"props", "device_state", "settings"}, func(row map[string]string) bool {
+				return !strings.HasPrefix(row["name"], "secure/")
+			})
+		}},
 	{ID: "system", Text: "the operating system, its version and how long the host has been up",
 		run: func(c *Case, _ string) string { return c.search([]string{"os_version", "uptime"}, nil) }},
 }
@@ -249,4 +267,60 @@ func usualPort(_ *Case, arg string) string {
 		return fmt.Sprintf("Port %d is in the range from which the system hands out ports at random; on Windows, system services (RPC) get such ports anew at each start.", n) + caveat
 	}
 	return fmt.Sprintf("whitehat knows no usual use of port %d.", n) + caveat
+}
+
+// appHistory says in how many kept inventories of a phone an app whose name
+// contains arg was installed.
+func appHistory(c *Case, arg string) string {
+	word := strings.ToLower(arg)
+	total := 0
+	type seen struct {
+		n           int
+		first, last string
+	}
+	apps := map[string]*seen{}
+	for _, s := range c.History {
+		if !s.Has("packages") {
+			continue
+		}
+		total++
+		at := s.CollectedAt.UTC().Format("2006-01-02")
+		for _, row := range s.Rows("packages") {
+			name := llm.Clip(row["name"], maxCell)
+			if !strings.Contains(strings.ToLower(name), word) {
+				continue
+			}
+			a := apps[name]
+			if a == nil {
+				a = &seen{first: at}
+				apps[name] = a
+			}
+			if a.last != at {
+				a.n++
+			}
+			a.last = at
+		}
+	}
+	switch {
+	case total == 0:
+		return "No kept inventory of " + c.Host + " lists apps.\n"
+	case len(apps) == 0:
+		return fmt.Sprintf("No app with %q in its name was installed in any of the %d kept inventories of %s.\n", arg, total, c.Host)
+	}
+	names := make([]string, 0, len(apps))
+	for n := range apps {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d kept inventories of %s list apps; the oldest is from %s.\n", total, c.Host, c.History[0].CollectedAt.UTC().Format("2006-01-02"))
+	for i, n := range names {
+		if i == maxRows {
+			fmt.Fprintf(&b, "  (%d more not shown)\n", len(names)-maxRows)
+			break
+		}
+		a := apps[n]
+		fmt.Fprintf(&b, "  %s: installed in %d of them, first on %s, last on %s\n", n, a.n, a.first, a.last)
+	}
+	return b.String()
 }

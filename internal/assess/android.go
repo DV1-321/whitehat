@@ -221,42 +221,22 @@ func (r *run) android(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 		}
 	}
 
-	r.androidApps(h, s, settings)
+	r.androidApps(h, s)
+	r.androidChanges(h, s)
 }
 
 // androidApps reports apps that did not come from a store, and apps that hold
 // the rights an attacker wants most.
-func (r *run) androidApps(h charter.Host, s *snapshot.Snapshot, settings map[string]string) {
+func (r *run) androidApps(h charter.Host, s *snapshot.Snapshot) {
 	name := h.Name
 	if !s.Has("packages") || !s.Has("system_packages") {
 		r.check(name, "installed apps", "skip", "the list of apps could not be read")
 		return
 	}
 	evPk := r.snapEv(s, "packages")
-	system := map[string]bool{}
-	for _, row := range s.Rows("system_packages") {
-		system[row["name"]] = true
-	}
-	// installer per installed (not built-in) app; "" means none recorded.
-	installed := map[string]string{}
-	for _, row := range s.Rows("packages") {
-		if androidPkgRe.MatchString(row["name"]) && !system[row["name"]] {
-			installed[row["name"]] = row["installer"]
-		}
-	}
-	fromStore := func(pkg string) bool { _, ok := androidStores[installed[pkg]]; return ok }
-	origin := func(pkg string) string {
-		i := installed[pkg]
-		switch {
-		case i == "":
-			return "no installer recorded: put there over a cable or by a tool"
-		case androidFiles[i]:
-			return "installed from an app file someone opened"
-		case androidStores[i] != "":
-			return "from " + androidStores[i]
-		}
-		return "installed by " + i
-	}
+	installed := androidInstalled(s)
+	fromStore := func(pkg string) bool { return androidFromStore(installed, pkg) }
+	origin := func(pkg string) string { return androidOrigin(installed, pkg) }
 
 	var outside []string
 	for pkg := range installed {
@@ -285,49 +265,13 @@ func (r *run) androidApps(h charter.Host, s *snapshot.Snapshot, settings map[str
 	}
 
 	// Special rights, per installed app.
-	rights := map[string][]string{}
-	grant := func(pkg, right string) {
-		if _, ok := installed[pkg]; !ok {
-			return // built into the phone
-		}
-		for _, x := range rights[pkg] {
-			if x == right {
-				return
-			}
-		}
-		rights[pkg] = append(rights[pkg], right)
-	}
-	const (
-		rAccess = "can read the screen and act for you (accessibility)"
-		rAdmin  = "is a device administrator (can lock or erase the phone)"
-		rNotify = "can read your notifications, sign-in codes included"
-	)
+	rights := androidRights(s, installed, false)
 	evidence := []string{evPk}
-	components := func(v string) (pkgs []string) {
-		if v == "null" {
-			return nil
-		}
-		for _, c := range strings.Split(v, ":") {
-			if pkg := strings.SplitN(strings.TrimSpace(c), "/", 2)[0]; androidPkgRe.MatchString(pkg) {
-				pkgs = append(pkgs, pkg)
-			}
-		}
-		return pkgs
-	}
 	if s.Has("settings") {
 		evidence = append(evidence, r.snapEv(s, "settings"))
-		for _, pkg := range components(settings["secure/enabled_accessibility_services"]) {
-			grant(pkg, rAccess)
-		}
-		for _, pkg := range components(settings["secure/enabled_notification_listeners"]) {
-			grant(pkg, rNotify)
-		}
 	}
 	if s.Has("device_admins") {
 		evidence = append(evidence, r.snapEv(s, "device_admins"))
-		for _, row := range s.Rows("device_admins") {
-			grant(row["package"], rAdmin)
-		}
 	}
 	sev := ""
 	var lines []string
@@ -400,4 +344,97 @@ func (r *run) androidApps(h charter.Host, s *snapshot.Snapshot, settings map[str
 		Recommendation: "Take the right away from each app that does not need it today: Settings > Apps > Special access > Install unknown apps. You can allow it again for the minute you need it.",
 		Evidence:       []string{evPk, r.snapEv(s, "install_sources")},
 	})
+}
+
+// The rights whitehat reads for an installed app, in words.
+const (
+	rAccess  = "can read the screen and act for you (accessibility)"
+	rAdmin   = "is a device administrator (can lock or erase the phone)"
+	rNotify  = "can read your notifications, sign-in codes included"
+	rInstall = "may install other apps"
+)
+
+// androidInstalled returns the installer of every app that was installed on
+// the phone and is not built into it; "" means none was recorded.
+func androidInstalled(s *snapshot.Snapshot) map[string]string {
+	system := map[string]bool{}
+	for _, row := range s.Rows("system_packages") {
+		system[row["name"]] = true
+	}
+	installed := map[string]string{}
+	for _, row := range s.Rows("packages") {
+		if androidPkgRe.MatchString(row["name"]) && !system[row["name"]] {
+			installed[row["name"]] = row["installer"]
+		}
+	}
+	return installed
+}
+
+func androidFromStore(installed map[string]string, pkg string) bool {
+	_, ok := androidStores[installed[pkg]]
+	return ok
+}
+
+// androidOrigin says in words how an installed app got onto the phone.
+func androidOrigin(installed map[string]string, pkg string) string {
+	i := installed[pkg]
+	switch {
+	case i == "":
+		return "no installer recorded: put there over a cable or by a tool"
+	case androidFiles[i]:
+		return "installed from an app file someone opened"
+	case androidStores[i] != "":
+		return "from " + androidStores[i]
+	}
+	return "installed by " + i
+}
+
+// androidRights lists, for each installed app, the special rights the
+// snapshot shows it holds. withInstall adds the right to install other apps,
+// which has a finding of its own.
+func androidRights(s *snapshot.Snapshot, installed map[string]string, withInstall bool) map[string][]string {
+	rights := map[string][]string{}
+	grant := func(pkg, right string) {
+		if _, ok := installed[pkg]; !ok {
+			return // built into the phone
+		}
+		for _, x := range rights[pkg] {
+			if x == right {
+				return
+			}
+		}
+		rights[pkg] = append(rights[pkg], right)
+	}
+	components := func(v string) (pkgs []string) {
+		if v == "null" {
+			return nil
+		}
+		for _, c := range strings.Split(v, ":") {
+			if pkg := strings.SplitN(strings.TrimSpace(c), "/", 2)[0]; androidPkgRe.MatchString(pkg) {
+				pkgs = append(pkgs, pkg)
+			}
+		}
+		return pkgs
+	}
+	settings := map[string]string{}
+	for _, row := range s.Rows("settings") {
+		settings[row["name"]] = strings.TrimSpace(row["value"])
+	}
+	for _, pkg := range components(settings["secure/enabled_accessibility_services"]) {
+		grant(pkg, rAccess)
+	}
+	for _, pkg := range components(settings["secure/enabled_notification_listeners"]) {
+		grant(pkg, rNotify)
+	}
+	for _, row := range s.Rows("device_admins") {
+		grant(row["package"], rAdmin)
+	}
+	if withInstall {
+		for _, row := range s.Rows("install_sources") {
+			if androidStores[row["package"]] == "" {
+				grant(row["package"], rInstall)
+			}
+		}
+	}
+	return rights
 }

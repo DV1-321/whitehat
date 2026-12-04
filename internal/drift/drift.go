@@ -48,6 +48,7 @@ var skipped = map[string]bool{
 	"malwarebytes_records": true,
 	"decoys":               true, // the decoy check judges these
 	"whitehat_alone":       true, // whitehat's own record; the overview shows it
+	"adb_info":             true, // the tool that read a phone, not the phone
 }
 
 var specs = map[string]spec{
@@ -95,6 +96,15 @@ var specs = map[string]spec{
 	"startup_items":     {key: []string{"name", "source", "username"}},
 	"scheduled_tasks":   {key: []string{"path"}, ignore: []string{"name"}},
 	"crontab":           {key: []string{"path", "command"}},
+	// A phone read over adb. An app's version moves with every update, which
+	// is the store doing its work.
+	"props":           {key: []string{"name"}},
+	"settings":        {key: []string{"name"}},
+	"device_state":    {key: []string{"name"}},
+	"packages":        {key: []string{"name"}, ignore: []string{"version_code"}},
+	"system_packages": {key: []string{"name"}, ignore: []string{"version_code"}},
+	"device_admins":   {key: []string{"package", "component"}},
+	"install_sources": {key: []string{"package"}},
 }
 
 // DynamicPortStart is the first port of the range operating systems hand out
