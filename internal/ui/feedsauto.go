@@ -3,7 +3,9 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -57,10 +59,22 @@ func feedAllowed(minutes int) bool {
 // or out-of-list setting means the default.
 func (s *Server) feedsEvery() int {
 	var v feedsSetting
-	if b, err := os.ReadFile(filepath.Join(s.Data, feedsSettingFile)); err == nil && json.Unmarshal(b, &v) == nil && feedAllowed(v.Minutes) {
-		return v.Minutes
+	b, err := os.ReadFile(filepath.Join(s.Data, feedsSettingFile))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return feedChoices[0]
+	case err != nil || json.Unmarshal(b, &v) != nil:
+		// A read that met the file mid-write keeps the last value set or
+		// read, not the default.
+		if m := int(s.feedEvery.Load()); feedAllowed(m) {
+			return m
+		}
+		return feedChoices[0]
+	case !feedAllowed(v.Minutes):
+		return feedChoices[0]
 	}
-	return feedChoices[0]
+	s.feedEvery.Store(int64(v.Minutes))
+	return v.Minutes
 }
 
 func (s *Server) setFeedsEvery(minutes int) error {
@@ -70,6 +84,9 @@ func (s *Server) setFeedsEvery(minutes int) error {
 	if err := os.MkdirAll(s.Data, 0o750); err != nil {
 		return err
 	}
+	// Noted before the file is written, so a read that meets the file
+	// half-written uses the new value (see feedsEvery).
+	s.feedEvery.Store(int64(minutes))
 	b, _ := json.Marshal(feedsSetting{Minutes: minutes})
 	return os.WriteFile(filepath.Join(s.Data, feedsSettingFile), append(b, '\n'), 0o640)
 }
@@ -120,10 +137,14 @@ func (s *Server) AutoFeeds(ctx context.Context) {
 	for ctx.Err() == nil {
 		s.updateFeeds(ctx)
 		for {
+			// The clock is read before the setting: a new interval is saved
+			// before time can pass under it, so this order never pairs a new
+			// time with an old interval.
+			now := s.now()
 			s.feedMu.Lock()
 			due := s.feedAt.Add(time.Duration(s.feedsEvery()) * time.Minute)
 			s.feedMu.Unlock()
-			if !s.now().Before(due) {
+			if !now.Before(due) {
 				break
 			}
 			select {
