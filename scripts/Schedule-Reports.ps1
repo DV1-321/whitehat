@@ -25,10 +25,18 @@ param(
   # the charter differs from its own name.
   [switch]$Watch,
   [string]$HostName = '',
+  # Also register the agent's round: "whitehat agent" every hour, as you, with
+  # no administrator rights. A round fetches threat data, assesses and briefs
+  # when they are due and lists what it needs from you. It reaches no host and
+  # fixes nothing. -Model names the local model (Ollama) for the briefing and
+  # for drafting checks; without it a round does neither. See docs/AGENT.md.
+  [switch]$Agent,
+  [string]$Model = '',
   [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
-$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch'
+$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round'
+if ($Model -and $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$') { throw '-Model must be a model name as "ollama list" shows it' }
 if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
 if ($Remove) {
   foreach ($n in $names) { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
@@ -72,6 +80,16 @@ if ($AutoRemediate) {
   $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
   Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
   Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
+}
+if ($Agent) {
+  $ps = "& '$Whitehat' agent -env '$EnvDir'"
+  if ($Model) { $ps += " -model '$Model'" }
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
+  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(20) -RepetitionInterval (New-TimeSpan -Hours 1)
+  Register-ScheduledTask -TaskName $names[5] -Action $action -Trigger $hourly -Settings $settings -Force | Out-Null
+  Write-Host "registered: $($names[5]) (every hour, without administrator rights; reaches no host and fixes nothing)"
+  Write-Host "See its last round with: & '$Whitehat' agent -show -env '$EnvDir'"
 }
 if ($Watch) {
   $ps = "& '$Whitehat' watch -popup -env '$EnvDir'"

@@ -51,6 +51,40 @@ it with `Remove-NetFirewallRule -DisplayName 'whitehat view'`.
 - The page is written again at most twice a minute, from the assessments
   already saved. It is as fresh as the last assessment.
 
+## Answering whitehat's questions there (off by default)
+
+With one more row in the charter, the page shows a "Yes, I expect this" and a
+"No, I do not expect this" under each question whitehat asks you:
+
+```
+| remote_answers | questions |
+```
+
+It needs `remote_view | tailnet`. Take the row out and the buttons are gone
+at the next page load; no restart is needed.
+
+What an answer is:
+
+- One more line among your decisions, marked as given on the phone page.
+- It closes no finding, starts no fix and runs nothing. A "yes" given there
+  does not stop whitehat from switching a protection back on by itself; only
+  an answer given on the computer does.
+- To take one back: `whitehat decisions -forget <id>` on the computer.
+
+What keeps it narrow:
+
+- Only the questions whitehat asks now can be answered. There is no text box.
+- The request holds a yes or a no and a value that stands for one question as
+  the page showed it. It never holds a finding's name. When the evidence of a
+  finding changes, an old page can no longer answer it.
+- The same three checks as for reading the page, and the request must come
+  from the page itself (a browser says so; another site cannot fake it).
+- At most 30 answers an hour. A restart of `whitehat view` ends every page
+  that was open before it.
+
+Anyone who has the link and a device in your Tailscale network can answer.
+If that is more than you, leave the row out.
+
 ## Who can open it
 
 Three things must all hold:

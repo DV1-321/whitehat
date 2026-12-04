@@ -278,6 +278,26 @@ What can go wrong:
   rights can switch a protection off again, or stop the task. The card showing
   "again within a day" is the sign to look for.
 
+### Adding to that list (`auto_actions_also`)
+
+The list above is fixed. You may add up to three more controls to it, one
+name at a time, with a charter row:
+
+```
+| auto_actions_also | defender-signatures, smb1-off, guest-off |
+```
+
+- `defender-signatures` fetches new signatures from Microsoft.
+- `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
+  (some printers and network disks) still need it.
+- `guest-off` disables the built-in Guest account.
+
+Each goes a step further than switching a protection back on, which is why
+you name them yourself. The row needs `auto_actions | safe`. Any other name is
+refused when the charter is read, so nothing else can be added, by a typo or
+by anyone else. It stays this computer only: whitehat makes no unattended
+change on another host. Each host runs its own whitehat with its own charter.
+
 ## Fixing a finding (`whitehat fix`): three rules, each off until you set it
 
 `whitehat fix -env <dir> -list` shows, for every open finding, what whitehat

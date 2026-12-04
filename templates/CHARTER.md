@@ -82,6 +82,8 @@ the evidence it rests on, and the report says what was not checked.
      It then uses your own SSH access; it stores no credential. The default is off.
      To share your decisions in general form (no host, user, address or note) with people you trust, and read theirs, add the row: | share_decisions | pool |  See docs/POOL.md; "whitehat pool preview" shows what would be shared.
      To read the overview on your phone, add the row: | remote_view | tailnet |  "whitehat view" then serves it, without any button, on this computer's Tailscale address behind a private link. See docs/VIEW.md. The default is off.
+     To also answer whitehat's questions there with a yes or a no, add the row: | remote_answers | questions |  It needs remote_view. An answer is kept with your decisions and changes nothing on any computer.
+     With auto_actions safe, you may add up to three more protections to what whitehat puts right by itself on the computer it runs on: | auto_actions_also | defender-signatures, smb1-off, guest-off |  Name only the ones you want; nothing else can be added. See docs/HARDENING.md.
      To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
      It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off. -->
 
