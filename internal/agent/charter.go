@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"whitehat/internal/safefile"
 
 	"whitehat/internal/charter"
 )
@@ -89,11 +90,7 @@ func AcceptCharter(env string, c *charter.Charter, now time.Time) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(Seen{At: now.UTC(), SHA256: c.SHA256, Terms: TermsOf(c)}, "", "  ")
-	tmp := filepath.Join(dir, seenFile+".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, seenFile))
+	return safefile.Write(filepath.Join(dir, seenFile), append(b, '\n'), 0o640)
 }
 
 // AcceptRule records one rule as the owner's, when a record exists. The
@@ -106,11 +103,7 @@ func AcceptRule(env, key string, c *charter.Charter) error {
 	}
 	s.Terms[key] = TermsOf(c)[key]
 	b, _ := json.MarshalIndent(s, "", "  ")
-	tmp := filepath.Join(env, Dir, seenFile+".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(env, Dir, seenFile))
+	return safefile.Write(filepath.Join(env, Dir, seenFile), append(b, '\n'), 0o640)
 }
 
 // plain keeps a value from the record to what a rule's value can hold.

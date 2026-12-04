@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"whitehat/internal/safefile"
 )
 
 // Dir is the folder of the environment that keeps the cases.
@@ -308,11 +309,7 @@ func (c *Case) Save(env string) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	tmp := filepath.Join(dir, c.ID+".json.tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, c.ID+".json"))
+	return safefile.Write(filepath.Join(dir, c.ID+".json"), append(b, '\n'), 0o640)
 }
 
 // Load reads every case of the environment, oldest first. A file that is not

@@ -38,6 +38,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -330,11 +331,7 @@ func (r *Round) Save(env string) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")
-	tmp := filepath.Join(dir, last+".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, last)); err != nil {
+	if err := safefile.Write(filepath.Join(dir, last), append(b, '\n'), 0o640); err != nil {
 		return err
 	}
 	var keepLines []string
@@ -355,11 +352,7 @@ func (r *Round) Save(env string) error {
 		Needs int       `json:"needs"`
 	}{r.At, r.Steps, len(r.Needs)})
 	keepLines = append(keepLines, string(line))
-	tmp = filepath.Join(dir, lines+".tmp")
-	if err := os.WriteFile(tmp, []byte(strings.Join(keepLines, "\n")+"\n"), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, lines))
+	return safefile.Write(filepath.Join(dir, lines), []byte(strings.Join(keepLines, "\n")+"\n"), 0o640)
 }
 
 // Last returns the last round, if there is one.
