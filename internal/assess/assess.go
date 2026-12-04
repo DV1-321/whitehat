@@ -103,13 +103,18 @@ type Check struct {
 
 // Result is the outcome of one assessment.
 type Result struct {
-	Environment string                  `json:"environment"`
-	GeneratedAt time.Time               `json:"generated_at"`
-	Charter     *charter.Charter        `json:"-"`
-	Findings    []Finding               `json:"findings"`
-	Evidence    map[string]Evidence     `json:"evidence"`
-	Checks      []Check                 `json:"checks"`
-	Asks        []Ask                   `json:"asks,omitempty"`
+	Environment string              `json:"environment"`
+	GeneratedAt time.Time           `json:"generated_at"`
+	Charter     *charter.Charter    `json:"-"`
+	Findings    []Finding           `json:"findings"`
+	Evidence    map[string]Evidence `json:"evidence"`
+	Checks      []Check             `json:"checks"`
+	Asks        []Ask               `json:"asks,omitempty"`
+	// Habits are things that happen regularly, measured so that the agent's
+	// round can say when one changes; HabitHosts are the hosts they were
+	// read on (internal/agent, habits.go).
+	Habits      []Habit                 `json:"habits,omitempty"`
+	HabitHosts  []string                `json:"habit_hosts,omitempty"`
 	Changes     map[string]*HostChanges `json:"changes,omitempty"`
 	Coverage    []string                `json:"coverage"`
 	Hosts       map[string]*HostView    `json:"-"`
@@ -560,4 +565,16 @@ func listLimit(items []string, n int) string {
 		return strings.Join(items, ", ")
 	}
 	return strings.Join(items[:n], ", ") + fmt.Sprintf(", and %d more", len(items)-n)
+}
+
+// A Habit is something that happens regularly between two hosts of the
+// charter, as one inventory shows it. The assessment only measures; the
+// agent's round remembers and compares.
+type Habit struct {
+	Key     string    `json:"key"`
+	Host    string    `json:"host"`  // the host it was read on
+	About   string    `json:"about"` // what it is, in whitehat's own words
+	PerHour float64   `json:"per_hour"`
+	Last    time.Time `json:"last"` // the last time it happened
+	At      time.Time `json:"at"`   // when the inventory was collected
 }

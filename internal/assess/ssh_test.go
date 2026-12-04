@@ -149,6 +149,12 @@ func TestSSHSources(t *testing.T) {
 	if len(res.Asks) != 1 || res.Asks[0].Host != "pvebox" || res.Asks[0].Look != "scripts" || !strings.Contains(res.Asks[0].Why, "728 SSH sign-ins to winbox") {
 		t.Fatalf("asks: %+v", res.Asks)
 	}
+	// It is measured for the round to remember: per hour, and not the host's
+	// sign-ins to itself.
+	if len(res.Habits) != 1 || res.Habits[0].Key != "ssh-in/winbox/pvebox" || res.Habits[0].PerHour <= 0 || res.Habits[0].Last.IsZero() ||
+		len(res.HabitHosts) != 1 || res.HabitHosts[0] != "winbox" {
+		t.Fatalf("habits: %+v on %v", res.Habits, res.HabitHosts)
+	}
 	// The answer the round kept names the program, and nothing is asked again.
 	res, note = run([]Look{{Host: "pvebox", Name: "scripts", At: Now, Rows: []map[string]string{
 		{"name": "scp", "parent": "bash", "parent_script": "/root/mirror.sh"}, {"name": "python3", "script": ""}}}},

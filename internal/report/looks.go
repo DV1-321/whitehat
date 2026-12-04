@@ -111,3 +111,32 @@ func lookState(s *agent.State, env string, hosts map[string]bool, snaps map[stri
 		slept(at, rows)
 	}
 }
+
+// SyncHabits is the round's memory of what happens regularly between the
+// hosts (internal/agent, habits.go): it compares what the newest assessment
+// measured with what earlier rounds noted, and returns how many changes are
+// new. It writes one file in the environment folder.
+func SyncHabits(env string, now time.Time) (int, error) {
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return 0, err
+	}
+	runs, _ := loadRuns(env, now)
+	if len(runs) == 0 {
+		return 0, nil
+	}
+	last := runs[len(runs)-1]
+	var seen []agent.Measured
+	var read []string
+	for _, h := range last.HabitHosts {
+		if _, ok := c.Host(h); ok {
+			read = append(read, h)
+		}
+	}
+	for _, h := range last.Habits {
+		if _, ok := c.Host(h.Host); ok {
+			seen = append(seen, agent.Measured{Key: feeds.Clean(h.Key), Host: h.Host, About: feeds.Clean(h.About), PerHour: h.PerHour, Last: h.Last, At: h.At})
+		}
+	}
+	return agent.SyncHabits(env, seen, read, last.At, now)
+}

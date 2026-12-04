@@ -118,6 +118,9 @@ type State struct {
 	// Looks are the closer looks a round asked for that no inventory has
 	// answered yet (looks.go).
 	Looks []AskedLook
+	// Habits are the changes in what happens regularly between hosts that a
+	// round noted in the last 7 days (habits.go), in whitehat's own words.
+	Habits []string
 	// Charter is what differs between the charter a round last knew and the
 	// one there is now, in whitehat's words; CharterSince is when it knew it.
 	Charter      []string
@@ -353,6 +356,9 @@ func Needs(s State, model bool) []Need {
 		add(8, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
 			"whitehat rules -env "+env+" -list")
 	}
+	for _, h := range s.Habits {
+		add(8, "habit", "", "Something that happens regularly changed. "+h, "If you changed it, nothing more is needed: it leaves this list in 7 days. If not, find out what on that host does it.")
+	}
 	for _, l := range s.Looks {
 		about := lookAbout(l.Look)
 		if about == "" {
@@ -474,6 +480,7 @@ var stepWords = map[string]string{
 	"charter":  "noted the charter's rules, to tell you when they change",
 	"look":     "wrote down a closer look it asks a host for (a note in this folder; the host's own collector answers)",
 	"answer":   "kept a host's answer to a closer look",
+	"habit":    "noted a change in what happens regularly between your hosts",
 	"drill":    "ran a drill with a made-up attack, to check that it still notices one",
 }
 

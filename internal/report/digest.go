@@ -26,6 +26,8 @@ type pastRun struct {
 	Checks      []assess.Check   `json:"checks"`
 	Coverage    []string         `json:"coverage"`
 	Asks        []assess.Ask     `json:"asks"`
+	Habits      []assess.Habit   `json:"habits"`
+	HabitHosts  []string         `json:"habit_hosts"`
 	file        string
 	// settled: findings of this run that whitehat fixed after the host was
 	// last collected, by key, with the time (see settle in dashboard.go).

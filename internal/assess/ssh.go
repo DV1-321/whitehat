@@ -69,14 +69,16 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	// The server's log is small and forgets: what it proves reaches back only
 	// to its oldest line, which can be hours on a busy server.
 	span := "in the last 30 days at most (how far back the server's log goes was not read)"
+	hours := 0.0 // how much time the log covers; 0 when that was not read
 	for _, row := range s.Rows("ssh_signins") {
 		n, _ := strconv.Atoi(row["n"])
 		switch row["kind"] {
 		case "log-start":
 			if first, err := time.Parse(time.RFC3339Nano, row["first"]); err == nil {
-				span = "in the last 30 days"
+				span, hours = "in the last 30 days", 30*24
 				if first.After(s.CollectedAt.Add(-30 * 24 * time.Hour)) {
 					span = "since " + day(row["first"]) + ", which is as far back as the server's log goes"
+					hours = s.CollectedAt.Sub(first).Hours()
 				}
 			}
 			continue
@@ -95,7 +97,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	passwords := counted && accepted+failed > 0
-	from := r.sshSources(h, s, span)
+	from := r.sshSources(h, s, span, hours)
 
 	if passwords {
 		r.check(h.Name, "SSH sign-in", "fail", fmt.Sprintf("passwords are asked for (%d accepted, %d refused %s)", accepted, failed, span))
@@ -207,7 +209,7 @@ const automated = 100
 // charter. A sign-in that was let in from an address no host of the charter
 // has is a finding. Many from one host of the charter are a program at work
 // there: the round is told to ask that host which.
-func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string) (out sshFrom) {
+func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string, hours float64) (out sshFrom) {
 	const name = "SSH sign-in sources"
 	if s.Platform != "windows" {
 		return out
@@ -218,6 +220,7 @@ func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string) (out
 	}
 	type tally struct {
 		who, last  string // a host of the charter, or the address
+		lastAt     time.Time
 		in, failed int
 		known      bool
 	}
@@ -251,6 +254,20 @@ func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string) (out
 		}
 		if d := day(row["last"]); d > t.last {
 			t.last = d
+		}
+		if at, err := time.Parse(time.RFC3339Nano, row["last"]); err == nil && at.After(t.lastAt) && row["kind"] != "password-failed" {
+			t.lastAt = at
+		}
+	}
+	// What the round remembers: how often each host of the charter signs in
+	// here. A log that covers less than an hour measures nothing.
+	if hours >= 1 {
+		r.res.HabitHosts = append(r.res.HabitHosts, h.Name)
+		for _, who := range order {
+			if t := by[who]; t.known && t.in > 0 && who != h.Name+" itself" {
+				r.res.Habits = append(r.res.Habits, Habit{Key: "ssh-in/" + h.Name + "/" + who, Host: h.Name, About: "SSH sign-ins to " + h.Name + " from " + who,
+					PerHour: float64(t.in) / hours, Last: t.lastAt, At: s.CollectedAt})
+			}
 		}
 	}
 	if len(order) == 0 {

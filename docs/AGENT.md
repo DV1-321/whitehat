@@ -27,9 +27,11 @@ In this order, and only when it is due:
    below.
 8. Writes down a closer look it asks a host for, and keeps the answer an
    inventory brought. See "Closer looks" below.
-9. Notes the charter's rules the first time, so that a later round can tell
-   you when they change. See "When the charter changes" below.
-10. Writes the overview again.
+9. Remembers what happens regularly between your hosts, and notes when it
+   changes. See "What happens regularly" below.
+10. Notes the charter's rules the first time, so that a later round can tell
+    you when they change. See "When the charter changes" below.
+11. Writes the overview again.
 
 A round reaches no host. It does not collect, does not use SSH or adb, and
 fixes nothing. `-dry-run` prints what it would do and does none of it.
@@ -54,7 +56,8 @@ No model adds to the list or ranks it.
 7. Findings of medium severity or worse that have a built-in fix.
 8. Fixes waiting for a later inventory to confirm them.
 9. Drafted checks waiting for you to read. A closer look whitehat asks a
-   host for and no inventory has answered yet.
+   host for and no inventory has answered yet. Something that happens
+   regularly between your hosts changed.
 10. Acting alone is allowed but has not run lately, here or on another host.
     The live watch ran and has stopped, or ran no check for a while in the
     last day (the computer slept or was off): nothing looked at it then.
@@ -133,6 +136,31 @@ finds is in the list's line about the live watch.
 
 The look shows one moment. A program that runs for a second at a time is easy
 to miss, and the answer says so when it found nothing.
+
+## What happens regularly
+
+Some things between your hosts happen all day, by program: a backup, a
+mirror, a monitor that signs in. A round remembers them, so that it can tell
+you when one changes. For now it remembers one kind: which of your hosts
+signs in to which over SSH, and how often an hour.
+
+An assessment measures it from the SSH server's own log. The round compares
+that with what earlier rounds noted, by a fixed rule and without a model:
+
+- a host that never signed in to another by program now does;
+- one signs in at least four times as often, or a quarter as often;
+- one that signed in by program has made no sign-in for a day.
+
+Only what a program does is compared: ten sign-ins an hour or more. You
+signing in by hand now and then is not a habit, and no change. The first time
+a host is read, the round only takes note.
+
+A change is on the agent's list for 7 days. After that it is what whitehat
+knows. It is not among the urgent items and sends no message: a sign-in from
+an address that none of your hosts has is a finding of its own, at once.
+
+The note is `agent/habits.json`. It holds host names from your charter, a
+rate and times; no account name and no address.
 
 ## Did the fixes hold?
 
@@ -277,7 +305,7 @@ others.
 ## What it keeps
 
 `agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
-`agent/exploited-seen.json`, `agent/looks.json` and `agent/drill.json` in the environment
+`agent/exploited-seen.json`, `agent/looks.json`, `agent/habits.json` and `agent/drill.json` in the environment
 folder, and the case files in `cases/`. Rounds older than
 30 days are dropped. Cases are kept.
 
@@ -292,10 +320,11 @@ folder, and the case files in `cases/`. Rounds older than
   addition to CISA's list has been seen through it yet.
 - The drill was never seen to fail on a real build; a failure was only made up
   in a test.
-- Closer looks were taken on one Windows computer by hand. No request has
-  yet travelled from a round to a scheduled collection, and the `scripts`
-  look has not yet caught the program behind a real run of sign-ins.
-- Where SSH sign-ins came from was tested with made-up addresses; the real
-  query ran on a computer whose SSH log was empty.
+- A closer look travelled from a real round to a real collection and back
+  once, and `scripts` caught the program behind a real run of sign-ins. It
+  was a collection started by hand, not the scheduled one.
+- Where SSH sign-ins came from was read once from a real, busy server log.
+- What happens regularly was noted once from a real inventory. Every change
+  (new, more, less, stopped) was only seen with made-up inventories.
 - Whether a model's draft is a good check is for you to judge when you read
   it. whitehat only checks that it has the right shape.

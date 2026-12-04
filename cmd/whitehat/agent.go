@@ -208,6 +208,13 @@ func cmdAgent(ctx context.Context, args []string) error {
 				round.Steps = append(round.Steps, agent.Step{ID: "answer", Why: "an inventory brought it", OK: true, Note: fmt.Sprintf("%d answered", answered)})
 			}
 		}
+		// What happens regularly between the hosts: remembered, and said when
+		// it changes.
+		if n, err := report.SyncHabits(dir, now); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat agent: what happens regularly was not noted:", err)
+		} else if n > 0 {
+			round.Steps = append(round.Steps, agent.Step{ID: "habit", Why: "the newest inventory shows it", OK: true, Note: fmt.Sprintf("%d changed", n)})
+		}
 		// Which open weaknesses are on the list of those used in attacks: noted
 		// each round, so the next one can say which are new there.
 		if err := report.SyncExploited(dir, now); err != nil {
