@@ -56,6 +56,14 @@ if (-not $Whitehat) {
 if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pass -Whitehat <path>" }
 if (-not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
 $EnvDir = (Resolve-Path $EnvDir).Path
+$Whitehat = (Resolve-Path $Whitehat).Path
+
+# The live watch processes of this environment that are running now, whichever
+# copy of whitehat.exe they were started from.
+function Get-WatchProcess {
+  $want = '\swatch\s.*-env\s+"?' + [regex]::Escape($EnvDir) + '"?(\s|$)'
+  @(Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.CommandLine -match $want })
+}
 
 function Add-ReportTask($name, $trigger, $commands, $only = '') {
   $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
@@ -100,9 +108,26 @@ if ($Watch) {
   # No time limit; start again if it stops; keep running on battery.
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  # A watch that is already running keeps the program it was started with, and
+  # the task will not start a second one beside it. Stop it first, so that the
+  # watch running afterwards is the program named here.
+  if (Get-ScheduledTask -TaskName $names[4] -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $names[4] -ErrorAction SilentlyContinue }
+  $old = Get-WatchProcess
+  foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+  if ($old) { Write-Host "stopped the live watch that was running ($($old.Count)), so the new one takes over" }
   Register-ScheduledTask -TaskName $names[4] -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $settings -RunLevel Highest -Force | Out-Null
   Start-ScheduledTask -TaskName $names[4]
-  Write-Host "registered and started: $($names[4]) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+  $now = @()
+  foreach ($try in 1..15) {
+    $now = @(Get-WatchProcess | Where-Object { $_.ExecutablePath -eq $Whitehat })
+    if ($now) { break }
+    Start-Sleep -Seconds 1
+  }
+  if ($now) {
+    Write-Host "registered and started: $($names[4]) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+  } else {
+    Write-Warning "registered: $($names[4]), but no watch from $Whitehat is running after 15 seconds. It starts at your next sign-in; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
+  }
   Write-Host "Check it with: & '$Whitehat' watch -status -env '$EnvDir'"
 }
 Write-Host "Reports will appear in $(Join-Path $EnvDir 'reports')."

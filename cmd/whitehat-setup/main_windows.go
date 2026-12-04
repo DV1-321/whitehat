@@ -45,7 +45,7 @@ const (
 )
 
 // Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered.
-var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch"}
+var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round"}
 
 func main() {
 	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")
@@ -163,6 +163,8 @@ func runInstall(skipOsquery bool) error {
 		}
 	}
 
+	restartWatch(dest)
+
 	if out, err := exec.Command(filepath.Join(dest, "whitehat.exe"), "version").CombinedOutput(); err == nil {
 		fmt.Printf("\nInstalled: %s", out)
 	}
@@ -234,6 +236,44 @@ func authenticode(file string) (status, signer string, err error) {
 		signer = strings.TrimSpace(lines[1])
 	}
 	return status, signer, nil
+}
+
+// watchScript restarts the live watch when one is running from the install
+// folder. A running watch keeps the program it was started with (Windows
+// renames the file under it), so without this an update leaves the old
+// version watching until the next sign-in. The folder travels in an
+// environment variable, never in the command text.
+const watchScript = `$ErrorActionPreference = 'Stop'
+$name = 'whitehat live watch'
+if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { 'none'; exit 0 }
+$dir = $env:WHITEHAT_SETUP_DIR
+$old = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'whitehat.exe%'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir + '\', 'OrdinalIgnoreCase') -and $_.CommandLine -match '\swatch(\s|$)' })
+if (-not $old) { 'idle'; exit 0 }
+Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-ScheduledTask -TaskName $name
+'restarted'`
+
+// restartWatch never fails the install: the new program is in place either way.
+func restartWatch(dest string) {
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", watchScript)
+	cmd.Env = append(os.Environ(), "WHITEHAT_SETUP_DIR="+dest)
+	out, err := cmd.Output()
+	switch last := lastLine(string(out)); {
+	case err == nil && last == "restarted":
+		fmt.Println("  live watch        restarted, so it runs this version")
+	case err == nil && (last == "none" || last == "idle"):
+		// No watch registered, or none running from this folder: nothing to do.
+	default:
+		fmt.Println("  live watch        could NOT be restarted; a watch that is running still uses the old version.")
+		fmt.Println("                    Restart it: Stop-ScheduledTask 'whitehat live watch'; Start-ScheduledTask 'whitehat live watch'")
+	}
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(s, "\r", "")), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func runUninstall() error {
