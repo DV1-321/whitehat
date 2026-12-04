@@ -47,9 +47,18 @@ var skipped = map[string]bool{
 	"new_services":         true,
 	"malwarebytes_records": true,
 	"ssh_signins":          true,
-	"decoys":               true, // the decoy check judges these
-	"whitehat_alone":       true, // whitehat's own record; the overview shows it
-	"adb_info":             true, // the tool that read a phone, not the phone
+	"ssh_sources":          true,
+	"reach_defender":       true,
+	"reach_security":       true,
+	"reach_system":         true,
+	"reach_application":    true,
+	// Answers to a closer look the agent asked for (collect.Looks): what was
+	// running at one moment.
+	"look_scripts":   true,
+	"look_power":     true,
+	"decoys":         true, // the decoy check judges these
+	"whitehat_alone": true, // whitehat's own record; the overview shows it
+	"adb_info":       true, // the tool that read a phone, not the phone
 }
 
 var specs = map[string]spec{

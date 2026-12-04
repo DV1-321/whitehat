@@ -39,6 +39,8 @@ type Input struct {
 	SnapshotProblems []string
 	// Rules are the checks the owner added to the built-in ones (internal/rules).
 	Rules []rules.Rule
+	// Looks are the answers to closer looks that the round kept.
+	Looks []Look
 	Feeds *feeds.Data
 	Now   time.Time
 	Ctx   context.Context
@@ -107,6 +109,7 @@ type Result struct {
 	Findings    []Finding               `json:"findings"`
 	Evidence    map[string]Evidence     `json:"evidence"`
 	Checks      []Check                 `json:"checks"`
+	Asks        []Ask                   `json:"asks,omitempty"`
 	Changes     map[string]*HostChanges `json:"changes,omitempty"`
 	Coverage    []string                `json:"coverage"`
 	Hosts       map[string]*HostView    `json:"-"`
@@ -184,9 +187,62 @@ func bump(sev, hostCrit, capSev string) string {
 }
 
 type run struct {
-	in  Input
-	res *Result
-	ctx context.Context
+	in    Input
+	res   *Result
+	ctx   context.Context
+	addrs map[string]string // address -> host of the charter (ssh.go)
+}
+
+// Look is the answer a host gave to a closer look the agent's round asked
+// for (collect.Looks), kept by the round after the inventory that carried it
+// is no longer the newest.
+type Look struct {
+	Host, Name string
+	At         time.Time
+	Rows       []map[string]string
+}
+
+// Ask is a closer look this assessment would like a host to take. The
+// assessment asks nobody: the round reads this and writes the request
+// (internal/agent, looks.go).
+type Ask struct {
+	Host string `json:"host"`
+	Look string `json:"look"`
+	Why  string `json:"why"`
+}
+
+// look returns the answer to a closer look: from the host's newest inventory
+// when that carries it, else the one the round kept.
+func (r *run) look(host, name string) (time.Time, []map[string]string, bool) {
+	table := "look_" + name
+	if s := r.in.Snapshots[host]; s != nil && s.Has(table) {
+		return s.CollectedAt, s.Rows(table), true
+	}
+	for _, l := range r.in.Looks {
+		if l.Host == host && l.Name == name {
+			return l.At, l.Rows, true
+		}
+	}
+	return time.Time{}, nil, false
+}
+
+// ask notes a closer look for the round to request, when the host has a
+// collector that can take it.
+func (r *run) ask(host, name, why string) bool {
+	s := r.in.Snapshots[host]
+	if s == nil {
+		return false
+	}
+	if _, ok := collect.LookFor(name, s.Platform); !ok {
+		return false
+	}
+	for _, a := range r.res.Asks {
+		if a.Host == host && a.Look == name {
+			return true
+		}
+	}
+	r.res.Asks = append(r.res.Asks, Ask{Host: host, Look: name, Why: why})
+	return true
 }
 
 // Run performs the assessment.
@@ -217,6 +273,13 @@ func Run(in Input) *Result {
 	}
 	for _, s := range in.Previous {
 		sanitize(s)
+	}
+	for _, l := range in.Looks {
+		for _, row := range l.Rows {
+			for k, v := range row {
+				row[k] = feeds.Clean(v)
+			}
+		}
 	}
 	r.evidenceCharter()
 	r.feedStatus()

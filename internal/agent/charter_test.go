@@ -132,3 +132,50 @@ func TestWatchGap(t *testing.T) {
 		}
 	}
 }
+
+func TestLooks(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	none := func(string, string) (time.Time, []map[string]string, bool) { return time.Time{}, nil, false }
+	want := []Want{{Host: "pc1", Look: "scripts", Why: "728 sign-ins"}}
+	if a, b, err := SyncLooks(env, want, none, now); err != nil || a != 1 || b != 0 {
+		t.Fatalf("first: %d %d %v", a, b, err)
+	}
+	// Asked once, not again while it waits; it is on the list.
+	if a, _, _ := SyncLooks(env, want, none, now.Add(time.Hour)); a != 0 || len(AskedLooks(env)) != 1 {
+		t.Fatalf("asked twice")
+	}
+	needs := Needs(State{Now: now, Looks: AskedLooks(env)}, true)
+	if len(needs) != 1 || needs[0].Kind != "look" || !strings.Contains(needs[0].How, "whitehat collect -look scripts") || !strings.Contains(needs[0].Text, "728 sign-ins") {
+		t.Fatalf("needs: %+v", needs)
+	}
+	// An inventory older than the request does not answer it; a newer one does.
+	old := func(string, string) (time.Time, []map[string]string, bool) {
+		return now.Add(-time.Hour), []map[string]string{{"name": "x"}}, true
+	}
+	if _, b, _ := SyncLooks(env, want, old, now.Add(2*time.Hour)); b != 0 {
+		t.Fatalf("an older inventory answered")
+	}
+	fresh := func(string, string) (time.Time, []map[string]string, bool) {
+		return now.Add(3 * time.Hour), []map[string]string{{"name": "scp.exe"}}, true
+	}
+	if a, b, _ := SyncLooks(env, want, fresh, now.Add(4*time.Hour)); a != 0 || b != 1 {
+		t.Fatalf("answer: %d %d", a, b)
+	}
+	got := AskedLooks(env)
+	if len(got) != 1 || got[0].Answered.IsZero() || got[0].Rows[0]["name"] != "scp.exe" {
+		t.Fatalf("kept: %+v", got)
+	}
+	// Answered: not asked again for 30 days, then asked again.
+	if a, _, _ := SyncLooks(env, want, none, now.Add(48*time.Hour)); a != 0 {
+		t.Fatalf("asked again after an answer")
+	}
+	if a, _, _ := SyncLooks(env, want, none, now.Add(31*24*time.Hour)); a != 1 || len(AskedLooks(env)) != 1 {
+		t.Fatalf("not asked again after 30 days")
+	}
+	// The answer to "power" words the watch's gap.
+	s := State{Now: now, WatchGapHost: "pc3", WatchGaps: []Span{{From: now.Add(-time.Hour), To: now.Add(-50 * time.Minute)}}, Slept: 4, SleptAt: now}
+	if n := Needs(s, true); len(n) != 1 || !strings.Contains(n[0].Text, "went to sleep 4 times") {
+		t.Fatalf("slept: %+v", n)
+	}
+}

@@ -57,6 +57,25 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 		}
 		return t
 	}
+	// A log has a fixed size and forgets its oldest lines. "None in 30 days"
+	// is said only when the log holds 30 days; otherwise the note says how far
+	// back it goes, or that this was not read.
+	var short []string
+	within := func(table, log string, days int) string {
+		first := ""
+		for _, row := range s.Rows(table) {
+			first = row["first"]
+		}
+		at, err := time.Parse(time.RFC3339Nano, first)
+		switch {
+		case err != nil:
+			return fmt.Sprintf("in %d days at most (how far back that log goes was not read)", days)
+		case at.After(s.CollectedAt.Add(-time.Duration(days) * 24 * time.Hour)):
+			short = append(short, log)
+			return "since " + day(first) + ", which is as far back as that log goes"
+		}
+		return fmt.Sprintf("in %d days", days)
+	}
 	var notes, bad []string
 	raise := func(label string, f Finding, tables ...string) {
 		for _, t := range tables {
@@ -90,7 +109,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			Facts: map[string]string{"detections": strconv.Itoa(d.n), "last": d.last, "failed_actions": strconv.Itoa(failed)},
 		}, "events_defender")
 	} else {
-		notes = append(notes, "no Defender detections in 30 days")
+		notes = append(notes, "no Defender detections "+within("reach_defender", "Microsoft-Windows-Windows Defender/Operational", 30))
 	}
 	otherAV := false
 	for _, p := range s.Rows("security_products") {
@@ -176,7 +195,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			Facts:          map[string]string{"failed": strconv.Itoa(f.n)},
 		}, "events_security")
 	} else {
-		notes = append(notes, fmt.Sprintf("%d failed sign-ins in 7 days", f.n))
+		notes = append(notes, fmt.Sprintf("%d failed sign-ins %s", f.n, within("reach_security", "Security", 7)))
 	}
 
 	// Services installed from a folder that any user can write to.
@@ -218,7 +237,14 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 		n, _ := strconv.Atoi(row["n"])
 		crashes += n
 	}
-	notes = append(notes, plural(crashes, "program crash or hang", "program crashes or hangs")+" in 7 days")
+	notes = append(notes, plural(crashes, "program crash or hang", "program crashes or hangs")+" "+within("reach_application", "Application", 7))
+	// Cleared logs and unexpected shutdowns are read from the System log.
+	if w := within("reach_system", "System", 30); !strings.HasPrefix(w, "in 30 days") || strings.Contains(w, "not read") {
+		notes = append(notes, "the System log was read "+w)
+	}
+	if len(short) > 0 {
+		notes = append(notes, "a log that forgets this soon can be made larger, from an elevated prompt on "+h.Name+": wevtutil sl \""+short[0]+"\" /ms:104857600")
+	}
 	if len(bad) > 0 {
 		r.check(h.Name, "logs and scan records", "fail", strings.Join(bad, ", ")+"; also: "+strings.Join(notes, "; "))
 		return

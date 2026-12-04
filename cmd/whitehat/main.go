@@ -204,6 +204,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 	listAll := fs.Bool("list-all", false, "print the query pack for every platform as JSON and exit")
 	scheduled := fs.Bool("scheduled", false, "unattended run (scheduled task): needs -env, runs only if its charter says scheduled_collection: daily, and writes into <env>/inventory")
 	env := fs.String("env", "", "this computer's environment folder (holds CHARTER.md). Needed with -scheduled. With it, the inventory also carries this computer's record of acting alone (when whitehat last looked and what it switched back on), read from that folder")
+	looks := fs.String("look", "", "also take these closer looks, separated by commas (see -list). With -env, the looks the agent's round asked of this computer in that folder are taken without naming them")
 	fs.Parse(args)
 	if *scheduled {
 		// The charter decides, and it is read at every run: switching the rule
@@ -251,7 +252,25 @@ func cmdCollect(ctx context.Context, args []string) error {
 		if p == "linux" {
 			fmt.Printf("apt_pending: pending upgrades (Debian/Ubuntu/Proxmox only)\n  %s\n", strings.Join(collect.AptCommand, " "))
 		}
+		fmt.Println("\nCloser looks. None is part of a collection unless -look names it, or the agent's round asked for it in the folder given with -env:")
+		for _, l := range collect.Looks {
+			if _, ok := collect.LookFor(l.Name, p); ok {
+				fmt.Printf("%s (-look %s): %s\n  %s\n\n", l.Query.Name, l.Name, l.Query.Why, l.Query.SQL)
+			}
+		}
 		return nil
+	}
+	want := splitList(*looks)
+	if *env != "" {
+		name := strings.ToLower(*host)
+		if name == "" {
+			h, _ := os.Hostname()
+			name = strings.ToLower(h)
+		}
+		for _, l := range collect.Asked(*env, name, runtimeOS(), time.Now().UTC()) {
+			fmt.Fprintf(os.Stderr, "closer look %q: the agent's round asked for it in %s\n", l, *env)
+			want = append(want, l)
+		}
 	}
 	fmt.Fprintln(os.Stderr, "whitehat collect: read-only inventory with a one-shot osquery shell")
 	s, err := collect.Run(ctx, collect.Options{
@@ -263,6 +282,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 		AllowUnsafe:   *unsafe,
 		Version:       Version,
 		Stderr:        os.Stderr,
+		Looks:         uniqStrings(want),
 	})
 	if err != nil {
 		return err
@@ -360,7 +380,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	for _, p := range scanProblems {
 		fmt.Fprintln(os.Stderr, "scan file not used:", p)
 	}
-	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Feeds: fd, Now: at, Ctx: ctx})
+	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {
@@ -1251,6 +1271,19 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// uniqStrings drops repeats and keeps the order.
+func uniqStrings(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func splitList(s string) []string {

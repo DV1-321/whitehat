@@ -192,6 +192,18 @@ func cmdAgent(ctx context.Context, args []string) error {
 		if err != nil {
 			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
 		}
+		// Closer looks: write down the ones the assessment and the live watch's
+		// gaps call for, and keep the answers that inventories brought.
+		if asked, answered, err := report.SyncLooks(dir, now); err != nil {
+			round.Steps = append(round.Steps, agent.Step{ID: "look", Why: "something it read calls for a closer look at a host", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+		} else {
+			if asked > 0 {
+				round.Steps = append(round.Steps, agent.Step{ID: "look", Why: "something it read calls for a closer look at a host", OK: true, Note: fmt.Sprintf("%d asked", asked)})
+			}
+			if answered > 0 {
+				round.Steps = append(round.Steps, agent.Step{ID: "answer", Why: "an inventory brought it", OK: true, Note: fmt.Sprintf("%d answered", answered)})
+			}
+		}
 		// Which open weaknesses are on the list of those used in attacks: noted
 		// each round, so the next one can say which are new there.
 		if err := report.SyncExploited(dir, now); err != nil {

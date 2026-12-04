@@ -25,9 +25,11 @@ In this order, and only when it is due:
    used in attacks" below.
 7. Runs the drill, once a week and after every new version. See "The drill"
    below.
-8. Notes the charter's rules the first time, so that a later round can tell
+8. Writes down a closer look it asks a host for, and keeps the answer an
+   inventory brought. See "Closer looks" below.
+9. Notes the charter's rules the first time, so that a later round can tell
    you when they change. See "When the charter changes" below.
-9. Writes the overview again.
+10. Writes the overview again.
 
 A round reaches no host. It does not collect, does not use SSH or adb, and
 fixes nothing. `-dry-run` prints what it would do and does none of it.
@@ -51,7 +53,8 @@ No model adds to the list or ranks it.
 6. Hosts with no inventory, or one older than the charter allows.
 7. Findings of medium severity or worse that have a built-in fix.
 8. Fixes waiting for a later inventory to confirm them.
-9. Drafted checks waiting for you to read.
+9. Drafted checks waiting for you to read. A closer look whitehat asks a
+   host for and no inventory has answered yet.
 10. Acting alone is allowed but has not run lately, here or on another host.
     The live watch ran and has stopped, or ran no check for a while in the
     last day (the computer slept or was off): nothing looked at it then.
@@ -93,6 +96,43 @@ whitehat does not send unattended changes from one computer to another. That
 would take a stored way in to the other computer, and whitehat stores none.
 A cluster is only read: nothing on the list of what whitehat does alone
 applies to one, and the collector's account there can only read.
+
+## Closer looks
+
+Some questions are only worth asking when something else raised them. The
+round may ask a host for a closer look. It asks by a fixed rule, never from a
+model:
+
+- `scripts`: when a hundred or more SSH sign-ins to one of your hosts came
+  from another of your hosts. A program there does it. The look lists the SSH
+  programs and script runners running at that moment, the script each one
+  runs and the program that started it. Of a command line only the script's
+  path is kept; every other argument is dropped, because it can hold a
+  password.
+- `power` (Windows): when the live watch on a host ran no check for a while.
+  The look counts how often Windows recorded going to sleep and waking in the
+  last 7 days.
+
+Both are read-only, and both are compiled into the program like the rest of
+the query pack: `whitehat collect -list` prints them. A request names a look.
+It cannot word a question, and a name that is not on the list is ignored.
+
+The round writes the request into `agent/looks.json` in the environment
+folder and reaches nobody. The host answers in one of two ways:
+
+- its own collector reads that folder (`whitehat collect -env <folder>`, as
+  the scheduled collection does) and takes the look at its next collection;
+- on a computer that does not share the folder, you run
+  `whitehat collect -look scripts` there and bring the inventory over as you
+  always do. The agent's list says so until an answer arrives.
+
+A request stands for 7 days. An answer is kept for 30 days, and the same look
+is not asked of that host again in that time. What `scripts` finds is in the
+check "SSH sign-in sources" of the host that was signed in to. What `power`
+finds is in the list's line about the live watch.
+
+The look shows one moment. A program that runs for a second at a time is easy
+to miss, and the answer says so when it found nothing.
 
 ## Did the fixes hold?
 
@@ -237,7 +277,7 @@ others.
 ## What it keeps
 
 `agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
-`agent/exploited-seen.json` and `agent/drill.json` in the environment
+`agent/exploited-seen.json`, `agent/looks.json` and `agent/drill.json` in the environment
 folder, and the case files in `cases/`. Rounds older than
 30 days are dropped. Cases are kept.
 
@@ -252,5 +292,10 @@ folder, and the case files in `cases/`. Rounds older than
   addition to CISA's list has been seen through it yet.
 - The drill was never seen to fail on a real build; a failure was only made up
   in a test.
+- Closer looks were taken on one Windows computer by hand. No request has
+  yet travelled from a round to a scheduled collection, and the `scripts`
+  look has not yet caught the program behind a real run of sign-ins.
+- Where SSH sign-ins came from was tested with made-up addresses; the real
+  query ran on a computer whose SSH log was empty.
 - Whether a model's draft is a good check is for you to judge when you read
   it. whitehat only checks that it has the right shape.

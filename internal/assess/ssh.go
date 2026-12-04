@@ -2,9 +2,11 @@ package assess
 
 import (
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/snapshot"
@@ -52,7 +54,8 @@ func sshAgentAccounts(s *snapshot.Snapshot) (out []string) {
 
 // sshAccess judges how an SSH server lets people in. On Windows the collector
 // counts, on the host, the server's own log lines about sign-ins of the last
-// 30 days by kind; no name, address or line leaves the host. A password that
+// 30 days by kind and by the address they came from; no account name and no
+// line leaves the host. A password that
 // was accepted or refused proves that passwords are asked for. The setting
 // itself (sshd_config) is not read, so a quiet log proves nothing.
 func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
@@ -70,8 +73,11 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 		n, _ := strconv.Atoi(row["n"])
 		switch row["kind"] {
 		case "log-start":
-			if d := day(row["first"]); d != "" {
-				span = "since " + d + ", which is as far back as the server's log goes"
+			if first, err := time.Parse(time.RFC3339Nano, row["first"]); err == nil {
+				span = "in the last 30 days"
+				if first.After(s.CollectedAt.Add(-30 * 24 * time.Hour)) {
+					span = "since " + day(row["first"]) + ", which is as far back as the server's log goes"
+				}
 			}
 			continue
 		case "password-accepted":
@@ -89,6 +95,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	passwords := counted && accepted+failed > 0
+	from := r.sshSources(h, s, span)
 
 	if passwords {
 		r.check(h.Name, "SSH sign-in", "fail", fmt.Sprintf("passwords are asked for (%d accepted, %d refused %s)", accepted, failed, span))
@@ -102,6 +109,9 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 			h.Name, plural(accepted, "password sign-in", "password sign-ins"), plural(failed, "password", "passwords"), span, last, plural(byKey, "sign-in", "sign-ins"))
 		if failed >= failedSignInLimit {
 			detail += fmt.Sprintf(" %d refused passwords is more than mistyping explains.", failed)
+		}
+		if from.refused != "" {
+			detail += " The refused passwords came from: " + from.refused + "."
 		}
 		if len(accounts) > 0 {
 			detail += " " + h.Name + " also has " + plural(len(accounts), "an account", "accounts") + " with a name such programs try: " + strings.Join(accounts, ", ") + "."
@@ -157,4 +167,188 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 			"An SSH server should take keys, not passwords: a password can be guessed, a key cannot",
 			"https://man.openbsd.org/sshd_config#PasswordAuthentication")},
 	})
+}
+
+// sshFrom is what the addresses of the sign-ins say.
+type sshFrom struct {
+	refused string // where the refused passwords came from, in words; "" when none or not read
+}
+
+// hostOf names the host of the charter that an address belongs to, from the
+// charter's own address column and from the addresses each inventory lists.
+func (r *run) hostOf(addr string) string {
+	if r.addrs == nil {
+		r.addrs = map[string]string{}
+		for _, h := range r.in.Charter.Hosts {
+			if h.Address != "" {
+				r.addrs[strings.ToLower(h.Address)] = h.Name
+			}
+		}
+		for name, s := range r.in.Snapshots {
+			for _, row := range s.Rows("interface_addresses") {
+				a := strings.ToLower(row["address"])
+				if i := strings.IndexByte(a, '%'); i >= 0 {
+					a = a[:i]
+				}
+				if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+					r.addrs[a] = name
+				}
+			}
+		}
+	}
+	return r.addrs[strings.ToLower(addr)]
+}
+
+// automated is how many sign-ins from one host are more than a person makes
+// by hand: a program is doing it, and which one is worth a closer look.
+const automated = 100
+
+// sshSources matches the addresses the sign-ins came from to the hosts of the
+// charter. A sign-in that was let in from an address no host of the charter
+// has is a finding. Many from one host of the charter are a program at work
+// there: the round is told to ask that host which.
+func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string) (out sshFrom) {
+	const name = "SSH sign-in sources"
+	if s.Platform != "windows" {
+		return out
+	}
+	if !s.Has("ssh_sources") {
+		r.check(h.Name, name, "skip", "this inventory is from a collector that does not read where SSH sign-ins came from; collect again")
+		return out
+	}
+	type tally struct {
+		who, last  string // a host of the charter, or the address
+		in, failed int
+		known      bool
+	}
+	by := map[string]*tally{}
+	var order []string
+	for _, row := range s.Rows("ssh_sources") {
+		n, _ := strconv.Atoi(row["n"])
+		addr := row["source"]
+		ip := net.ParseIP(addr)
+		who, known := addr, false
+		switch owner := r.hostOf(addr); {
+		case ip == nil:
+			who = "an address that could not be read"
+		case ip.IsLoopback() || owner == h.Name:
+			who, known = h.Name+" itself", true
+		case owner != "":
+			who, known = owner, true
+		default:
+			who = ip.String()
+		}
+		t := by[who]
+		if t == nil {
+			t = &tally{who: who, known: known}
+			by[who] = t
+			order = append(order, who)
+		}
+		if row["kind"] == "password-failed" {
+			t.failed += n
+		} else {
+			t.in += n
+		}
+		if d := day(row["last"]); d > t.last {
+			t.last = d
+		}
+	}
+	if len(order) == 0 {
+		r.check(h.Name, name, "pass", "no SSH sign-in is in the server's log")
+		return out
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := by[order[i]], by[order[j]]
+		return a.in+a.failed > b.in+b.failed
+	})
+	var all, refused, strangers, substance []string
+	for _, who := range order {
+		t := by[who]
+		words := who
+		if !t.known {
+			words += " (no host of your charter)"
+		}
+		if t.in > 0 {
+			all = append(all, fmt.Sprintf("%s: %d", words, t.in))
+		}
+		if t.failed > 0 && len(refused) < 5 {
+			refused = append(refused, fmt.Sprintf("%s (%d)", words, t.failed))
+		}
+		if !t.known && t.in > 0 {
+			strangers = append(strangers, fmt.Sprintf("%s: %s, the last on %s", who, plural(t.in, "sign-in", "sign-ins"), t.last))
+			substance = append(substance, "SSH sign-in to "+h.Name+" from "+who)
+		}
+	}
+	out.refused = strings.Join(refused, ", ")
+	if len(all) > 8 {
+		all = append(all[:8], fmt.Sprintf("and %d more", len(all)-8))
+	}
+	note := "sign-ins that were let in " + span + ", by where they came from: " + strings.Join(all, "; ")
+	if len(all) == 0 {
+		note = "no sign-in was let in " + span
+	}
+	// A program on another host of the charter that signs in again and again.
+	for _, who := range order {
+		t := by[who]
+		src := r.in.Snapshots[who]
+		if !t.known || who == h.Name+" itself" || t.in < automated || src == nil {
+			continue
+		}
+		if at, rows, ok := r.look(who, "scripts"); ok {
+			note += fmt.Sprintf(". %d is more than a person signs in by hand; at the closer look of %s, %s", t.in, at.UTC().Format("2006-01-02 15:04 UTC"), running(who, rows))
+		} else if r.ask(who, "scripts", fmt.Sprintf("%d SSH sign-ins to %s %s came from it, more than a person makes by hand", t.in, h.Name, span)) {
+			note += fmt.Sprintf(". %d is more than a person signs in by hand: a program on %s does it. Which one is not known yet; the agent's round asks %s for a closer look", t.in, who, who)
+		}
+	}
+	if len(strangers) == 0 {
+		r.check(h.Name, name, "pass", note)
+		return out
+	}
+	r.check(h.Name, name, "fail", plural(len(strangers), "address", "addresses")+" outside the charter signed in; "+note)
+	if len(strangers) > 20 {
+		strangers = append(strangers[:20], fmt.Sprintf("and %d more", len(strangers)-20))
+	}
+	r.add(Finding{
+		Key: "ssh/" + h.Name + "/unknown-source", Host: h.Name, Category: "access", Severity: bump("medium", h.Criticality, "high"),
+		Title: fmt.Sprintf("%s signed in to %s over SSH from %s that no host of your charter has", map[bool]string{true: "Something", false: "Devices"}[len(strangers) == 1], h.Name, map[bool]string{true: "an address", false: "addresses"}[len(strangers) == 1]),
+		Detail: "The SSH server on " + h.Name + " let these in " + span + ", and neither the charter nor any inventory knows the address:\n- " + strings.Join(strangers, "\n- ") +
+			"\nIt may be a device of yours that is not in the charter (a phone, a laptop), or one of your hosts on an address its inventory does not list. If it is neither, someone else has a key or a password for " + h.Name + ". The agent reads the address and the count, not which account.",
+		Recommendation: "Find out which device each address is. If it is yours, add it to the Hosts table of the charter with that address, or say you expect this. If you cannot place it, on " + h.Name + " open Event Viewer, Applications and Services Logs, OpenSSH, Operational to see the account, remove keys you do not know from that account's authorized_keys file (for an administrator: C:\\ProgramData\\ssh\\administrators_authorized_keys), and change its password.",
+		Evidence:       []string{r.snapEv(s, "ssh_sources"), r.snapEv(s, "listening_ports")},
+		Substance:      sortedUniq(substance),
+	})
+	return out
+}
+
+// sshPrograms sign in to other computers.
+var sshPrograms = map[string]bool{"ssh": true, "scp": true, "sftp": true, "plink": true, "pscp": true, "rsync": true}
+
+// running says, from the answer to the closer look "scripts", what on a host
+// signs in elsewhere or runs a script.
+func running(host string, rows []map[string]string) string {
+	var out []string
+	for _, row := range rows {
+		prog := strings.ToLower(strings.TrimSuffix(strings.ToLower(row["name"]), ".exe"))
+		by := ""
+		if row["parent"] != "" {
+			by = ", started by " + row["parent"]
+			if row["parent_script"] != "" {
+				by += " running " + row["parent_script"]
+			}
+		}
+		switch {
+		case sshPrograms[prog]:
+			out = append(out, row["name"]+by)
+		case row["script"] != "":
+			out = append(out, row["name"]+" running "+row["script"]+by)
+		}
+	}
+	if out = uniq(out); len(out) == 0 {
+		return "nothing on " + host + " was signing in elsewhere or running a script at that moment; a program that runs for a second at a time is easy to miss"
+	}
+	sort.Strings(out)
+	if len(out) > 6 {
+		out = append(out[:6], fmt.Sprintf("and %d more", len(out)-6))
+	}
+	return "these were running on " + host + ": " + strings.Join(out, "; ")
 }

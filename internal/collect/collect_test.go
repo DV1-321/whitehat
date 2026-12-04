@@ -180,3 +180,45 @@ func TestRunsElevatedCheckExists(t *testing.T) {
 		t.Error("root not recognised as elevated")
 	}
 }
+
+func TestScriptOnly(t *testing.T) {
+	for in, want := range map[string]string{
+		`powershell.exe -NoProfile -File "C:\Users\a b\mirror.ps1" -Token s3cret`: `C:\Users\a b\mirror.ps1`,
+		`"C:\Windows\System32\wscript.exe" C:\jobs\hidden.vbs C:\jobs\other.ps1`:  `C:\jobs\hidden.vbs`,
+		`/usr/bin/python3 /opt/x/run.py --password hunter2`:                       `/opt/x/run.py`,
+		`scp -i key user@host:/a /b`:                                              ``,
+		`cmd.exe /c echo secret.ps1x`:                                             ``,
+		``:                                                                        ``,
+	} {
+		if got := ScriptOnly(in); got != want {
+			t.Errorf("ScriptOnly(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A request names a look from the compiled-in list or is ignored.
+func TestAsked(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	os.MkdirAll(filepath.Join(env, "agent"), 0o750)
+	body := `[{"host":"pc1","look":"scripts","asked":"2026-12-03T00:00:00Z"},
+	 {"host":"pc1","look":"SELECT * FROM curl","asked":"2026-12-03T00:00:00Z"},
+	 {"host":"pc1","look":"power","asked":"2026-11-01T00:00:00Z"},
+	 {"host":"pc1","look":"power","asked":"2026-12-03T00:00:00Z","answered":"2026-12-03T01:00:00Z"},
+	 {"host":"pc2","look":"power","asked":"2026-12-03T00:00:00Z"}]`
+	os.WriteFile(filepath.Join(env, "agent", AskedFile), []byte(body), 0o640)
+	if got := Asked(env, "pc1", "windows", now); len(got) != 1 || got[0] != "scripts" {
+		t.Fatalf("asked of pc1: %v", got)
+	}
+	if got := Asked(env, "pc2", "linux", now); len(got) != 0 {
+		t.Fatalf("a look that does not exist for linux was taken: %v", got)
+	}
+	if _, err := Run(context.Background(), Options{Platform: "windows", Looks: []string{"SELECT 1"}}); err == nil || !strings.Contains(err.Error(), "no closer look") {
+		t.Fatalf("an unknown look ran: %v", err)
+	}
+	for _, l := range Looks {
+		if !strings.HasPrefix(l.Query.Name, "look_") || l.About == "" || strings.Contains(strings.ToLower(l.Query.SQL), "cmdline") && len(l.Query.Redact) == 0 {
+			t.Errorf("look %s is not well formed", l.Name)
+		}
+	}
+}

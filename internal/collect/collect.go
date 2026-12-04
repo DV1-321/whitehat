@@ -43,6 +43,9 @@ type Options struct {
 	// Queries replaces the platform's full pack. Only the live watch sets it,
 	// to LivePack: a subset that is also compiled in.
 	Queries []Query
+	// Looks names the closer looks to add to this collection (looks.go). A name
+	// that is not in the compiled-in list, or not for this platform, is an error.
+	Looks []string
 	// DecoyList overrides where the list of planted decoy files is read from
 	// (tests). Default: decoy.ListPath().
 	DecoyList string
@@ -74,6 +77,13 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 	}
 	if len(queries) == 0 {
 		return nil, fmt.Errorf("no query pack for platform %q", opt.Platform)
+	}
+	for _, name := range opt.Looks {
+		l, ok := LookFor(name, opt.Platform)
+		if !ok {
+			return nil, fmt.Errorf("there is no closer look %q for %s; the looks are: %s", name, opt.Platform, strings.Join(LookNames(), ", "))
+		}
+		queries = append(append([]Query{}, queries...), l.Query)
 	}
 
 	bin, prefix, err := resolveOsquery(opt.OsqueryPath, opt.Platform)
@@ -242,6 +252,8 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 				r[col] = sshFingerprint(v)
 			case "program-only":
 				r[col] = ProgramOnly(v)
+			case "script-only":
+				r[col] = ScriptOnly(v)
 			default:
 				delete(r, col)
 			}

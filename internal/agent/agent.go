@@ -17,6 +17,8 @@
 //   - open a case file for a host that shows two or more signs of an attack,
 //     and mark the steps of an open case that the folder shows were done
 //     (internal/incident);
+//   - write down a closer look it asks a host for, by name from a fixed
+//     list, and keep the answer an inventory brings (looks.go);
 //   - note the charter's rules the first time, so a later round can say that
 //     they changed (charter.go);
 //   - rewrite the overview.
@@ -108,6 +110,14 @@ type State struct {
 	// WatchGapHost ran no check for much longer than its interval.
 	WatchGapHost string
 	WatchGaps    []Span
+	// Slept is how often, by its own log, WatchGapHost went to sleep in the 7
+	// days before SleptAt: the answer to the closer look "power". SleptAt is
+	// zero when there is no answer.
+	Slept   int
+	SleptAt time.Time
+	// Looks are the closer looks a round asked for that no inventory has
+	// answered yet (looks.go).
+	Looks []AskedLook
 	// Charter is what differs between the charter a round last knew and the
 	// one there is now, in whitehat's words; CharterSince is when it knew it.
 	Charter      []string
@@ -200,7 +210,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
+	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -270,8 +280,14 @@ func Needs(s State, model bool) []Need {
 				long = g
 			}
 		}
+		cause := "The computer was asleep or off, or the watch was held up."
+		if !s.SleptAt.IsZero() && s.Slept > 0 {
+			cause = "Its own log, read on " + s.SleptAt.UTC().Format(stamp) + ", shows that it went to sleep " + plural(s.Slept, "time", "times") + " in the 7 days before: that is the likely cause."
+		} else if !s.SleptAt.IsZero() {
+			cause = "Its own log, read on " + s.SleptAt.UTC().Format(stamp) + ", shows no sleep in the 7 days before, so the watch was held up or the computer was off."
+		}
 		add(9, "watch-gap", s.WatchGapHost, "The live watch on "+s.WatchGapHost+" ran no check "+plural(n, "time", "times")+" in the last day, for "+plural(int(all.Round(time.Minute)/time.Minute), "minute", "minutes")+" in all; the longest from "+
-			long.From.UTC().Format(stamp)+" to "+long.To.UTC().Format(stamp)+". The computer was asleep or off, or the watch was held up. Nothing looked at it then, and nothing whitehat does by itself ran there.",
+			long.From.UTC().Format(stamp)+" to "+long.To.UTC().Format(stamp)+". "+cause+" Nothing looked at it then, and nothing whitehat does by itself ran there.",
 			"If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there.")
 	}
 	for _, h := range s.Likely {
@@ -336,6 +352,14 @@ func Needs(s State, model bool) []Need {
 	if s.Drafts > 0 {
 		add(8, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
 			"whitehat rules -env "+env+" -list")
+	}
+	for _, l := range s.Looks {
+		about := lookAbout(l.Look)
+		if about == "" {
+			continue
+		}
+		add(8, "look", l.Host, "whitehat asks "+l.Host+" for a closer look: "+about+". The reason: "+l.Why+". Nothing is changed there, and the question is one of a fixed list in the program.",
+			"On "+l.Host+", as administrator: whitehat collect -look "+l.Look+", then copy the file into the inventory folder. A computer that collects on a schedule from this folder answers at its next collection without you.")
 	}
 	if s.AloneOn && (s.AloneRun.IsZero() || s.Now.Sub(s.AloneRun) > Quiet) {
 		add(9, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
@@ -448,6 +472,8 @@ var stepWords = map[string]string{
 	"case":     "opened a case file for signs of an attack",
 	"follow":   "marked a step of a case that the folder shows was done",
 	"charter":  "noted the charter's rules, to tell you when they change",
+	"look":     "wrote down a closer look it asks a host for (a note in this folder; the host's own collector answers)",
+	"answer":   "kept a host's answer to a closer look",
 	"drill":    "ran a drill with a made-up attack, to check that it still notices one",
 }
 

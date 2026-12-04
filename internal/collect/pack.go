@@ -60,6 +60,17 @@ func eventCounts(channel, ids, ms string) string {
 		channel + "' AND eventid IN (" + ids + ") AND timestamp = '" + ms + "' GROUP BY eventid;"
 }
 
+// logReach asks one event log how far back it goes: its oldest line and how
+// many it holds. A log has a fixed size and forgets its oldest lines, so "none
+// in 30 days" is true only as far back as this.
+func logReach(channel string) string {
+	return "SELECT count(*) AS n, min(datetime) AS first FROM windows_eventlog WHERE channel = '" + channel + "';"
+}
+
+const sshLines = "(data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %')"
+
+const sshKind = "CASE WHEN data LIKE '%Accepted password for %' THEN 'password-accepted' WHEN data LIKE '%Failed password for %' THEN 'password-failed' ELSE 'key-accepted' END AS kind"
+
 const fwValues = "'EnableFirewall','DefaultInboundAction','DoNotAllowExceptions'"
 
 // Pack is every query, for every platform.
@@ -141,8 +152,9 @@ var Pack = []Query{
 		Why: "whether the macOS application firewall is on"},
 
 	// --- Windows logs and malware-scan records. Only counts and dates of a
-	// fixed list of event numbers are read, never the events themselves; the one
-	// exception is new_services, which needs the service's program path.
+	// fixed list of event numbers are read, never the events themselves. The
+	// exceptions: new_services needs the service's program path, and
+	// ssh_sources the address a sign-in came from.
 	{Name: "events_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,5001,5010,5012", days30),
 		Why: "how often Microsoft Defender found malware or had its protection turned off in the last 30 days"},
@@ -159,11 +171,29 @@ var Pack = []Query{
 		SQL: "SELECT data, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'System' AND eventid = 7045 AND timestamp = '" + days30 + "' GROUP BY data;",
 		Why: "services installed in the last 30 days and the program each one runs; a new service is a common way for malware to survive a restart"},
 	{Name: "ssh_signins", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
-		SQL: "SELECT CASE WHEN data LIKE '%Accepted password for %' THEN 'password-accepted' WHEN data LIKE '%Failed password for %' THEN 'password-failed' ELSE 'key-accepted' END AS kind, " +
-			"count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "' " +
-			"AND (data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %') GROUP BY kind " +
-			"UNION ALL SELECT 'log-start' AS kind, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "';",
-		Why: "how many SSH sign-ins of the last 30 days used a password and how many a key, and how far back the server's log goes (it is small and forgets quickly on a busy server); the lines are counted on the host, no name or address is read"},
+		SQL: "SELECT " + sshKind + ", count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "' " +
+			"AND " + sshLines + " GROUP BY kind " +
+			"UNION ALL SELECT 'log-start' AS kind, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational';",
+		Why: "how many SSH sign-ins of the last 30 days used a password and how many a key, and how far back the server's log goes (it is small and forgets quickly on a busy server); the lines are counted on the host, no account name is read"},
+	// The address is the last " from <address> port <number>" of the line: the
+	// account name comes before it, so a made-up name cannot put another
+	// address in its place.
+	{Name: "ssh_sources", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT " + sshKind + ", regex_match(data, '.* from ([0-9A-Fa-f:.]+) port [0-9]+', 1) AS source, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "' " +
+			"AND " + sshLines + " GROUP BY kind, source ORDER BY n DESC LIMIT 200;",
+		Why: "which addresses the SSH sign-ins of the last 30 days came from and how many from each, so that they can be matched to the hosts of the charter; the address is cut out of each line on the host, the account name is not read"},
+	{Name: "reach_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: logReach("Microsoft-Windows-Windows Defender/Operational"),
+		Why: "how far back Microsoft Defender's log goes, so that \"none in 30 days\" is said only when the log holds 30 days"},
+	{Name: "reach_security", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: logReach("Security"),
+		Why: "how far back the Security log goes; on a busy computer it can hold less than the 7 days the sign-in count asks about"},
+	{Name: "reach_system", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: logReach("System"),
+		Why: "how far back the System log goes"},
+	{Name: "reach_application", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: logReach("Application"),
+		Why: "how far back the Application log goes"},
 	{Name: "malwarebytes_records", Platforms: []string{windows}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime, size",
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\%'`,
