@@ -31,9 +31,9 @@ type Charter struct {
 type Host struct {
 	Name        string
 	Role        string
-	OS          string // windows, linux, debian, ubuntu, proxmox, macos, android, ios
+	OS          string // windows, linux, debian, ubuntu, proxmox, macos, android, ios, kubernetes
 	Criticality string // critical, high, medium, low
-	Collector   string // osquery, adb (Android only), none
+	Collector   string // osquery, adb (Android only), k8s (a cluster only), none
 	Notes       string
 	// Address is an IPv4 address the owner wrote in the charter. It is used
 	// only for hosts that cannot report their own addresses (phones, and any
@@ -115,6 +115,12 @@ type Rules struct {
 	// the questions whitehat asks (internal/brief), and nothing else. It needs
 	// remote_view: tailnet.
 	RemoteAnswers string
+	// MCP is "off" (the default) or "read". With read, "whitehat mcp" answers
+	// an AI client's questions about this environment over a pipe: findings,
+	// the agent's list, case files, notes on a CVE, lookups in the collected
+	// inventories. It has no tool that changes anything (see internal/mcp).
+	// What it shows goes wherever that client's model runs.
+	MCP string
 	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
 	// put right alone on the computer it runs on. It needs auto_actions: safe.
 	AutoAlso []string
@@ -127,16 +133,16 @@ func (r Rules) IsolationAllowed() bool {
 }
 
 var (
-	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos", "android", "ios")
+	validOS          = set("windows", "linux", "debian", "ubuntu", "proxmox", "macos", "android", "ios", "kubernetes")
 	validCrit        = set("critical", "high", "medium", "low")
 	validKinds       = set("kernel", "encrypted-volume", "tunnel", "key-files", "service", "data")
-	validCollectors  = set("osquery", "adb", "none")
+	validCollectors  = set("osquery", "adb", "k8s", "none")
 	validProtos      = set("tcp", "udp")
 	sshDestRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -294,6 +300,9 @@ func Parse(text string) (*Charter, error) {
 				if h.ScanOnly() {
 					h.Collector = "none"
 				}
+				if h.OS == "kubernetes" {
+					h.Collector = "k8s"
+				}
 			}
 			ln := t.lines[r]
 			switch {
@@ -304,13 +313,13 @@ func Parse(text string) (*Charter, error) {
 			}
 			seen[h.Name] = true
 			if !validOS[h.OS] {
-				bad(ln, "host %q: os %q is not one of windows, linux, debian, ubuntu, proxmox, macos, android, ios", h.Name, h.OS)
+				bad(ln, "host %q: os %q is not one of windows, linux, debian, ubuntu, proxmox, macos, android, ios, kubernetes", h.Name, h.OS)
 			}
 			if !validCrit[h.Criticality] {
 				bad(ln, "host %q: criticality %q is not one of critical, high, medium, low", h.Name, h.Criticality)
 			}
 			if !validCollectors[h.Collector] {
-				bad(ln, "host %q: collector %q is not one of osquery, adb, none", h.Name, h.Collector)
+				bad(ln, "host %q: collector %q is not one of osquery, adb, k8s, none", h.Name, h.Collector)
 			}
 			switch {
 			case h.OS == "android" && h.Collector == "osquery":
@@ -319,6 +328,12 @@ func Parse(text string) (*Charter, error) {
 				bad(ln, "host %q: nothing can be installed on ios, so its collector must be none", h.Name)
 			case h.Collector == "adb" && h.OS != "android":
 				bad(ln, "host %q: collector adb is only for android", h.Name)
+			case h.Collector == "k8s" && h.OS != "kubernetes":
+				bad(ln, "host %q: collector k8s is only for a cluster (os kubernetes)", h.Name)
+			case h.OS == "kubernetes" && h.Collector != "k8s" && h.Collector != "none":
+				bad(ln, "host %q: a cluster is read by the collector k8s, from a pod inside it (see docs/K8S.md), or by none", h.Name)
+			case h.OS == "kubernetes" && (h.SSH != "" || h.Address != ""):
+				bad(ln, "host %q: a cluster has no ssh or address column; the computers it runs on are hosts of their own", h.Name)
 			}
 			if h.SSH != "" && !sshDestRe.MatchString(h.SSH) {
 				bad(ln, "host %q: ssh %q must look like user@host", h.Name, h.SSH)
@@ -421,6 +436,7 @@ func Parse(text string) (*Charter, error) {
 		ShareDecisions:      "off",
 		RemoteView:          "off",
 		RemoteAnswers:       "off",
+		MCP:                 "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -502,6 +518,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.RemoteAnswers = strings.ToLower(v)
 				if v := c.Rules.RemoteAnswers; v != "off" && v != "questions" {
 					bad(ln, "remote_answers must be off or questions")
+				}
+			case "mcp":
+				c.Rules.MCP = strings.ToLower(v)
+				if v := c.Rules.MCP; v != "off" && v != "read" {
+					bad(ln, "mcp must be off or read")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)

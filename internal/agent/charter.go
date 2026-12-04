@@ -30,7 +30,7 @@ const seenFile = "charter-seen.json"
 // are reported: every rule that allows whitehat something, how long records
 // are kept, and which hosts there are and how they are reached.
 var termKeys = []string{"auto_actions", "auto_actions_also", "emergency_isolation", "scheduled_collection", "remote_fixes", "model_fixes",
-	"share_decisions", "remote_view", "remote_answers", "log_retention_days", "hosts", "ssh"}
+	"share_decisions", "remote_view", "remote_answers", "mcp", "log_retention_days", "hosts", "ssh"}
 
 // Terms is those parts of one charter, by name.
 type Terms map[string]string
@@ -58,7 +58,7 @@ func TermsOf(c *charter.Charter) Terms {
 	return Terms{
 		"auto_actions": r.AutoActions, "auto_actions_also": none(also), "emergency_isolation": r.EmergencyIsolation,
 		"scheduled_collection": r.ScheduledCollection, "remote_fixes": r.RemoteFixes, "model_fixes": r.ModelFixes,
-		"share_decisions": r.ShareDecisions, "remote_view": r.RemoteView, "remote_answers": r.RemoteAnswers,
+		"share_decisions": r.ShareDecisions, "remote_view": r.RemoteView, "remote_answers": r.RemoteAnswers, "mcp": r.MCP,
 		"log_retention_days": strconv.Itoa(r.LogRetentionDays), "hosts": none(hosts), "ssh": none(ssh),
 	}
 }

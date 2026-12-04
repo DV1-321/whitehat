@@ -3,8 +3,9 @@
 # Build from the repository root:
 #   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.16 .
 #
-# The image runs "feeds update" and "assess" only. The collector runs on each
-# host, not in a container, because it needs to see the host.
+# The image runs "feeds update", "assess" and "collect-k8s" (the read of the
+# cluster it runs in; see docs/K8S.md). The collector for a computer runs on
+# that computer, not in a container, because it needs to see the host.
 #
 # Before relying on this outside a lab, pin both base images by digest
 # (image@sha256:...) so a changed upstream image cannot slip in.

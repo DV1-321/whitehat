@@ -1,0 +1,14 @@
+# The pod that reads this cluster for whitehat. See docs/K8S.md first: two
+# values below are yours to set (the cluster's name and the folder).
+#
+#   kubectl apply -k deploy/k8s-collector
+#
+# It stands alone: it does not need deploy/k8s, and deploy/k8s does not need it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - inbox.yaml
+  - networkpolicy.yaml
+  - cronjob.yaml

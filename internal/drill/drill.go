@@ -262,8 +262,8 @@ func (res *Result) reads(env string, now time.Time) *Result {
 	hist, _, _ := snapshot.LoadHistory(filepath.Join(env, "inventory"), now)
 	say := func(format string, a ...any) { res.Blind = append(res.Blind, fmt.Sprintf(format, a...)) }
 	for _, h := range c.Hosts {
-		if h.Collector == "none" || h.Collector == "adb" {
-			continue // seen from outside only, or a phone: other checks
+		if h.Collector == "none" || h.Collector == "adb" || h.Collector == "k8s" {
+			continue // seen from outside only, a phone or a cluster: other checks
 		}
 		list := hist[h.Name]
 		if len(list) == 0 {

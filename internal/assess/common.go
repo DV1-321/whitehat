@@ -84,10 +84,11 @@ func (r *run) coverage() {
 				Key: "coverage/" + h.Name + "/missing", Host: h.Name, Category: "coverage", Severity: bump("medium", h.Criticality, "high"),
 				Title:  h.Name + " has not been inventoried",
 				Detail: "There is no snapshot for " + h.Name + " in the inventory folder, so nothing on it was checked.",
-				Recommendation: map[bool]string{
-					false: "Run `whitehat collect -host " + h.Name + "` on " + h.Name + " as administrator/root and copy the file into inventory/.",
-					true:  "Connect " + h.Name + " by USB cable to the computer that holds this environment, switch USB debugging on, and run `whitehat collect-android -env <this folder> -host " + h.Name + "`.",
-				}[h.Collector == "adb"],
+				Recommendation: map[string]string{
+					"osquery": "Run `whitehat collect -host " + h.Name + "` on " + h.Name + " as administrator/root and copy the file into inventory/.",
+					"adb":     "Connect " + h.Name + " by USB cable to the computer that holds this environment, switch USB debugging on, and run `whitehat collect-android -env <this folder> -host " + h.Name + "`.",
+					"k8s":     "Set up the pod that reads the cluster: docs/K8S.md. If it is set up, look at why it wrote nothing: kubectl -n whitehat-collector get jobs.",
+				}[h.Collector],
 				Evidence: []string{"charter:hosts"},
 			})
 			r.check(h.Name, "inventory", "fail", "no snapshot")
@@ -96,7 +97,14 @@ func (r *run) coverage() {
 		age := r.in.Now.Sub(s.CollectedAt)
 		maxAge := time.Duration(c.Rules.MaxSnapshotAgeDays) * 24 * time.Hour
 		if age > maxAge {
-			ev := r.snapEv(s, map[bool]string{false: "os_version", true: "props"}[s.Platform == "android"])
+			table := "os_version"
+			switch s.Platform {
+			case "android":
+				table = "props"
+			case collect.K8sPlatform:
+				table = "k8s_version"
+			}
+			ev := r.snapEv(s, table)
 			r.add(Finding{
 				Key: "coverage/" + h.Name + "/stale", Host: h.Name, Category: "coverage", Severity: "medium",
 				Title:          fmt.Sprintf("%s's inventory is %d days old", h.Name, int(age.Hours()/24)),

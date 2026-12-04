@@ -142,6 +142,9 @@ func Run(ctx context.Context, opt Options) []Item {
 				if h.Collector == "adb" {
 					fix = "connect " + h.Name + " by USB cable and run: whitehat collect-android -env " + opt.Env + " -host " + h.Name
 				}
+				if h.Collector == "k8s" {
+					fix = "set up the pod that reads the cluster (docs/K8S.md), or see why it wrote nothing: kubectl -n whitehat-collector get jobs"
+				}
 				add("fail", name, "no inventory has been collected", fix)
 				continue
 			}
@@ -161,6 +164,10 @@ func Run(ctx context.Context, opt Options) []Item {
 			if v := s.Collector.Version; h.Collector == "adb" {
 				// The collector for a phone is this whitehat, on this computer.
 				notes = append(notes, "collected over adb by whitehat "+v)
+			} else if v != opt.Version && h.Collector == "k8s" {
+				worse("warn")
+				notes = append(notes, fmt.Sprintf("the pod's image is whitehat %s; this whitehat is %s", v, opt.Version))
+				fixes = append(fixes, "build the image of this version and apply deploy/k8s-collector again (docs/K8S.md)")
 			} else if v != opt.Version {
 				worse("warn")
 				notes = append(notes, fmt.Sprintf("collector %s differs from this whitehat (%s)", v, opt.Version))

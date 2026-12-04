@@ -27,16 +27,18 @@ the evidence it rests on, and the report says what was not checked.
 
 ## Hosts
 
-<!-- os: windows, linux, debian, ubuntu, proxmox, macos, android, ios
+<!-- os: windows, linux, debian, ubuntu, proxmox, macos, android, ios, kubernetes
      criticality: critical, high, medium, low
-     collector: osquery (default), adb (android only) or none
+     collector: osquery (default), adb (android only), k8s (a cluster only) or none
      An Android phone with collector adb is read over a USB cable when you run "whitehat collect-android" and
      approve it on the phone (see docs/ANDROID.md). Example row: | phone1 | my phone | android | medium | adb | |
      Other phones and tablets (ios, or android with collector none): nothing can be installed on them, so
      whitehat only checks, with "whitehat scan", which of their ports answer on your network. Add an "address"
      column with the phone's IPv4 address on your network, and reserve that address for the phone in your router,
      or the scan may reach whichever device has the address that day. Example row, with the extra column:
-     | phone1 | my phone | android | medium | none | | 192.168.1.60 | -->
+     | phone1 | my phone | android | medium | none | | 192.168.1.60 |
+     A Kubernetes cluster is a host of its own, beside the computer it runs on. It is read by a pod inside it that
+     you set up once (see docs/K8S.md). Example row: | cluster1 | my cluster | kubernetes | high | k8s | | -->
 
 | host | role | os | criticality | collector | notes |
 |------|------|----|-------------|-----------|-------|
@@ -84,6 +86,7 @@ the evidence it rests on, and the report says what was not checked.
      To read the overview on your phone, add the row: | remote_view | tailnet |  "whitehat view" then serves it, without any button, on this computer's Tailscale address behind a private link. See docs/VIEW.md. The default is off.
      To also answer whitehat's questions there with a yes or a no, add the row: | remote_answers | questions |  It needs remote_view. An answer is kept with your decisions and changes nothing on any computer.
      With auto_actions safe, you may add up to three more protections to what whitehat puts right by itself on the computer it runs on: | auto_actions_also | defender-signatures, smb1-off, guest-off |  Name only the ones you want; nothing else can be added. See docs/HARDENING.md.
+     To let an AI client (a chat program that speaks the Model Context Protocol) read this environment, add the row: | mcp | read |  "whitehat mcp" then answers its questions with read-only tools; it can change nothing. What it reads goes to wherever that client's model runs, so read docs/MCP.md first. The default is off.
      To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
      It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off. -->
 

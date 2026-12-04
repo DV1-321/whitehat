@@ -74,6 +74,9 @@ func (s *Server) autoDue(tried time.Time) (time.Time, bool) {
 // it last acted on; an inventory is tried once, so a failing assessment is
 // not repeated every minute.
 func (s *Server) autoOnce(ctx context.Context, tried time.Time) time.Time {
+	if s.TakeIn != nil {
+		s.TakeIn()
+	}
 	inv, due := s.autoDue(tried)
 	if !due || !s.busy.TryLock() {
 		return tried

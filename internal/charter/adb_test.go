@@ -28,3 +28,32 @@ func TestAdbCollector(t *testing.T) {
 		}
 	}
 }
+
+// A cluster is a host of its own kind: read by the collector k8s and by no
+// other, with no address and no ssh.
+func TestClusterHost(t *testing.T) {
+	head := "---\nenvironment: t\n---\n## Hosts\n"
+	c, err := Parse(head + "| host | os | criticality |\n|---|---|---|\n| cluster1 | kubernetes | high |\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := c.Host("cluster1"); h.Collector != "k8s" || h.ScanOnly() {
+		t.Errorf("cluster: %+v", h)
+	}
+	for _, row := range []string{
+		"| pc1 | windows | high | k8s | |",
+		"| cluster1 | kubernetes | high | osquery | |",
+		"| cluster1 | kubernetes | high | adb | |",
+		"| cluster1 | kubernetes | high | k8s | me@pc1 |",
+	} {
+		if _, err := Parse(head + "| host | os | criticality | collector | ssh |\n|---|---|---|---|---|\n" + row + "\n"); err == nil {
+			t.Errorf("accepted: %s", row)
+		}
+	}
+	for v, ok := range map[string]bool{"read": true, "off": true, "write": false, "yes": false} {
+		_, err := Parse(head + "| host | os | criticality |\n|---|---|---|\n| pc1 | windows | high |\n## Rules\n| rule | value |\n|---|---|\n| mcp | " + v + " |\n")
+		if (err == nil) != ok {
+			t.Errorf("mcp %q: %v", v, err)
+		}
+	}
+}

@@ -1,0 +1,38 @@
+# What the collector may ask the cluster. This is the whole of it:
+#   get and list, on five kinds of object, and nothing else.
+# No secrets, no ConfigMaps, no logs, no exec, nothing that creates, changes
+# or deletes. Check it after applying:
+#   kubectl auth can-i --list --as=system:serviceaccount:whitehat-collector:whitehat-reader
+#   kubectl auth can-i get secrets -A --as=system:serviceaccount:whitehat-collector:whitehat-reader   (must say no)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: whitehat-reader
+  namespace: whitehat-collector
+# The token is mounted only into the collector's pod, which asks for it.
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: whitehat-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces", "pods", "services", "persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: whitehat-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: whitehat-reader
+subjects:
+  - kind: ServiceAccount
+    name: whitehat-reader
+    namespace: whitehat-collector

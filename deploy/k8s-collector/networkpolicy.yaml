@@ -1,0 +1,26 @@
+# The collector talks to the cluster's own API and to nothing else: nothing
+# comes in, and nothing goes to the internet or to your network.
+#
+# Docker Desktop's built-in Kubernetes may not enforce NetworkPolicy; k3s and
+# most others do. Treat these as the intended rules. The program itself makes
+# requests to the API's address only and follows no redirect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: whitehat-collector}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# SET THIS if your cluster enforces policies: the address and port of the API
+# as pods see it (kubectl get endpoints kubernetes -n default).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api-only, namespace: whitehat-collector}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: whitehat-collector}}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.168.65.3/32}
+      ports:
+        - {protocol: TCP, port: 6443}

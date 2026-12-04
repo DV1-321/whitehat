@@ -122,6 +122,9 @@ func cmdAgent(ctx context.Context, args []string) error {
 		return nil
 	}
 	now := time.Now().UTC()
+	if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && !*dry {
+		takeInK8s(dir, c, now)
+	}
 	look := func() (agent.State, error) {
 		st, err := report.AgentState(dir, time.Now().UTC())
 		st.Env, st.FeedsAt = *env, feedsAge(*data)

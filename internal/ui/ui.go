@@ -102,6 +102,9 @@ type Server struct {
 	// PoolBundle builds what this environment would share (see settings.go);
 	// nil: Settings shows the sharing switch without the list.
 	PoolBundle func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error)
+	// TakeIn files what waits in the environment's inboxes (a cluster's
+	// inventory) before the page looks for a new inventory. Nil: nothing.
+	TakeIn func()
 
 	sessMu     sync.Mutex // guards the two maps below (see signin.go)
 	sessions   map[string]session

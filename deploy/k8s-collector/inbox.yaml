@@ -1,0 +1,33 @@
+# The one folder the collector may write into: k8s-inbox inside your
+# environment folder. It is NOT the inventory folder. whitehat, outside the
+# cluster, takes a file from the inbox only if it is a cluster's snapshot of a
+# cluster your charter names; anything else is refused.
+#
+# SET THIS: the path. On Docker Desktop for Windows, the folder
+# D:\envs\home\k8s-inbox is /run/desktop/mnt/host/d/envs/home/k8s-inbox.
+# Create the folder first; the volume does not.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: whitehat-k8s-inbox
+spec:
+  capacity: {storage: 100Mi}
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: whitehat-k8s-inbox
+  claimRef: {namespace: whitehat-collector, name: inbox}
+  hostPath:
+    path: /run/desktop/mnt/host/d/envs/home/k8s-inbox
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inbox
+  namespace: whitehat-collector
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: whitehat-k8s-inbox
+  volumeName: whitehat-k8s-inbox
+  resources:
+    requests: {storage: 100Mi}

@@ -265,6 +265,9 @@ func Needs(s State, model bool) []Need {
 		if h.Collector == "adb" {
 			how = "Switch on USB debugging on the phone, connect it by cable, and run: whitehat collect-android -env " + env + " -host " + h.Name
 		}
+		if h.Collector == "k8s" {
+			how = "The pod inside the cluster writes it once a day (docs/K8S.md). See why it did not: kubectl -n whitehat-collector get jobs"
+		}
 		switch age := int(s.Now.Sub(h.Collected).Hours() / 24); {
 		case h.Collected.IsZero():
 			stale[h.Name] = true

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
 	"whitehat/internal/hunt"
 	"whitehat/internal/rules"
@@ -229,11 +230,16 @@ func Run(in Input) *Result {
 		// A phone is read over adb, not by osquery: its snapshot has other
 		// tables and other checks. A snapshot of the wrong kind for its host
 		// is not assessed at all.
-		if phone, adb := s.Platform == "android", h.Collector == "adb"; phone || adb {
+		phone, adb := s.Platform == "android", h.Collector == "adb"
+		cluster, k8s := s.Platform == collect.K8sPlatform, h.Collector == "k8s"
+		if phone || adb || cluster || k8s {
 			if phone && adb {
 				r.android(h, s, v)
 				r.custom(h, s)
 				r.outside(h, s, v)
+			} else if cluster && k8s {
+				r.kubernetes(h, s, v)
+				r.custom(h, s)
 			} else {
 				r.check(h.Name, "platform", "fail", "the newest snapshot is for "+s.Platform+", which does not fit this host in the charter")
 				r.cover(fmt.Sprintf("The newest snapshot for %s is a %s one, but the charter says os %s with collector %s; it was not assessed (%s).", h.Name, s.Platform, h.OS, h.Collector, s.File))

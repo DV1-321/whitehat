@@ -22,7 +22,8 @@ type Lookup struct {
 	run   func(c *Case, arg string) string
 	// about says which findings the lookup is offered for: "" every finding,
 	// "listeners" findings about what a host offers on the network, "host"
-	// findings about a computer, "phone" findings about a phone.
+	// findings about a computer, "phone" findings about a phone, "cluster"
+	// findings about a Kubernetes cluster.
 	about string
 }
 
@@ -30,12 +31,12 @@ type Lookup struct {
 // nothing to do with what a host listens for or lets in. A kind that is not
 // named here (a check added later) is offered every lookup.
 var notNetwork = map[string]bool{"encryption": true, "kernel": true, "packages": true, "pending": true, "lifecycle": true,
-	"windows": true, "keys": true, "decoy": true, "banner": true, "autostart": true, "coverage": true, "collector": true, "android": true}
+	"windows": true, "keys": true, "decoy": true, "banner": true, "autostart": true, "coverage": true, "collector": true, "android": true, "k8s": true}
 
 // notPhone is the same for kinds of finding that are never about a phone.
 var notPhone = map[string]bool{"encryption": true, "kernel": true, "packages": true, "pending": true, "lifecycle": true,
 	"windows": true, "keys": true, "decoy": true, "banner": true, "autostart": true, "coverage": true, "collector": true,
-	"exposure": true, "outside": true, "firewall": true, "tunnel": true, "events": true, "containers": true}
+	"exposure": true, "outside": true, "firewall": true, "tunnel": true, "events": true, "containers": true, "k8s": true}
 
 // Offered returns the lookups a model may make about the finding with this
 // key. A model is shown only these and may ask for no other: a finding about
@@ -51,7 +52,11 @@ func Offered(key string) []Lookup {
 				continue
 			}
 		case "host":
-			if kind == "android" {
+			if kind == "android" || kind == "k8s" {
+				continue
+			}
+		case "cluster":
+			if kind != "k8s" {
 				continue
 			}
 		case "phone":
@@ -152,6 +157,22 @@ var Lookups = []Lookup{
 			return c.search([]string{"props", "device_state", "settings"}, func(row map[string]string) bool {
 				return !strings.HasPrefix(row["name"], "secure/")
 			})
+		}},
+	{ID: "cluster-workload", about: "cluster", Arg: "part of a pod's, workload's or namespace's name", Text: "in a cluster: matching pods and their containers: image, service account, and how each reaches into the machine", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"k8s_pods", "k8s_containers"}, has(arg, "namespace", "name", "pod", "workload"))
+		}},
+	{ID: "cluster-service", about: "cluster", Arg: "part of a service's or namespace's name", Text: "in a cluster: matching services, their type and ports", valid: wordRe,
+		run: func(c *Case, arg string) string {
+			return c.search([]string{"k8s_services"}, has(arg, "namespace", "name"))
+		}},
+	{ID: "cluster-admins", about: "cluster", Text: "in a cluster: every holder of the role cluster-admin, and the binding that gives it",
+		run: func(c *Case, _ string) string {
+			return c.search([]string{"k8s_bindings"}, func(row map[string]string) bool { return row["role"] == "cluster-admin" })
+		}},
+	{ID: "cluster-system", about: "cluster", Text: "in a cluster: the Kubernetes version, the nodes, the namespaces and the folders of the machine handed out as volumes",
+		run: func(c *Case, _ string) string {
+			return c.search([]string{"k8s_version", "k8s_nodes", "k8s_namespaces", "k8s_volumes"}, nil)
 		}},
 	{ID: "system", about: "host", Text: "the operating system, its version and how long the host has been up",
 		run: func(c *Case, _ string) string { return c.search([]string{"os_version", "uptime"}, nil) }},
@@ -367,4 +388,23 @@ func appHistory(c *Case, arg string) string {
 		fmt.Fprintf(&b, "  %s: installed in %d of them, first on %s, last on %s\n", n, a.n, a.first, a.last)
 	}
 	return b.String()
+}
+
+// Ask makes one lookup for this case, by the same rules as for a model: the
+// lookup must be one offered for the finding, and its argument must fit.
+func (c *Case) Ask(id, arg string) (string, error) {
+	id, arg = strings.ToLower(strings.TrimSpace(id)), strings.TrimSpace(arg)
+	for _, l := range Offered(c.Finding.Key) {
+		if l.ID != id {
+			continue
+		}
+		if l.valid == nil {
+			return l.run(c, ""), nil
+		}
+		if !l.valid.MatchString(arg) {
+			return "", fmt.Errorf("the lookup %s needs %s, in plain letters and digits", id, l.Arg)
+		}
+		return l.run(c, arg), nil
+	}
+	return "", fmt.Errorf("there is no lookup %q for this finding", id)
 }

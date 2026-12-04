@@ -134,6 +134,9 @@ func Plan(c *charter.Charter, snaps map[string]*snapshot.Snapshot, local []*net.
 		if onlyHost != "" && !strings.EqualFold(onlyHost, h.Name) {
 			continue
 		}
+		if h.Collector == "k8s" {
+			continue // a cluster has no address of its own; the computer it runs on is a host
+		}
 		s := snaps[h.Name]
 		// A host without a collector cannot report its addresses; the owner
 		// may have written one in the charter. It passes the same checks.

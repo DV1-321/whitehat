@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: whitehat-collect
+  namespace: whitehat-collector
+spec:
+  schedule: "23 * * * *"            # once an hour; each run is a handful of GET requests
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: whitehat-collector
+        spec:
+          serviceAccountName: whitehat-reader
+          # This pod, and only this one, gets the reader's token.
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: collect
+              # Built by you from this repository (docs/K8S.md); never pulled.
+              image: whitehat:0.3.16
+              imagePullPolicy: Never
+              # SET THIS: -host is the cluster's name in your charter.
+              args: ["collect-k8s", "-host", "cluster1", "-inbox", "/inbox"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 20m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 512Mi}
+              volumeMounts:
+                - {name: inbox, mountPath: /inbox}
+          volumes:
+            - name: inbox
+              persistentVolumeClaim: {claimName: inbox}

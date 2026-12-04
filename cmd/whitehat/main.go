@@ -58,6 +58,8 @@ Usage:
   whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
   whitehat collect  -list                                     show every query the collector can run
   whitehat collect-android [-env dir] [-host name] [-list]    read an Android phone on a USB cable (adb; you approve it on the phone)
+  whitehat collect-k8s -host name [-list]                     read the Kubernetes cluster this runs in; the command of the pod that deploy/k8s-collector sets up (GET requests only)
+  whitehat mcp      -env dir [-data dir]                      answer an AI client's questions about this environment over a pipe (Model Context Protocol): read-only tools, nothing that changes anything (charter: mcp)
   whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC, SSVC)
   whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
@@ -108,6 +110,10 @@ func main() {
 		err = cmdCollect(ctx, os.Args[2:])
 	case "collect-android":
 		err = cmdCollectAndroid(ctx, os.Args[2:])
+	case "collect-k8s":
+		err = cmdCollectK8s(ctx, os.Args[2:])
+	case "mcp":
+		err = cmdMCP(ctx, os.Args[2:])
 	case "feeds":
 		err = cmdFeeds(ctx, os.Args[2:])
 	case "assess":
@@ -336,6 +342,9 @@ func cmdAssess(ctx context.Context, args []string) error {
 		if at, err = time.Parse(time.RFC3339, *now); err != nil {
 			return fmt.Errorf("-now: %w", err)
 		}
+	}
+	if *now == "" {
+		takeInK8s(*env, c, at)
 	}
 	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), at)
 	if err != nil && !os.IsNotExist(err) {
@@ -858,6 +867,11 @@ func cmdUI(ctx context.Context, args []string) error {
 			return investigateOne(ctx, s.Env, key, local, opt, *second)
 		}
 		s.Second, s.Ollama = *second, *ollama
+	}
+	s.TakeIn = func() {
+		if c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md")); err == nil {
+			takeInK8s(envAbs, c, time.Now().UTC())
+		}
 	}
 	go s.AutoFeeds(ctx)
 	go s.AutoAssess(ctx)
