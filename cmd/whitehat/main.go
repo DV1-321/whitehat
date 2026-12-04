@@ -551,6 +551,8 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			fmt.Printf("%s: %s\n  why:   %s\n  from:  %s\n  check: %s\n  fix:   %s\n", c.ID, c.Title, c.Why, c.Ref, c.Check, c.Fix)
 			if c.Safe {
 				fmt.Println("  alone: yes, when the charter says auto_actions: safe")
+			} else if c.Also {
+				fmt.Printf("  alone: only when the charter also names it: auto_actions_also | %s\n", c.ID)
 			}
 			if c.Undo != "" {
 				fmt.Printf("  undo:  %s\n", c.Undo)
@@ -565,13 +567,14 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
 	mode, target, logDir, local := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat"), ""
+	var also []string
 	now := time.Now().UTC()
 	if *env != "" {
 		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 		if err != nil {
 			return err
 		}
-		mode = c.Rules.AutoActions
+		mode, also = c.Rules.AutoActions, c.Rules.AutoAlso
 		if target, err = filepath.Abs(*env); err != nil {
 			return err
 		}
@@ -601,7 +604,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.
-		opt.Mode, opt.Alone, opt.Where, opt.Leave = remediate.ModeAlone, true, local, fix.Leave(target, local)
+		opt.Mode, opt.Alone, opt.Where, opt.Leave, opt.Also = remediate.ModeAlone, true, local, fix.Leave(target, local), also
 	}
 	if *undo != "" {
 		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {
@@ -621,7 +624,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	} else if *auto {
 		// Looking only: the same narrow list a run alone would go through.
 		for _, r := range remediate.Check(ctx, remediate.Local, target) {
-			if r.Safe {
+			if r.MayAlone(also) {
 				results = append(results, r)
 			}
 		}

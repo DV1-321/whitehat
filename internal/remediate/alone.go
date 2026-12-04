@@ -51,6 +51,36 @@ func SafeControls() []Control {
 	return out
 }
 
+// MayAlone reports whether whitehat may put c right alone: it is marked Safe,
+// or it is marked Also and the charter's list names it. Manual controls and
+// those that work on a target never qualify, whatever the list says.
+func (c Control) MayAlone(also []string) bool {
+	if c.Safe {
+		return true
+	}
+	if !c.Also || c.Manual || c.NeedsTarget {
+		return false
+	}
+	for _, id := range also {
+		if id == c.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// AloneControls returns the controls whitehat may put right alone under a
+// charter whose auto_actions_also holds also.
+func AloneControls(also []string) []Control {
+	var out []Control
+	for _, c := range Controls {
+		if c.MayAlone(also) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Run is what one run alone found.
 type Run struct {
 	At      time.Time `json:"at"`

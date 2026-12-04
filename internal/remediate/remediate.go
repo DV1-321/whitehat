@@ -54,6 +54,14 @@ type Control struct {
 	// on is marked: it disables nothing, removes nothing, fetches nothing, and
 	// the owner can switch the protection off again.
 	Safe bool
+	// Also: not on that list, but the owner may add it, one control at a
+	// time, by naming it in the charter's auto_actions_also. These three go
+	// a step further than switching a protection back on: one fetches
+	// signatures from Microsoft, two switch off something old that a
+	// household might, rarely, still use. Each can be reversed or is
+	// harmless to repeat. Nothing else in the catalogue can be added:
+	// charter.AlsoAllowed is the same list, and a test holds them together.
+	Also bool
 }
 
 const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'`
@@ -92,6 +100,7 @@ var Controls = []Control{
 		Ref:   "CIS Controls v8 10.2 (automatic anti-malware signature updates)",
 		Check: defender + `elseif ($s.AntivirusSignatureAge -le 3) { 'ok' } else { 'bad:signatures are ' + $s.AntivirusSignatureAge + ' days old' }`,
 		Fix:   `Update-MpSignature`,
+		Also:  true,
 	},
 	{
 		ID: "smb1-off", Title: "The SMBv1 file-sharing server is off",
@@ -100,6 +109,7 @@ var Controls = []Control{
 		Check: `if ((Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol) { 'bad:the SMBv1 server protocol is enabled' } else { 'ok' }`,
 		Fix:   `Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force`,
 		Undo:  `Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force`,
+		Also:  true,
 	},
 	{
 		ID: "guest-off", Title: "The built-in Guest account is disabled",
@@ -108,6 +118,7 @@ var Controls = []Control{
 		Check: `$g = ` + guest + `; if ($g -and $g.Enabled) { 'bad:the Guest account is enabled' } else { 'ok' }`,
 		Fix:   guest + ` | Disable-LocalUser`,
 		Undo:  guest + ` | Enable-LocalUser`,
+		Also:  true,
 	},
 	{
 		ID: "uac-on", Title: "User Account Control is on",
@@ -217,6 +228,9 @@ type Options struct {
 	// they are (control ID -> why, in words).
 	Alone bool
 	Leave map[string]string
+	// Also: with Alone, the controls marked Also that the charter names
+	// (auto_actions_also). A name that is not such a control adds nothing.
+	Also []string
 }
 
 // Apply checks every control and fixes the ones that are wrong and selected,
@@ -228,7 +242,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range Controls {
-		if opt.Alone && !c.Safe {
+		if opt.Alone && !c.MayAlone(opt.Also) {
 			continue
 		}
 		r := check(ctx, run, c, opt.Target)

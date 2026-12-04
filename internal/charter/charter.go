@@ -115,7 +115,10 @@ type Rules struct {
 	// the questions whitehat asks (internal/brief), and nothing else. It needs
 	// remote_view: tailnet.
 	RemoteAnswers string
-	Raw           map[string]string
+	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
+	// put right alone on the computer it runs on. It needs auto_actions: safe.
+	AutoAlso []string
+	Raw      map[string]string
 }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
@@ -133,9 +136,14 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
+
+// AlsoAllowed is every control the owner can add to what whitehat does alone
+// (rule auto_actions_also). It is fixed here: no finding, feed, model or page
+// adds to it. internal/remediate marks the same three controls.
+var AlsoAllowed = set("defender-signatures", "smb1-off", "guest-off")
 
 func set(v ...string) map[string]bool {
 	m := make(map[string]bool, len(v))
@@ -475,6 +483,18 @@ func Parse(text string) (*Charter, error) {
 				if v := c.Rules.RemoteView; v != "off" && v != "tailnet" {
 					bad(ln, "remote_view must be off or tailnet")
 				}
+			case "auto_actions_also":
+				c.Rules.AutoAlso = nil
+				for _, id := range strings.Split(strings.ToLower(v), ",") {
+					id = strings.TrimSpace(id)
+					switch {
+					case id == "" || id == "none":
+					case !AlsoAllowed[id]:
+						bad(ln, "auto_actions_also: %q cannot be added; only these can: defender-signatures, smb1-off, guest-off", id)
+					default:
+						c.Rules.AutoAlso = append(c.Rules.AutoAlso, id)
+					}
+				}
 			case "remote_answers":
 				c.Rules.RemoteAnswers = strings.ToLower(v)
 				if v := c.Rules.RemoteAnswers; v != "off" && v != "questions" {
@@ -503,6 +523,9 @@ func Parse(text string) (*Charter, error) {
 	case "none", "approve", "safe":
 	default:
 		bad(1, "auto_actions must be 'none', 'approve' or 'safe' (see docs/HARDENING.md); 'none' means whitehat only recommends")
+	}
+	if len(c.Rules.AutoAlso) > 0 && c.Rules.AutoActions != "safe" {
+		bad(1, "auto_actions_also adds to what whitehat does alone, so it needs auto_actions: safe")
 	}
 	if c.Rules.RemoteAnswers == "questions" && c.Rules.RemoteView != "tailnet" {
 		bad(1, "remote_answers: questions needs remote_view: tailnet, the page the answers are given on")

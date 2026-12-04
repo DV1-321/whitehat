@@ -52,9 +52,11 @@ type dashAct struct {
 
 func aloneView(env string, now time.Time) *dashAlone {
 	v := &dashAlone{}
+	var also []string
 	c, cerr := charter.Load(filepath.Join(env, "CHARTER.md"))
 	if cerr == nil {
 		v.On = c.Rules.AutoActions == "safe"
+		also = c.Rules.AutoAlso
 	}
 	here := map[string]bool{} // hosts whose record is in this folder
 	add := func(a remediate.Act, remote bool) {
@@ -116,7 +118,7 @@ func aloneView(env string, now time.Time) *dashAlone {
 		return nil
 	}
 	sort.SliceStable(v.Acts, func(i, j int) bool { return v.Acts[i].at.After(v.Acts[j].at) })
-	for _, c := range remediate.SafeControls() {
+	for _, c := range remediate.AloneControls(also) {
 		v.May = append(v.May, c.Title)
 	}
 	if !v.On {
