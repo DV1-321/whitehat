@@ -32,7 +32,7 @@ spec:
           containers:
             - name: collect
               # Built by you from this repository (docs/K8S.md); never pulled.
-              image: whitehat:0.3.22
+              image: whitehat:0.3.23
               imagePullPolicy: Never
               # SET THIS: -host is the cluster's name in your charter.
               args: ["collect-k8s", "-host", "cluster1", "-inbox", "/inbox"]
