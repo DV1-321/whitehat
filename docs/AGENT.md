@@ -43,14 +43,18 @@ No model adds to the list or ranks it.
 2. The charter's rules are not as whitehat last knew them.
 3. A fix that did not hold: a later inventory shows the problem again. A
    weakness on one of your hosts that is newly known to be used in attacks.
+   A protection whitehat had to switch back on more than once within a day,
+   or could not switch back on, on this computer or on another host whose
+   own whitehat reported it (see "Other hosts" below).
 4. Warnings of the live watch in the last day. A drill that failed.
 5. Questions the briefing left open.
 6. Hosts with no inventory, or one older than the charter allows.
 7. Findings of medium severity or worse that have a built-in fix.
 8. Fixes waiting for a later inventory to confirm them.
 9. Drafted checks waiting for you to read.
-10. Acting alone is allowed but has not run lately. The live watch ran and
-    has stopped.
+10. Acting alone is allowed but has not run lately, here or on another host.
+    The live watch ran and has stopped. Messages are allowed but no address
+    is set, or the last one failed.
 11. Findings not looked into because the round had no model.
 
 Items 1 to 4 are the urgent ones. With `-popup`, a round on Windows shows a
@@ -58,8 +62,36 @@ message box when one of them is new since the round before. The box holds
 fixed words and a count, nothing read from a host. The scheduled task uses
 `-popup`.
 
+With the charter rule `notifications: urgent` and an address you set, the
+round also sends you one short message then, with the same fixed words and
+count. See docs/NOTIFY.md.
+
 The overview shows the same list under "The agent's list", and
 `whitehat agent -env <folder> -show` prints the last round.
+
+## Other hosts
+
+A round reaches no host, and whitehat holds no way in to one. What happens on
+another computer is done by the whitehat installed there, under that
+computer's own charter: with `auto_actions: safe` it switches its own
+protections back on, every hour, by itself.
+
+The round supervises that from the inventories. Each inventory carries the
+host's own record of acting alone, and from it the list says:
+
+- a protection there had to be switched back on more than once within a day
+  (something keeps switching it off);
+- switching a protection back on did not take, so it is still off;
+- the charter there allows acting alone, but no run is recorded in the day
+  before the inventory, so its scheduled task may have stopped.
+
+The first two are urgent. All of it is that host's own word, as of its
+newest inventory, and is read for two days.
+
+whitehat does not send unattended changes from one computer to another. That
+would take a stored way in to the other computer, and whitehat stores none.
+A cluster is only read: nothing on the list of what whitehat does alone
+applies to one, and the collector's account there can only read.
 
 ## Did the fixes hold?
 

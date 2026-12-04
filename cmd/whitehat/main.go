@@ -37,6 +37,7 @@ import (
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
+	"whitehat/internal/notify"
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
@@ -75,6 +76,7 @@ Usage:
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
   whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, run the drill once a week, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat notify   -env dir [-to address [-label name]] [-test] [-off]  where whitehat sends a short message when it needs you urgently: fixed words and a count, nothing read from a host (charter: notifications)
   whitehat case     -env dir [-list] [-show name] [-done name -step step] [-close name -note text] [-open host]  the case file of a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and the steps for you; whitehat marks the steps it can see were done
   whitehat pci      -env dir  list the open findings of the newest assessment under the PCI DSS requirement each one touches; a pointer into the standard, not an assessment of compliance
   whitehat drill    [-env dir]  check that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log is passed through the live watch's check, the assessment, the case file and the agent's list; touches nothing real; with -env it also says what your real inventories could not show
@@ -140,6 +142,8 @@ func main() {
 		err = cmdBrief(ctx, os.Args[2:])
 	case "agent":
 		err = cmdAgent(ctx, os.Args[2:])
+	case "notify":
+		err = cmdNotify(ctx, os.Args[2:])
 	case "case":
 		err = cmdCase(os.Args[2:])
 	case "drill":
@@ -760,6 +764,13 @@ func cmdWatch(ctx context.Context, args []string) error {
 		Isolate: func(ctx context.Context) error {
 			return isolate.Run(ctx, isolate.Options{Env: *env, Now: time.Now().UTC(), Out: os.Stdout})
 		},
+	}
+	opt.Away = func(cut bool) {
+		kind := notify.Attack
+		if cut {
+			kind = notify.Cut
+		}
+		tellAway(ctx, *env, kind, 0)
 	}
 	if *pop {
 		opt.Notify = func(isolated bool) {

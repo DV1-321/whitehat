@@ -1,0 +1,72 @@
+# Messages when whitehat needs you
+
+whitehat can send you one short message when it needs you urgently and you
+are not at the computer. It is off until you switch it on, in two places.
+
+## What is sent
+
+Fixed words, a count, and a name for the computer that you chose yourself.
+Nothing else. No host name, user, address, path, finding or word of a model
+is ever in a message. These are all four messages:
+
+| When | Words |
+|---|---|
+| A round of the agent has urgent things that were not there the round before | "whitehat on *name* has *N* urgent thing(s) for you that were not there before. Open the overview and read the agent's list." |
+| The live watch saw two or more signs of an attack and did not cut the network | "whitehat on *name* saw two or more signs of an attack in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect that computer." |
+| The live watch is about to cut the network (`emergency_isolation: auto`) | "whitehat on *name* saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running." |
+| You asked for a test | "This is a test from whitehat on *name*. ..." |
+
+Without a name, a message says "a computer".
+
+"Urgent" is items 1 to 4 of the agent's list (docs/AGENT.md): a case, a cut
+network, a changed charter, a fix that did not hold, a protection something
+keeps switching off, a weakness newly used in attacks, a warning of the live
+watch, a failed drill. A round sends at most one message, and only for things
+that are new since the round before.
+
+## Where it goes
+
+To one address you set. The message is a plain-text POST with a `Title`
+header. That is what [ntfy](https://ntfy.sh) takes as it is, whether you run
+your own or use the public one, and its phone app shows the message.
+
+- The address must start with `https://`. `http://` is taken only for the
+  computer itself (`localhost`).
+- It must not carry a user name or password.
+- whitehat never follows it to another place, and does not read what the
+  other side answers: only whether it said yes.
+
+What the other side learns: that a whitehat exists at your network's public
+address, when it called, and the words above. If you would not tell the
+operator of that address this much, run your own.
+
+## Switch it on
+
+1. Add the rule to `CHARTER.md`, in the Rules table:
+
+   `| notifications | urgent |`
+
+   then accept the change: `whitehat charter -env D:\envs\home -accept`
+2. Set the address, and a name if you want one:
+
+   `whitehat notify -env D:\envs\home -to https://ntfy.example/your-topic -label desk`
+3. Send a test: `whitehat notify -env D:\envs\home -test`
+
+The address is kept in the environment folder (`agent/notify-to.json`). Treat
+it like a password: anyone who knows a topic can read it and post to it.
+
+`whitehat notify -env D:\envs\home` says how things stand and how the last
+message went. `-off` forgets the address.
+
+Either switch alone sends nothing. If the rule is on and no address is set,
+or the last message failed, the agent's list says so.
+
+## Not covered
+
+- A message that failed is not sent again. The next round sends one only if
+  something urgent is new again.
+- After the network is cut, nothing can be sent. That is why the message goes
+  just before the cut. If the cut then fails, the message has already said
+  the network is being cut; the alerts on that computer say what happened.
+- Services that want JSON in their own form (chat webhooks) are not
+  supported. Put an ntfy in front of them.

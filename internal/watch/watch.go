@@ -337,6 +337,10 @@ type Options struct {
 	Rules    func() (charter.Rules, error)
 	Isolate  func(context.Context) error
 	Notify   func(isolated bool) // message box with fixed wording; nil: none
+	// Away sends the owner a message of fixed words somewhere else, when the
+	// charter allows it (internal/notify); nil: none. cut: the network is
+	// about to be cut.
+	Away func(cut bool)
 }
 
 // Run checks until the context ends (or once).
@@ -409,20 +413,31 @@ func respond(ctx context.Context, opt Options) string {
 			opt.Notify(isolated)
 		}
 	}
+	// away tells the owner somewhere else. Before a cut, because afterwards
+	// this computer reaches nothing.
+	away := func(cut bool) {
+		if opt.Away != nil && !opt.DryRun {
+			opt.Away(cut)
+		}
+	}
 	rules, err := opt.Rules()
 	switch {
 	case err != nil:
+		away(false)
 		notify(false)
 		return "alert only: the charter could not be read (" + feeds.Clean(err.Error()) + ")"
 	case rules.EmergencyIsolation != "auto":
+		away(false)
 		notify(false)
 		return "alert only: the charter says emergency_isolation: " + rules.EmergencyIsolation
 	case opt.DryRun:
 		return "dry run: the network would have been cut"
 	case !opt.Elevated:
+		away(false)
 		notify(false)
 		return "alert only: the watch is not running as administrator, so it could not cut the network"
 	}
+	away(true)
 	if err := opt.Isolate(ctx); err != nil {
 		notify(false)
 		return "tried to cut the network and failed: " + feeds.Clean(err.Error())

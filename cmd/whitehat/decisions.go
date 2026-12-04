@@ -137,5 +137,11 @@ func cmdDecisions(args []string) error {
 		}
 	}
 	fmt.Printf("\n%d decisions, %d with a model's lookups (those can become training examples: -export <file>).\n", len(ds), usable)
+	// The tuning kit refuses below this many examples (training/tune.py).
+	if kit := 200; usable < kit {
+		fmt.Printf("Tuning the local model on your answers needs about %d such examples; %d to go. Until then it reads your earlier answers as a lookup and is not changed by them.\n", kit, kit-usable)
+	} else {
+		fmt.Println("That is enough to tune the local model on your answers: see docs/TRAINING.md.")
+	}
 	return nil
 }

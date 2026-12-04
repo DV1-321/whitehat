@@ -12,6 +12,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/isolate"
+	"whitehat/internal/notify"
 	"whitehat/internal/remediate"
 	"whitehat/internal/rules"
 	"whitehat/internal/snapshot"
@@ -44,6 +45,12 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	}
 	if r, ok := remediate.LastRun(env); ok {
 		s.AloneRun = r.At
+	}
+	s.Alone = aloneNotes(env, c, local, snaps, now)
+	s.NotifyOn = c.Rules.Notifications == "urgent"
+	_, s.NotifySet = notify.Load(env)
+	if l, ok := notify.LastSent(env); ok && !l.OK {
+		s.NotifyFailed = l.At
 	}
 	s.Drafts = len(rules.Drafts(env))
 	s.Cases = caseNotes(env, c, now)
@@ -92,6 +99,60 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		s.Exploited = agent.NewKEV(seen, openKEV(open, names), now)
 	}
 	return s, nil
+}
+
+// aloneWatched is how far back the record of acting alone is read for the
+// agent's list. After that an entry leaves the list by itself.
+const aloneWatched = 48 * time.Hour
+
+// aloneNotes reads the record of acting alone for the agent's list: this
+// computer's own log, and for every other host the rows its own whitehat put
+// in its inventory. Nothing here reaches a host. Per host and protection only
+// the newest entry counts, so one that failed and then took is not listed.
+func aloneNotes(env string, c *charter.Charter, local string, snaps map[string]*snapshot.Snapshot, now time.Time) []agent.AloneNote {
+	var out []agent.AloneNote
+	note := func(host string, acts []remediate.Act, asOf time.Time) {
+		seen := map[string]bool{}
+		var again, failed []string
+		for _, a := range acts { // newest first
+			if seen[a.Control.ID] {
+				continue
+			}
+			seen[a.Control.ID] = true
+			switch {
+			case !a.Fixed:
+				failed = append(failed, a.Control.Title)
+			case a.Again:
+				again = append(again, a.Control.Title)
+			}
+		}
+		if len(again) > 0 {
+			out = append(out, agent.AloneNote{Host: host, Kind: "again", Titles: again, AsOf: asOf})
+		}
+		if len(failed) > 0 {
+			out = append(out, agent.AloneNote{Host: host, Kind: "failed", Titles: failed, AsOf: asOf})
+		}
+	}
+	since := now.Add(-aloneWatched)
+	if acts := remediate.Alone(env, since); len(acts) > 0 {
+		host := local
+		if host == "" {
+			host = "this computer"
+		}
+		note(host, acts, time.Time{})
+	}
+	for _, h := range c.Hosts {
+		sn := snaps[h.Name]
+		if h.Name == local || sn == nil || !sn.Has(remediate.AloneTable) {
+			continue
+		}
+		rem := remediate.FromRows(h.Name, sn.Rows(remediate.AloneTable), since)
+		note(h.Name, rem.Acts, sn.CollectedAt)
+		if rem.Allowed && (!rem.HasRun || sn.CollectedAt.Sub(rem.Run.At) > aloneQuiet) {
+			out = append(out, agent.AloneNote{Host: h.Name, Kind: "silent", AsOf: sn.CollectedAt})
+		}
+	}
+	return out
 }
 
 // openKEV lists, for each host of the charter, the CVEs of its open findings

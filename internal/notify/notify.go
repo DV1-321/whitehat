@@ -1,0 +1,208 @@
+// Package notify is how whitehat reaches the owner when nobody is looking at
+// the computer it runs on: one short message, sent to one address the owner
+// chose.
+//
+// It is deliberately narrow:
+//   - it is off unless the charter says notifications: urgent AND the owner
+//     has set an address with "whitehat notify -to". Either alone sends
+//     nothing;
+//   - the words of every message are fixed in this file. The only things
+//     placed in them are a count and, if the owner set one, a label the owner
+//     typed for this computer. No host name, user, address, path, finding or
+//     word of a model ever leaves in a message;
+//   - the address must be https (http only to this computer itself), carry no
+//     user name or password, and is never followed to another place;
+//   - what the other side answers is not read: only whether it said yes.
+//
+// The message is a plain-text POST with a Title header, which is what ntfy
+// (self-hosted or ntfy.sh) takes as it is. Whoever runs that address learns
+// that a whitehat exists at this network's public address and when it called.
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"whitehat/internal/safefile"
+)
+
+const (
+	dir      = "agent"
+	toFile   = "notify-to.json"
+	lastFile = "notify-last.json"
+	timeout  = 10 * time.Second
+)
+
+// Kinds of message. Each has fixed words below.
+const (
+	Urgent = "urgent" // the round has new urgent things for the owner
+	Attack = "attack" // the live watch saw signs of an attack and did not cut the network
+	Cut    = "cut"    // the live watch is cutting this computer off the network
+	Test   = "test"   // the owner asked for a test
+)
+
+var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
+
+// To is where messages go, as the owner set it.
+type To struct {
+	URL   string `json:"url"`
+	Label string `json:"label,omitempty"` // the owner's own name for this computer, or ""
+}
+
+// Last is how the last message went.
+type Last struct {
+	At   time.Time `json:"at"`
+	Kind string    `json:"kind"`
+	OK   bool      `json:"ok"`
+	Note string    `json:"note,omitempty"` // why it failed, in whitehat's words
+}
+
+// ValidURL says why s cannot be used as the address, or nil.
+func ValidURL(s string) error {
+	if len(s) > 500 || strings.ContainsAny(s, " \t\r\n") {
+		return fmt.Errorf("the address is too long or has a space in it")
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("that is not an address of the form https://host/path")
+	}
+	if u.User != nil {
+		return fmt.Errorf("the address must not carry a user name or password")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return fmt.Errorf("http is only taken for this computer itself (localhost); anywhere else needs https")
+		}
+	default:
+		return fmt.Errorf("the address must start with https://")
+	}
+	return nil
+}
+
+// ValidLabel says whether s can be the label of this computer.
+func ValidLabel(s string) bool { return s == "" || labelRe.MatchString(s) }
+
+// Set stores where messages go.
+func Set(env string, t To) error {
+	if err := ValidURL(t.URL); err != nil {
+		return err
+	}
+	if !ValidLabel(t.Label) {
+		return fmt.Errorf("the label may hold lower-case letters, digits, dot, dash and underscore, at most 31 characters")
+	}
+	if err := os.MkdirAll(filepath.Join(env, dir), 0o750); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(t)
+	return safefile.Write(filepath.Join(env, dir, toFile), append(b, '\n'), 0o600)
+}
+
+// Clear removes the address. No address: no message.
+func Clear(env string) error {
+	err := os.Remove(filepath.Join(env, dir, toFile))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+// Load returns where messages go, if an address is set and still valid.
+func Load(env string) (To, bool) {
+	var t To
+	b, err := os.ReadFile(filepath.Join(env, dir, toFile))
+	if err != nil || len(b) > 4096 || json.Unmarshal(b, &t) != nil || ValidURL(t.URL) != nil || !ValidLabel(t.Label) {
+		return To{}, false
+	}
+	return t, true
+}
+
+// LastSent returns how the last message went, if one was tried.
+func LastSent(env string) (Last, bool) {
+	var l Last
+	b, err := os.ReadFile(filepath.Join(env, dir, lastFile))
+	if err != nil || len(b) > 4096 || json.Unmarshal(b, &l) != nil || l.At.IsZero() {
+		return Last{}, false
+	}
+	return l, true
+}
+
+// Message returns the title and the text of a message. It is the whole of
+// what leaves this computer.
+func Message(kind string, count int, label string) (title, text string, ok bool) {
+	on := "a computer"
+	if label != "" {
+		on = label
+	}
+	switch kind {
+	case Urgent:
+		return "whitehat needs you", fmt.Sprintf("whitehat on %s has %d urgent thing(s) for you that were not there before. Open the overview and read the agent's list.", on, count), true
+	case Attack:
+		return "whitehat: likely attack", "whitehat on " + on + " saw two or more signs of an attack in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect that computer.", true
+	case Cut:
+		return "whitehat: cutting the network", "whitehat on " + on + " saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running.", true
+	case Test:
+		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
+	}
+	return "", "", false
+}
+
+// Send posts one message to the owner's address and notes how it went. The
+// caller has checked that the charter allows it. doer is nil outside tests.
+func Send(ctx context.Context, env, kind string, count int, now time.Time, doer *http.Client) error {
+	t, ok := Load(env)
+	if !ok {
+		return fmt.Errorf("no address is set (whitehat notify -env <folder> -to https://...)")
+	}
+	title, text, ok := Message(kind, count, t.Label)
+	if !ok {
+		return fmt.Errorf("unknown kind of message %q", kind)
+	}
+	err := post(ctx, t.URL, title, text, doer)
+	l := Last{At: now.UTC(), Kind: kind, OK: err == nil}
+	if err != nil {
+		l.Note = err.Error()
+	}
+	b, _ := json.Marshal(l)
+	os.MkdirAll(filepath.Join(env, dir), 0o750)
+	safefile.Write(filepath.Join(env, dir, lastFile), append(b, '\n'), 0o640)
+	return err
+}
+
+func post(ctx context.Context, to, title, text string, doer *http.Client) error {
+	if doer == nil {
+		doer = &http.Client{}
+	}
+	c := *doer
+	c.Timeout = timeout
+	// Never go on to another place than the one the owner typed.
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, strings.NewReader(text))
+	if err != nil {
+		return fmt.Errorf("the address could not be used")
+	}
+	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
+	req.Header.Set("Title", title)
+	req.Header.Set("User-Agent", "whitehat")
+	resp, err := c.Do(req)
+	if err != nil {
+		// The error of the transport can quote the address; the address can
+		// hold a private topic, so it is not repeated in a record.
+		return fmt.Errorf("the address did not answer within %s", timeout)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("the address answered with status %d", resp.StatusCode)
+	}
+	return nil
+}

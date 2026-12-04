@@ -115,6 +115,28 @@ type State struct {
 	// the last drill, at DrillAt; empty when it passed or none was run.
 	DrillFailed []string
 	DrillAt     time.Time
+	// Alone is what the record of acting alone shows that a person should
+	// look at, on this computer and on every other host whose own whitehat
+	// reports it in its inventory. A round reaches none of them: each host
+	// acts on itself, and this is the round reading what they said.
+	Alone []AloneNote
+	// NotifyOn: the charter says notifications: urgent. NotifySet: the owner
+	// has set an address. NotifyFailed is when the last message failed; zero
+	// when it went or none was sent.
+	NotifyOn     bool
+	NotifySet    bool
+	NotifyFailed time.Time
+}
+
+// AloneNote is one thing the record of acting alone on a host shows.
+type AloneNote struct {
+	Host string
+	// Kind is again (a protection had to be switched back on twice within a
+	// day), failed (switching it back on did not take) or silent (the charter
+	// there allows acting alone and no run is recorded near its inventory).
+	Kind   string
+	Titles []string  // the protections, in the catalogue's own words
+	AsOf   time.Time // the inventory this was read from; zero: this computer's own record
 }
 
 // CaseNote is one open case, as the list shows it.
@@ -174,7 +196,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, watch, model
+	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, alone-again, alone-failed, alone-host, notify, watch, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -301,6 +323,33 @@ func Needs(s State, model bool) []Need {
 	if s.AloneOn && (s.AloneRun.IsZero() || s.Now.Sub(s.AloneRun) > Quiet) {
 		add(9, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
 			"scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
+	}
+	for _, a := range s.Alone {
+		asOf := ""
+		if !a.AsOf.IsZero() {
+			asOf = " (as of its inventory of " + a.AsOf.UTC().Format(stamp) + ")"
+		}
+		switch a.Kind {
+		case "again":
+			add(2, "alone-again", a.Host, "On "+a.Host+asOf+", whitehat had to switch a protection back on more than once within a day: "+strings.Join(a.Titles, "; ")+
+				". Something on that computer keeps switching it off. Malware does that, and so does some other security software: find out which it is.",
+				"\"What whitehat did by itself\" on the overview lists each time.")
+		case "failed":
+			add(2, "alone-failed", a.Host, "On "+a.Host+asOf+", whitehat tried to switch a protection back on by itself and it did not take: "+strings.Join(a.Titles, "; ")+
+				". That protection is still off there.",
+				"On "+a.Host+", from an elevated prompt: whitehat remediate -apply   and read what it answers.")
+		case "silent":
+			add(9, "alone-host", a.Host, "The charter on "+a.Host+" lets whitehat switch protections back on by itself there, but"+asOf+" no run is recorded in the day before. The scheduled task on that computer may have stopped or was never registered.",
+				"On "+a.Host+", from an elevated PowerShell: scripts\\Schedule-Reports.ps1 -AutoRemediate")
+		}
+	}
+	switch {
+	case s.NotifyOn && !s.NotifySet:
+		add(9, "notify", "", "The charter lets whitehat send you a message when it needs you urgently, but no address is set, so none is sent.",
+			"whitehat notify -env "+env+" -to https://<your address>   then: whitehat notify -env "+env+" -test")
+	case s.NotifyOn && !s.NotifyFailed.IsZero():
+		add(9, "notify", "", "The last message whitehat tried to send you, on "+s.NotifyFailed.UTC().Format(stamp)+", did not go through. Until one does, you only see what it needs when you look.",
+			"whitehat notify -env "+env+" -test")
 	}
 	if !model && s.Due > 0 {
 		add(10, "model", "", plural(s.Due, "open finding has", "open findings have")+" not been looked into, because this round had no local model.",

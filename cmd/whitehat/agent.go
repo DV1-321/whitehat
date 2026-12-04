@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/drill"
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
+	"whitehat/internal/notify"
 	"whitehat/internal/report"
 	"whitehat/internal/rules"
 )
@@ -240,13 +241,16 @@ func cmdAgent(ctx context.Context, args []string) error {
 	// The overview shows the round, so it is written once more with it.
 	report.WriteDashboard(dir, time.Now().UTC())
 	fmt.Print(round.Text())
-	if *pop {
-		var had []agent.Need
-		if hadRound {
-			had = before.Needs
-		}
-		if n := agent.Urgent(had, round.Needs); n > 0 {
-			// Fixed words and a count: nothing read from a host goes into the box.
+	var had []agent.Need
+	if hadRound {
+		had = before.Needs
+	}
+	if n := agent.Urgent(had, round.Needs); n > 0 {
+		// Fixed words and a count: nothing read from a host goes into the
+		// message or the box. The message goes only when the charter says
+		// notifications: urgent and the owner set an address.
+		tellAway(ctx, dir, notify.Urgent, n)
+		if *pop {
 			messageBox("whitehat needs you", fmt.Sprintf("whitehat has %d urgent thing(s) for you that were not there an hour ago. Open the overview (whitehat ui) and read the list of the agent, or run: whitehat agent -show", n))
 		}
 	}

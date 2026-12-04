@@ -121,6 +121,11 @@ type Rules struct {
 	// inventories. It has no tool that changes anything (see internal/mcp).
 	// What it shows goes wherever that client's model runs.
 	MCP string
+	// Notifications is "off" (the default) or "urgent". With urgent, a round
+	// of the agent and the live watch may send one short message of fixed
+	// words to the one address the owner set with "whitehat notify -to" (see
+	// internal/notify). Nothing read from a host is in a message.
+	Notifications string
 	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
 	// put right alone on the computer it runs on. It needs auto_actions: safe.
 	AutoAlso []string
@@ -142,7 +147,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -437,6 +442,7 @@ func Parse(text string) (*Charter, error) {
 		RemoteView:          "off",
 		RemoteAnswers:       "off",
 		MCP:                 "off",
+		Notifications:       "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -523,6 +529,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.MCP = strings.ToLower(v)
 				if v := c.Rules.MCP; v != "off" && v != "read" {
 					bad(ln, "mcp must be off or read")
+				}
+			case "notifications":
+				c.Rules.Notifications = strings.ToLower(v)
+				if v := c.Rules.Notifications; v != "off" && v != "urgent" {
+					bad(ln, "notifications must be off or urgent")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)
