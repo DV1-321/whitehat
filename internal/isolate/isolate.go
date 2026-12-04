@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // FileName is the record kept in the environment folder.
@@ -55,7 +57,7 @@ func Load(env string) State {
 
 func save(env string, s State) error {
 	b, _ := json.MarshalIndent(s, "", " ")
-	return os.WriteFile(filepath.Join(env, FileName), append(b, '\n'), 0o640)
+	return safefile.Write(filepath.Join(env, FileName), append(b, '\n'), 0o640)
 }
 
 // Adapter is one network adapter that is up.

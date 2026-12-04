@@ -131,3 +131,19 @@ func TestCatalogue(t *testing.T) {
 		}
 	}
 }
+
+// A link planted where the log goes is not written through.
+func TestLogDoesNotFollowAPlantedLink(t *testing.T) {
+	dir, elsewhere := t.TempDir(), t.TempDir()
+	victim := filepath.Join(elsewhere, "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(dir, LogName)); err != nil {
+		t.Skip("cannot make a symbolic link here:", err)
+	}
+	LogCommand(dir, time.Now(), "box", "model:test", "Get-Date", "", "ran", "")
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Fatalf("the log was written through the link: %q", b)
+	}
+}

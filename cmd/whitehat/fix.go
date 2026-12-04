@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
+	"whitehat/internal/remediate"
 )
 
 // cmdFix applies what one finding offers: its built-in fixes, or a command a
@@ -29,7 +30,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	proposal := fs.String("proposal", "", "run what a model suggested (a drafted command, or a built-in fix it chose), by its ID")
 	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "with -propose: the local model")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	fs.Parse(args)
@@ -71,6 +72,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	elevated := func(p *fix.Plan) error {
 		if p.Local && !collect.Elevated() {
 			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+		}
+		if p.Local {
+			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, dir))
 		}
 		return nil
 	}

@@ -523,6 +523,9 @@ func cmdIsolate(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("not confirmed; nothing was changed")
 		}
 	}
+	if !*dry {
+		fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, *env))
+	}
 	return isolate.Run(ctx, isolate.Options{Env: *env, Undo: *undo, DryRun: *dry, Now: time.Now().UTC(), Out: os.Stdout})
 }
 
@@ -619,6 +622,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	var results []remediate.Result
 	if *apply {
+		if !*auto {
+			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, target))
+		}
 		results = remediate.Apply(ctx, remediate.Local, opt)
 		if *auto {
 			if err := remediate.SaveRun(logDir, local, now, results); err != nil {

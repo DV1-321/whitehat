@@ -1,6 +1,8 @@
 package feeds_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"net/http"
@@ -200,5 +202,19 @@ func TestOSVMatch(t *testing.T) {
 func TestEPSSRejectsGarbage(t *testing.T) {
 	if _, err := feeds.ParseEPSS(strings.NewReader("not gzip")); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestEPSSRefusesAFileThatUnpacksTooFar(t *testing.T) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	zw.Write([]byte("cve,epss,percentile\n"))
+	pad := bytes.Repeat([]byte("\n"), 1<<20)
+	for i := 0; i < 260; i++ { // 260 MB of blank lines, a few hundred KB packed
+		zw.Write(pad)
+	}
+	zw.Close()
+	if _, err := feeds.ParseEPSS(&buf); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("want a refusal, got %v", err)
 	}
 }

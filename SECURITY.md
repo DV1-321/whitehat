@@ -41,6 +41,13 @@ Anything that breaks one of the promises the program makes, for example:
 The design and its limits are described in [docs/DESIGN.md](docs/DESIGN.md)
 and [docs/HARDENING.md](docs/HARDENING.md).
 
+## Reviews
+
+[docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) lists what the project's
+own review found, which findings are still open, and a scope for an outside
+audit. If you audit whitehat, start there. Open findings listed there do not
+need to be reported again, but a way to exploit one is welcome.
+
 ## What does not
 
 - Findings whitehat reports, or fails to report, about your own computers.

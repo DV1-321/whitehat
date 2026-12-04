@@ -45,6 +45,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"whitehat/internal/charter"
@@ -109,6 +110,8 @@ type Server struct {
 	poolMu   sync.Mutex // guards the two fields below (see settings.go)
 	poolAt   time.Time  // when the page last shared
 	poolNote string
+
+	feedEvery atomic.Int64 // the last interval set or read (see feedsEvery)
 
 	feedMu   sync.Mutex // guards the two fields below (see feedsauto.go)
 	feedAt   time.Time  // when the last automatic threat-data update ended

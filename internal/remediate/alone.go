@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // Acting alone.
@@ -105,7 +107,7 @@ func SaveRun(dir, host string, at time.Time, results []Result) error {
 		}
 	}
 	b, _ := json.Marshal(r)
-	return os.WriteFile(filepath.Join(dir, runFile), append(b, '\n'), 0o640)
+	return safefile.Write(filepath.Join(dir, runFile), append(b, '\n'), 0o640)
 }
 
 // LastRun returns the note of the last run alone, if there is one.

@@ -18,6 +18,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/llm"
 	"whitehat/internal/pdf"
+	"whitehat/internal/safefile"
 )
 
 // Options say where to look for remediation skills and whether to write PDF
@@ -58,7 +59,7 @@ func Write(env string, res *assess.Result, sum *llm.Summary, opt Options) ([]str
 		}
 		paths = append(paths, p+".md")
 		if opt.PDF {
-			if err := os.WriteFile(p+".pdf", pdf.FromMarkdown(text, title), 0o640); err != nil {
+			if err := safefile.Write(p+".pdf", pdf.FromMarkdown(text, title), 0o640); err != nil {
 				return nil, err
 			}
 			paths = append(paths, p+".pdf")
@@ -106,11 +107,7 @@ func Write(env string, res *assess.Result, sum *llm.Summary, opt Options) ([]str
 }
 
 func writeFile(p, s string) error {
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return safefile.Write(p, []byte(s), 0o640)
 }
 
 type skill struct {

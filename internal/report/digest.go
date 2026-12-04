@@ -11,6 +11,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/pdf"
+	"whitehat/internal/safefile"
 )
 
 // Periods are the digests whitehat can write, and how many days each covers.
@@ -87,7 +88,7 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	paths := []string{base + ".md"}
 	if withPDF {
 		title := strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# ")
-		if err := os.WriteFile(base+".pdf", pdf.FromMarkdown(text, title), 0o640); err != nil {
+		if err := safefile.Write(base+".pdf", pdf.FromMarkdown(text, title), 0o640); err != nil {
 			return nil, err
 		}
 		paths = append(paths, base+".pdf")

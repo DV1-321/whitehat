@@ -41,6 +41,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -443,15 +444,11 @@ func paren(s string) string {
 
 func saveStatus(env string, st Status) error {
 	b, _ := json.MarshalIndent(st, "", " ")
-	tmp := filepath.Join(env, StatusName+".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(env, StatusName))
+	return safefile.Write(filepath.Join(env, StatusName), append(b, '\n'), 0o640)
 }
 
 func appendAlert(env string, a Alert) error {
-	f, err := os.OpenFile(filepath.Join(env, AlertsName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := safefile.Append(filepath.Join(env, AlertsName), 0o640)
 	if err != nil {
 		return err
 	}

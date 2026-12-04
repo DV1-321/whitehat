@@ -1,0 +1,244 @@
+# Security review: findings and scope for an outside audit
+
+This file has two parts. The first is an internal review of whitehat 0.3.14
+(commit `1a9b0f4`, December 2026): what was looked at, what was found, and
+what was changed. The second is a scope an outside auditor can work from.
+
+The internal review is not a substitute for an outside one. It was done by
+the project's own contributors, with access to a Linux build only: the
+Windows paths were read, not run.
+
+## Part 1: internal review
+
+### What was looked at
+
+| Area | Code | Why it matters |
+|---|---|---|
+| Elevated actions | `internal/fix`, `internal/remediate`, `internal/isolate`, `cmd/whitehat/fix.go` | They change the computer with administrator rights |
+| The button page | `internal/ui`, `internal/auth` | A browser reaches it, and it starts the elevated actions |
+| Model-drafted fixes | `internal/fix/proposal.go`, `internal/llm` | The model reads text a host or feed controls |
+| Windows setup program | `cmd/whitehat-setup`, `internal/setup` | Runs elevated and installs binaries that later run as SYSTEM or admin |
+| Threat data | `internal/feeds` | Downloaded from the internet and parsed |
+| Shared decisions | `internal/pool` | Files written by other people, fetched with git |
+
+Not covered in depth: the assessment rules themselves (`internal/assess`), the
+report and PDF writers, the live watch, decoys and log trimming. They were
+skimmed for file writes and command execution only.
+
+### What the code already does well
+
+Most of the controls listed in [HARDENING.md](HARDENING.md) are present in
+the code as described. In particular: the button page checks Host, a session
+token, Origin and (optionally) a passkey or passphrase; each button runs a
+fixed argument list; finding keys and proposal IDs are matched against
+strict patterns before they reach a command line; a model's drafted command
+is stored with its SHA-256 and the elevated process refuses anything else;
+SSH destinations cannot start with `-` and scripts travel as
+`-EncodedCommand`; feeds are HTTPS-only, size-limited and validated before
+they replace the old copy; pool bundles are signed with Ed25519 and cleaned
+on the way in; git runs with `core.symlinks=false`.
+
+### Findings
+
+Severity is for a home lab where the person running whitehat is an
+administrator of the computer. "Same-user" attacks mean a program running as
+that person without elevation, which Windows' User Account Control is meant
+to keep from gaining administrator rights.
+
+| # | Severity | Finding | State |
+|---|---|---|---|
+| 1 | High | Elevated actions trust the environment folder | Warning added; refusing is the owner's decision |
+| 2 | Medium | Setup program checked osquery in `%TEMP%`, then copied it | Fixed |
+| 3 | Medium | Elevated writes into the environment folder could follow a planted link | Fixed |
+| 4 | Medium | Setup program copies itself from wherever it was started | Open: tied to code signing |
+| 5 | Medium | The elevated program is started from wherever `whitehat` runs | Open |
+| 6 | Low | `whitehat fix -propose` read `OLLAMA_HOST`, unlike every other command | Fixed |
+| 7 | Low | The model address is not limited to this computer | Warning added |
+| 8 | Low | The page's session token travels in the address once | Open |
+| 9 | Low | Two reads have no size limit | Fixed |
+
+**1. Elevated actions trust the environment folder.** `whitehat fix -yes`,
+`remediate -apply` and `isolate` run elevated and read `CHARTER.md`, the
+newest `reports/*-findings.json`, `proposals/*.json` and `isolation.json`
+from the environment folder. Whoever can write there decides what those
+elevated runs do, within the catalogue: for example by changing a finding's
+fix target between the first press (which shows the plan) and the second
+(which runs a fresh copy of it), or by turning on `model_fixes`. HARDENING.md
+says to protect the folder, and the `env-acl` control checks it, but nothing
+stops an elevated run when the check fails. Folders on a data drive such as
+`D:\` let every signed-in user modify them by default, so this will be the
+common case. Suggested change: on Windows, elevated `fix`, `remediate -apply`
+and `isolate` run the `env-acl` check first and refuse (or, as a softer first
+step, show a warning the person must accept) when it reports `bad`. This
+changes behaviour for existing users, so the refusal is left for the owner.
+Done so far: elevated `fix`, `remediate -apply` and `isolate` now run the
+`env-acl` check first and print a warning, with the command that fixes it,
+when it reports `bad` (`remediate.FolderWarning`). They still go ahead.
+
+**2. Setup program checked osquery in `%TEMP%`, then copied it.** The
+elevated setup program downloaded the osquery archive to a folder under
+`%TEMP%`, checked its SHA-256, extracted `osqueryi.exe` beside it, checked
+its signature and read it again to install it. `%TEMP%` belongs to the same
+person, so an unelevated program could swap either file between a check and
+the next step and have its own program installed in Program Files, where the
+collector runs it with administrator or SYSTEM rights. Fixed: the archive and the program now stay in
+memory from the hash check to the install, and the signature is checked on
+a copy written inside Program Files (`internal/setup`: `Fetch`,
+`OsqueryiFrom`).
+
+**3. Elevated writes could follow a planted link.** With finding 1 in place,
+someone who can write the environment folder can also put a link where an
+elevated run writes a file, and make that write land on another file.
+Fixed for `isolation.json` (`internal/isolate`) and the note of the last
+run alone (`internal/remediate/alone.go`): both are now written under a
+fresh random name and renamed into place, as snapshots already were.
+The same pattern was then used everywhere a fixed temporary name was:
+reports and their PDFs, digests, the live-watch status, threat-data notes,
+decisions, decoy lists, the charter's sharing row, trimmed alerts and
+`auth.json`. They now all go through one small package,
+`internal/safefile`: `Write` (random name, then rename) and `Append`
+(refuses anything but a plain file). The remediation, alert, decision and
+charter-change logs use `Append`. Tests cover both.
+
+**4. Setup program copies itself from wherever it was started.** To keep an
+uninstaller, the elevated setup program reads its own file
+(`os.Executable()`, usually in Downloads) and copies it into Program Files.
+The Uninstall entry then runs that copy elevated. Windows lets a running
+program's file be renamed, so an unelevated program could put another file
+at that path before the copy is made. The setup program is also unsigned,
+so the consent prompt cannot show who published it. Suggested change: sign
+the setup program and `whitehat.exe`, and have the setup program check that
+the copy it makes carries the same valid signature as itself before
+registering it.
+
+**5. The elevated program is started from wherever `whitehat` runs.** The
+button page elevates `os.Executable()`. When that is the installed copy in
+Program Files, all is well. When someone runs a copy they built themselves
+from their own folder, a same-user program can replace it between the press
+and the elevation. Suggested change: the page refuses to offer elevated
+buttons, or warns, when its own program is in a location a non-administrator
+can change, using the same check the collector already applies to osquery
+(`collect.unsafeBinary`).
+
+**6. `whitehat fix -propose` read `OLLAMA_HOST`.** Every other command reads
+the model address from `OLLAMA_HOST_URL`. `OLLAMA_HOST` is Ollama's own
+setting for where the server listens, often `0.0.0.0` or a value without a
+scheme, so the fix command would have used a different, often broken,
+address from the rest of whitehat. Fixed: it reads `OLLAMA_HOST_URL` too.
+
+**7. The model address is not limited to this computer.** The findings sent
+to the model are drawn from inventories. If `-ollama` or `OLLAMA_HOST_URL`
+names another computer, they leave this one, over plain HTTP. That may be
+intended (a model on another machine in the lab), but the docs promise a
+local model. Done: whitehat now prints a note, once per address per run,
+when the model is not on this computer, and says when the link is
+unencrypted (`llm.Away`). It does not refuse, since a model on another
+computer in the lab can be intended.
+
+**8. The page's session token travels in the address once.** `whitehat ui`
+prints `http://127.0.0.1:<port>/?t=<token>`; the page then moves it to a
+cookie. The address stays in the browser's history while the page runs.
+Anyone who can read that history is usually the same person, and the token
+dies with the process, so this is low. Suggested change: make the token in
+the address single-use and give the cookie a different, fresh value.
+
+**9. Two reads have no size limit.** The EPSS file is gunzipped without a
+cap (`feeds.ParseEPSS`), and a pool member's signature file is read whole
+(`pool.receiveOne`). Both come from sources the person chose, so this is
+low. Fixed: the unpacked EPSS file is capped at 256 MB and a larger one is
+refused, not silently cut short; the signature file is read only up to
+1 KB.
+
+### Changes in this review
+
+- `internal/setup`, `cmd/whitehat-setup`: finding 2.
+- `internal/safefile` and its callers: finding 3.
+- `internal/remediate` (`FolderWarning`), `cmd/whitehat`: finding 1 (warning).
+- `cmd/whitehat/fix.go`: finding 6.
+- `internal/llm` (`Away`): finding 7 (warning).
+- `internal/feeds`, `internal/pool`: finding 9.
+
+`go test ./...` passes on Linux. `GOOS=windows go vet ./...` and a macOS
+build pass. The Windows setup program has not been run after the change; it
+should be tried once on a Windows computer before release.
+
+## Part 2: scope for an outside audit
+
+### What whitehat is
+
+A Go program (standard library only) that collects host inventories with
+osquery, compares them with public threat data, and writes reports. With the
+charter's permission it can also change computers: switch protections back
+on, disable a service, task or startup item, run a command a local model
+drafted and a person approved, or cut the computer off the network. It runs
+on Windows, Linux and macOS; changes are Windows-only today. See
+[DESIGN.md](DESIGN.md) and [HARDENING.md](HARDENING.md).
+
+### Assets
+
+1. Administrator or SYSTEM rights on each computer whitehat runs on.
+2. The person's SSH access to other hosts (used for remote fixes).
+3. The environment folder: inventories (a map of the network's weak spots),
+   the charter (what whitehat may do), and the sign-in state.
+4. The integrity of reports: a hidden finding is a missed attack.
+
+### Who could attack, and from where
+
+| Attacker | Reaches whitehat through |
+|---|---|
+| A website the person visits | The browser, towards the button page on 127.0.0.1 |
+| A program running as the person, unelevated | Files in the person's folders, `%TEMP%`, the environment folder, the button page's port |
+| Another user of the same computer | The environment folder, if its permissions allow |
+| A compromised host in the lab | Its inventory: names, versions, text that a model will read |
+| A threat-data publisher, or someone between | Downloaded feeds |
+| A member of a decision-sharing group | Their signed bundle, and the git repository |
+
+Out of scope: anyone who already has administrator rights on the computer;
+flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
+
+### Questions for the auditor
+
+1. **Elevation boundary.** Can a same-user, unelevated program get code to
+   run with administrator rights through any whitehat path: the button page,
+   the setup program, the files elevated runs read or write, scheduled tasks
+   the scripts register? (See findings 1, 3, 4 and 5.)
+2. **The button page.** Can another origin, DNS rebinding, a second local
+   user, or a stolen cookie press a button? Is the WebAuthn verification in
+   `internal/auth` correct (challenge binding, RP ID, flags, counter)?
+3. **Model-drafted commands.** `fix.Screen` is a deny-list and the person's
+   reading is the real control. Is there a command that passes the screen,
+   looks harmless to a careful reader, and does damage? Can text in an
+   inventory steer the model's `Choose` path to a harmful built-in fix?
+4. **Command construction.** Is any value from a host, feed, model or the
+   charter ever placed in PowerShell text, an ssh argument or a git argument
+   without the checks the code claims? Start from every `exec.Command`.
+5. **Parsing.** Snapshots, OSV, KEV, MSRC CVRF, EPSS, nmap XML and pool
+   bundles: can any of them crash whitehat, exhaust memory, write outside
+   the environment folder, or plant text that the report shows as a finding?
+6. **Log trimming.** Can a crafted file name or link make `whitehat trim`
+   remove something it does not own?
+7. **Setup program and install scripts.** Are the downloads, hash checks,
+   signature checks and file permissions right on Windows, Linux and macOS?
+
+### Where to start
+
+| Entry point | File |
+|---|---|
+| Command-line dispatch | `cmd/whitehat/main.go` |
+| Button page handler | `internal/ui/ui.go` (`Handler`) |
+| Sign-in | `internal/ui/signin.go`, `internal/auth/auth.go` |
+| Fix flow | `internal/ui/fix.go` → `cmd/whitehat/fix.go` → `internal/fix` → `internal/remediate` |
+| Emergency stop | `internal/ui/ui.go` (`emergency`) → `internal/isolate` |
+| Setup program | `cmd/whitehat-setup/main_windows.go`, `internal/setup` |
+| Feeds | `internal/feeds/feeds.go`, `sources.go`, `data.go`, `msrc.go` |
+| Pool | `internal/pool/pool.go`, `git.go` |
+| Collector | `internal/collect` |
+
+`go test ./...` runs everywhere; `testdata/` holds a sample environment and
+sample feeds. A Windows computer is needed for the elevated paths.
+
+### What to send back
+
+A list of findings with severity, steps to reproduce on a test environment,
+and a suggested fix. Report privately as described in
+[SECURITY.md](../SECURITY.md).

@@ -39,6 +39,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -695,7 +696,8 @@ func receiveOne(env, shared, name, key string) (*Bundle, error) {
 	// git on Windows may hand the file back with CRLF line ends. The signature
 	// is over the file as it was written, with LF.
 	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-	sigHex, err := os.ReadFile(filepath.Join(dir, sigName))
+	// A hex Ed25519 signature is 128 characters; read no more than a little over that.
+	sigHex, err := readAtMost(filepath.Join(dir, sigName), 1024)
 	if err != nil {
 		return nil, fmt.Errorf("its bundle is not signed")
 	}
@@ -790,4 +792,19 @@ func SaidText(peers []*Bundle, kind string) string {
 		who = "person you share decisions with"
 	}
 	return fmt.Sprintf("%d %s answered about this kind of finding on their own network: %d expect it, %d do not. That is their network and their answer, not yours.", e+u, who, e, u)
+}
+
+// readAtMost reads a file that must be no larger than n bytes, without
+// reading more than that from it.
+func readAtMost(path string, n int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, n+1))
+	if err == nil && int64(len(b)) > n {
+		err = fmt.Errorf("%s is larger than %d bytes", filepath.Base(path), n)
+	}
+	return b, err
 }
