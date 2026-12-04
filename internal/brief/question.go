@@ -66,6 +66,7 @@ var wording = map[string]string{
 	"events/failed-logons":       "Were these failed sign-ins on HOST yours (a mistyped password, a script of yours)?",
 	"events/service-path":        "Did you install this service on HOST yourself?",
 	"events":                     "Was this you, or something you set up, on HOST?",
+	"encryption":                 "Did you leave this drive or storage on HOST this way on purpose (not connected just now, or not encrypted)?",
 	"firewall":                   "Did you set the firewall on HOST this way on purpose?",
 	"keys":                       "Do you recognise every one of these SSH keys on HOST as yours?",
 	"tunnel":                     "Did you set up this remote access on HOST yourself?",

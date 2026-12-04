@@ -20,6 +20,48 @@ type Lookup struct {
 	// valid is the pattern the argument must match; nil when there is none.
 	valid *regexp.Regexp
 	run   func(c *Case, arg string) string
+	// about says which findings the lookup is offered for: "" every finding,
+	// "listeners" findings about what a host offers on the network, "host"
+	// findings about a computer, "phone" findings about a phone.
+	about string
+}
+
+// notNetwork is the first part of the key of every kind of finding that has
+// nothing to do with what a host listens for or lets in. A kind that is not
+// named here (a check added later) is offered every lookup.
+var notNetwork = map[string]bool{"encryption": true, "kernel": true, "packages": true, "pending": true, "lifecycle": true,
+	"windows": true, "keys": true, "decoy": true, "banner": true, "autostart": true, "coverage": true, "collector": true, "android": true}
+
+// notPhone is the same for kinds of finding that are never about a phone.
+var notPhone = map[string]bool{"encryption": true, "kernel": true, "packages": true, "pending": true, "lifecycle": true,
+	"windows": true, "keys": true, "decoy": true, "banner": true, "autostart": true, "coverage": true, "collector": true,
+	"exposure": true, "outside": true, "firewall": true, "tunnel": true, "events": true, "containers": true}
+
+// Offered returns the lookups a model may make about the finding with this
+// key. A model is shown only these and may ask for no other: a finding about
+// a drive is not answered from the list of listening ports, and a small model
+// that is shown every lookup wanders off to one.
+func Offered(key string) []Lookup {
+	kind := strings.SplitN(key, "/", 2)[0]
+	var out []Lookup
+	for _, l := range Lookups {
+		switch l.about {
+		case "listeners":
+			if notNetwork[kind] {
+				continue
+			}
+		case "host":
+			if kind == "android" {
+				continue
+			}
+		case "phone":
+			if notPhone[kind] {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 var (
@@ -36,13 +78,13 @@ const (
 
 // Lookups is the whole list.
 var Lookups = []Lookup{
-	{ID: "port", Arg: "a port number", Text: "which program listens on that port, on which address, and its file", valid: portRe,
+	{ID: "port", about: "listeners", Arg: "a port number", Text: "which program listens on that port, on which address, and its file", valid: portRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"listening_ports"}, func(row map[string]string) bool { return row["port"] == arg })
 		}},
-	{ID: "port-history", Arg: "a port number", Text: "in how many of the kept inventories that port was listening, since when, and by which programs", valid: portRe, run: portHistory},
-	{ID: "usual-port", Arg: "a port number", Text: "what normally uses that port (general knowledge, not from the host)", valid: portRe, run: usualPort},
-	{ID: "expected-listeners", Text: "the listening ports the owner wrote down as expected on this host",
+	{ID: "port-history", about: "listeners", Arg: "a port number", Text: "in how many of the kept inventories that port was listening, since when, and by which programs", valid: portRe, run: portHistory},
+	{ID: "usual-port", about: "listeners", Arg: "a port number", Text: "what normally uses that port (general knowledge, not from the host)", valid: portRe, run: usualPort},
+	{ID: "expected-listeners", about: "listeners", Text: "the listening ports the owner wrote down as expected on this host",
 		run: func(c *Case, _ string) string {
 			var out []string
 			for _, l := range c.Charter.Listeners {
@@ -57,23 +99,23 @@ var Lookups = []Lookup{
 		}},
 	{ID: "owner-decisions", Text: "what the owner decided earlier about findings on this host, in the owner's own words", run: ownerDecisions},
 	{ID: "peer-decisions", Text: "what other people the owner shares decisions with answered about this kind of finding on their own networks (theirs, not the owner's)", run: peerDecisions},
-	{ID: "program-ports", Arg: "part of a program's name", Text: "every port that program listens on", valid: wordRe,
+	{ID: "program-ports", about: "listeners", Arg: "part of a program's name", Text: "every port that program listens on", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"listening_ports"}, has(arg, "process", "process_path"))
 		}},
-	{ID: "service", Arg: "part of a service's name", Text: "matching services: state, start type and the account each runs as", valid: wordRe,
+	{ID: "service", about: "host", Arg: "part of a service's name", Text: "matching services: state, start type and the account each runs as", valid: wordRe,
 		run: func(c *Case, arg string) string { return c.search([]string{"services"}, has(arg)) }},
-	{ID: "new-service", Arg: "part of a name", Text: "services installed in the last 30 days that match, with the program each runs", valid: wordRe,
+	{ID: "new-service", about: "host", Arg: "part of a name", Text: "services installed in the last 30 days that match, with the program each runs", valid: wordRe,
 		run: func(c *Case, arg string) string { return c.search([]string{"new_services"}, has(arg)) }},
-	{ID: "installed", Arg: "part of a program's or publisher's name", Text: "matching installed programs or packages: version, publisher, install date", valid: wordRe,
+	{ID: "installed", about: "host", Arg: "part of a program's or publisher's name", Text: "matching installed programs or packages: version, publisher, install date", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"programs", "deb_packages", "rpm_packages", "apps", "homebrew_packages"}, has(arg))
 		}},
-	{ID: "autostart", Arg: "part of a name or folder", Text: "matching programs that start by themselves: startup entries, scheduled tasks, cron jobs", valid: wordRe,
+	{ID: "autostart", about: "host", Arg: "part of a name or folder", Text: "matching programs that start by themselves: startup entries, scheduled tasks, cron jobs", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"startup_items", "scheduled_tasks", "crontab"}, has(arg))
 		}},
-	{ID: "firewall-rule", Arg: "a port number, or part of a rule's or program's name", Text: "enabled incoming firewall rules for that port or name", valid: regexp.MustCompile(portRe.String() + "|" + wordRe.String()),
+	{ID: "firewall-rule", about: "listeners", Arg: "a port number, or part of a rule's or program's name", Text: "enabled incoming firewall rules for that port or name", valid: regexp.MustCompile(portRe.String() + "|" + wordRe.String()),
 		run: func(c *Case, arg string) string {
 			if !portRe.MatchString(arg) {
 				return c.search([]string{"firewall_rules"}, has(arg))
@@ -87,31 +129,31 @@ var Lookups = []Lookup{
 				return false
 			})
 		}},
-	{ID: "security", Text: "antivirus and firewall products, Windows Security Center's state, Secure Boot and disk encryption",
+	{ID: "security", about: "host", Text: "antivirus and firewall products, Windows Security Center's state, Secure Boot and disk encryption",
 		run: func(c *Case, _ string) string {
 			return c.search([]string{"security_products", "security_center", "secureboot", "bitlocker", "disk_encryption"}, nil)
 		}},
-	{ID: "accounts", Text: "the local accounts and who is an administrator",
+	{ID: "accounts", about: "host", Text: "the local accounts and who is an administrator",
 		run: func(c *Case, _ string) string { return c.search([]string{"users", "admins"}, nil) }},
-	{ID: "phone-app", Arg: "part of an app's internal name", Text: "on a phone: matching apps, which store or program installed each, and whether each is a device administrator or may install other apps", valid: wordRe,
+	{ID: "phone-app", about: "phone", Arg: "part of an app's internal name", Text: "on a phone: matching apps, which store or program installed each, and whether each is a device administrator or may install other apps", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"packages", "system_packages", "device_admins", "install_sources"}, has(arg))
 		}},
-	{ID: "phone-app-history", Arg: "part of an app's internal name", Text: "on a phone: in how many of the kept inventories a matching app was installed, and since when", valid: wordRe, run: appHistory},
-	{ID: "phone-rights", Text: "on a phone: which apps can read the screen (accessibility), read notifications, administer the device or install other apps",
+	{ID: "phone-app-history", about: "phone", Arg: "part of an app's internal name", Text: "on a phone: in how many of the kept inventories a matching app was installed, and since when", valid: wordRe, run: appHistory},
+	{ID: "phone-rights", about: "phone", Text: "on a phone: which apps can read the screen (accessibility), read notifications, administer the device or install other apps",
 		run: func(c *Case, _ string) string {
 			return c.search([]string{"settings", "device_admins", "install_sources"}, func(row map[string]string) bool {
 				n, isSetting := row["name"]
 				return !isSetting || n == "secure/enabled_accessibility_services" || n == "secure/enabled_notification_listeners"
 			})
 		}},
-	{ID: "phone-system", Text: "on a phone: Android version, security patch level, model, whether the bootloader is locked and the storage encrypted, the screen lock and the debugging settings",
+	{ID: "phone-system", about: "phone", Text: "on a phone: Android version, security patch level, model, whether the bootloader is locked and the storage encrypted, the screen lock and the debugging settings",
 		run: func(c *Case, _ string) string {
 			return c.search([]string{"props", "device_state", "settings"}, func(row map[string]string) bool {
 				return !strings.HasPrefix(row["name"], "secure/")
 			})
 		}},
-	{ID: "system", Text: "the operating system, its version and how long the host has been up",
+	{ID: "system", about: "host", Text: "the operating system, its version and how long the host has been up",
 		run: func(c *Case, _ string) string { return c.search([]string{"os_version", "uptime"}, nil) }},
 }
 
