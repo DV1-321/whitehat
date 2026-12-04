@@ -237,3 +237,38 @@ func TestRun(t *testing.T) {
 		t.Errorf("status text: %s", b.String())
 	}
 }
+
+// A watch that starts after a long silence notes the time nothing looked,
+// carries older gaps on, and forgets those older than seven days.
+func TestGaps(t *testing.T) {
+	env := t.TempDir()
+	old := Status{At: t0.Add(-40 * time.Minute), Host: "pc", Interval: 60, Gaps: []Gap{
+		{From: t0.Add(-30 * time.Hour), To: t0.Add(-29 * time.Hour)},
+		{From: t0.Add(-9 * 24 * time.Hour), To: t0.Add(-8 * 24 * time.Hour)},
+	}}
+	if err := saveStatus(env, old); err != nil {
+		t.Fatal(err)
+	}
+	run := func(now time.Time) Status {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var out bytes.Buffer
+		if err := Run(ctx, Options{Env: env, Host: "pc", Interval: time.Minute, Out: &out,
+			Now:     func() time.Time { return now },
+			Collect: func(context.Context) (*snapshot.Snapshot, error) { return snap(nil), nil },
+			Rules:   func() (charter.Rules, error) { return charter.Rules{}, nil },
+		}); err != nil {
+			t.Fatal(err)
+		}
+		st, _ := LoadStatus(env)
+		return st
+	}
+	st := run(t0)
+	if len(st.Gaps) != 2 || !st.Gaps[1].From.Equal(old.At) || !st.Gaps[1].To.Equal(t0) {
+		t.Fatalf("gaps %+v", st.Gaps)
+	}
+	// Two minutes later is no gap.
+	if st = run(t0.Add(2 * time.Minute)); len(st.Gaps) != 2 {
+		t.Fatalf("a short pause counted: %+v", st.Gaps)
+	}
+}

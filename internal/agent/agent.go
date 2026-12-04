@@ -104,6 +104,10 @@ type State struct {
 	WatchHost    string
 	WatchLast    time.Time
 	WatchStopped bool
+	// WatchGaps are the times in the last day when the live watch on
+	// WatchGapHost ran no check for much longer than its interval.
+	WatchGapHost string
+	WatchGaps    []Span
 	// Charter is what differs between the charter a round last knew and the
 	// one there is now, in whitehat's words; CharterSince is when it knew it.
 	Charter      []string
@@ -196,7 +200,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, alone-again, alone-failed, alone-host, notify, watch, model
+	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -256,6 +260,19 @@ func Needs(s State, model bool) []Need {
 	if s.WatchStopped {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
 			"scripts\\Schedule-Reports.ps1 -Watch, from an elevated PowerShell, or: whitehat watch -env "+env)
+	}
+	if n := len(s.WatchGaps); n > 0 && !s.WatchStopped {
+		var all time.Duration
+		long := s.WatchGaps[0]
+		for _, g := range s.WatchGaps {
+			all += g.To.Sub(g.From)
+			if g.To.Sub(g.From) > long.To.Sub(long.From) {
+				long = g
+			}
+		}
+		add(9, "watch-gap", s.WatchGapHost, "The live watch on "+s.WatchGapHost+" ran no check "+plural(n, "time", "times")+" in the last day, for "+plural(int(all.Round(time.Minute)/time.Minute), "minute", "minutes")+" in all; the longest from "+
+			long.From.UTC().Format(stamp)+" to "+long.To.UTC().Format(stamp)+". The computer was asleep or off, or the watch was held up. Nothing looked at it then, and nothing whitehat does by itself ran there.",
+			"If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there.")
 	}
 	for _, h := range s.Likely {
 		if hasCase[h] {
@@ -482,3 +499,6 @@ func plural(n int, one, many string) string {
 	}
 	return fmt.Sprintf("%d %s", n, many)
 }
+
+// Span is a stretch of time.
+type Span struct{ From, To time.Time }

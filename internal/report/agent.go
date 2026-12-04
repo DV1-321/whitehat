@@ -62,6 +62,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		names[h.Name] = true
 	}
 	s.Warned, s.WatchHost, s.WatchLast, s.WatchStopped = watchNotes(env, names, now)
+	s.WatchGapHost, s.WatchGaps = watchGaps(env, names, now)
 	if seen, ok := agent.SeenCharter(env); ok {
 		s.Charter, s.CharterSince = agent.CharterChanges(seen.Terms, agent.TermsOf(c)), seen.At
 	}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"whitehat/internal/charter"
 )
@@ -107,5 +108,27 @@ func TestNeedsUrgent(t *testing.T) {
 	before := []Need{{Kind: "case", Host: "pc1"}, {Kind: "question"}, {Kind: "watch-warn", Host: "pc1"}}
 	if n := Urgent(before, got); n != 4 {
 		t.Errorf("urgent: %d", n)
+	}
+}
+
+// A live watch that ran no check for a while is on the list, not urgent, and
+// not when the watch has stopped altogether (that item says more).
+func TestWatchGap(t *testing.T) {
+	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	s := State{WatchGapHost: "pc3", WatchGaps: []Span{{From: now.Add(-3 * time.Hour), To: now.Add(-170 * time.Minute)}, {From: now.Add(-time.Hour), To: now.Add(-35 * time.Minute)}}}
+	var found string
+	for _, n := range Needs(s, true) {
+		if n.Kind == "watch-gap" {
+			found = n.Text
+		}
+	}
+	if !strings.Contains(found, "2 times") || !strings.Contains(found, "35 minutes in all") || !strings.Contains(found, "11:00 UTC to 2026-03-04 11:25 UTC") {
+		t.Fatalf("gap item: %q", found)
+	}
+	s.WatchStopped = true
+	for _, n := range Needs(s, true) {
+		if n.Kind == "watch-gap" {
+			t.Fatal("gap named beside a stopped watch")
+		}
 	}
 }

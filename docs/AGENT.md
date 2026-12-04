@@ -53,8 +53,9 @@ No model adds to the list or ranks it.
 8. Fixes waiting for a later inventory to confirm them.
 9. Drafted checks waiting for you to read.
 10. Acting alone is allowed but has not run lately, here or on another host.
-    The live watch ran and has stopped. Messages are allowed but no address
-    is set, or the last one failed.
+    The live watch ran and has stopped, or ran no check for a while in the
+    last day (the computer slept or was off): nothing looked at it then.
+    Messages are allowed but no address is set, or the last one failed.
 11. Findings not looked into because the round had no model.
 
 Items 1 to 4 are the urgent ones. With `-popup`, a round on Windows shows a

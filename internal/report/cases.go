@@ -292,6 +292,20 @@ func caseNotes(env string, c *charter.Charter, now time.Time) []agent.CaseNote {
 
 // watchNotes says what the live watch warned about in the last day, by host,
 // in whitehat's fixed words, and whether a standing watch has stopped.
+// watchGaps are the live watch's gaps of the last day on a host of the charter.
+func watchGaps(env string, hosts map[string]bool, now time.Time) (host string, out []agent.Span) {
+	st, ok := watch.LoadStatus(env)
+	if !ok || !hosts[st.Host] {
+		return "", nil
+	}
+	for _, g := range st.Gaps {
+		if now.Sub(g.To) <= 24*time.Hour && !g.To.After(now) && g.To.After(g.From) {
+			out = append(out, agent.Span{From: g.From, To: g.To})
+		}
+	}
+	return st.Host, out
+}
+
 func watchNotes(env string, hosts map[string]bool, now time.Time) (warned []agent.Warn, host string, last time.Time, stopped bool) {
 	by := map[string]*agent.Warn{}
 	words := map[string]map[string]bool{}

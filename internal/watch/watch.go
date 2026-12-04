@@ -309,6 +309,39 @@ type Status struct {
 	Signs     []Sign    `json:"signs"`
 	Notes     []string  `json:"notes,omitempty"`
 	Error     string    `json:"error,omitempty"` // why the last check failed
+	// Gaps are the times of the last seven days when no check ran for much
+	// longer than the interval: the computer slept or was off, or the watch
+	// was held up or stopped. Nothing looked at the computer then.
+	Gaps []Gap `json:"gaps,omitempty"`
+}
+
+// Gap is a time without a check: the last check before it and the first after.
+type Gap struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// gapAfter is how long after a check the next one may come before the time
+// between counts as a gap.
+func gapAfter(interval time.Duration) time.Duration {
+	if d := 3 * interval; d > 5*time.Minute {
+		return d
+	}
+	return 5 * time.Minute
+}
+
+// addGap notes a gap and drops those older than seven days; at most 50 are kept.
+func addGap(gaps []Gap, from, to time.Time) []Gap {
+	var out []Gap
+	for _, g := range append(gaps, Gap{From: from, To: to}) {
+		if to.Sub(g.To) <= 7*24*time.Hour {
+			out = append(out, g)
+		}
+	}
+	if len(out) > 50 {
+		out = out[len(out)-50:]
+	}
+	return out
 }
 
 // Alert is one line of the alerts file.
@@ -353,8 +386,19 @@ func Run(ctx context.Context, opt Options) error {
 	say := func(format string, a ...any) {
 		fmt.Fprintf(opt.Out, opt.Now().Format("15:04:05")+" "+format+"\n", a...)
 	}
+	// A watch that starts again (a restart of the computer, a new version)
+	// carries the gaps on, and the time since the watch before it counts.
+	var prev time.Time
+	if old, ok := LoadStatus(opt.Env); ok && old.Host == opt.Host && !old.Once && !opt.Once {
+		prev, st.Gaps = old.At, old.Gaps
+	}
 	for {
 		now := opt.Now()
+		if !prev.IsZero() && now.Sub(prev) > gapAfter(opt.Interval) {
+			st.Gaps = addGap(st.Gaps, prev, now)
+			say("no check ran from %s to %s", prev.UTC().Format("2006-01-02 15:04"), now.UTC().Format("15:04 UTC"))
+		}
+		prev = now
 		st.At, st.Checks, st.Error = now, st.Checks+1, ""
 		if r, err := opt.Rules(); err == nil {
 			st.Isolation = r.EmergencyIsolation
