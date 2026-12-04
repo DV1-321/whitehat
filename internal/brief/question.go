@@ -71,6 +71,7 @@ var wording = map[string]string{
 	"keys":                       "Do you recognise every one of these SSH keys on HOST as yours?",
 	"tunnel":                     "Did you set up this remote access on HOST yourself?",
 	"containers":                 "Did you start these containers on HOST with these rights on purpose?",
+	"network":                    "Do you know every one of these devices on the network of HOST as yours?",
 	"pattern":                    "Can you explain every one of these signs on HOST as something you did?",
 	"":                           "Is this how you mean HOST to be?",
 }

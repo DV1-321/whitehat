@@ -314,6 +314,11 @@ func (s *Server) Handler() http.Handler {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/":
 			s.page(w, nil, nil)
+		case r.Method == http.MethodGet && r.URL.Path == "/history":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if err := report.WriteHistory(w, report.History(s.Env, s.now())); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 		case r.Method == http.MethodGet && fileRe.MatchString(strings.TrimPrefix(r.URL.Path, "/")):
 			s.file(w, strings.TrimPrefix(r.URL.Path, "/"))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/run/"):

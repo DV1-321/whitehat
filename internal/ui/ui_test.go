@@ -343,3 +343,22 @@ func TestFixButtons(t *testing.T) {
 		t.Errorf("more was recorded or run than was pressed: %d decisions, ran %v", len(ds), ran)
 	}
 }
+
+// The history page is served to the signed-in page only, and changes nothing.
+func TestHistoryPage(t *testing.T) {
+	env := t.TempDir()
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host}
+	code, body, hdr := do(t, s, "GET", "/history", nil)
+	if code != http.StatusOK || !strings.Contains(body, "No assessment has been saved yet") {
+		t.Errorf("history: %d %q", code, body)
+	}
+	if !strings.Contains(hdr.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Errorf("policy: %q", hdr.Get("Content-Security-Policy"))
+	}
+	if code, _, _ := do(t, s, "GET", "/history", func(r *http.Request) { r.Header.Del("Cookie") }); code != http.StatusForbidden {
+		t.Errorf("without the token: %d", code)
+	}
+	if code, _, _ := do(t, s, "POST", "/history", nil); code != http.StatusNotFound {
+		t.Errorf("post: %d", code)
+	}
+}

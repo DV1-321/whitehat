@@ -220,6 +220,12 @@
   },
   {
    "host": "oldwin",
+   "name": "other devices",
+   "status": "skip",
+   "note": "this inventory has no readable list of network neighbours: it was collected with an older whitehat, or the list could not be read"
+  },
+  {
+   "host": "oldwin",
    "name": "secure boot",
    "status": "skip",
    "note": "Secure Boot state not readable (legacy BIOS boot, or no EFI variables)"
@@ -295,6 +301,12 @@
    "name": "network exposure",
    "status": "fail",
    "note": "risky: 111"
+  },
+  {
+   "host": "pvebox",
+   "name": "other devices",
+   "status": "skip",
+   "note": "this inventory has no readable list of network neighbours: it was collected with an older whitehat, or the list could not be read"
   },
   {
    "host": "pvebox",
@@ -379,6 +391,12 @@
    "name": "network exposure",
    "status": "fail",
    "note": "risky: 11434, 3389, 5900"
+  },
+  {
+   "host": "winbox",
+   "name": "other devices",
+   "status": "skip",
+   "note": "this inventory has no readable list of network neighbours: it was collected with an older whitehat, or the list could not be read"
   },
   {
    "host": "winbox",

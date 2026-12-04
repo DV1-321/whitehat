@@ -108,6 +108,9 @@ var Pack = []Query{
 	{Name: "listening_ports", Platforms: all, Tables: []string{"listening_ports", "processes"},
 		SQL: "SELECT DISTINCT lp.pid, lp.port, lp.protocol, lp.family, lp.address, p.name AS process, p.path AS process_path FROM listening_ports lp LEFT JOIN processes p USING (pid) WHERE lp.port != 0;",
 		Why: "open ports and the programs behind them"},
+	{Name: "arp_cache", Platforms: all, Tables: []string{"arp_cache"},
+		SQL: "SELECT address, mac, interface FROM arp_cache;",
+		Why: "the devices this host has just talked to on its own network, to find ones the charter does not list; nothing is sent to fill the list"},
 
 	// --- Host firewalls. Rules and state are read; nothing is ever changed.
 	{Name: "firewall_profiles", Platforms: []string{windows}, Tables: []string{"registry"},

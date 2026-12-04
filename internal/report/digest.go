@@ -187,6 +187,28 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	}
 	w("\n")
 
+	var ranked []assess.Finding
+	for _, f := range latest.Findings {
+		if f.Risk != nil && f.Risk.Order > 0 {
+			ranked = append(ranked, f)
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Risk.Order < ranked[j].Risk.Order })
+	if len(ranked) > 0 {
+		w("## Fix first\n\n")
+		w("The order is a fixed rule: weaknesses used in real attacks, then those likely to be attacked soon (EPSS at or above the charter's threshold), then by severity. Between two that are equal, the host that more of the network can reach comes first. What a host can be reached from says nothing about which program is weak.\n\n")
+		w("| # | Severity | Host | Finding | Why here |\n|---|---|---|---|---|\n")
+		for i, f := range ranked {
+			if i == 10 {
+				break
+			}
+			w("| %d | %s | %s | %s | %s |\n", f.Risk.Order, f.Severity, cell(f.Host), cell(f.Title), cell(f.Risk.Why()))
+		}
+		if len(ranked) > 10 {
+			w("\n%d more are ranked; the findings file of the newest assessment has every place.\n", len(ranked)-10)
+		}
+		w("\n")
+	}
 	var urgent []assess.Finding
 	for _, f := range latest.Findings {
 		if f.Severity == "critical" || f.Severity == "high" {

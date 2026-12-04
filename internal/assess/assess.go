@@ -62,6 +62,9 @@ type Finding struct {
 	// (see internal/remediate). Naming one here changes nothing by itself,
 	// and the fix checks the computer again before it acts.
 	Fixes []Fix `json:"fixes,omitempty"`
+	// Risk is the finding's place in the order "fix this first" (risk.go); nil
+	// for a finding that is not ranked.
+	Risk *Risk `json:"risk,omitempty"`
 }
 
 // Fix names one built-in fix: a kind from internal/remediate and the control,
@@ -286,6 +289,7 @@ func Run(in Input) *Result {
 		r.custom(h, s)
 		r.outside(h, s, v)
 	}
+	r.neighbours()
 	r.patterns()
 	r.threatBrief()
 	r.finish()
@@ -435,6 +439,7 @@ func (r *run) finish() {
 	for i := range res.Findings {
 		res.Findings[i].ID = fmt.Sprintf("F-%03d", i+1)
 	}
+	r.rank()
 	sort.SliceStable(res.Checks, func(i, j int) bool {
 		if res.Checks[i].Host != res.Checks[j].Host {
 			return res.Checks[i].Host < res.Checks[j].Host
