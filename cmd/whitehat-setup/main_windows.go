@@ -242,7 +242,8 @@ func authenticode(file string) (status, signer string, err error) {
 // folder. A running watch keeps the program it was started with (Windows
 // renames the file under it), so without this an update leaves the old
 // version watching until the next sign-in. The folder travels in an
-// environment variable, never in the command text.
+// environment variable, never in the command text. The setup program always
+// runs with administrator rights, so it can see the watch's command line.
 const watchScript = `$ErrorActionPreference = 'Stop'
 $name = 'whitehat live watch'
 if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { 'none'; exit 0 }
@@ -252,7 +253,12 @@ if (-not $old) { 'idle'; exit 0 }
 Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-ScheduledTask -TaskName $name
-'restarted'`
+$new = $dir + '\whitehat.exe'
+foreach ($try in 1..15) {
+  if (Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.ExecutablePath -eq $new -and $_.CommandLine -match '\swatch(\s|$)' }) { 'restarted'; exit 0 }
+  Start-Sleep -Seconds 1
+}
+'unconfirmed'`
 
 // restartWatch never fails the install: the new program is in place either way.
 func restartWatch(dest string) {
@@ -265,6 +271,9 @@ func restartWatch(dest string) {
 		fmt.Println("  live watch        restarted, so it runs this version")
 	case err == nil && (last == "none" || last == "idle"):
 		// No watch registered, or none running from this folder: nothing to do.
+	case err == nil && last == "unconfirmed":
+		fmt.Println("  live watch        stopped and started again, but no new watch was seen within 15 seconds.")
+		fmt.Println("                    Check it: whitehat watch -status -env <folder>")
 	default:
 		fmt.Println("  live watch        could NOT be restarted; a watch that is running still uses the old version.")
 		fmt.Println("                    Restart it: Stop-ScheduledTask 'whitehat live watch'; Start-ScheduledTask 'whitehat live watch'")

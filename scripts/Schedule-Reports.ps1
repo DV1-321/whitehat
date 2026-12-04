@@ -65,6 +65,18 @@ function Get-WatchProcess {
   @(Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.CommandLine -match $want })
 }
 
+# What the watch itself last wrote about this environment, if it started at or
+# after $since: its version and process id. This is the watch's own word, and
+# it can be read without administrator rights.
+function Get-WatchStatus([DateTime]$since) {
+  try {
+    $j = Get-Content -LiteralPath (Join-Path $EnvDir 'watch-status.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    $st = $j.started
+    if ($st -isnot [DateTime]) { $st = [DateTime]::Parse("$st", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+    if ($st.ToUniversalTime() -ge $since.ToUniversalTime()) { return $j }
+  } catch { }
+  return $null
+}
 function Add-ReportTask($name, $trigger, $commands, $only = '') {
   $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
   if ($only) { $ps = "if ($only) { $ps }" }
@@ -116,17 +128,22 @@ if ($Watch) {
   foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($old) { Write-Host "stopped the live watch that was running ($($old.Count)), so the new one takes over" }
   Register-ScheduledTask -TaskName $names[4] -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $settings -RunLevel Highest -Force | Out-Null
+  $since = [DateTime]::UtcNow.AddSeconds(-2)
   Start-ScheduledTask -TaskName $names[4]
-  $now = @()
-  foreach ($try in 1..15) {
-    $now = @(Get-WatchProcess | Where-Object { $_.ExecutablePath -eq $Whitehat })
-    if ($now) { break }
+  # The watch writes watch-status.json a few seconds after it starts.
+  $st = $null
+  foreach ($try in 1..30) {
+    $st = Get-WatchStatus $since
+    if ($st) { break }
     Start-Sleep -Seconds 1
   }
-  if ($now) {
-    Write-Host "registered and started: $($names[4]) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+  $mine = "$(& $Whitehat version)" -replace '^whitehat\s+', ''
+  if ($st -and "$($st.version)" -eq $mine) {
+    Write-Host "registered and started: $($names[4]), whitehat $($st.version), process $($st.pid) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+  } elseif ($st) {
+    Write-Warning "registered: $($names[4]), but the watch that started says it is whitehat $($st.version), and $Whitehat is $mine. Check which program the task runs."
   } else {
-    Write-Warning "registered: $($names[4]), but no watch from $Whitehat is running after 15 seconds. It starts at your next sign-in; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
+    Write-Warning "registered: $($names[4]), but no watch has reported in after 30 seconds. It starts at your next sign-in; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
   }
   Write-Host "Check it with: & '$Whitehat' watch -status -env '$EnvDir'"
 }
