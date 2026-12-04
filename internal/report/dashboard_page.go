@@ -234,6 +234,8 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted">{{.Why}}</p>{{if .Peers}}
 <p class="muted">{{.Peers}}</p>{{end}}
 {{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>Yes, I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}">No, I do not expect this</button></form>
+{{else if .Token}}<form class="fixit" method="post" action="answer"><input type="hidden" name="q" value="{{.Token}}"> <button name="a" value="yes">Yes, I expect this</button> <button name="a" value="no">No, I do not expect this</button></form>
+<p class="muted">Your answer is kept with your other decisions, marked as given on this page. It closes no finding and changes nothing on any computer. To take one back: <code>whitehat decisions -forget</code> on the computer.</p>
 {{else}}<p class="muted">Answer on the live page (<code>whitehat ui</code>), or with <code>whitehat decisions -key {{.Key}} -verdict expected|unexpected</code>.</p>{{end}}</div>
 {{end}}{{if .MoreQuestions}}<p class="muted">{{.MoreQuestions}} more {{if eq .MoreQuestions 1}}question waits{{else}}questions wait{{end}} behind these.</p>{{end}}
 {{end}}{{with .Brief}}<h2>Briefing</h2>

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"whitehat/internal/brief"
 	"whitehat/internal/charter"
+	"whitehat/internal/investigate"
 	"whitehat/internal/report"
 	"whitehat/internal/view"
 )
@@ -37,17 +40,20 @@ func cmdView(ctx context.Context, args []string) error {
 		fmt.Println("The link is ended. A page already open on a phone shows what it had until it is reloaded.")
 		return nil
 	}
-	allowed := func() error {
+	// allowed reads the charter again each time it is asked: taking a row out
+	// closes the page, or its answers, without a restart.
+	allowed := func() (answers bool, err error) {
 		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
 		if err != nil {
-			return err
+			return false, err
 		}
 		if c.Rules.RemoteView != "tailnet" {
-			return errors.New("the charter does not allow this. To allow it, add this row to the Rules table of CHARTER.md:\n    | remote_view | tailnet |")
+			return false, errors.New("the charter does not allow this. To allow it, add this row to the Rules table of CHARTER.md:\n    | remote_view | tailnet |")
 		}
-		return nil
+		return c.Rules.RemoteAnswers == "questions", nil
 	}
-	if err := allowed(); err != nil {
+	answers, err := allowed()
+	if err != nil {
 		return err
 	}
 	if *port < 1024 || *port > 65535 {
@@ -66,13 +72,48 @@ func cmdView(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	secret, err := view.Secret()
+	if err != nil {
+		return err
+	}
+	token := func(key string, evidence []string) string { return view.Token(secret, key, evidence) }
 	s := &view.Server{Host: host, Link: link, Render: func(now time.Time) ([]byte, error) {
-		// The charter is read again each time: taking the row out closes the page.
-		if err := allowed(); err != nil {
+		ok, err := allowed()
+		if err != nil {
 			return nil, err
 		}
-		return report.DashboardHTML(envAbs, now, nil)
+		if !ok {
+			return report.DashboardHTML(envAbs, now, nil)
+		}
+		return report.DashboardRemote(envAbs, now, &report.Remote{Token: token})
 	}}
+	if answers {
+		// Only a question whitehat asks now can be answered, and only with the
+		// evidence it showed. The finding is found here, from the token; the
+		// request never names it.
+		s.Answer = func(tok string, yes bool) error {
+			if ok, err := allowed(); err != nil || !ok {
+				return view.ErrGone
+			}
+			now := time.Now().UTC()
+			qs, _, err := report.Questions(envAbs, now, brief.MaxQuestions)
+			if err != nil {
+				return err
+			}
+			for _, q := range qs {
+				if subtle.ConstantTimeCompare([]byte(token(q.Key, q.Evidence)), []byte(tok)) != 1 {
+					continue
+				}
+				verdict := "unexpected"
+				if yes {
+					verdict = "expected"
+				}
+				_, err := investigate.DecideVia(envAbs, q.Key, verdict, "", q.Ask, "phone view", now)
+				return err
+			}
+			return view.ErrGone
+		}
+	}
 	srv := s.HTTP()
 	go func() {
 		<-ctx.Done()
@@ -80,13 +121,17 @@ func cmdView(ctx context.Context, args []string) error {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	fmt.Fprintf(os.Stderr, `whitehat view: serving %s, read-only, on this computer's Tailscale address.
+	mode := "read-only"
+	if answers {
+		mode = "with a yes and a no under each question (charter: remote_answers)"
+	}
+	fmt.Fprintf(os.Stderr, `whitehat view: serving %s, %s, on this computer's Tailscale address.
   http://%s/%s/
 Open that on a device in your Tailscale network. Anyone who has the link and
 is in that network can read the overview; "whitehat view -new-link" replaces it.
 If the page does not open, this computer's firewall is blocking port %d (see docs/VIEW.md).
 Press Ctrl+C to end it.
-`, envAbs, host, link, *port)
+`, envAbs, mode, host, link, *port)
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}

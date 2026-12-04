@@ -147,6 +147,23 @@ type Search struct {
 // DashboardHTML renders the overview. With live set it adds the buttons, and
 // an environment that has no assessment yet still gets a page to start from.
 func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
+	return dashboardHTML(env, now, live, nil)
+}
+
+// Remote turns the overview into the page "whitehat view" serves when the
+// charter lets it take answers: the page without buttons, plus a yes and a no
+// under each question whitehat asks. Token gives the value a question's two
+// buttons carry; the finding's key is never in the page's form.
+type Remote struct {
+	Token func(key string, evidence []string) string
+}
+
+// DashboardRemote renders the overview for another device of the owner.
+func DashboardRemote(env string, now time.Time, remote *Remote) ([]byte, error) {
+	return dashboardHTML(env, now, nil, remote)
+}
+
+func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byte, error) {
 	runs, unread := loadRuns(env, now)
 	var v dashView
 	switch {
@@ -169,8 +186,11 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 			peers, words = pool.Peers(env), pool.Words(c)
 		}
 		for _, q := range qs {
-			v.Questions = append(v.Questions, dashQuestion{Question: q, Class: sevClass(q.Severity),
-				Peers: pool.SaidText(peers, pool.KindOf(q.Key, q.Host, words))})
+			dq := dashQuestion{Question: q, Class: sevClass(q.Severity), Peers: pool.SaidText(peers, pool.KindOf(q.Key, q.Host, words))}
+			if remote != nil && remote.Token != nil {
+				dq.Token = remote.Token(q.Key, q.Evidence)
+			}
+			v.Questions = append(v.Questions, dq)
 		}
 		if len(peers) > 0 {
 			// The same line on every open finding, not only on the questions.
@@ -207,6 +227,9 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		v.Follow = followView(Followups(env, fix.LocalHost(env, c, now), now))
 	}
 	v.FormAction = "'none'"
+	if remote != nil && remote.Token != nil {
+		v.FormAction = "'self'"
+	}
 	if live != nil {
 		v.Live, v.FormAction = live, "'self'"
 		// The live page is also the answer to a button press, at /run/<id>.
@@ -275,6 +298,9 @@ type dashQuestion struct {
 	// Peers is what people the owner shares decisions with answered about
 	// this kind of finding, in words, or "" (internal/pool).
 	Peers string
+	// Token is set on the page for another device that may answer: what the
+	// question's two buttons send (see Remote).
+	Token string
 }
 
 // dashBrief is the newest briefing (internal/brief), as the page shows it.

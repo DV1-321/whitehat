@@ -31,6 +31,8 @@ type Question struct {
 	Ask                        string // the question; "yes" means the owner expects the finding
 	Why                        string // why whitehat asks
 	Opinions                   []Opinion
+	// Evidence is what the finding rests on now; an answer speaks for it.
+	Evidence []string
 }
 
 // wording is the question for each kind of finding: the first part of its key
@@ -155,7 +157,7 @@ func Questions(open []assess.Finding, decisions []decide.Decision, past []Briefi
 			more++
 			continue
 		}
-		qs = append(qs, Question{Key: f.Key, Title: f.Title, Host: f.Host, Severity: f.Severity, Ask: ask(f.Key, f.Host), Why: why, Opinions: it.Opinions})
+		qs = append(qs, Question{Key: f.Key, Title: f.Title, Host: f.Host, Severity: f.Severity, Ask: ask(f.Key, f.Host), Why: why, Opinions: it.Opinions, Evidence: f.Evidence})
 	}
 	return qs, more
 }

@@ -6,6 +6,13 @@
 // device, so it can do nothing: it answers GET for one page and has no form,
 // no script, no cookie and no way to run a command.
 //
+// One thing can be added, and only when the charter says so (remote_answers:
+// questions): a yes and a no under each question whitehat asks its owner.
+// Such an answer is one more line among the owner's decisions. It closes no
+// finding, starts no fix and runs nothing. The request holds a yes or a no and
+// a value that stands for one question as it was shown; it never holds the
+// finding's name, a note or any other text. See Server.Answer.
+//
 // Three things must all hold before the page is sent:
 //   - the request came in on this computer's Tailscale address (the only
 //     address this program listens on; there is no flag to choose another),
@@ -18,9 +25,12 @@
 package view
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -142,7 +152,42 @@ func Remove(env string) error {
 	return err
 }
 
-const policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const (
+	policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	// With answers the page may post to itself, and to nothing else.
+	policyAnswers = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+	// MaxAnswers is how many answers are taken in one hour. Whitehat asks a
+	// handful of questions; more than this is not the owner.
+	MaxAnswers = 30
+)
+
+var tokenRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Secret makes the key Token signs with. It lives as long as the program, so
+// a page from before a restart can no longer answer.
+func Secret() ([]byte, error) {
+	b := make([]byte, 32)
+	_, err := rand.Read(b)
+	return b, err
+}
+
+// Token is what a question's buttons carry: it stands for one finding and the
+// evidence it rested on when the page was written. When the evidence moves,
+// the token no longer matches anything, so an old page cannot answer a
+// question that has changed since.
+func Token(secret []byte, key string, evidence []string) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte(key))
+	for _, e := range evidence {
+		m.Write([]byte{0})
+		m.Write([]byte(e))
+	}
+	return hex.EncodeToString(m.Sum(nil))[:32]
+}
+
+// ErrGone is what Answer returns when the token matches no question asked now.
+var ErrGone = errors.New("that question is no longer asked")
 
 // Server answers for one environment.
 type Server struct {
@@ -150,10 +195,73 @@ type Server struct {
 	Link   string // the random part of the link
 	Render func(now time.Time) ([]byte, error)
 	Now    func() time.Time
+	// Answer, when set, takes the owner's yes (true) or no to the question a
+	// token stands for. Nil: the page is read-only and every POST is refused.
+	Answer func(token string, yes bool) error
 
-	mu   sync.Mutex
-	page []byte
-	at   time.Time
+	mu      sync.Mutex
+	page    []byte
+	at      time.Time
+	answers []time.Time
+}
+
+// room reports whether one more answer fits in this hour, and counts it.
+func (s *Server) room(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keep := s.answers[:0]
+	for _, t := range s.answers {
+		if now.Sub(t) < time.Hour && !now.Before(t) {
+			keep = append(keep, t)
+		}
+	}
+	s.answers = keep
+	if len(s.answers) >= MaxAnswers {
+		return false
+	}
+	s.answers = append(s.answers, now)
+	return true
+}
+
+// answer handles the one POST there is. The caller has passed the same three
+// checks as a reader of the page.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
+	// A browser says which page a form was sent from. Only this page may.
+	if r.Header.Get("Origin") != "http://"+s.Host {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "application/x-www-form-urlencoded" {
+		http.Error(w, "not understood", http.StatusBadRequest)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil || len(r.PostForm) != 2 || len(r.URL.RawQuery) != 0 {
+		http.Error(w, "not understood", http.StatusBadRequest)
+		return
+	}
+	q, a := r.PostForm.Get("q"), r.PostForm.Get("a")
+	if !tokenRe.MatchString(q) || (a != "yes" && a != "no") {
+		http.Error(w, "not understood", http.StatusBadRequest)
+		return
+	}
+	if !s.room(s.now()) {
+		http.Error(w, "too many answers in one hour; answer on the computer", http.StatusTooManyRequests)
+		return
+	}
+	if err := s.Answer(q, a == "yes"); err != nil && !errors.Is(err, ErrGone) {
+		http.Error(w, "the answer could not be kept", http.StatusInternalServerError)
+		return
+	}
+	// Whether it was kept or the question had gone: show the page as it is now.
+	s.mu.Lock()
+	s.page = nil
+	s.mu.Unlock()
+	http.Redirect(w, r, "/"+s.Link+"/", http.StatusSeeOther)
 }
 
 func (s *Server) now() time.Time {
@@ -188,7 +296,14 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex, nofollow")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		post := r.Method == http.MethodPost && s.Answer != nil
+		if s.Answer != nil {
+			// "same-origin" keeps the link out of every other site's sight just
+			// as well, and lets the browser name this page as a form's sender.
+			h.Set("Content-Security-Policy", policyAnswers)
+			h.Set("Referrer-Policy", "same-origin")
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !post {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "this page is read-only", http.StatusMethodNotAllowed)
 			return
@@ -205,8 +320,15 @@ func (s *Server) Handler() http.Handler {
 		}
 		// The same answer for every wrong path: nothing says how close it was.
 		want := "/" + s.Link + "/"
+		if post {
+			want += "answer"
+		}
 		if !linkRe.MatchString(s.Link) || len(r.URL.Path) != len(want) || subtle.ConstantTimeCompare([]byte(r.URL.Path), []byte(want)) != 1 {
 			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if post {
+			s.answer(w, r)
 			return
 		}
 		b, err := s.html()

@@ -69,7 +69,10 @@ type Decision struct {
 	Note     string    `json:"note,omitempty"`
 	// Asked is the question whitehat had put to the owner about this finding
 	// when the answer came, if it had put one (see internal/brief).
-	Asked    string    `json:"asked,omitempty"`
+	Asked string `json:"asked,omitempty"`
+	// Via says where the answer was given when that was not this computer:
+	// "phone view" (see internal/view). Empty: the page here or the command.
+	Via      string    `json:"via,omitempty"`
 	Opinions []Opinion `json:"opinions,omitempty"`
 }
 

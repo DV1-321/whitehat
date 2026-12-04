@@ -110,7 +110,12 @@ type Rules struct {
 	// view" may serve the overview, without any button, on this computer's
 	// Tailscale address to the owner's other devices (see internal/view).
 	RemoteView string
-	Raw        map[string]string
+	// RemoteAnswers is "off" (the default) or "questions". With questions,
+	// the page "whitehat view" serves may also take the owner's yes or no to
+	// the questions whitehat asks (internal/brief), and nothing else. It needs
+	// remote_view: tailnet.
+	RemoteAnswers string
+	Raw           map[string]string
 }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
@@ -128,7 +133,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -404,6 +409,7 @@ func Parse(text string) (*Charter, error) {
 		ModelFixes:          "off",
 		ShareDecisions:      "off",
 		RemoteView:          "off",
+		RemoteAnswers:       "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -469,6 +475,11 @@ func Parse(text string) (*Charter, error) {
 				if v := c.Rules.RemoteView; v != "off" && v != "tailnet" {
 					bad(ln, "remote_view must be off or tailnet")
 				}
+			case "remote_answers":
+				c.Rules.RemoteAnswers = strings.ToLower(v)
+				if v := c.Rules.RemoteAnswers; v != "off" && v != "questions" {
+					bad(ln, "remote_answers must be off or questions")
+				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)
 				if err != nil || n < 1 || n > 24 {
@@ -492,6 +503,9 @@ func Parse(text string) (*Charter, error) {
 	case "none", "approve", "safe":
 	default:
 		bad(1, "auto_actions must be 'none', 'approve' or 'safe' (see docs/HARDENING.md); 'none' means whitehat only recommends")
+	}
+	if c.Rules.RemoteAnswers == "questions" && c.Rules.RemoteView != "tailnet" {
+		bad(1, "remote_answers: questions needs remote_view: tailnet, the page the answers are given on")
 	}
 	if c.Rules.ReadSecretContents != "never" {
 		bad(1, "read_secret_contents must be 'never': the agent may read file metadata, never key or secret contents")

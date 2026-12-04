@@ -99,6 +99,12 @@ func Newest(env, key string) []*Report {
 // keeps what models looked up for that finding, so it can later serve as an
 // example. It changes nothing else.
 func Decide(env, key, verdict, note, asked string, now time.Time) (*decide.Decision, error) {
+	return DecideVia(env, key, verdict, note, asked, "", now)
+}
+
+// DecideVia is Decide for an answer given somewhere else than this computer;
+// via says where, in whitehat's own words.
+func DecideVia(env, key, verdict, note, asked, via string, now time.Time) (*decide.Decision, error) {
 	if !decide.ValidVerdict(verdict) {
 		return nil, fmt.Errorf("a decision is \"expected\" or \"unexpected\", not %q", verdict)
 	}
@@ -108,7 +114,7 @@ func Decide(env, key, verdict, note, asked string, now time.Time) (*decide.Decis
 	}
 	f := c.Finding
 	d := decide.Decision{Key: f.Key, Title: f.Title, Host: c.Host, Severity: f.Severity, Category: f.Category,
-		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Verdict: verdict, Note: note, Asked: asked}
+		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Verdict: verdict, Note: note, Asked: asked, Via: via}
 	for _, r := range Newest(env, key) {
 		o := decide.Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why}
 		for _, s := range r.Steps {
