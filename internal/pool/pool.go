@@ -206,6 +206,9 @@ func Trust(env, name, key string) error {
 
 // Distrust forgets a member's key and what was kept of their bundle.
 func Distrust(env, name string) (bool, error) {
+	if !ValidName(name) {
+		return false, nil
+	}
 	t := Trusted(env)
 	if _, ok := t[name]; !ok {
 		return false, nil
