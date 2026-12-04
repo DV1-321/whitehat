@@ -74,7 +74,15 @@ version with your own.
    mkdir D:\envs\home\k8s-inbox
    ```
 
-3. Build the image from this repository. The tests run inside the build.
+3. Build the image. From a release: copy the file `whitehat` out of
+   `whitehat-0.3.17-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
+   into `deploy/k8s-collector`, then:
+
+   ```
+   docker build -t whitehat:0.3.17 deploy/k8s-collector
+   ```
+
+   Or from the source, with the tests run inside the build:
 
    ```
    docker build -f deploy/docker/Dockerfile -t whitehat:0.3.17 --build-arg VERSION=0.3.17 .
