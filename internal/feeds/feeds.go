@@ -30,11 +30,14 @@ import (
 
 // Meta records the provenance of one stored file.
 type Meta struct {
-	Source       string            `json:"source"`
-	URL          string            `json:"url"`
-	FinalURL     string            `json:"final_url,omitempty"`
-	FetchedAt    time.Time         `json:"fetched_at"`
-	CheckedAt    time.Time         `json:"checked_at"`
+	Source    string    `json:"source"`
+	URL       string    `json:"url"`
+	FinalURL  string    `json:"final_url,omitempty"`
+	FetchedAt time.Time `json:"fetched_at"`
+	CheckedAt time.Time `json:"checked_at"`
+	// ChangedAt is when a download last brought different content. Records
+	// written before this was noted have none.
+	ChangedAt    *time.Time        `json:"changed_at,omitempty"`
 	ETag         string            `json:"etag,omitempty"`
 	LastModified string            `json:"last_modified,omitempty"`
 	SHA256       string            `json:"sha256"`
@@ -215,10 +218,13 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 	if err := os.Rename(tmp, dst); err != nil {
 		return false, err
 	}
-	extra := meta.Extra
+	extra, changedAt := meta.Extra, meta.ChangedAt
+	if changed {
+		changedAt = &now
+	}
 	*meta = Meta{
 		Source: src.Key, URL: url, FinalURL: resp.Request.URL.String(),
-		FetchedAt: now, CheckedAt: now,
+		FetchedAt: now, CheckedAt: now, ChangedAt: changedAt,
 		ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"),
 		SHA256: sum, Bytes: n,
 		License: src.License, LicenseURL: src.LicenseURL, Terms: src.Terms,
@@ -320,6 +326,76 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 		return fmt.Errorf("no usable copy of: %s", strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+// newsUnasked is how long a source that cannot be asked "did you change" is
+// left alone between two checks for news: asking it means downloading it.
+const newsUnasked = time.Hour
+
+// News asks the two sources that say a weakness is being used in attacks,
+// CISA's list and Microsoft's releases, whether they changed, and downloads
+// what did. It is made to run every few minutes: CISA's list is asked with a
+// conditional request, which is answered without the file when nothing
+// changed. Microsoft's list of releases cannot be asked that way, so it is
+// fetched at most once an hour, and a monthly document only when that list
+// says it was revised. It returns the sources that brought new content; a
+// source that could not be reached keeps its copy, and the error says so.
+func (s *Store) News(ctx context.Context, opt UpdateOptions) (changed []string, err error) {
+	if opt.Log == nil {
+		opt.Log = io.Discard
+	}
+	if opt.UserAgent == "" {
+		opt.UserAgent = "whitehat"
+	}
+	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+		return nil, err
+	}
+	var errs []string
+	run := func(src Source) {
+		ch, err := s.Fetch(ctx, src, opt.UserAgent)
+		if err != nil {
+			errs = append(errs, src.Key+": "+short(err))
+		} else if ch {
+			changed = append(changed, src.Key)
+		}
+	}
+	// due says whether a source may be asked now.
+	due := func(src Source) bool {
+		m, ok := s.ReadMeta(src.File)
+		if !ok || m.ETag != "" || m.LastModified != "" {
+			return true
+		}
+		last := m.CheckedAt
+		if m.LastErrorAt != nil && m.LastErrorAt.After(last) {
+			last = *m.LastErrorAt
+		}
+		return s.Now().Sub(last) >= newsUnasked
+	}
+	if src := KEVSource(); due(src) {
+		run(src)
+	}
+	if due(MSRCUpdatesSource()) {
+		if err := s.updateMSRC(ctx, opt, run); err != nil && len(errs) == 0 {
+			errs = append(errs, "msrc: "+short(err))
+		}
+	}
+	if len(errs) > 0 {
+		err = errors.New(strings.Join(errs, "; "))
+	}
+	return changed, err
+}
+
+// Changed is when any stored source last brought different content, or the
+// zero time when none has since that began to be noted.
+func (s *Store) Changed() time.Time {
+	var at time.Time
+	metas, _ := s.AllMeta()
+	for _, m := range metas {
+		if m.Source != "release" && m.ChangedAt != nil && m.ChangedAt.After(at) {
+			at = *m.ChangedAt
+		}
+	}
+	return at
 }
 
 // PrintStatus lists stored feeds with age, hash and license.

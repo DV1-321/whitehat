@@ -9,8 +9,9 @@ In this order, and only when it is due:
 
 1. Fetches threat data, when the newest is older than a day (`-no-feeds`
    skips this).
-2. Assesses, when an inventory has arrived since the last assessment or the
-   threat data is newer than it.
+2. Assesses, when an inventory has arrived since the last assessment, when a
+   download of threat data brought something different since, or when the
+   assessment is more than a day old.
 3. Briefs, when a local model is named (`-model <name>`) and a finding has not
    been looked into yet. The model reads the collected inventories through
    fixed, read-only lookups. See HARDENING.md, "The briefing".
@@ -29,9 +30,11 @@ In this order, and only when it is due:
    inventory brought. See "Closer looks" below.
 9. Remembers what happens regularly between your hosts, and notes when it
    changes. See "What happens regularly" below.
-10. Notes the charter's rules the first time, so that a later round can tell
+10. Writes the bill of materials of each host again when its newest inventory
+    lists other software. See "What is installed" below.
+11. Notes the charter's rules the first time, so that a later round can tell
     you when they change. See "When the charter changes" below.
-11. Writes the overview again.
+12. Writes the overview again.
 
 A round reaches no host. It does not collect, does not use SSH or adb, and
 fixes nothing. `-dry-run` prints what it would do and does none of it.
@@ -232,6 +235,57 @@ note and calls nothing new. A weakness that is fixed leaves the list at once.
 The note is `agent/exploited-seen.json` and holds times only. The host and
 the numbers always come from the newest assessment.
 
+## News within minutes
+
+A round every hour, with threat data fetched once a day, learns of a weakness
+that attackers started to use up to a day late. `whitehat agent -news` closes
+that gap:
+
+```powershell
+whitehat agent -news -every 5m -env <folder>
+```
+
+It asks two sources whether they changed, and nothing else:
+
+- **CISA's list of weaknesses used in real attacks**, every 5 minutes. The
+  request says which copy whitehat has, and CISA answers without the file
+  when it is still the same. So nearly every check is one short answer.
+- **Microsoft's list of monthly security releases**, once an hour, because
+  it cannot be asked that way. A monthly document is downloaded only when
+  that list says it was revised.
+
+When one of them brought something different, a full round runs at once: it
+assesses again, and a weakness on one of your hosts that is now on CISA's
+list comes up as described under "Newly used in attacks", with the message
+to your phone if you set that up. When nothing changed, nothing is written
+in the environment folder and no round is recorded.
+
+It downloads data only. The addresses are the ones in SOURCES.md, compiled
+in; no feed, host or model can add one. It installs nothing: installing
+updates is a separate, opt-in protection, see HARDENING.md,
+"Adding to that list".
+
+Without `-every` it asks once and exits. `-every` is not accepted below one
+minute. The program leaves by itself when its own file was replaced by a new
+version, so that the task that starts it starts the new one. Two rounds
+never run at once in one folder: the second one leaves.
+
+## What is installed
+
+`whitehat sbom -env <folder>` writes a software bill of materials for each
+host of the charter into `sbom/<host>.cdx.json`, in the CycloneDX 1.5 form
+that other tools read. A round keeps the files current.
+
+It is another view of the newest inventory, not a new collection: the
+operating system with its installed updates, programs or packages with
+their versions, container images, a phone's apps, and osquery itself with
+its hash. The same inventory always gives the same file.
+
+It is not complete, and the file says so (`"aggregate": "incomplete"`): a
+program that was unpacked into a folder and never installed, and a library
+inside another program, are in no list a collector can read. whitehat does
+not take programs apart to find them.
+
 ## The drill
 
 `whitehat drill` checks that whitehat still notices an attack, by giving it
@@ -299,14 +353,17 @@ whitehat can change both.
 ```
 
 The task runs as you, without administrator rights. Leave out `-Model` and
-the round neither briefs nor drafts. `-Remove` takes the task away with the
+the round neither briefs nor drafts. The same switch registers the check for
+news ("whitehat threat news"): one program that keeps running and asks every
+5 minutes. Its task starts it again within 5 minutes when it stops. `-Remove` takes the task away with the
 others.
 
 ## What it keeps
 
 `agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
 `agent/exploited-seen.json`, `agent/looks.json`, `agent/habits.json` and `agent/drill.json` in the environment
-folder, and the case files in `cases/`. Rounds older than
+folder, the case files in `cases/`, and one bill of materials for each host in
+`sbom/`, which is replaced when the inventory changes. Rounds older than
 30 days are dropped. Cases are kept.
 
 ## Not checked
@@ -326,5 +383,13 @@ folder, and the case files in `cases/`. Rounds older than
 - Where SSH sign-ins came from was read once from a real, busy server log.
 - What happens regularly was noted once from a real inventory. Every change
   (new, more, less, stopped) was only seen with made-up inventories.
+- The check for news was run by hand against CISA's real list: unchanged
+  answers, one round after a change that was made up by editing the stored
+  copy, and two checks a minute apart with `-every`. It was not run from its
+  scheduled task or over days, and no real addition to the list has been
+  seen through it yet.
+- The bill of materials was written from real inventories of two Windows
+  computers and one cluster. No other tool has read the files yet. Linux
+  packages were only tried with made-up rows, and a phone not at all.
 - Whether a model's draft is a good check is for you to judge when you read
   it. whitehat only checks that it has the right shape.

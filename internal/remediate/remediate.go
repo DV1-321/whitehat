@@ -56,13 +56,40 @@ type Control struct {
 	// the owner can switch the protection off again.
 	Safe bool
 	// Also: not on that list, but the owner may add it, one control at a
-	// time, by naming it in the charter's auto_actions_also. These three go
+	// time, by naming it in the charter's auto_actions_also. These four go
 	// a step further than switching a protection back on: one fetches
-	// signatures from Microsoft, two switch off something old that a
-	// household might, rarely, still use. Each can be reversed or is
-	// harmless to repeat. Nothing else in the catalogue can be added:
-	// charter.AlsoAllowed is the same list, and a test holds them together.
+	// signatures from Microsoft, one has Windows Update install the security
+	// updates it was offered, two switch off something old that a household
+	// might, rarely, still use. Each can be reversed or is harmless to
+	// repeat, except an installed update, which only a person can remove.
+	// Nothing else in the catalogue can be added: charter.AlsoAllowed is the
+	// same list, and a test holds them together.
 	Also bool
+	// Minutes is how long the fix may take when it needs more than the three
+	// minutes every command gets.
+	Minutes int
+	// Repeats: the fix is needed again whenever its maker publishes
+	// something new, so fixing it twice in a day says nothing about
+	// somebody switching it off.
+	Repeats bool
+}
+
+// wuWanted picks, from what a Windows Update search found, the updates of
+// the classes Security Updates and Critical Updates, by the fixed identifiers
+// Microsoft gives those classes. Drivers, feature updates, previews and
+// Defender signatures are not among them.
+const wuWanted = `$want = '0fa1201d-4330-4fa8-8ae9-b877473b6441', 'e6cf1350-c01b-414d-a61f-263d14d133b4'; ` +
+	`$found = @($q.Search("IsInstalled=0 and IsHidden=0 and Type='Software'").Updates | Where-Object { $u = $_; @($u.Categories | Where-Object { $want -contains $_.CategoryID }).Count -gt 0 }); `
+
+type minutesKey struct{}
+
+// limit is how long one command may run: three minutes, or what Apply set
+// for a fix that needs longer.
+func limit(ctx context.Context) time.Duration {
+	if m, ok := ctx.Value(minutesKey{}).(int); ok && m > 3 {
+		return time.Duration(m) * time.Minute
+	}
+	return 3 * time.Minute
 }
 
 const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'`
@@ -102,6 +129,30 @@ var Controls = []Control{
 		Check: defender + `elseif ($s.AntivirusSignatureAge -le 3) { 'ok' } else { 'bad:signatures are ' + $s.AntivirusSignatureAge + ' days old' }`,
 		Fix:   `Update-MpSignature`,
 		Also:  true,
+	},
+	{
+		// The check asks Windows what its own last search found and uses no
+		// network. The fix has Windows Update search, download and install,
+		// from the update service this computer is set to use and with the
+		// signature checks Windows Update always makes; whitehat downloads and
+		// runs nothing itself. It never restarts the computer, accepts no
+		// licence terms and skips an update that would ask a question.
+		ID: "windows-updates", Title: "The security updates Windows was offered are installed",
+		Why: "A weakness that already has an update is the one attackers use most: the update itself tells them where to look.",
+		Ref: "CIS Controls v8 7.3 (automated operating system patch management)",
+		Check: `if ((New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) { 'skip:updates are installed and wait for a restart of this computer' } else { ` +
+			`$q = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); $q.Online = $false; ` + wuWanted +
+			`if ($found.Count) { 'bad:' + $found.Count + ' offered and not installed: ' + ((@($found | ForEach-Object { $_.Title }) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
+		Fix: `$s = New-Object -ComObject Microsoft.Update.Session; $s.ClientApplicationID = 'whitehat'; $q = $s.CreateUpdateSearcher(); ` + wuWanted +
+			`$c = New-Object -ComObject Microsoft.Update.UpdateColl; ` +
+			`foreach ($u in $found) { if ($u.EulaAccepted -and -not $u.InstallationBehavior.CanRequestUserInput) { [void]$c.Add($u) } }; ` +
+			`if ($c.Count -eq 0) { throw 'none of them can be installed without a person: each asks a question or has licence terms to accept' }; ` +
+			`$d = $s.CreateUpdateDownloader(); $d.Updates = $c; $r = $d.Download(); if ($r.ResultCode -ne 2 -and $r.ResultCode -ne 3) { throw ('Windows Update could not download them (result ' + $r.ResultCode + ')') }; ` +
+			`$i = $s.CreateUpdateInstaller(); $i.Updates = $c; $r = $i.Install(); if ($r.ResultCode -ne 2 -and $r.ResultCode -ne 3) { throw ('Windows Update could not install them (result ' + $r.ResultCode + ')') }`,
+		Reboot:  true,
+		Also:    true,
+		Minutes: 50,
+		Repeats: true,
 	},
 	{
 		ID: "smb1-off", Title: "The SMBv1 file-sharing server is off",
@@ -261,9 +312,15 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			continue
 		}
 		was := r.Detail
-		if _, err := run(ctx, c.Fix, opt.Target); err != nil {
+		fctx := ctx
+		if c.Minutes > 0 {
+			fctx = context.WithValue(ctx, minutesKey{}, c.Minutes)
+		}
+		// A fix that waits for a restart may answer "skip" afterwards: what
+		// it installed is there, and the check has nothing to say until then.
+		if _, err := run(fctx, c.Fix, opt.Target); err != nil {
 			r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
-		} else if again := check(ctx, run, c, opt.Target); again.State == "ok" {
+		} else if again := check(ctx, run, c, opt.Target); again.State == "ok" || (c.Reboot && again.State == "skip") {
 			r.State, r.Detail = "fixed", "was: "+was
 			if c.Reboot {
 				r.Detail += "; takes effect after a restart"
@@ -271,7 +328,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		} else {
 			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 		}
-		if opt.Alone && r.State == "fixed" {
+		if opt.Alone && r.State == "fixed" && !c.Repeats {
 			if before := lastAlone(opt.LogDir, c.ID, opt.Now.Add(-againWithin)); !before.IsZero() {
 				r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
 			}

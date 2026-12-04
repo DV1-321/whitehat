@@ -88,6 +88,7 @@ Usage:
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
+  whitehat sbom     -env dir [-host name]                   write a software bill of materials (CycloneDX) for each host, from its newest inventory
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
@@ -166,6 +167,8 @@ func main() {
 		err = cmdScan(ctx, os.Args[2:])
 	case "changes":
 		err = cmdChanges(os.Args[2:])
+	case "sbom":
+		err = cmdSBOM(os.Args[2:])
 	case "hunt":
 		err = cmdHunt(os.Args[2:])
 	case "decoy":

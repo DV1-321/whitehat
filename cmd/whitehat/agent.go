@@ -92,6 +92,58 @@ func draftFromDecision(ctx context.Context, env string, opt llm.Options, now tim
 	return false, "", nil
 }
 
+// agentNews is "whitehat agent -news": it asks the two sources that say a
+// weakness is being used in attacks whether they changed, and runs a round
+// when the threat data is newer than the last assessment. With every it keeps
+// doing so, and leaves when the program file it was started from was
+// replaced, so that the task that starts it starts the new version.
+func agentNews(ctx context.Context, dir, data string, every time.Duration, round []string) error {
+	if every != 0 && every < time.Minute {
+		return fmt.Errorf("-every %s: not below 1m; the sources are asked politely", every)
+	}
+	exe, _ := os.Executable()
+	stamp := func() string {
+		st, err := os.Stat(exe)
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprint(st.Size(), st.ModTime().UnixNano())
+	}
+	started := stamp()
+	store := feeds.NewStore(data)
+	var acted time.Time // the change a round was last run for
+	for {
+		changed, err := store.News(ctx, feeds.UpdateOptions{UserAgent: "whitehat/" + Version})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat agent: news not checked:", err)
+		}
+		if len(changed) > 0 {
+			fmt.Fprintln(os.Stderr, "whitehat agent: new threat data:", strings.Join(changed, ", "))
+		}
+		// A round only when there is an assessment the new data makes old; a
+		// round that failed is not tried again for the same change.
+		if st, err := report.AgentState(dir, time.Now().UTC()); err == nil {
+			if at := store.Changed(); !st.Assessed.IsZero() && at.After(st.Assessed) && at.After(acted) {
+				acted = at
+				if err := cmdAgent(ctx, round); err != nil {
+					fmt.Fprintln(os.Stderr, "whitehat agent:", err)
+				}
+			}
+		}
+		if every == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(every):
+		}
+		if stamp() != started {
+			return nil
+		}
+	}
+}
+
 // cmdAgent is "whitehat agent": one round (see internal/agent). It does the
 // reading work that is due, by itself, and prints what it needs from the
 // owner. It reaches no host and changes none.
@@ -106,6 +158,8 @@ func cmdAgent(ctx context.Context, args []string) error {
 	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
 	show := fs.Bool("show", false, "print the last round again and exit")
 	pop := fs.Bool("popup", false, "on Windows, show a message box when this round needs you urgently for something the last round did not")
+	news := fs.Bool("news", false, "only ask CISA and Microsoft whether their lists of weaknesses used in attacks changed, and run a round when they did; nothing is written when they did not")
+	every := fs.Duration("every", 0, "with -news: keep running and ask again this often (5m; not below 1m). Without it, -news asks once")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("agent needs -env")
@@ -122,13 +176,34 @@ func cmdAgent(ctx context.Context, args []string) error {
 		fmt.Print(r.Text())
 		return nil
 	}
+	if *news {
+		round := []string{"-env", dir, "-data", *data, "-ollama", *ollama}
+		if *model != "" {
+			round = append(round, "-model", *model)
+		}
+		if *second != "" {
+			round = append(round, "-second", *second)
+		}
+		if *pop {
+			round = append(round, "-popup")
+		}
+		return agentNews(ctx, dir, *data, *every, round)
+	}
 	now := time.Now().UTC()
+	if !*dry {
+		release, ok := agent.Lock(dir, now)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "whitehat agent: another round is running in this folder; this one leaves")
+			return nil
+		}
+		defer release()
+	}
 	if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && !*dry {
 		takeInK8s(dir, c, now)
 	}
 	look := func() (agent.State, error) {
 		st, err := report.AgentState(dir, time.Now().UTC())
-		st.Env, st.FeedsAt = *env, feedsAge(*data)
+		st.Env, st.FeedsAt, st.FeedsNew = *env, feedsAge(*data), feeds.NewStore(*data).Changed()
 		return st, err
 	}
 	st, err := look()
@@ -214,6 +289,20 @@ func cmdAgent(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "whitehat agent: what happens regularly was not noted:", err)
 		} else if n > 0 {
 			round.Steps = append(round.Steps, agent.Step{ID: "habit", Why: "the newest inventory shows it", OK: true, Note: fmt.Sprintf("%d changed", n)})
+		}
+		// The bill of materials of each host, kept as the newest inventory has it.
+		if list, err := report.SyncSBOM(dir, "", Version, now); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat agent: the bill of materials was not written:", err)
+		} else {
+			n := 0
+			for _, s := range list {
+				if s.Written {
+					n++
+				}
+			}
+			if n > 0 {
+				round.Steps = append(round.Steps, agent.Step{ID: "sbom", Why: "an inventory lists other software than the file said", OK: true, Note: fmt.Sprintf("%d written", n)})
+			}
 		}
 		// Which open weaknesses are on the list of those used in attacks: noted
 		// each round, so the next one can say which are new there.

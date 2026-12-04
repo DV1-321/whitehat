@@ -30,7 +30,9 @@ param(
   # when they are due, opens a case file when a host shows signs of an attack,
   # and lists what it needs from you. A message box tells you when something
   # urgent is new. It reaches no host and
-  # fixes nothing. -Model names the local model (Ollama) for the briefing and
+  # fixes nothing. With it comes the check for news: "whitehat agent -news" asks
+  # CISA every 5 minutes, and Microsoft every hour, whether their lists of
+  # weaknesses used in attacks changed, and runs a round at once when they did. -Model names the local model (Ollama) for the briefing and
   # for drafting checks; without it a round does neither. See docs/AGENT.md.
   [switch]$Agent,
   [string]$Model = '',
@@ -44,7 +46,7 @@ param(
   [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
-$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round'
+$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round', 'whitehat threat news'
 if ($Model -and $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$') { throw '-Model must be a model name as "ollama list" shows it' }
 if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
 if ($Remove) {
@@ -101,7 +103,7 @@ Add-ReportTask $names[2] (New-ScheduledTaskTrigger -Daily -At '07:30') @('report
 if ($AutoRemediate) {
   $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)
   # S4U: the task runs as you whether or not you are signed in, with no stored
   # password and no network access. An always-on computer nobody is signed in
@@ -119,6 +121,22 @@ if ($Agent) {
   Register-ScheduledTask -TaskName $names[5] -Action $action -Trigger $hourly -Settings $settings -Force | Out-Null
   Write-Host "registered: $($names[5]) (every hour, without administrator rights; reaches no host and fixes nothing)"
   Write-Host "See its last round with: & '$Whitehat' agent -show -env '$EnvDir'"
+  # The check for news is one program that keeps running and asks every 5
+  # minutes. The task starts it every 5 minutes and never a second one beside
+  # it, so it comes back by itself when it stops, and no window opens in between.
+  $ps = "& '$Whitehat' agent -news -every 5m -popup -env '$EnvDir'"
+  if ($Model) { $ps += " -model '$Model'" }
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $often = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
+  # One that is already running keeps the program it was started with: stop it,
+  # so that the one running afterwards is the program named here.
+  if (Get-ScheduledTask -TaskName $names[6] -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $names[6] -ErrorAction SilentlyContinue }
+  $want = '\sagent\s.*-news\s.*-env\s+["'']?' + [regex]::Escape($EnvDir) + '["'']?(\s|$)'
+  Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.CommandLine -match $want } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Register-ScheduledTask -TaskName $names[6] -Action $action -Trigger $often -Settings $settings -Force | Out-Null
+  Start-ScheduledTask -TaskName $names[6]
+  Write-Host "registered and started: $($names[6]) (asks CISA every 5 minutes and Microsoft every hour whether their lists changed; downloads data only, installs nothing)"
 }
 if ($Watch) {
   $ps = "& '$Whitehat' watch -popup -env '$EnvDir'"

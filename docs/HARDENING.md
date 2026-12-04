@@ -280,14 +280,16 @@ What can go wrong:
 
 ### Adding to that list (`auto_actions_also`)
 
-The list above is fixed. You may add up to three more controls to it, one
+The list above is fixed. You may add up to four more controls to it, one
 name at a time, with a charter row:
 
 ```
-| auto_actions_also | defender-signatures, smb1-off, guest-off |
+| auto_actions_also | defender-signatures, windows-updates, smb1-off, guest-off |
 ```
 
 - `defender-signatures` fetches new signatures from Microsoft.
+- `windows-updates` has Windows Update install the security updates this
+  computer was offered and has not installed. See below.
 - `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
   (some printers and network disks) still need it.
 - `guest-off` disables the built-in Guest account.
@@ -297,6 +299,36 @@ you name them yourself. The row needs `auto_actions | safe`. Any other name is
 refused when the charter is read, so nothing else can be added, by a typo or
 by anyone else. It stays this computer only: whitehat makes no unattended
 change on another host. Each host runs its own whitehat with its own charter.
+
+#### `windows-updates`
+
+Windows installs its updates by itself, but when it chooses: outside the
+hours you use the computer, and after any delay that was set. With this
+control whitehat asks every hour, and has them installed then.
+
+- **Who downloads.** Windows Update does, from the update service this
+  computer is already set to use, with the signature checks it always makes.
+  whitehat downloads no update and runs no downloaded file.
+- **Which updates.** Only the classes Microsoft calls Security Updates and
+  Critical Updates. No drivers, no feature updates, no previews. An update
+  that asks a question, or has licence terms nobody accepted yet, is skipped.
+- **No restart.** whitehat never restarts the computer. An update that needs
+  a restart waits for you; until then the check says so and installs
+  nothing more.
+- **No undo.** whitehat cannot take an update out again; you can, in
+  Settings, Windows Update, Update history. That is the difference to every
+  other control, and the reason to try it by hand first:
+  `whitehat remediate -env <folder> -apply -only windows-updates`.
+- **The check uses no network.** It reads what Windows' own last search
+  found, so it is as fresh as that search (Windows searches about daily).
+  The fix searches again, online.
+- **Time.** Installing can take long. The fix may run 50 minutes; the
+  scheduled task allows an hour.
+
+Not tested: on the computer it was written on, Windows had nothing to
+install, so only the check has run. That the fix downloads and installs,
+and that the two classes are picked correctly from a real list of offered
+updates, has not been seen yet.
 
 ## Fixing a finding (`whitehat fix`): three rules, each off until you set it
 

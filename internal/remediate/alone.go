@@ -152,7 +152,7 @@ func Alone(dir string, since time.Time) []Act {
 			continue
 		}
 		a := Act{At: e.At, Control: c, Host: e.Where, Fixed: e.Outcome == "fixed", Detail: oneLine(e.Detail)}
-		if t := last[e.ID]; a.Fixed && !t.IsZero() && e.At.Sub(t) <= againWithin {
+		if t := last[e.ID]; a.Fixed && !c.Repeats && !t.IsZero() && e.At.Sub(t) <= againWithin {
 			a.Again = true
 		}
 		if a.Fixed {
@@ -265,7 +265,7 @@ func FromRows(host string, rows []map[string]string, since time.Time) Remote {
 	last := map[string]time.Time{}
 	for i := range acts {
 		a := &acts[i]
-		if t := last[a.Control.ID]; a.Fixed && !t.IsZero() && a.At.Sub(t) <= againWithin {
+		if t := last[a.Control.ID]; a.Fixed && !a.Control.Repeats && !t.IsZero() && a.At.Sub(t) <= againWithin {
 			a.Again = true
 		}
 		if a.Fixed {

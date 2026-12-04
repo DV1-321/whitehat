@@ -75,11 +75,14 @@ type Follow struct {
 // State is everything a round looks at. internal/report fills it from the
 // environment folder.
 type State struct {
-	Now      time.Time
-	Env      string // as the owner would type it, for the commands in the list
-	MaxAge   int    // the charter's max_snapshot_age_days
-	Hosts    []Host
-	FeedsAt  time.Time // when the oldest of the threat-data sources was fetched; zero: never
+	Now     time.Time
+	Env     string // as the owner would type it, for the commands in the list
+	MaxAge  int    // the charter's max_snapshot_age_days
+	Hosts   []Host
+	FeedsAt time.Time // when the oldest of the threat-data sources was fetched; zero: never
+	// FeedsNew is when a download of threat data last brought something
+	// different; zero when that was never noted.
+	FeedsNew time.Time
 	Assessed time.Time // the newest assessment; zero: none
 	// Inventory is when the newest inventory file arrived.
 	Inventory time.Time
@@ -196,6 +199,8 @@ func NeedAssess(s State) (bool, string) {
 		return true, "there is an inventory and no assessment yet"
 	case s.Inventory.After(s.Assessed):
 		return true, "an inventory has arrived since the assessment of " + s.Assessed.UTC().Format("2006-01-02 15:04 UTC")
+	case s.FeedsNew.After(s.Assessed):
+		return true, "the threat data changed at " + s.FeedsNew.UTC().Format("2006-01-02 15:04 UTC") + ", after the last assessment"
 	case s.Now.Sub(s.Assessed) > Day:
 		return true, "the last assessment is more than a day old, and the threat data has moved on since"
 	}
@@ -481,6 +486,7 @@ var stepWords = map[string]string{
 	"look":     "wrote down a closer look it asks a host for (a note in this folder; the host's own collector answers)",
 	"answer":   "kept a host's answer to a closer look",
 	"habit":    "noted a change in what happens regularly between your hosts",
+	"sbom":     "wrote the bill of materials of a host (what is installed there, in the sbom folder)",
 	"drill":    "ran a drill with a made-up attack, to check that it still notices one",
 }
 

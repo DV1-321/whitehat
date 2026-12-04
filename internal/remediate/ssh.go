@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf16"
 )
 
@@ -33,7 +32,7 @@ func SSH(dest string) Runner {
 		if !ValidDest(dest) {
 			return "", fmt.Errorf("%q is not an SSH destination of the form user@host", dest)
 		}
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, limit(ctx))
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", dest,
 			"powershell.exe -NoProfile -NonInteractive -EncodedCommand "+encodeScript(command, target))

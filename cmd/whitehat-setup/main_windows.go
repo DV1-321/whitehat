@@ -45,7 +45,7 @@ const (
 )
 
 // Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered.
-var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round"}
+var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round", "whitehat threat news"}
 
 func main() {
 	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")

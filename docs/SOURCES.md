@@ -22,6 +22,14 @@ nothing about which CVEs your hosts have. whitehat reads it once and keeps a
 defines are kept; no other text of a record is read into a report or shown
 to a model. Leave it out with `-sources kev,epss,osv,msrc,release`.
 
+## How often
+
+`whitehat feeds update` fetches everything, and a round of the agent runs it
+once a day. `whitehat agent -news` asks only the two sources that say a
+weakness is being used in attacks: CISA KEV every 5 minutes, with a request
+that is answered without the file when nothing changed, and Microsoft's list
+of releases once an hour. See AGENT.md, "News within minutes".
+
 ## What about zero-days
 
 No list names a weakness before its maker knows of it. What the free
