@@ -197,6 +197,57 @@ func Components(s *snapshot.Snapshot) (out []Component, cut int) {
 	for _, p := range s.Rows("k8s_containers") {
 		add(Component{Type: "container", Name: p["image"]}, "k8s_containers")
 	}
+	// The Go modules compiled into the programs the collector read
+	// (internal/built): libraries inside other programs, which no package list
+	// names. One module can be inside several programs; each is named.
+	type inside struct {
+		module, version string
+		programs        []string
+	}
+	mods := map[string]*inside{}
+	var order []string
+	for _, p := range s.Rows("built_modules") {
+		m, v := clean(p["module"]), clean(p["version"])
+		if m == "" {
+			continue
+		}
+		k := m + "@" + v
+		if mods[k] == nil {
+			mods[k] = &inside{module: m, version: v}
+			order = append(order, k)
+		}
+		if prog := clean(p["path"]); prog != "" {
+			mods[k].programs = append(mods[k].programs, prog)
+		}
+	}
+	for _, k := range order {
+		in := mods[k]
+		c := Component{Type: "library", Name: in.module, Version: in.version}
+		if in.version != "" {
+			// A Go package URL keeps the slashes of the module path and is in
+			// lower case.
+			parts := strings.Split(strings.ToLower(in.module), "/")
+			for i := range parts {
+				parts[i] = esc(parts[i])
+			}
+			if len(parts) > 1 {
+				c.PURL = "pkg:golang/" + strings.Join(parts, "/") + "@" + esc(in.version)
+			}
+		}
+		sort.Strings(in.programs)
+		for i, prog := range in.programs {
+			if i == 0 || prog != in.programs[i-1] {
+				c.Properties = append(c.Properties, property{"whitehat:inside", prog})
+			}
+		}
+		add(c, "built_modules")
+	}
+	for _, p := range s.Rows("built") {
+		if v := clean(p["go"]); v != "" {
+			add(Component{Type: "library", Name: "Go standard library", Version: v, PURL: "pkg:golang/stdlib@" + esc(strings.TrimPrefix(v, "go")),
+				Properties: []property{{"whitehat:inside", clean(p["path"])}}}, "built")
+		}
+	}
 	if v := clean(s.Osquery.Version); v != "" {
 		c := Component{Type: "application", Name: "osquery", Version: v, PURL: "pkg:github/osquery/osquery@" + esc(v)}
 		if h := strings.ToLower(clean(s.Osquery.SHA256)); len(h) == 64 {
@@ -246,8 +297,9 @@ func CycloneDX(s *snapshot.Snapshot, version string) ([]byte, int, error) {
 		},
 		Components: comps,
 		// What a collector can list is not everything that runs: a program
-		// unpacked into a folder, or a library inside another program, is in
-		// no list. The document says so in CycloneDX's own word.
+		// unpacked into a folder is in no list, and of the libraries inside
+		// other programs only Go modules are read. The document says so in
+		// CycloneDX's own word.
 		Composition: []compose{{Aggregate: "incomplete"}},
 	}
 	if cut > 0 {

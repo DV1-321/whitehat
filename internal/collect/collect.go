@@ -49,6 +49,8 @@ type Options struct {
 	// DecoyList overrides where the list of planted decoy files is read from
 	// (tests). Default: decoy.ListPath().
 	DecoyList string
+	// NoBuilt leaves out the reading of program files (built.go).
+	NoBuilt bool
 }
 
 // DefaultMinOsquery is the oldest osquery the collector will run. 5.23.1 fixed
@@ -170,6 +172,13 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		}
 		fmt.Fprintf(opt.Stderr, "  %-20s %d files\n", "decoys", len(rows))
 		s.Tables["decoys"] = t
+	}
+	// How the listening and auto-starting programs were built, read from their
+	// files (built.go). No program is run.
+	if builtHere(opt) && !opt.NoBuilt {
+		programs, modules := builtTables(ctx, s)
+		fmt.Fprintf(opt.Stderr, "  %-20s %d programs, %d modules\n", "built", len(programs.Rows), len(modules.Rows))
+		s.Tables["built"], s.Tables["built_modules"] = programs, modules
 	}
 	if opt.Platform == linux && opt.AptSimulation {
 		if _, err := os.Stat("/usr/bin/apt-get"); err == nil {

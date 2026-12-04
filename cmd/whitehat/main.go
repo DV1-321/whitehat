@@ -89,6 +89,7 @@ Usage:
   whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
   whitehat sbom     -env dir [-host name]                   write a software bill of materials (CycloneDX) for each host, from its newest inventory
+  whitehat inspect  [-modules] file...                      read how program files on this computer were built (protections, Go modules, Electron switches); runs none
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
@@ -169,6 +170,8 @@ func main() {
 		err = cmdChanges(os.Args[2:])
 	case "sbom":
 		err = cmdSBOM(os.Args[2:])
+	case "inspect":
+		err = cmdInspect(os.Args[2:])
 	case "hunt":
 		err = cmdHunt(os.Args[2:])
 	case "decoy":
@@ -254,6 +257,9 @@ func cmdCollect(ctx context.Context, args []string) error {
 		}
 		if p == "linux" {
 			fmt.Printf("apt_pending: pending upgrades (Debian/Ubuntu/Proxmox only)\n  %s\n", strings.Join(collect.AptCommand, " "))
+		}
+		if p == "windows" || p == "linux" {
+			fmt.Printf("\n%s\n", collect.BuiltAbout)
 		}
 		fmt.Println("\nCloser looks. None is part of a collection unless -look names it, or the agent's round asked for it in the folder given with -env:")
 		for _, l := range collect.Looks {

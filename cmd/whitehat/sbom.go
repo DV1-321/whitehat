@@ -45,6 +45,6 @@ func cmdSBOM(args []string) error {
 		fmt.Fprintf(os.Stderr, "%s: %d components, %s\n", s.Host, s.Components, state)
 		fmt.Println(s.File)
 	}
-	fmt.Fprintln(os.Stderr, "CycloneDX 1.5. It lists what the collector can see installed: a program unpacked into a folder, or a library inside another program, is in no list.")
+	fmt.Fprintln(os.Stderr, "CycloneDX 1.5. It lists what the collector can see installed, and the Go modules inside the programs it read. A program unpacked into a folder, and most libraries inside other programs, are in no list.")
 	return nil
 }

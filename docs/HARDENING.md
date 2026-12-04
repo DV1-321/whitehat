@@ -58,6 +58,31 @@ unusual port, on UDP, or reachable only from another network is not seen.
 Each snapshot includes an `osquery_flags` table, so the assessment can confirm
 afterwards that these were in force. If they were not, the report says so.
 
+## Program files: what the collector reads itself
+
+osquery has no table for how a program was built, so on Windows and Linux
+the collector reads that from the program files (docs/AGENT.md, "How
+programs were built"). A program file is a stranger's bytes, and this is
+what keeps reading one from becoming a risk:
+
+- **Nothing is run.** A file is opened for reading. No program is started,
+  attached to, disassembled or decompiled, and no file is written.
+- **Only files osquery named.** The programs that listen on a port, and the
+  ones that start with the computer. No folder is searched and no path
+  comes from a feed, a model or the environment folder.
+- **Only fixed fields are kept.** The protections, the Go compiler and
+  module list, an Electron app's switches. Nothing else of a file's
+  contents reaches the inventory.
+- **Every read is bounded.** At most 300 files and 90 seconds in a
+  collection, no file over 1 GB, at most 2000 modules of one program. A
+  file that is not a program, or only starts like one, gives an error line
+  and never stops the collection.
+- **The osquery table list is unchanged.** This reads with whitehat's own
+  rights and adds no table, and no signature is checked.
+
+Not tested: a deliberately hostile program file beyond truncated and
+garbage headers. The parsers are Go's standard library ones.
+
 ## Installing osquery safely
 
 - **Do not install the osquery service** for Phase 1. Use the portable binaries,

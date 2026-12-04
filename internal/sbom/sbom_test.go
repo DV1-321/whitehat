@@ -114,3 +114,39 @@ func TestPackageURLs(t *testing.T) {
 		t.Error("a removed package is listed")
 	}
 }
+
+// The Go modules compiled into a program are libraries no package list names.
+func TestModulesInsidePrograms(t *testing.T) {
+	s := &snapshot.Snapshot{Host: "srv", Platform: "linux", Tables: map[string]snapshot.Table{
+		"built": rows(map[string]string{"path": "/usr/sbin/tool", "format": "elf", "go": "go1.22.3"}),
+		"built_modules": rows(
+			map[string]string{"path": "/usr/sbin/tool", "module": "golang.org/x/Crypto", "version": "v0.31.0"},
+			map[string]string{"path": "/usr/bin/other", "module": "golang.org/x/Crypto", "version": "v0.31.0"},
+			map[string]string{"path": "/usr/sbin/tool", "module": "standalone", "version": "v1.0.0"},
+		),
+	}}
+	comps, _ := Components(s)
+	got := map[string]Component{}
+	for _, c := range comps {
+		got[c.Name] = c
+	}
+	x := got["golang.org/x/Crypto"]
+	if x.PURL != "pkg:golang/golang.org/x/crypto@v0.31.0" {
+		t.Errorf("module package URL %q", x.PURL)
+	}
+	inside := 0
+	for _, p := range x.Properties {
+		if p.Name == "whitehat:inside" {
+			inside++
+		}
+	}
+	if inside != 2 {
+		t.Errorf("a module inside two programs must name both: %+v", x.Properties)
+	}
+	if got["standalone"].PURL != "" {
+		t.Errorf("a module path of one part has no package URL: %q", got["standalone"].PURL)
+	}
+	if got["Go standard library"].PURL != "pkg:golang/stdlib@1.22.3" {
+		t.Errorf("standard library: %q", got["Go standard library"].PURL)
+	}
+}

@@ -278,13 +278,50 @@ that other tools read. A round keeps the files current.
 
 It is another view of the newest inventory, not a new collection: the
 operating system with its installed updates, programs or packages with
-their versions, container images, a phone's apps, and osquery itself with
-its hash. The same inventory always gives the same file.
+their versions, container images, a phone's apps, osquery itself with
+its hash, and the Go modules compiled into the programs the collector read
+(see the next section), each with the programs it is inside. The same
+inventory always gives the same file.
 
 It is not complete, and the file says so (`"aggregate": "incomplete"`): a
-program that was unpacked into a folder and never installed, and a library
-inside another program, are in no list a collector can read. whitehat does
-not take programs apart to find them.
+program that was unpacked into a folder and never installed is in no list
+a collector can read, and of the libraries inside other programs only Go
+modules are found.
+
+## How programs were built
+
+A collection on Windows or Linux also reads the program files that listen
+on a port or start with the computer. whitehat opens each file for reading
+and runs none. From a file it keeps three things:
+
+- which build-time protections it has: whether it is loaded at a different
+  address each time (ASLR, PIE), whether its data can be run as code (DEP,
+  NX), and on Windows whether calls through pointers are checked (CFG);
+- for a program built with Go, the compiler and every module compiled into
+  it, which go into the bill of materials;
+- for an Electron app, its switches ("fuses"): among them whether the app
+  will run a script handed to it as the app itself (`RunAsNode`).
+
+The assessment makes one finding of this, of low severity: a program that
+other computers can reach and that lacks address randomisation or
+non-executable data. That is not a weakness by itself; it makes one, if the
+program has one, far easier to use. An Electron app's switches are a line
+in the checks, not a finding: using them needs a program already running
+as you.
+
+`whitehat inspect <file>...` reads any program file on the computer you
+run it on and prints the same, and with `-modules` the modules.
+
+These are the static readers of a reverse-engineering toolkit (the
+questions follow the open-source REA project's) and nothing more of one.
+whitehat does not disassemble or decompile a program, does not start or
+attach to one, and does not search programs for weaknesses nobody has
+published.
+
+Not checked: the modules are listed, not yet matched against advisories;
+a program's signature is not read; macOS programs are not read; and a
+missing "calls are checked" (CFG) is not counted against a program, because
+most programs built with Go or Java lack it.
 
 ## The drill
 
