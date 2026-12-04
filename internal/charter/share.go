@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/seal"
 )
 
 // ChangesLog is the file, next to the charter, that records each time
@@ -54,6 +55,11 @@ func SetNotifications(path string, on bool, by string, now time.Time) error {
 }
 
 func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *string, by string, now time.Time) error {
+	// A sealed charter is changed by its owner only: a row whitehat wrote
+	// would break the seal like anybody else's change.
+	if seal.Check(filepath.Dir(path)).Sealed {
+		return fmt.Errorf("the charter is sealed, so whitehat does not write to it. Set the row %q to %q yourself and seal it again: whitehat seal -env <folder>", key, value)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err

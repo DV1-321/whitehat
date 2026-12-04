@@ -69,6 +69,18 @@ func Run(ctx context.Context, opt Options) []Item {
 		add("fail", "charter", err.Error(), "edit CHARTER.md, then run: whitehat charter -env "+opt.Env)
 	} else {
 		add("ok", "charter", fmt.Sprintf("valid: %d hosts, auto_actions: %s, emergency isolation: %s, secret contents: never read", len(c.Hosts), c.Rules.AutoActions, c.Rules.EmergencyIsolation), "")
+		switch {
+		case c.Seal.Tripped():
+			add("fail", "seal", "broken: "+c.Seal.Why()+". The changed charter is ignored", "if the change was yours: whitehat seal -env "+opt.Env)
+		case c.Seal.Sealed && !c.Seal.Pinned:
+			add("warn", "seal", "sealed, but the key's name is not kept beside the program, so the seal could be deleted unnoticed", "run once as an administrator: whitehat seal -env "+opt.Env)
+		case c.Seal.Sealed && c.Seal.PinProblem != "":
+			add("warn", "seal", "sealed, but the key's name beside the program is not safe from a person without administrator rights: "+c.Seal.PinProblem, "install whitehat where only administrators can write")
+		case c.Seal.Sealed:
+			add("ok", "seal", "the charter is the one sealed "+c.Seal.Made.Local().Format("2006-01-02 15:04"), "")
+		default:
+			add("warn", "seal", "the charter is not sealed: whoever can write it can change what whitehat may do", "whitehat seal -env "+opt.Env)
+		}
 		if c.Rules.MinOsquery != "" {
 			minOsq = c.Rules.MinOsquery
 		}

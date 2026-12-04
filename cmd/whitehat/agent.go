@@ -113,6 +113,8 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 	store := feeds.NewStore(data)
 	var acted time.Time // the change a round was last run for
 	for {
+		// The tripwire on whitehat's own rules is checked as often as the news.
+		sealWatch(ctx, dir, false)
 		changed, err := store.News(ctx, feeds.UpdateOptions{UserAgent: "whitehat/" + Version})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat agent: news not checked:", err)
@@ -197,6 +199,9 @@ func cmdAgent(ctx context.Context, args []string) error {
 			return nil
 		}
 		defer release()
+	}
+	if !*dry {
+		sealWatch(ctx, dir, *pop)
 	}
 	if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && !*dry {
 		takeInK8s(dir, c, now)

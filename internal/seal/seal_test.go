@@ -1,0 +1,134 @@
+package seal
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const pass = "correct horse battery"
+
+func setup(t *testing.T) string {
+	t.Helper()
+	env := t.TempDir()
+	PinDir = t.TempDir()
+	t.Cleanup(func() { PinDir = "" })
+	if err := os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("| auto_actions | approve |\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+func TestSeal(t *testing.T) {
+	env := setup(t)
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	charter := filepath.Join(env, "CHARTER.md")
+
+	if st := Check(env); st.Sealed {
+		t.Fatalf("a folder nobody sealed is sealed: %+v", st)
+	}
+	if _, err := Make(env, "short", true, now); err == nil {
+		t.Fatal("a short passphrase made a seal")
+	}
+	st, err := Make(env, pass, true, now)
+	if err != nil || !st.Intact() || !st.Pinned || !st.Notify || st.KeyID == "" {
+		t.Fatalf("seal: %+v, %v", st, err)
+	}
+	if isNew, _ := Record(env, st, "me", now); isNew || len(Trips(env)) != 0 {
+		t.Error("an intact seal that never broke was written down")
+	}
+
+	// A change nobody signed breaks it, once for each state.
+	os.WriteFile(charter, []byte("| auto_actions | safe |\n"), 0o600)
+	st = Check(env)
+	if !st.Tripped() || !strings.Contains(st.Why(), "CHARTER.md was changed") || !st.Notify {
+		t.Fatalf("a changed charter must break the seal: %+v", st)
+	}
+	if isNew, err := Record(env, st, "me", now); !isNew || err != nil {
+		t.Fatalf("the first sight of a break is new: %v %v", isNew, err)
+	}
+	if isNew, _ := Record(env, st, "me", now.Add(time.Minute)); isNew {
+		t.Error("the same break was reported twice")
+	}
+	trips := Trips(env)
+	if len(trips) != 1 || trips[0].Copy == "" {
+		t.Fatalf("record: %+v", trips)
+	}
+	if b, _ := os.ReadFile(filepath.Join(env, filepath.FromSlash(trips[0].Copy))); !strings.Contains(string(b), "safe") {
+		t.Error("the charter that broke the seal was not kept")
+	}
+
+	// Only the passphrase seals again.
+	if _, err := Make(env, "another long passphrase", true, now); err != ErrPassphrase {
+		t.Errorf("another passphrase: %v", err)
+	}
+	if st, err := Make(env, pass, false, now.Add(time.Hour)); err != nil || !st.Intact() || st.Notify {
+		t.Fatalf("sealing again: %+v %v", st, err)
+	}
+	Record(env, Check(env), "me", now.Add(time.Hour))
+	if trips := Trips(env); len(trips) != 2 || len(trips[1].Broken) != 0 || ChainProblem(env) != "" {
+		t.Errorf("record after sealing again: %+v, chain %q", trips, ChainProblem(env))
+	}
+
+	// A seal file somebody edited, or made with their own passphrase, or
+	// deleted, is a broken seal and not an absent one.
+	sealFile := filepath.Join(env, "agent", File)
+	good, _ := os.ReadFile(sealFile)
+	os.WriteFile(sealFile, []byte(strings.Replace(string(good), `"notify": false`, `"notify": true`, 1)), 0o600)
+	if st := Check(env); !st.Tripped() || st.Notify {
+		t.Errorf("an edited seal file: %+v", st)
+	}
+	os.Remove(sealFile)
+	if st := Check(env); !st.Tripped() || !strings.Contains(st.Why(), "gone") {
+		t.Errorf("a deleted seal file: %+v", st)
+	}
+	if _, err := Make(env, pass, true, now); err == nil {
+		t.Error("a folder whose seal file is gone was sealed again without the pin being removed")
+	}
+	os.WriteFile(sealFile, good, 0o600)
+
+	// A removed line of the record shows.
+	log := filepath.Join(env, "agent", TripLog)
+	raw, _ := os.ReadFile(log)
+	lines := strings.SplitAfter(string(raw), "\n")
+	os.WriteFile(log, []byte(strings.Join(lines[1:], "")), 0o600)
+	if ChainProblem(env) == "" {
+		t.Error("a removed line of the record went unnoticed")
+	}
+	os.WriteFile(log, raw, 0o600)
+
+	// Taking the seal off needs the passphrase too.
+	if err := Remove(env, "another long passphrase"); err != ErrPassphrase {
+		t.Errorf("remove with another passphrase: %v", err)
+	}
+	if err := Remove(env, pass); err != nil {
+		t.Fatal(err)
+	}
+	if st := Check(env); st.Sealed {
+		t.Errorf("after removal: %+v", st)
+	}
+}
+
+// Somebody who replaces the seal with one of their own passphrase is caught
+// by the name kept beside the program.
+func TestSealReplaced(t *testing.T) {
+	env := setup(t)
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	if _, err := Make(env, pass, true, now); err != nil {
+		t.Fatal(err)
+	}
+	pins := PinDir
+	// The attacker's own seal, made where no pin stands in the way.
+	PinDir = t.TempDir()
+	os.Remove(filepath.Join(env, "agent", File))
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("| auto_actions | safe |\n"), 0o600)
+	if _, err := Make(env, "the attacker's passphrase", true, now); err != nil {
+		t.Fatal(err)
+	}
+	PinDir = pins
+	if st := Check(env); !st.Tripped() || !strings.Contains(st.Why(), "another passphrase") {
+		t.Errorf("a seal of another passphrase: %+v", st)
+	}
+}

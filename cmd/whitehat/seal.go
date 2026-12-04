@@ -1,0 +1,199 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/notify"
+	"whitehat/internal/seal"
+)
+
+// cmdSeal is "whitehat seal": the owner signs the charter with a passphrase.
+// From then on a change to the charter that was not sealed again switches
+// whitehat's powers off (internal/seal). It reads the passphrase from the
+// keyboard and nowhere else, stores it nowhere, and reaches nothing.
+func cmdSeal(args []string) error {
+	fs := flag.NewFlagSet("seal", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder (required)")
+	status := fs.Bool("status", false, "say whether the charter is sealed and whether the seal holds; asks for nothing")
+	remove := fs.Bool("remove", false, "take the seal off (needs the passphrase)")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("seal needs -env")
+	}
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	if *status {
+		st := seal.Check(dir)
+		seal.Record(dir, st, whoRuns(), time.Now()) // whoever notices a broken seal writes it down
+		printSeal(dir, st)
+		return nil
+	}
+	if *remove {
+		pass, err := readPassphrase("Passphrase of the seal: ")
+		if err != nil {
+			return err
+		}
+		if err := seal.Remove(dir, pass); err != nil {
+			return err
+		}
+		fmt.Println("The seal is off. The charter is again trusted as it is, whoever changes it.")
+		return nil
+	}
+	// The charter is read as the file says, to refuse to seal one with
+	// problems and to note whether it allows messages to the owner.
+	raw, err := os.ReadFile(filepath.Join(dir, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	c, err := charter.Parse(string(raw))
+	if err != nil {
+		return fmt.Errorf("the charter has problems, so it was not sealed: %v", err)
+	}
+	before := seal.Check(dir)
+	if before.Tripped() {
+		// The charter that broke the seal is kept before the owner signs over it.
+		seal.Record(dir, before, whoRuns(), time.Now())
+		fmt.Println("The seal is broken: " + before.Why() + ".")
+		fmt.Println("Sealing now says that the charter as it is at this moment is yours. Read it first:")
+		fmt.Println("  " + filepath.Join(dir, "CHARTER.md"))
+		fmt.Printf("  auto_actions: %s, also: %s, emergency_isolation: %s, remote_fixes: %s, model_fixes: %s\n",
+			c.Rules.AutoActions, strings.Join(c.Rules.AutoAlso, ","), c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes)
+	}
+	pass, err := readPassphrase("Passphrase for the seal: ")
+	if err != nil {
+		return err
+	}
+	if !before.Sealed {
+		again, err := readPassphrase("The same passphrase again: ")
+		if err != nil {
+			return err
+		}
+		if again != pass {
+			return fmt.Errorf("the two were not the same; nothing was sealed")
+		}
+	}
+	st, err := seal.Make(dir, pass, c.Rules.Notifications == "urgent", time.Now())
+	if st.Sealed {
+		seal.Record(dir, st, whoRuns(), time.Now())
+		printSeal(dir, st)
+	}
+	if err != nil {
+		return err
+	}
+	if !before.Sealed {
+		fmt.Println("Keep the passphrase somewhere that is not this computer. It is stored nowhere, and without it the seal can only be taken off by an administrator deleting it by hand.")
+	}
+	return nil
+}
+
+func whoRuns() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
+func printSeal(dir string, st seal.Status) {
+	switch {
+	case !st.Sealed:
+		fmt.Println("Not sealed: the charter is trusted as it is, whoever changes it. To seal it: whitehat seal -env " + dir)
+		return
+	case st.Tripped():
+		fmt.Println("SEAL BROKEN: " + st.Why() + ".")
+		if _, ok := seal.SealedCharter(dir); ok {
+			fmt.Println("whitehat ignores the charter as it is now and keeps to the one you sealed, so the change neither widens what it may do nor switches anything off.")
+		} else {
+			fmt.Println("The sealed copy is gone too, so whitehat changes nothing: it does not act alone, fix, cut the network or reach another host. It keeps watching and reporting.")
+		}
+		fmt.Println("If the change was yours, seal again: whitehat seal -env " + dir)
+		fmt.Println("If it was not, somebody who can write this folder tried to change what whitehat may do. The record is " + filepath.Join(dir, "agent", seal.TripLog))
+	default:
+		fmt.Printf("Sealed %s with key %s. The charter is the one that was sealed.\n", st.Made.Local().Format("2006-01-02 15:04"), st.KeyID)
+	}
+	switch {
+	case !st.Pinned:
+		fmt.Println("Note: the key's name is not kept beside the program, so somebody could delete the seal unnoticed. Run whitehat seal once as an administrator.")
+	case st.PinProblem != "":
+		fmt.Println("Note: the key's name beside the program is not safe from a person without administrator rights: " + st.PinProblem)
+	}
+	if st.ProgramChanged {
+		fmt.Println("Note: whitehat itself is another file than when the seal was made. After an update of yours that is expected.")
+	}
+	if p := seal.ChainProblem(dir); p != "" {
+		fmt.Println("Note: " + p + ".")
+	}
+}
+
+// sealWatch is the tripwire: it checks the seal, writes a broken one down
+// once, and tells the owner the first time. A round and the news check call it.
+func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
+	st := seal.Check(dir)
+	if !st.Sealed {
+		return st
+	}
+	isNew, err := seal.Record(dir, st, whoRuns(), time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: the broken seal could not be written down:", err)
+	}
+	if !st.Tripped() {
+		return st
+	}
+	fmt.Fprintln(os.Stderr, "whitehat: THE SEAL IS BROKEN ("+st.Why()+"). The changed charter is ignored until the owner seals again: whitehat seal -env "+dir)
+	if !isNew {
+		return st
+	}
+	// The message goes when the sealed charter allowed messages: the charter
+	// as it is now is not the owner's word, and may have been changed to
+	// forbid them.
+	if _, ok := notify.Load(dir); ok && st.Notify {
+		if err := notify.Send(ctx, dir, notify.Seal, 1, time.Now().UTC(), nil); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat: the message to you was not sent:", err)
+		}
+	}
+	if pop {
+		messageBox("whitehat: its rules were changed", "The charter of whitehat was changed without your passphrase. whitehat ignores the change and keeps to the charter you sealed, until you seal again. If that was not you, somebody on this computer tried to change what whitehat may do.")
+	}
+	return st
+}
+
+// keyboard is the one reader of the passphrase prompts: a second reader would
+// lose what the first had already taken in.
+var keyboard = bufio.NewReader(os.Stdin)
+
+// readPassphrase reads one line from the keyboard without showing it.
+func readPassphrase(prompt string) (string, error) {
+	fmt.Fprint(os.Stderr, prompt)
+	restore, hidden := hideInput()
+	line, err := keyboard.ReadString('\n')
+	restore()
+	if hidden {
+		fmt.Fprintln(os.Stderr)
+	}
+	if err != nil && line == "" {
+		return "", fmt.Errorf("no passphrase was typed")
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
+// sealGate refuses a change while the seal is broken, in words that say why:
+// without it the refusal would read as "the charter says none".
+func sealGate(dir string) error {
+	if st := seal.Check(dir); st.Tripped() {
+		if _, ok := seal.SealedCharter(dir); ok {
+			return nil // the sealed charter rules, and the caller has loaded that one
+		}
+		return fmt.Errorf("the seal on the charter is broken (%s), so whitehat changes nothing. If the change was yours, seal again: whitehat seal -env %s", st.Why(), dir)
+	}
+	return nil
+}

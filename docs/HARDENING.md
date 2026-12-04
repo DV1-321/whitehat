@@ -83,6 +83,59 @@ what keeps reading one from becoming a risk:
 Not tested: a deliberately hostile program file beyond truncated and
 garbage headers. The parsers are Go's standard library ones.
 
+## The seal: only the owner changes what whitehat may do
+
+Attacks often begin by switching the defender off or turning it to their
+own use. Everything whitehat may change is decided by one file, the charter,
+and whoever can write that file could widen it (`auto_actions | safe`, a
+new host for remote fixes) or switch protections off (`auto_actions | none`).
+
+`whitehat seal -env <folder>` signs the charter with a passphrase only the
+owner knows. From then on:
+
+- **A change nobody sealed is ignored.** whitehat keeps to the charter as it
+  was sealed, from a copy the seal vouches for. The change can neither widen
+  what whitehat may do nor switch off what the owner told it to do.
+- **If the sealed copy is gone too, whitehat changes nothing**: no acting
+  alone, no fix, no cutting the network, no other host. It keeps watching
+  and reporting.
+- **It is written down.** The first time a round, the 5-minute news check,
+  `whitehat doctor` or `whitehat seal -status` finds the seal broken, a line
+  goes into `agent/seal-trips.jsonl` and the charter that broke it is copied
+  to `agent/seal-evidence/`. Each line names the hash of the line before, so
+  a removed line shows.
+- **The owner is told once**, by a box on the screen and, when the sealed
+  charter allowed messages, on the phone. The charter as changed cannot
+  forbid that message: the permission is read from the seal.
+- **whitehat itself does not write to a sealed charter.** The two rows the
+  Settings page may set are refused; the owner changes them and seals again.
+- **Only the passphrase seals again or takes the seal off.** It is stored
+  nowhere. The seal holds the public half of a key made from it, so anyone
+  can check a seal and only the passphrase can make one.
+
+A short name of the key is also kept beside the program
+(`seal-pins.json`). Where whitehat is installed in Program Files only an
+administrator can write there, so a person without those rights can neither
+delete the seal unnoticed nor replace it with one of their own passphrase.
+`whitehat doctor` says when that file is somewhere anyone can write.
+
+What the seal does not do:
+
+- **It does not stop an administrator.** Whoever controls the computer can
+  replace whitehat with a program that ignores the seal, or stop its tasks.
+  What notices that is another computer: a second host that reads this
+  one's record, and the message already sent to the phone.
+- **It does not ask who is at the keyboard.** A person who can run whitehat
+  can still use what the sealed charter allows. The sign-in of the button
+  page (passphrase, or a passkey such as Windows Hello or a phone) guards
+  the page only.
+- **A forgotten passphrase is not recoverable.** An administrator deletes
+  the folder's line from `seal-pins.json` and the two seal files, and seals
+  again.
+
+Not tested: the phone message for a broken seal on a real phone, and the
+seal on a real environment folder (only on a scratch copy and in tests).
+
 ## Installing osquery safely
 
 - **Do not install the osquery service** for Phase 1. Use the portable binaries,

@@ -43,6 +43,7 @@ import (
 	"whitehat/internal/report"
 	"whitehat/internal/rules"
 	"whitehat/internal/scan"
+	"whitehat/internal/seal"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/trim"
 	"whitehat/internal/ui"
@@ -90,6 +91,7 @@ Usage:
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
   whitehat sbom     -env dir [-host name]                   write a software bill of materials (CycloneDX) for each host, from its newest inventory
   whitehat inspect  [-modules] file...                      read how program files on this computer were built (protections, Go modules, Electron switches); runs none
+  whitehat seal     -env dir [-status|-remove]              sign the charter with a passphrase; a change nobody sealed switches whitehat's powers off
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
@@ -106,6 +108,7 @@ func main() {
 		os.Exit(2)
 	}
 	report.Version = Version
+	seal.Unsafe = collect.BinaryProblem
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var err error
@@ -172,6 +175,8 @@ func main() {
 		err = cmdSBOM(os.Args[2:])
 	case "inspect":
 		err = cmdInspect(os.Args[2:])
+	case "seal":
+		err = cmdSeal(os.Args[2:])
 	case "hunt":
 		err = cmdHunt(os.Args[2:])
 	case "decoy":
@@ -643,6 +648,11 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		local = fix.LocalHost(target, c, now)
 	}
 	changing := *apply || *undo != ""
+	if changing && *env != "" {
+		if err := sealGate(target); err != nil {
+			return err
+		}
+	}
 	switch {
 	case *auto && mode != "safe":
 		return fmt.Errorf("acting alone is off: the charter must say auto_actions: safe (it says %q)", mode)

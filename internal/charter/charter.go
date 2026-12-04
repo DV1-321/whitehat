@@ -9,15 +9,25 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"whitehat/internal/seal"
 )
 
 // Charter is the parsed form of CHARTER.md.
 type Charter struct {
-	Path        string
-	SHA256      string
+	Path   string
+	SHA256 string
+	// Seal is what the check of the owner's seal found (internal/seal). When
+	// it is broken, Load has already set every rule that allows a change to
+	// its most careful value.
+	Seal seal.Status
+	// FromSeal: the seal is broken and this is the charter as it was sealed,
+	// not the file as it is now.
+	FromSeal    bool
 	Meta        map[string]string
 	Environment string
 	Owner       string
@@ -180,6 +190,23 @@ func Load(path string) (*Charter, error) {
 	sum := sha256.Sum256(b)
 	c.Path = path
 	c.SHA256 = hex.EncodeToString(sum[:])
+	// A sealed charter is the owner's word only while it is the one the owner
+	// signed (internal/seal). One that is not is ignored: what is returned is
+	// the charter as it was sealed, from the copy the seal vouches for. When
+	// that copy is gone too, every rule that allows a change reads as its
+	// most careful value, whatever the file says.
+	c.Seal = seal.Check(filepath.Dir(path))
+	if c.Seal.Tripped() {
+		if text, ok := seal.SealedCharter(filepath.Dir(path)); ok {
+			if sealed, err := Parse(string(text)); err == nil {
+				sum := sha256.Sum256(text)
+				sealed.Path, sealed.SHA256, sealed.Seal, sealed.FromSeal = path, hex.EncodeToString(sum[:]), c.Seal, true
+				return sealed, nil
+			}
+		}
+		c.Rules.AutoActions, c.Rules.AutoAlso = "none", nil
+		c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
+	}
 	return c, nil
 }
 
