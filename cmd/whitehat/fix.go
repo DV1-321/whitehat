@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
+	"whitehat/internal/remediate"
 )
 
 // cmdFix applies what one finding offers: its built-in fixes, or a command a
@@ -71,6 +72,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	elevated := func(p *fix.Plan) error {
 		if p.Local && !collect.Elevated() {
 			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+		}
+		if p.Local {
+			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, dir))
 		}
 		return nil
 	}

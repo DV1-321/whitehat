@@ -28,6 +28,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // FileName is the record kept in the environment folder.
@@ -55,32 +57,7 @@ func Load(env string) State {
 
 func save(env string, s State) error {
 	b, _ := json.MarshalIndent(s, "", " ")
-	return writeNew(filepath.Join(env, FileName), append(b, '\n'))
-}
-
-// writeNew replaces path with data. It writes a new file under a random name
-// first (O_EXCL, so a file or link planted there is never written through)
-// and renames it over path, which replaces a planted link instead of
-// following it. This runs elevated, in a folder people may be able to write.
-func writeNew(path string, data []byte) (err error) {
-	f, err := os.CreateTemp(filepath.Dir(path), ".whitehat-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer func() {
-		if err != nil {
-			os.Remove(tmp)
-		}
-	}()
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return safefile.Write(filepath.Join(env, FileName), append(b, '\n'), 0o640)
 }
 
 // Adapter is one network adapter that is up.

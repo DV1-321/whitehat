@@ -23,10 +23,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -205,6 +209,7 @@ func chat(ctx context.Context, opt Options, msgs []message) (string, error) {
 	if opt.JSON {
 		payload["format"] = "json"
 	}
+	warnIfAway(opt.Host)
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opt.Host, "/")+"/api/chat", bytes.NewReader(body))
 	if err != nil {
@@ -657,3 +662,40 @@ func ParseObject(reply string, v any) error {
 }
 
 var loneBackslashRe = regexp.MustCompile(`\\([^"\\/bfnrtu])`)
+
+// Away reports whether host, a model's address, is on another computer.
+// What the model reads is drawn from the inventories, so it then leaves
+// this computer. An address that cannot be read counts as away.
+func Away(host string) bool {
+	u, err := url.Parse(host)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	if strings.EqualFold(u.Hostname(), "localhost") {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return ip == nil || !ip.IsLoopback()
+}
+
+// Warn is where the warning about a model on another computer goes.
+var Warn io.Writer = os.Stderr
+
+var warned sync.Map
+
+// warnIfAway says once per address, per run, that the model is elsewhere.
+// It is a warning, not a refusal: a model on another computer in the lab
+// can be what the person wants.
+func warnIfAway(host string) {
+	if !Away(host) {
+		return
+	}
+	if _, done := warned.LoadOrStore(host, true); done {
+		return
+	}
+	plain := ""
+	if strings.HasPrefix(strings.ToLower(host), "http://") {
+		plain = ", unencrypted"
+	}
+	fmt.Fprintf(Warn, "whitehat: note: the model at %s is not on this computer. Findings drawn from your inventories are sent there%s.\n", host, plain)
+}

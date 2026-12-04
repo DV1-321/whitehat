@@ -28,6 +28,8 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -92,11 +94,7 @@ func save(list string, recs []Record) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(recs, "", " ")
-	tmp := list + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, list)
+	return safefile.Write(list, append(b, '\n'), 0o644)
 }
 
 // filler is what a decoy holds: lines that look like saved logins and are

@@ -29,6 +29,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -108,7 +110,7 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := safefile.Append(filepath.Join(dir, file), 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -193,11 +195,7 @@ func Forget(env, id string) (bool, error) {
 		return false, nil
 	}
 	path := filepath.Join(env, Dir, file)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+	return true, safefile.Write(path, buf.Bytes(), 0o600)
 }
 
 // exportSystem is the instruction each exported example begins with.

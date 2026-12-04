@@ -24,6 +24,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // Meta records the provenance of one stored file.
@@ -115,11 +117,7 @@ func (s *Store) writeMeta(rel string, m Meta) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return safefile.Write(p, append(b, '\n'), 0o640)
 }
 
 // Fetch downloads a source if it changed. A failed download never replaces a

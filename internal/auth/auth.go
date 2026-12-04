@@ -42,6 +42,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -110,11 +112,7 @@ func save(env string, s *State) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(env, File+".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(env, File))
+	return safefile.Write(filepath.Join(env, File), append(b, '\n'), 0o600)
 }
 
 func update(env string, f func(s *State) error) error {

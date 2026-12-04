@@ -47,15 +47,15 @@ to keep from gaining administrator rights.
 
 | # | Severity | Finding | State |
 |---|---|---|---|
-| 1 | High | Elevated actions trust the environment folder | Open: needs the owner's decision |
+| 1 | High | Elevated actions trust the environment folder | Warning added; refusing is the owner's decision |
 | 2 | Medium | Setup program checked osquery in `%TEMP%`, then copied it | Fixed |
-| 3 | Medium | Elevated writes into the environment folder could follow a planted link | Partly fixed |
+| 3 | Medium | Elevated writes into the environment folder could follow a planted link | Fixed |
 | 4 | Medium | Setup program copies itself from wherever it was started | Open: tied to code signing |
 | 5 | Medium | The elevated program is started from wherever `whitehat` runs | Open |
 | 6 | Low | `whitehat fix -propose` read `OLLAMA_HOST`, unlike every other command | Fixed |
-| 7 | Low | The model address is not limited to this computer | Open |
+| 7 | Low | The model address is not limited to this computer | Warning added |
 | 8 | Low | The page's session token travels in the address once | Open |
-| 9 | Low | Two reads have no size limit | Open |
+| 9 | Low | Two reads have no size limit | Fixed |
 
 **1. Elevated actions trust the environment folder.** `whitehat fix -yes`,
 `remediate -apply` and `isolate` run elevated and read `CHARTER.md`, the
@@ -70,7 +70,10 @@ stops an elevated run when the check fails. Folders on a data drive such as
 common case. Suggested change: on Windows, elevated `fix`, `remediate -apply`
 and `isolate` run the `env-acl` check first and refuse (or, as a softer first
 step, show a warning the person must accept) when it reports `bad`. This
-changes behaviour for existing users, so it is left for the owner.
+changes behaviour for existing users, so the refusal is left for the owner.
+Done so far: elevated `fix`, `remediate -apply` and `isolate` now run the
+`env-acl` check first and print a warning, with the command that fixes it,
+when it reports `bad` (`remediate.FolderWarning`). They still go ahead.
 
 **2. Setup program checked osquery in `%TEMP%`, then copied it.** The
 elevated setup program downloaded the osquery archive to a folder under
@@ -88,11 +91,14 @@ someone who can write the environment folder can also put a link where an
 elevated run writes a file, and make that write land on another file.
 Fixed for `isolation.json` (`internal/isolate`) and the note of the last
 run alone (`internal/remediate/alone.go`): both are now written under a
-fresh random name and renamed into place, as snapshots already were. A test
-covers the isolation record. Still open: the remediation log is appended
-to in place (`remediate.appendLog`), and `auth.json` is written through a
-fixed `.tmp` name (that one runs unelevated). Fixing finding 1 removes most
-of the risk from all of these.
+fresh random name and renamed into place, as snapshots already were.
+The same pattern was then used everywhere a fixed temporary name was:
+reports and their PDFs, digests, the live-watch status, threat-data notes,
+decisions, decoy lists, the charter's sharing row, trimmed alerts and
+`auth.json`. They now all go through one small package,
+`internal/safefile`: `Write` (random name, then rename) and `Append`
+(refuses anything but a plain file). The remediation, alert, decision and
+charter-change logs use `Append`. Tests cover both.
 
 **4. Setup program copies itself from wherever it was started.** To keep an
 uninstaller, the elevated setup program reads its own file
@@ -124,8 +130,10 @@ address from the rest of whitehat. Fixed: it reads `OLLAMA_HOST_URL` too.
 to the model are drawn from inventories. If `-ollama` or `OLLAMA_HOST_URL`
 names another computer, they leave this one, over plain HTTP. That may be
 intended (a model on another machine in the lab), but the docs promise a
-local model. Suggested change: warn, once per run, when the address is not a
-loopback or private address, or when it is plain HTTP to another computer.
+local model. Done: whitehat now prints a note, once per address per run,
+when the model is not on this computer, and says when the link is
+unencrypted (`llm.Away`). It does not refuse, since a model on another
+computer in the lab can be intended.
 
 **8. The page's session token travels in the address once.** `whitehat ui`
 prints `http://127.0.0.1:<port>/?t=<token>`; the page then moves it to a
@@ -137,13 +145,18 @@ the address single-use and give the cookie a different, fresh value.
 **9. Two reads have no size limit.** The EPSS file is gunzipped without a
 cap (`feeds.ParseEPSS`), and a pool member's signature file is read whole
 (`pool.receiveOne`). Both come from sources the person chose, so this is
-low. Suggested change: cap both, as every other read already is.
+low. Fixed: the unpacked EPSS file is capped at 256 MB and a larger one is
+refused, not silently cut short; the signature file is read only up to
+1 KB.
 
 ### Changes in this review
 
 - `internal/setup`, `cmd/whitehat-setup`: finding 2.
-- `internal/isolate`, `internal/remediate/alone.go`: finding 3 (part).
+- `internal/safefile` and its callers: finding 3.
+- `internal/remediate` (`FolderWarning`), `cmd/whitehat`: finding 1 (warning).
 - `cmd/whitehat/fix.go`: finding 6.
+- `internal/llm` (`Away`): finding 7 (warning).
+- `internal/feeds`, `internal/pool`: finding 9.
 
 `go test ./...` passes on Linux. `GOOS=windows go vet ./...` and a macOS
 build pass. The Windows setup program has not been run after the change; it

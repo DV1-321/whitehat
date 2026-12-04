@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // ChangesLog is the file, next to the charter, that records each time
@@ -89,15 +91,10 @@ func SetShareDecisions(path string, on bool, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(text), st.Mode().Perm()); err != nil {
+	if err := safefile.Write(path, []byte(text), st.Mode().Perm()); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(filepath.Dir(path), ChangesLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := safefile.Append(filepath.Join(filepath.Dir(path), ChangesLog), 0o640)
 	if err != nil {
 		return nil // the charter is changed; a missing log line does not undo it
 	}

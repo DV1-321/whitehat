@@ -185,5 +185,28 @@ func ParseEPSS(r io.Reader) (*EPSS, error) {
 		return nil, fmt.Errorf("EPSS: not gzip: %w", err)
 	}
 	defer zr.Close()
-	return parseEPSSCSV(zr)
+	return parseEPSSCSV(&capped{r: zr, left: maxEPSS})
+}
+
+// maxEPSS caps the unpacked EPSS file. It is about 15 MB today; a file that
+// unpacks to far more is broken or hostile, not data.
+const maxEPSS = 256 << 20
+
+// capped fails a read past its limit, so an oversized file is an error and
+// not a silently shortened list.
+type capped struct {
+	r    io.Reader
+	left int64
+}
+
+func (c *capped) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, fmt.Errorf("unpacks to more than %d MB; refused", maxEPSS>>20)
+	}
+	if int64(len(p)) > c.left {
+		p = p[:c.left]
+	}
+	n, err := c.r.Read(p)
+	c.left -= int64(n)
+	return n, err
 }

@@ -196,3 +196,19 @@ func TestNoChatFormat(t *testing.T) {
 		t.Error("a server that is down")
 	}
 }
+
+func TestAway(t *testing.T) {
+	for host, away := range map[string]bool{
+		"http://127.0.0.1:11434":    false,
+		"http://localhost:11434":    false,
+		"http://[::1]:11434":        false,
+		"http://192.168.1.20:11434": true,
+		"http://gpu-box:11434":      true,
+		"0.0.0.0:11434":             true,
+		"":                          true,
+	} {
+		if got := Away(host); got != away {
+			t.Errorf("Away(%q) = %v, want %v", host, got, away)
+		}
+	}
+}

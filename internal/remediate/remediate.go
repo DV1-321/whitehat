@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"whitehat/internal/feeds"
+	"whitehat/internal/safefile"
 )
 
 // Control is one protection whitehat knows how to check and restore.
@@ -312,7 +313,7 @@ func appendLog(dir string, e logEntry) {
 		return
 	}
 	os.MkdirAll(dir, 0o750)
-	f, err := os.OpenFile(filepath.Join(dir, LogName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := safefile.Append(filepath.Join(dir, LogName), 0o640)
 	if err != nil {
 		return
 	}
@@ -340,4 +341,30 @@ func lastFixed(dir, id string) bool {
 		}
 	}
 	return fixed
+}
+
+// FolderWarning checks, on this computer, whether people other than
+// administrators, the system and the folder's owner can change the
+// environment folder. An elevated run trusts what is in that folder (the
+// charter, the findings, the proposals), so this says so before it acts.
+// It returns "" when the folder is fine or the check cannot run here.
+//
+// It warns and does not refuse, for now: folders on a data drive often
+// allow this by default, and refusing would stop people who have not yet
+// fixed it. "whitehat remediate -env <folder> -apply -only env-acl" fixes it.
+func FolderWarning(ctx context.Context, run Runner, env string) string {
+	if !Supported || env == "" {
+		return ""
+	}
+	for _, c := range Controls {
+		if c.ID != "env-acl" {
+			continue
+		}
+		if r := check(ctx, run, c, env); r.State == "bad" {
+			return "WARNING: other people can change " + env + " (" + r.Detail + ").\n" +
+				"This run uses administrator rights and trusts the charter and findings in that folder.\n" +
+				"To fix it: whitehat remediate -env " + env + " -apply -only env-acl\n"
+		}
+	}
+	return ""
 }
