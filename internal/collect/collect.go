@@ -430,6 +430,9 @@ func resolveOsquery(path, platform string) (string, []string, error) {
 				filepath.Join(dir, "osqueryi.exe"),
 				filepath.Join(dir, "osquery", "osqueryi.exe"),
 				filepath.Join(os.Getenv("ProgramFiles"), "osquery", "osqueryi.exe"),
+				// Where the setup program puts it; found also when whitehat
+				// itself runs from an unpacked zip elsewhere.
+				filepath.Join(os.Getenv("ProgramFiles"), "whitehat", "osqueryi.exe"),
 			}
 		} else {
 			candidates = []string{
