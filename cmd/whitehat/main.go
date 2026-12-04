@@ -51,7 +51,7 @@ import (
 // Version is set at build time with -ldflags "-X main.Version=...".
 var Version = "0.3.14-dev"
 
-const usage = `whitehat %s - a defensive agent that recommends and never acts
+const usage = `whitehat %s - a defensive agent that acts only as far as your charter allows
 
 Usage:
   whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
@@ -963,12 +963,23 @@ func cmdChanges(args []string) error {
 		}
 	}
 	sort.Strings(hosts)
+	if len(hosts) == 0 {
+		if *host != "" {
+			fmt.Printf("No snapshot of %q is kept in %s.\n", feeds.Clean(*host), filepath.Join(*env, "inventory"))
+		} else {
+			fmt.Printf("No snapshot is kept in %s yet. Changes show from a host's second collection on.\n", filepath.Join(*env, "inventory"))
+		}
+		return nil
+	}
 	const stamp = "2006-01-02 15:04 UTC"
 	for _, h := range hosts {
 		list := hist[h]
 		// Host names and row values come from snapshot files, which are
 		// untrusted: control characters are removed before printing.
 		fmt.Printf("%s: %d snapshots, first %s\n", feeds.Clean(h), len(list), list[0].CollectedAt.Format(stamp))
+		if len(list) < 2 {
+			fmt.Println("  one snapshot so far: nothing to compare it with yet")
+		}
 		start := 1
 		if *last > 0 && len(list)-*last > start {
 			start = len(list) - *last

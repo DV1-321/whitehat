@@ -156,6 +156,9 @@ func set(v ...string) map[string]bool {
 // Load reads and validates a charter file.
 func Load(path string) (*Charter, error) {
 	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("there is no charter at %s. Is -env the right folder? A new one is started with: whitehat init -env <folder>", path)
+	}
 	if err != nil {
 		return nil, err
 	}
