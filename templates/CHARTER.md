@@ -8,7 +8,7 @@ updated: YYYY-MM-DD
 # Charter: my-environment
 
 <!--
-This file is yours. The agent reads it and does not write it, with one exception that you start yourself: the share_decisions row, when you switch sharing on or off under Settings on the page.
+This file is yours. The agent reads it and does not write it, with two exceptions that you start yourself: the share_decisions row, when you switch sharing on or off under Settings on the page, and the notifications row, when you switch messages to your phone on or off there or with "whitehat notify -setup".
 Only the five tables below bind the agent; everything else is notes for people.
 Rules for the tables:
   - Keep the column names exactly as shown. You may add columns; the agent ignores them.
@@ -87,7 +87,7 @@ the evidence it rests on, and the report says what was not checked.
      To also answer whitehat's questions there with a yes or a no, add the row: | remote_answers | questions |  It needs remote_view. An answer is kept with your decisions and changes nothing on any computer.
      With auto_actions safe, you may add up to three more protections to what whitehat puts right by itself on the computer it runs on: | auto_actions_also | defender-signatures, smb1-off, guest-off |  Name only the ones you want; nothing else can be added. See docs/HARDENING.md.
      To let an AI client (a chat program that speaks the Model Context Protocol) read this environment, add the row: | mcp | read |  "whitehat mcp" then answers its questions with read-only tools; it can change nothing. What it reads goes to wherever that client's model runs, so read docs/MCP.md first. The default is off.
-     To get a short message when whitehat needs you urgently, add the row: | notifications | urgent |  and set an address with "whitehat notify -to". A message holds fixed words and a count, nothing read from a host. See docs/NOTIFY.md. The default is off.
+     To get a short message when whitehat needs you urgently, add the row: | notifications | urgent |  and set an address with "whitehat notify -to". Or let whitehat do both: Settings on the page, or "whitehat notify -setup"; that writes this one row for you. A message holds fixed words and a count, nothing read from a host. See docs/NOTIFY.md. The default is off.
      To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
      It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off. -->
 

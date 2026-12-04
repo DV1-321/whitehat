@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/notify"
 	"whitehat/internal/pool"
 	"whitehat/internal/testutil"
 )
@@ -299,6 +300,80 @@ func TestSharingSwitch(t *testing.T) {
 		t.Errorf("log: %q", log)
 	}
 }
+
+// The Messages section: an address is made, the switch writes the one row
+// notifications, and the test goes to the address made and nowhere else.
+func TestSettingsMessages(t *testing.T) {
+	env := t.TempDir()
+	tpl, err := os.ReadFile(filepath.Join(testutil.Root(), "templates", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	charterPath := filepath.Join(env, "CHARTER.md")
+	os.WriteFile(charterPath, tpl, 0o640)
+	var posted []string
+	s := &Server{Env: env, Data: t.TempDir(), Token: "tok", Host: host,
+		Run: func(context.Context, []string) (string, error) { t.Error("a command ran"); return "", nil },
+		NotifyClient: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			posted = append(posted, r.Method+" "+r.URL.String()+" "+r.Header.Get("Title"))
+			return &http.Response{StatusCode: 200, Body: http.NoBody, Header: http.Header{}}, nil
+		})}}
+	noSignin(s)
+	jar := map[string]string{}
+	on := func() bool {
+		c, err := charter.Load(charterPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Rules.Notifications == "urgent"
+	}
+	if _, page, _ := ask(s, jar, "POST", "/settings/notify/on", nil); on() || !strings.Contains(page, "make an address first") {
+		t.Fatal("switched on without an address")
+	}
+	for _, bad := range []url.Values{{"server": {"http://ntfy.example"}}, {"server": {"https://ntfy.example/mine"}}, {"label": {"My Desk"}}} {
+		if _, page, _ := ask(s, jar, "POST", "/settings/notify/setup", bad); !strings.Contains(page, "msg failed") {
+			t.Fatalf("%v was taken", bad)
+		}
+	}
+	_, page, _ := ask(s, jar, "POST", "/settings/notify/setup", url.Values{"label": {"desk"}})
+	to, ok := notify.Load(env)
+	_, topic, split := notify.Parts(to.URL)
+	if !ok || !split || to.Label != "desk" || !strings.HasPrefix(to.URL, notify.DefaultServer+"/") || !strings.Contains(page, topic) || on() || len(posted) != 0 {
+		t.Fatalf("setup: %+v %v, on %v, posted %v", to, ok, on(), posted)
+	}
+	if _, page, _ := ask(s, jar, "POST", "/settings/notify/test", nil); len(posted) != 0 || !strings.Contains(page, "msg failed") {
+		t.Fatal("a test was sent while messages are off")
+	}
+	before, _ := os.ReadFile(charterPath)
+	if _, page, _ := ask(s, jar, "POST", "/settings/notify/on", nil); !on() || !strings.Contains(page, "a test was sent") {
+		t.Fatal("the switch did not switch messages on")
+	}
+	if len(posted) != 1 || posted[0] != "POST "+to.URL+" whitehat test" {
+		t.Fatalf("posted %v", posted)
+	}
+	after, _ := os.ReadFile(charterPath)
+	if len(after) <= len(before) || strings.Count(string(after), "\n| notifications | urgent |") != 1 {
+		t.Error("the charter does not hold the one new row")
+	}
+	if ask(s, jar, "POST", "/settings/notify/off", nil); on() {
+		t.Error("the switch did not switch messages off")
+	}
+	if _, ok := notify.Load(env); !ok {
+		t.Error("switching off forgot the address")
+	}
+	ask(s, jar, "POST", "/settings/notify/on", nil)
+	ask(s, jar, "POST", "/settings/notify/forget", nil)
+	if _, ok := notify.Load(env); ok || on() {
+		t.Error("forgetting left the address or the rule")
+	}
+	if code, _, _ := ask(s, jar, "POST", "/settings/notify/other", nil); code != http.StatusNotFound {
+		t.Errorf("an unknown button answered %d", code)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func mustID(t *testing.T, env string) *pool.Identity {
 	id, err := pool.LoadIdentity(env)

@@ -25,6 +25,32 @@ func TestValidURL(t *testing.T) {
 	}
 }
 
+func TestNewAddress(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		a, err := NewAddress("")
+		if err != nil || ValidURL(a) != nil {
+			t.Fatal(a, err)
+		}
+		server, topic, ok := Parts(a)
+		if !ok || server != DefaultServer || len(topic) != 23 || strings.Count(topic, "-") != 3 || strings.ContainsAny(topic, "01lio") || seen[topic] {
+			t.Fatalf("address %q: %q %q %v", a, server, topic, ok)
+		}
+		seen[topic] = true
+	}
+	if a, err := NewAddress("https://ntfy.example/"); err != nil || !strings.HasPrefix(a, "https://ntfy.example/") {
+		t.Errorf("own server: %q %v", a, err)
+	}
+	for _, bad := range []string{"http://ntfy.example", "https://ntfy.example/topic", "https://u:p@ntfy.example", "https://ntfy.example?x=1", "ntfy.example"} {
+		if a, err := NewAddress(bad); err == nil {
+			t.Errorf("%q gave %q", bad, a)
+		}
+	}
+	if _, _, ok := Parts("https://ntfy.example/a/b"); ok {
+		t.Error("an address with a longer path was split")
+	}
+}
+
 func TestMessageHoldsOnlyFixedWordsCountAndLabel(t *testing.T) {
 	for _, k := range []string{Urgent, Attack, Cut, Test} {
 		title, text, ok := Message(k, 3, "desk")

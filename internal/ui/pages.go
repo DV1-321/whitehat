@@ -115,7 +115,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
-<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
+<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
 {{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
 
 {{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
@@ -160,6 +160,30 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <p class="muted">A name whitehat does not know would stay in a title. Keep back what you do not want read.</p>
 {{end}}{{end}}</div>
 
+<h2 id="messages">Messages to your phone</h2>
+<div class="card">{{with .Notify}}
+<p>One short message when whitehat needs you urgently and you are not at this computer. Messages are {{if .On}}<span class="on">on</span>{{else}}<span class="off">off</span>{{end}}.</p>
+<p class="muted">A message holds fixed words, a count and a name you choose for this computer. No host name, user, address, finding or word of a model is in it. It goes through an ntfy server to the free ntfy app on your phone. Whoever runs that server learns that a whitehat exists at your network's address, when it called, and those words.</p>
+{{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{end}}
+{{if not .Set}}
+<form class="col" method="post" action="/settings/notify/setup">
+<label for="nl">A name for this computer in the messages (optional)</label><input id="nl" type="text" name="label" maxlength="31" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" placeholder="desk">
+<label for="ns">Your own ntfy server (optional; without it the public ntfy.sh)</label><input id="ns" type="text" name="server" maxlength="300" autocomplete="off" placeholder="https://ntfy.example" style="min-width:min(100%,420px)">
+<button>Make an address for my phone</button></form>
+<p class="muted">This makes an address nobody can guess and keeps it in the environment folder. Nothing is sent yet.</p>
+{{else}}
+<h3>On your phone</h3>
+{{if .Split}}<ol><li>Install the app <b>ntfy</b> (Google Play, F-Droid or the App Store).</li>
+<li>In it, press <b>+</b> (Subscribe to topic) and type this topic:<p class="code">{{.Topic}}</p>{{if .OtherServer}}Tick "Use another server" and type <b>{{.Server}}</b>.{{end}}</li>
+<li>{{if .On}}Press <b>Send a test</b> below.{{else}}Come back here and switch messages on. A test is sent at once.{{end}}</li></ol>
+{{else}}<p>Subscribe to this address in the app of the service:</p><p class="code">{{.Address}}</p>{{end}}
+<p class="muted">Treat the topic like a password: anyone who knows it can read and send on it.{{if .Label}} Messages call this computer "{{.Label}}".{{else}} Messages call this computer "a computer".{{end}}</p>
+{{if .On}}<form method="post"><button formaction="/settings/notify/test">Send a test</button> <button class="quiet" formaction="/settings/notify/off">Switch messages off</button> <button class="quiet" formaction="/settings/notify/forget">Forget the address</button></form>
+{{else}}<form method="post"><button formaction="/settings/notify/on">Switch messages on and send a test</button> <button class="quiet" formaction="/settings/notify/forget">Forget the address</button></form>
+<p class="muted">Switching on or off writes one row of your CHARTER.md, notifications, and nothing else in it.</p>{{end}}
+{{if .Last}}<p class="muted">{{.Last}}</p>{{end}}
+{{end}}{{end}}</div>
+
 <h2 id="signin">Sign-in</h2>
 <div class="card">
 {{if .Required}}<p>This page asks who you are when it opens. <span class="on">On</span></p>
@@ -188,7 +212,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <tr><td>Environment folder</td><td>{{.Env}}</td></tr>
 <tr><td>Threat data folder</td><td>{{.Data}}</td></tr>
 <tr><td>Local model</td><td>{{if .Model}}{{.Model}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
-<tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the one row this page writes is share_decisions, when you switch sharing above.</td></tr>
+<tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the two rows this page writes are share_decisions and notifications, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
 </table></div>
 </main>
 ` + pageFoot))

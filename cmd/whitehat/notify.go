@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/charter"
 	"whitehat/internal/notify"
 )
@@ -21,6 +22,8 @@ func cmdNotify(ctx context.Context, args []string) error {
 	label := fs.String("label", "", "with -to: your own short name for this computer, placed in each message (optional; without it a message says \"a computer\")")
 	test := fs.Bool("test", false, "send a test message now")
 	off := fs.Bool("off", false, "forget the address; nothing is sent after that")
+	setup := fs.Bool("setup", false, "do it all in one step: make an address nobody can guess, switch the charter's rule on (the one row notifications | urgent) and say what to do on the phone")
+	server := fs.String("server", "", "with -setup: your own ntfy server, like https://ntfy.example (without it: "+notify.DefaultServer+")")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("notify needs -env")
@@ -29,12 +32,60 @@ func cmdNotify(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
+	charterPath := filepath.Join(dir, "CHARTER.md")
+	c, err := charter.Load(charterPath)
 	if err != nil {
 		return err
 	}
+	if *setup {
+		if *to != "" || *off {
+			return fmt.Errorf("-setup makes the address itself; it does not go together with -to or -off")
+		}
+		if !notify.ValidLabel(*label) {
+			return fmt.Errorf("the label may hold lower-case letters, digits, dot, dash and underscore, at most 31 characters")
+		}
+		allowedBefore := c.Rules.Notifications == "urgent"
+		t, had := notify.Load(dir)
+		if had && *server != "" {
+			return fmt.Errorf("an address is already set. Forget it first (whitehat notify -env %s -off) to make a new one on another server", dir)
+		}
+		if !had {
+			if t.URL, err = notify.NewAddress(*server); err != nil {
+				return err
+			}
+		}
+		if *label != "" {
+			t.Label = *label
+		}
+		if err := notify.Set(dir, t); err != nil {
+			return err
+		}
+		if err := charter.SetNotifications(charterPath, true, "whitehat notify -setup", time.Now()); err != nil {
+			return err
+		}
+		if c, err = charter.Load(charterPath); err != nil {
+			return err
+		}
+		agent.AcceptRule(dir, "notifications", c)
+		if had {
+			fmt.Println("The address that was set is kept.")
+		} else {
+			fmt.Println("An address is made and kept in the environment folder (agent/notify-to.json).")
+		}
+		if allowedBefore {
+			fmt.Println("The charter already says notifications: urgent.")
+		} else {
+			fmt.Println("The charter now says notifications: urgent. That one row was written, and the change is noted in " + charter.ChangesLog + ".")
+		}
+		fmt.Print(phoneSteps(t.URL))
+		if !*test {
+			fmt.Printf("Then send a test:\n  whitehat notify -env %s -test\n", dir)
+			return nil
+		}
+	}
 	allowed := c.Rules.Notifications == "urgent"
 	switch {
+	case *setup:
 	case *off:
 		if err := notify.Clear(dir); err != nil {
 			return err
@@ -86,6 +137,19 @@ func cmdNotify(ctx context.Context, args []string) error {
 	_, text, _ := notify.Message(notify.Urgent, 2, t.Label)
 	fmt.Printf("A message holds fixed words, a count and that name, and nothing else. For example:\n  %s\n", text)
 	return nil
+}
+
+// phoneSteps says what the owner does on the phone to receive the messages.
+func phoneSteps(address string) string {
+	server, topic, ok := notify.Parts(address)
+	if !ok {
+		return "On your phone, subscribe to this address in the app of the service:\n  " + address + "\n"
+	}
+	s := "On your phone:\n  1. Install the app \"ntfy\" (Google Play, F-Droid or the App Store).\n  2. In it, press + (Subscribe to topic) and type this topic:\n       " + topic + "\n"
+	if server != notify.DefaultServer {
+		s += "     Tick \"Use another server\" and type: " + server + "\n"
+	}
+	return s + "Treat the topic like a password: anyone who knows it can read and send on it.\n"
 }
 
 // tellAway sends one message if the charter allows it and an address is set,

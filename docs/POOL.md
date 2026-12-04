@@ -18,9 +18,10 @@ repository. Open the page (`whitehat ui`) and press **Settings**.
 While the page runs it then shares once a day; **Share now** does it at once.
 Unticking the box switches sharing off.
 
-The second press in step 2 is the one time whitehat writes your CHARTER.md,
-and it writes one row: `share_decisions`. Every other line stays as it was,
-no other rule can be changed from the page, and each change is noted in
+The second press in step 2 writes one row of your CHARTER.md:
+`share_decisions`. Every other line stays as it was. The only other rule the
+page can change is `notifications`, the switch for messages to your phone
+(docs/NOTIFY.md). Each change is noted in
 `charter-changes.log` next to the charter.
 
 ## Join in one command

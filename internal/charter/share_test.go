@@ -63,6 +63,30 @@ func TestSetShareDecisions(t *testing.T) {
 			t.Errorf("log: %q", log)
 		}
 	}
+	// The other switch row: one row, and the sharing rule stays as it was.
+	ndir := t.TempDir()
+	npath := filepath.Join(ndir, "CHARTER.md")
+	os.WriteFile(npath, tpl, 0o640)
+	was, _ := Load(npath)
+	if err := SetNotifications(npath, true, "the Settings page", now); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(npath)
+	if err != nil || c.Rules.Notifications != "urgent" || c.Rules.ShareDecisions != was.Rules.ShareDecisions || c.Rules.AutoActions != was.Rules.AutoActions {
+		t.Fatalf("notifications on: %+v %v", c, err)
+	}
+	got, _ := os.ReadFile(npath)
+	if strings.Count(string(got), "\n| notifications | urgent |") != 1 || len(got) <= len(tpl) {
+		t.Error("the notifications row was not added once")
+	}
+	SetNotifications(npath, false, "the Settings page", now)
+	if c, _ := Load(npath); c.Rules.Notifications != "off" {
+		t.Error("notifications did not go off")
+	}
+	if log, _ := os.ReadFile(filepath.Join(ndir, ChangesLog)); !strings.Contains(string(log), "notifications: off -> urgent (the owner, from the Settings page)") {
+		t.Errorf("log: %q", log)
+	}
+
 	// A charter with problems is left alone.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "CHARTER.md")

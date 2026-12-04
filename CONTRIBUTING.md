@@ -19,7 +19,7 @@ merged.
 - **Actions come from a fixed list.** Whatever changes a computer
   (remediation, isolation) is a fixed entry in the code, is allowed or
   forbidden by the charter, and can be undone. The charter is written by the
-  owner. The program writes one row of it, share_decisions, and only when the owner switches sharing on the Settings page (internal/charter/share.go).
+  owner. The program writes two rows of it, share_decisions and notifications, and only when the owner presses that switch on the Settings page or runs "whitehat notify -setup" (internal/charter/share.go).
 - **Secret files: metadata only.** Owner, permissions and size, never
   contents.
 - **No private data in the repository.** No real inventories, charters,

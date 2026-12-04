@@ -1,7 +1,8 @@
 # Messages when whitehat needs you
 
 whitehat can send you one short message when it needs you urgently and you
-are not at the computer. It is off until you switch it on, in two places.
+are not at the computer. It is off until you switch it on: a rule in the
+charter and an address, which one step can set together.
 
 ## What is sent
 
@@ -40,7 +41,27 @@ What the other side learns: that a whitehat exists at your network's public
 address, when it called, and the words above. If you would not tell the
 operator of that address this much, run your own.
 
-## Switch it on
+## Switch it on, the short way
+
+Either of these does it all. whitehat makes an address with a topic nobody
+can guess (20 random characters), on the public ntfy.sh or on your own
+server, and tells you what to type into the phone.
+
+- On the page (`whitehat ui`): Settings, **Messages to your phone**. Make the
+  address, subscribe on the phone, press **Switch messages on and send a
+  test**.
+- In a terminal: `whitehat notify -env D:\envs\home -setup -label desk`, with
+  `-server https://ntfy.example` for your own server. When you register the
+  scheduled tasks, `Schedule-Reports.ps1 -Notify` runs the same command.
+
+On the phone: install the app **ntfy**, press **+**, type the topic shown.
+
+Both write one row of `CHARTER.md` for you, `notifications`, and note it in
+`charter-changes.log`. It is one of the two rows whitehat may write; the other
+is `share_decisions`. Both are switches you press yourself, and neither
+decides what whitehat may do to a computer.
+
+## Switch it on by hand
 
 1. Add the rule to `CHARTER.md`, in the Rules table:
 

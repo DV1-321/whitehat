@@ -13,28 +13,47 @@ import (
 )
 
 // ChangesLog is the file, next to the charter, that records each time
-// whitehat changed the charter's sharing row.
+// whitehat changed one of the charter's two switch rows.
 const ChangesLog = "charter-changes.log"
 
 var (
-	shareRowRe = regexp.MustCompile(`(?i)^\s*\|\s*share_decisions\s*\|`)
-	ruleRowRe  = regexp.MustCompile(`(?i)^\s*\|\s*([a-z_]+)\s*\|`)
+	shareRowRe  = regexp.MustCompile(`(?i)^\s*\|\s*share_decisions\s*\|`)
+	notifyRowRe = regexp.MustCompile(`(?i)^\s*\|\s*notifications\s*\|`)
+	ruleRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*([a-z_]+)\s*\|`)
 )
 
-// SetShareDecisions is the one place whitehat writes a charter, and it writes
-// one row: share_decisions, to "pool" or "off". It exists so the owner can
-// switch sharing with a check box on the page; no other rule can be changed
-// through it, and nothing a model says reaches it.
+// whitehat writes a charter in two places only, and each writes one row:
+// SetShareDecisions and SetNotifications. Both are switches about what leaves
+// this computer in a fixed, narrow form; they exist so the owner can press a
+// switch instead of editing a table. No rule that decides what whitehat may
+// do to a computer can be changed this way, and nothing a model says reaches
+// either function.
 //
 // Every other byte of the file stays as it was. The result is parsed again
 // before it replaces the file and must differ from the old charter in that
 // one rule only; otherwise nothing is written. Each change is added to
 // ChangesLog.
+
+// SetShareDecisions writes the row share_decisions, to "pool" or "off".
 func SetShareDecisions(path string, on bool, now time.Time) error {
 	value := "off"
 	if on {
 		value = "pool"
 	}
+	return setRow(path, "share_decisions", value, shareRowRe, func(r *Rules) *string { return &r.ShareDecisions }, "the Settings page", now)
+}
+
+// SetNotifications writes the row notifications, to "urgent" or "off". by
+// says where the owner did it: "the Settings page" or the command.
+func SetNotifications(path string, on bool, by string, now time.Time) error {
+	value := "off"
+	if on {
+		value = "urgent"
+	}
+	return setRow(path, "notifications", value, notifyRowRe, func(r *Rules) *string { return &r.Notifications }, by, now)
+}
+
+func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *string, by string, now time.Time) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -43,14 +62,15 @@ func SetShareDecisions(path string, on bool, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("the charter has problems, so it was not changed: %v", err)
 	}
-	if before.Rules.ShareDecisions == value {
+	was := *field(&before.Rules)
+	if was == value {
 		return nil
 	}
 	lines := strings.Split(string(raw), "\n")
-	row := "| share_decisions | " + value + " |"
+	row := "| " + key + " | " + value + " |"
 	at, last := -1, -1
 	for i, l := range lines {
-		if shareRowRe.MatchString(l) {
+		if rowRe.MatchString(l) {
 			at = i
 		}
 		if m := ruleRowRe.FindStringSubmatch(l); m != nil && knownRuleKeys[strings.ToLower(m[1])] {
@@ -77,13 +97,13 @@ func SetShareDecisions(path string, on bool, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("the changed charter would not be valid, so nothing was written: %v", err)
 	}
-	if after.Rules.ShareDecisions != value {
+	if *field(&after.Rules) != value {
 		return fmt.Errorf("the row could not be set, so nothing was written; set it by hand:\n    %s", row)
 	}
 	// Apart from that one rule, the two must be the same charter.
 	b, a := *before, *after
-	b.Rules.ShareDecisions, a.Rules.ShareDecisions = "", ""
-	b.Rules.Raw, a.Rules.Raw = without(b.Rules.Raw), without(a.Rules.Raw)
+	*field(&b.Rules), *field(&a.Rules) = "", ""
+	b.Rules.Raw, a.Rules.Raw = without(b.Rules.Raw, key), without(a.Rules.Raw, key)
 	if !reflect.DeepEqual(b, a) {
 		return fmt.Errorf("changing that row would change something else in the charter, so nothing was written; set it by hand:\n    %s", row)
 	}
@@ -99,14 +119,14 @@ func SetShareDecisions(path string, on bool, now time.Time) error {
 		return nil // the charter is changed; a missing log line does not undo it
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s share_decisions: %s -> %s (the owner, from the Settings page)\n", now.UTC().Format(time.RFC3339), before.Rules.ShareDecisions, value)
+	fmt.Fprintf(f, "%s %s: %s -> %s (the owner, from %s)\n", now.UTC().Format(time.RFC3339), key, was, value, by)
 	return nil
 }
 
-func without(m map[string]string) map[string]string {
+func without(m map[string]string, key string) map[string]string {
 	out := map[string]string{}
 	for k, v := range m {
-		if k != "share_decisions" {
+		if k != key {
 			out[k] = v
 		}
 	}

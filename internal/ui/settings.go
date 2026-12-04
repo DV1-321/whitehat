@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/auth"
 	"whitehat/internal/charter"
+	"whitehat/internal/notify"
 	"whitehat/internal/pool"
 	"whitehat/internal/report"
 )
@@ -29,9 +30,129 @@ import (
 //     pool sync -git". git uses the person's own access; whitehat holds none.
 //   - One row of CHARTER.md is written: share_decisions, by
 //     charter.SetShareDecisions, after the person saw what would be shared
-//     and pressed a second time. No other rule can be changed from here.
+//     and pressed a second time.
 //
 // While sharing is on, the page also shares once a day (AutoPool).
+//
+// Messages: the page makes the address messages go to (internal/notify), and
+// writes the one other row of CHARTER.md it may write: notifications, by
+// charter.SetNotifications, when the person presses the switch. The page then
+// sends the test message itself: fixed words, to the address just made. The
+// only typed values are a server's address (notify.NewAddress checks it and
+// adds the topic) and a label (notify.ValidLabel).
+//
+// No other rule of the charter can be changed from here.
+
+type notifyView struct {
+	On, Set, Split       bool
+	Address              string // whole, when it is not server/topic
+	Server, Topic, Label string
+	OtherServer          bool
+	Last, Problem        string
+}
+
+func (s *Server) notifyView() *notifyView {
+	v := &notifyView{}
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	if err != nil {
+		v.Problem = err.Error()
+		return v
+	}
+	v.On = c.Rules.Notifications == "urgent"
+	t, ok := notify.Load(s.Env)
+	if !ok {
+		return v
+	}
+	v.Set, v.Address, v.Label = true, t.URL, t.Label
+	v.Server, v.Topic, v.Split = notify.Parts(t.URL)
+	v.OtherServer = v.Server != notify.DefaultServer
+	if l, ok := notify.LastSent(s.Env); ok {
+		how := "went through"
+		if !l.OK {
+			how = "failed: " + l.Note
+		}
+		v.Last = fmt.Sprintf("The last message (%s, %s) %s.", l.Kind, l.At.UTC().Format("2006-01-02 15:04 UTC"), how)
+	}
+	return v
+}
+
+// notifyPress does what one button of the Messages section asks.
+func (s *Server) notifyPress(r *http.Request, what string, res *result) error {
+	charterPath := filepath.Join(s.Env, "CHARTER.md")
+	rule := func(on bool) error {
+		if err := charter.SetNotifications(charterPath, on, "the Settings page", s.now()); err != nil {
+			return err
+		}
+		if c, err := charter.Load(charterPath); err == nil {
+			agent.AcceptRule(s.Env, "notifications", c)
+		}
+		return nil
+	}
+	test := func() error {
+		if err := notify.Send(r.Context(), s.Env, notify.Test, 0, s.now(), s.NotifyClient); err != nil {
+			return fmt.Errorf("the test message was not sent: %v", err)
+		}
+		return nil
+	}
+	switch what {
+	case "notify/setup":
+		if _, ok := notify.Load(s.Env); ok {
+			return fmt.Errorf("an address is already set. Forget it first to make a new one")
+		}
+		label := strings.TrimSpace(r.PostFormValue("label"))
+		if !notify.ValidLabel(label) {
+			return fmt.Errorf("the name may hold lower-case letters, digits, dot, dash and underscore, at most 31 characters")
+		}
+		address, err := notify.NewAddress(strings.TrimSpace(r.PostFormValue("server")))
+		if err != nil {
+			return err
+		}
+		if err := notify.Set(s.Env, notify.To{URL: address, Label: label}); err != nil {
+			return err
+		}
+		res.Msg = "An address is made. Nothing is sent yet: subscribe on your phone, then switch messages on below."
+	case "notify/on":
+		if _, ok := notify.Load(s.Env); !ok {
+			return fmt.Errorf("make an address first")
+		}
+		if err := rule(true); err != nil {
+			return err
+		}
+		if err := test(); err != nil {
+			res.Msg, res.Failed = "Messages are on, but "+err.Error()+". Send a test tries again.", true
+			return nil
+		}
+		res.Msg = "Messages are on, and a test was sent. If it did not reach your phone, the topic there is not the one shown here."
+	case "notify/test":
+		if c, err := charter.Load(charterPath); err != nil {
+			return err
+		} else if c.Rules.Notifications != "urgent" {
+			return fmt.Errorf("messages are off, so nothing is sent, not even a test")
+		}
+		if err := test(); err != nil {
+			return err
+		}
+		res.Msg = "A test was sent."
+	case "notify/off":
+		if err := rule(false); err != nil {
+			return err
+		}
+		res.Msg = "Messages are off. The address is kept, so switching on again needs nothing on the phone."
+	case "notify/forget":
+		if err := notify.Clear(s.Env); err != nil {
+			return err
+		}
+		if err := rule(false); err != nil {
+			return err
+		}
+		res.Msg = "The address is forgotten and messages are off. You can remove the topic in the phone's app."
+	default:
+		return errNoSuchPress
+	}
+	return nil
+}
+
+var errNoSuchPress = fmt.Errorf("no such button")
 
 type trustView struct{ Name, Info string }
 
@@ -62,6 +183,7 @@ type settingsView struct {
 	Failed, Required bool
 	Passkeys         []pkRow
 	Share            *shareView
+	Notify           *notifyView
 	Confirm          *shareView
 	Feeds            *report.FeedsAuto
 	Env, Data        string
@@ -140,7 +262,7 @@ func (s *Server) settings(w http.ResponseWriter, st *auth.State, res *result) {
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
+		Share: s.shareView(), Notify: s.notifyView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}
@@ -396,6 +518,13 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			res.Msg = kind + " is shared again from the next time."
 		} else {
 			res.Msg = kind + " stays here from the next time. Copies others already fetched are not taken back."
+		}
+	case strings.HasPrefix(what, "notify/"):
+		if err := s.notifyPress(r, what, res); err == errNoSuchPress {
+			http.NotFound(w, r)
+			return
+		} else if err != nil {
+			fail(err)
 		}
 	default:
 		http.NotFound(w, r)

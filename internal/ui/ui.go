@@ -105,6 +105,9 @@ type Server struct {
 	// TakeIn files what waits in the environment's inboxes (a cluster's
 	// inventory) before the page looks for a new inventory. Nil: nothing.
 	TakeIn func()
+	// NotifyClient sends the test message of the Settings page; nil: the
+	// real thing. Tests replace it.
+	NotifyClient *http.Client
 
 	sessMu     sync.Mutex // guards the two maps below (see signin.go)
 	sessions   map[string]session

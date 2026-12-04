@@ -34,6 +34,13 @@ param(
   # for drafting checks; without it a round does neither. See docs/AGENT.md.
   [switch]$Agent,
   [string]$Model = '',
+  # Also set up messages to your phone in one step: "whitehat notify -setup"
+  # makes an address nobody can guess, writes the one charter row
+  # notifications | urgent, and prints what to type into the ntfy app. An
+  # address that is already set is kept. -NotifyServer names your own ntfy
+  # server; without it the public ntfy.sh is used. See docs/NOTIFY.md.
+  [switch]$Notify,
+  [string]$NotifyServer = '',
   [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
@@ -146,5 +153,12 @@ if ($Watch) {
     Write-Warning "registered: $($names[4]), but no watch has reported in after 30 seconds. It starts at your next sign-in; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
   }
   Write-Host "Check it with: & '$Whitehat' watch -status -env '$EnvDir'"
+}
+if ($Notify) {
+  $a = @('notify', '-setup', '-env', $EnvDir)
+  if ($NotifyServer) { $a += @('-server', $NotifyServer) }
+  if ($HostName -and $HostName.Length -le 31) { $a += @('-label', $HostName) }
+  & $Whitehat @a
+  if ($LASTEXITCODE -ne 0) { Write-Warning 'Messages to your phone were not set up; the tasks above are registered all the same.' }
 }
 Write-Host "Reports will appear in $(Join-Path $EnvDir 'reports')."

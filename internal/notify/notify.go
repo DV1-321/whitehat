@@ -21,6 +21,7 @@ package notify
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -88,6 +89,62 @@ func ValidURL(s string) error {
 		return fmt.Errorf("the address must start with https://")
 	}
 	return nil
+}
+
+// DefaultServer is the public ntfy, used when the owner names no server.
+const DefaultServer = "https://ntfy.sh"
+
+// topicLetters leaves out the characters that are easy to mistake for one
+// another when typed into a phone (0 o, 1 l i).
+const topicLetters = "abcdefghjkmnpqrstuvwxyz23456789"
+
+var topicRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// NewAddress makes an address on an ntfy server with a topic nobody can
+// guess: 20 random characters (about 99 bits) in four groups, short enough to
+// type into a phone once. server is "" for the public ntfy or the address of
+// the owner's own, without a topic.
+func NewAddress(server string) (string, error) {
+	if server == "" {
+		server = DefaultServer
+	}
+	server = strings.TrimRight(server, "/")
+	if err := ValidURL(server); err != nil {
+		return "", err
+	}
+	if u, _ := url.Parse(server); u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("give the server only, like https://ntfy.example; whitehat adds the topic")
+	}
+	var b strings.Builder
+	buf := make([]byte, 1)
+	for b.Len() < 23 {
+		if _, err := rand.Read(buf); err != nil {
+			return "", err
+		}
+		if int(buf[0]) >= 256-256%len(topicLetters) {
+			continue // keep every letter equally likely
+		}
+		if n := b.Len(); n == 5 || n == 11 || n == 17 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(topicLetters[int(buf[0])%len(topicLetters)])
+	}
+	return server + "/" + b.String(), nil
+}
+
+// Parts splits an address into the server and the topic, as the ntfy app
+// asks for them. ok is false when the address is not of the form
+// server/topic; it is then shown whole.
+func Parts(address string) (server, topic string, ok bool) {
+	u, err := url.Parse(address)
+	if err != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", false
+	}
+	topic = strings.TrimPrefix(u.Path, "/")
+	if !topicRe.MatchString(topic) {
+		return "", "", false
+	}
+	return u.Scheme + "://" + u.Host, topic, true
 }
 
 // ValidLabel says whether s can be the label of this computer.
