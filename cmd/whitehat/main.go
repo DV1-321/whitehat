@@ -51,7 +51,7 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X main.Version=...".
-var Version = "0.3.18-dev"
+var Version = "0.3.19-dev"
 
 const usage = `whitehat %s - a defensive agent that acts only as far as your charter allows
 
@@ -390,7 +390,13 @@ func cmdAssess(ctx context.Context, args []string) error {
 	for _, p := range paths {
 		fmt.Println(p)
 	}
-	likely, warning := report.Compromise(res.Findings)
+	// What the owner said they expect is not announced again. It never
+	// takes a sign from a host that shows two or more (report, expected.go).
+	if n := len(report.Expected(*env, res.Findings)); n > 0 {
+		fmt.Fprintf(os.Stderr, "of these, %d you said you expect: not counted as open, and listed apart on the overview\n", n)
+	}
+	likely, _ := report.Compromise(res.Findings)
+	_, warning := report.Compromise(report.Unexpected(*env, res.Findings))
 	for _, a := range warning {
 		fmt.Fprintf(os.Stderr, "warning sign on %s: %s\n", a.Host, strings.Join(a.Signs, "; "))
 	}

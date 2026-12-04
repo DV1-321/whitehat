@@ -79,7 +79,7 @@ func TestBriefing(t *testing.T) {
 	env := environment(t)
 	ctx := context.Background()
 	clock := func() time.Time { return now }
-	if _, err := investigate.Decide(env, "svc/here/answered", "expected", "mine", "", now); err != nil {
+	if _, err := investigate.Decide(env, "svc/here/answered", "unexpected", "not mine", "", now); err != nil {
 		t.Fatal(err)
 	}
 	open, isNew, at, err := report.Open(env, now)

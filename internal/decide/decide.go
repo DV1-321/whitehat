@@ -4,8 +4,11 @@
 //
 //   - A decision is written only when the person gives one, on the page or
 //     with "whitehat decisions". No model writes here.
-//   - A decision changes nothing else. The finding stays open and the score
-//     stays as it is; what the person expects for good belongs in the charter.
+//   - A decision changes nothing on any computer. "I expect this", given at
+//     this computer, takes the finding out of the open ones and out of the
+//     score for as long as the finding is about the same things (Covers); it
+//     is then listed apart, with the answer. Any other answer leaves the
+//     finding open. What the person expects for good belongs in the charter.
 //   - A decision is shown on the finding, handed to a model that investigates
 //     the same host later (as data, with a line saying whether the evidence
 //     is still the same), and can be exported as examples for training a
@@ -19,6 +22,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -67,8 +71,11 @@ type Decision struct {
 	Category string    `json:"category,omitempty"`
 	Detail   string    `json:"detail,omitempty"`
 	Evidence []string  `json:"evidence,omitempty"`
-	Verdict  string    `json:"verdict"` // expected or unexpected
-	Note     string    `json:"note,omitempty"`
+	// Substance is what the finding was about when the answer was given (see
+	// Substance and Covers).
+	Substance []string `json:"substance,omitempty"`
+	Verdict   string   `json:"verdict"` // expected or unexpected
+	Note      string   `json:"note,omitempty"`
 	// Asked is the question whitehat had put to the owner about this finding
 	// when the answer came, if it had put one (see internal/brief).
 	Asked string `json:"asked,omitempty"`
@@ -169,6 +176,56 @@ func SameEvidence(a, b []string) bool {
 	for _, s := range b {
 		n[s]--
 		if n[s] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Substance returns what an answer about a finding speaks for: the finding's
+// own list of the things it is about when it has one, otherwise one line that
+// stands for its title and detail word for word.
+func Substance(substance []string, title, detail string) []string {
+	if len(substance) > 0 {
+		return substance
+	}
+	sum := sha256.Sum256([]byte(words(title) + "\n" + words(detail)))
+	return []string{"text:" + hex.EncodeToString(sum[:16])}
+}
+
+func words(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// severities, most severe first.
+var severities = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+// Covers reports whether the answer d still speaks for a finding as it is
+// now: the finding is no more severe than when the answer was given, and
+// everything it is about was already in front of the owner then. Fewer things
+// than then are covered; one more is not. An answer kept by an older version
+// has no list of its own and is read from the detail it was given on.
+func (d Decision) Covers(severity string, substance []string, title, detail string) bool {
+	was, ok1 := severities[d.Severity]
+	is, ok2 := severities[severity]
+	if d.Severity != "" && (!ok1 || !ok2 || is < was) {
+		return false
+	}
+	if len(d.Substance) > 0 {
+		had := map[string]bool{}
+		for _, s := range d.Substance {
+			had[s] = true
+		}
+		for _, s := range Substance(substance, title, detail) {
+			if !had[s] {
+				return false
+			}
+		}
+		return true
+	}
+	if len(substance) == 0 {
+		return words(d.Title) == words(title) && words(d.Detail) == words(detail)
+	}
+	for _, s := range substance {
+		if s == "" || !strings.Contains(d.Detail, s) {
 			return false
 		}
 	}

@@ -114,7 +114,7 @@ func DecideVia(env, key, verdict, note, asked, via string, now time.Time) (*deci
 	}
 	f := c.Finding
 	d := decide.Decision{Key: f.Key, Title: f.Title, Host: c.Host, Severity: f.Severity, Category: f.Category,
-		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Verdict: verdict, Note: note, Asked: asked, Via: via}
+		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Substance: decide.Substance(f.Substance, f.Title, f.Detail), Verdict: verdict, Note: note, Asked: asked, Via: via}
 	for _, r := range Newest(env, key) {
 		o := decide.Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why}
 		for _, s := range r.Steps {

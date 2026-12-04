@@ -74,7 +74,15 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 		Recommendation: "Check that you recognise each program. If you do not, disable the entry (Task Manager, Startup apps; Task Scheduler; or crontab), run a full antivirus scan, and collect again.",
 		Evidence:       ev,
 		Fixes:          fixes,
+		Substance:      odd,
 	})
+}
+
+// sortedUniq returns the different lines of list, sorted.
+func sortedUniq(list []string) []string {
+	out := uniq(append([]string(nil), list...))
+	sort.Strings(out)
+	return out
 }
 
 // decoys reports decoy files (whitehat decoy plant) that are no longer as

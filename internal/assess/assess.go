@@ -59,6 +59,11 @@ type Finding struct {
 	CVEs           []string          `json:"cves,omitempty"`
 	KEV            []string          `json:"kev,omitempty"`
 	Facts          map[string]string `json:"facts,omitempty"`
+	// Substance names what the finding is about, one line for each thing, in
+	// words that stay the same from one collection to the next (no dates, no
+	// counts). The owner's "I expect this" speaks for these things and for no
+	// others (internal/decide, Covers). Empty: the title and detail are it.
+	Substance []string `json:"substance,omitempty"`
 	// Fixes are what whitehat could do about this finding if a person asks
 	// (see internal/remediate). Naming one here changes nothing by itself,
 	// and the fix checks the computer again before it acts.

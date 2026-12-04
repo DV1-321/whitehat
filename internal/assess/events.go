@@ -180,7 +180,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 	}
 
 	// Services installed from a folder that any user can write to.
-	var odd []string
+	var odd, what []string
 	var disable []Fix
 	seenSvc := map[string]bool{}
 	for _, row := range s.Rows("new_services") {
@@ -189,6 +189,9 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 				seenSvc[name] = true
 				disable = append(disable, Fix{"service-disable", name})
 			}
+			// The same words without the date: installing the same service
+			// from the same place again is not a new thing.
+			what = append(what, fmt.Sprintf("%s runs %s", strconvQuote(name), path))
 			odd = append(odd, fmt.Sprintf("%s runs %s (installed %s)", strconvQuote(name), path, day(row["last"])))
 		}
 	}
@@ -203,6 +206,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			Detail:         "A service starts with Windows and usually runs with full rights. Real software installs its services under Program Files or Windows; one that runs from a temporary, download or per-user folder is a common way for malware to survive a restart. Some updaters and game anti-cheat tools do this too:\n- " + strings.Join(odd, "\n- "),
 			Recommendation: "For each one, check that you recognise the program and its publisher (right-click the file, Properties, Digital Signatures). If you do not, disconnect " + h.Name + " from the network, then disable the service with `sc.exe config <name> start= disabled` and scan the file.",
 			Fixes:          disable,
+			Substance:      sortedUniq(what),
 		}, "new_services")
 	}
 

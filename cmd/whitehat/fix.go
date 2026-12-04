@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
+	"whitehat/internal/report"
 )
 
 // cmdFix applies what one finding offers: its built-in fixes, or a command a
@@ -85,12 +86,16 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if err != nil {
 			return err
 		}
+		expected := report.Expected(dir, findings)
 		for _, f := range findings {
 			p, err := fix.For(dir, f.Key, local)
 			if err != nil {
 				continue
 			}
 			fmt.Printf("%s\n  %s (%s, %s)\n", f.Key, f.Title, f.Host, f.Severity)
+			if d, ok := expected[f.Key]; ok {
+				fmt.Printf("  you said you expect this (%s): not counted as open\n", d.At.UTC().Format("2006-01-02"))
+			}
 			switch {
 			case p.NoFix:
 				fmt.Println("  no built-in fix; by hand, or: whitehat fix -env " + *env + " -propose -key " + f.Key)

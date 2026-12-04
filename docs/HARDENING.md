@@ -427,10 +427,30 @@ for a few words. whitehat keeps your answer in `decisions/decisions.jsonl`.
   run `whitehat decisions -key ... -verdict ...`. No model can record, change
   or forget one. The page takes a note of at most 200 characters, stored as
   one line and always shown escaped.
-- **It changes nothing else.** The finding stays open and the score stays as
-  it is. A decision is your note to yourself and to the model, not a rule;
-  what should stop being reported belongs in the charter, which only you
-  edit.
+- **"I expect this" sets the finding aside.** Given at this computer, it takes
+  the finding out of the score, the open lists, the warning signs and the
+  agent's list, and puts it under "You said you expect these" with your
+  answer. Nothing on any computer changes. Until 0.3.18 an answer left the
+  finding open, which made whitehat repeat a warning its owner had already
+  answered.
+  - It lasts while the finding is about the same things. A finding that
+    lists things (services, startup programs) is covered for those and for
+    fewer; one more opens it again. Any other finding is covered while its
+    words are the same. A higher severity opens it again.
+  - The same thing seen again on a later date is the same thing. An
+    installer that puts its service in a temporary folder at every update
+    is answered once.
+  - It never sets aside a sign of compromise on a computer that shows two or
+    more different signs. That alert stays whole whatever was answered.
+  - An answer given on the phone view sets nothing aside; it is kept and
+    shown, and the finding stays open.
+  - To open it again: "I do not expect this after all" on the page,
+    `whitehat decisions -key <finding> -verdict unexpected`, or `-forget`.
+  - **What can go wrong.** Someone at your keyboard, or a page that tricks
+    you into a press, can set a real finding aside. It stays listed with
+    the date, and the button page takes presses from this computer only.
+    What should stop being reported for good still belongs in the charter,
+    which only you edit.
 - **It is shown to the model as data.** The `owner-decisions` lookup lists
   your answers about findings on the host under investigation. The model may
   lean on them, which is the point, and also the risk: an answer of
@@ -503,8 +523,9 @@ When a briefing leaves a finding unsettled, the overview asks you about it.
   only cause a question to be asked, by not agreeing.
 - **What an answer does.** "Yes" is the same press as "I expect this" and
   "No" the same as "I do not expect this": one decision in `decisions/`, kept
-  with the question that was asked. The finding stays open and the score is
-  unchanged. Nothing runs and no host is reached.
+  with the question that was asked. A "yes" at this computer sets the finding
+  aside as described under "Remembering your decisions"; a "no" leaves it open.
+  Nothing runs and no host is reached.
 - **When it goes away.** When you answer, when the finding closes, or when
   its evidence changes (then a new briefing looks first). At most five are
   shown at a time, most severe first.

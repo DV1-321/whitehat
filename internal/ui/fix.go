@@ -233,7 +233,7 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 	}
 	res.Title = "Remembered: " + d.Title
 	res.Output = "whitehat will remember that " + answer + " on " + d.Host + ".\n" +
-		"The finding stays open and the score is unchanged. Your answer is shown on the finding and to the model the next time it looks into " + d.Host + ".\n"
+		report.Effect(s.Env, d.Key, s.now()) + " Your answer is shown on the finding and to the model the next time it looks into " + d.Host + ".\n"
 	if n := len(d.Opinions); n > 0 {
 		res.Output += fmt.Sprintf("The lookups of %d investigation(s) of this finding were kept with it, so it can serve as a training example later.\n", n)
 	}

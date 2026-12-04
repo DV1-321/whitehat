@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/decide"
 	"whitehat/internal/pdf"
 	"whitehat/internal/safefile"
 )
@@ -28,6 +29,9 @@ type pastRun struct {
 	// settled: findings of this run that whitehat fixed after the host was
 	// last collected, by key, with the time (see settle in dashboard.go).
 	settled map[string]time.Time
+	// expected: findings of this run the owner said they expect, by key, with
+	// that answer (see quiet in expected.go).
+	expected map[string]decide.Decision
 }
 
 func loadRuns(env string, now time.Time) (runs []pastRun, unread []string) {
@@ -80,6 +84,8 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
 	}
+	decided, _ := decide.Load(env)
+	quiet(&runs[len(runs)-1], decided)
 	text := digestMarkdown(runs, unread, period, days, now)
 	base := filepath.Join(env, "reports", now.UTC().Format("2006-01-02")+"-"+period)
 	if err := writeFile(base+".md", text); err != nil {
@@ -129,6 +135,16 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		return m
 	}
 	then, nowOpen := keys(baseline), keys(&latest)
+	// What the owner said they expect is neither open nor resolved; it has
+	// its own list below.
+	var expected []assess.Finding
+	for k, f := range nowOpen {
+		if _, ok := latest.expected[k]; ok {
+			expected = append(expected, f)
+			delete(nowOpen, k)
+		}
+	}
+	sortFindings(expected)
 	// Seen at any time in the period, so a finding that came and went still shows as resolved.
 	seen := keys(baseline)
 	for i := range inPeriod {
@@ -145,7 +161,8 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		}
 	}
 	for k, f := range seen {
-		if _, ok := nowOpen[k]; !ok {
+		_, exp := latest.expected[k]
+		if _, ok := nowOpen[k]; !ok && !exp {
 			resolved = append(resolved, f)
 		}
 	}
@@ -189,7 +206,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 
 	var ranked []assess.Finding
 	for _, f := range latest.Findings {
-		if f.Risk != nil && f.Risk.Order > 0 {
+		if _, exp := latest.expected[f.Key]; !exp && f.Risk != nil && f.Risk.Order > 0 {
 			ranked = append(ranked, f)
 		}
 	}
@@ -211,7 +228,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	}
 	var urgent []assess.Finding
 	for _, f := range latest.Findings {
-		if f.Severity == "critical" || f.Severity == "high" {
+		if _, exp := latest.expected[f.Key]; !exp && (f.Severity == "critical" || f.Severity == "high") {
 			urgent = append(urgent, f)
 		}
 	}
@@ -251,6 +268,13 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	table("New in this period", "Nothing new.", added, false)
 	table("Resolved in this period", "Nothing was resolved.", resolved, false)
 	table("Still open", "Nothing carried over.", still, true)
+	if len(expected) > 0 {
+		w("## You said you expect these\n\nNot counted as open above. One comes back as open when it is about something more than when you answered, or becomes more severe.\n\n| Severity | Host | Finding | Your answer |\n|---|---|---|---|\n")
+		for _, f := range expected {
+			w("| %s | %s | %s | %s |\n", f.Severity, cell(f.Host), cell(f.Title), latest.expected[f.Key].At.UTC().Format(day))
+		}
+		w("\n")
+	}
 
 	hosts := map[string]*[3]int{}
 	tally := func(fs []assess.Finding, i int) {
@@ -261,7 +285,9 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 			hosts[f.Host][i]++
 		}
 	}
-	tally(latest.Findings, 0)
+	for _, f := range nowOpen {
+		tally([]assess.Finding{f}, 0)
+	}
 	tally(added, 1)
 	tally(resolved, 2)
 	names := make([]string, 0, len(hosts))

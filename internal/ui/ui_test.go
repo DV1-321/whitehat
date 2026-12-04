@@ -319,7 +319,8 @@ func TestFixButtons(t *testing.T) {
 		!strings.Contains(page, "&lt;b&gt;who&lt;/b&gt; set this?") || strings.Contains(page, "<b>who</b>") {
 		t.Errorf("decide: %d", code)
 	}
-	if code, page, _ := do(t, s, "POST", "/run/decide/expected/banner/there", nil); code != 200 || !strings.Contains(page, "You marked this <b>expected</b>") {
+	if code, page, _ := do(t, s, "POST", "/run/decide/expected/banner/there", nil); code != 200 || !strings.Contains(page, "You said you expect these") ||
+		!strings.Contains(page, "no longer counted as open") || !strings.Contains(page, "I do not expect this after all") {
 		t.Errorf("a changed answer: %d", code)
 	}
 	if ds, _ := decide.Load(env); len(ds) != 2 || ds[0].Note != "<b>who</b> set this?" || ds[1].Verdict != "expected" {

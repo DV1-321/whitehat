@@ -170,15 +170,11 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 	case len(runs) > 0:
 		settle(env, &runs[len(runs)-1])
 		decided, _ := decide.Load(env)
+		quiet(&runs[len(runs)-1], decided)
 		v = dashboardView(runs, unread, now, decided)
 		v.Brief = briefView(env, runs[len(runs)-1].At)
 		latest := runs[len(runs)-1]
-		var open []assess.Finding
-		for _, f := range latest.Findings {
-			if _, done := latest.settled[f.Key]; !done {
-				open = append(open, f)
-			}
-		}
+		open := latest.stillOpen()
 		qs, more := brief.Questions(open, decided, brief.Load(env), brief.MaxQuestions)
 		var peers []*pool.Bundle
 		var words []string
@@ -252,7 +248,8 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 }
 
 // Open returns the findings of the newest assessment that are still open
-// (those whitehat fixed since are left out), which of them were not in the
+// (those whitehat fixed since and those the owner said they expect are left
+// out, see expected.go), which of them were not in the
 // assessment before it, and when that newest assessment ran.
 func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bool, at time.Time, err error) {
 	runs, _ := loadRuns(env, now)
@@ -261,6 +258,8 @@ func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bo
 	}
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
+	decided, _ := decide.Load(env)
+	quiet(latest, decided)
 	was := map[string]bool{}
 	if len(runs) > 1 {
 		for _, f := range runs[len(runs)-2].Findings {
@@ -268,10 +267,7 @@ func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bo
 		}
 	}
 	isNew = map[string]bool{}
-	for _, f := range latest.Findings {
-		if _, done := latest.settled[f.Key]; done {
-			continue
-		}
+	for _, f := range latest.stillOpen() {
 		open = append(open, f)
 		if len(runs) > 1 && !was[f.Key] {
 			isNew[f.Key] = true
@@ -387,6 +383,9 @@ type dashFinding struct {
 	// The owner's own newest answer about this finding, if any.
 	Decided, DecidedAt, DecisionNote string
 	Stale                            bool // the evidence has changed since that answer
+	// StillOpen says why a finding the owner marked expected is open all the
+	// same; "" when it was not marked expected.
+	StillOpen string
 	// Peers is what people the owner shares decisions with answered about
 	// this kind of finding on their own networks, in words; "" when nobody did.
 	Peers string
@@ -451,6 +450,10 @@ type dashView struct {
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.
 	Settled []dashFinding
+	// Expected are findings of the last assessment the owner said they
+	// expect. They are left out of the score, the counts and the lists above
+	// for as long as they are about the same things (expected.go).
+	Expected []dashFinding
 	// The score gauge. HasScore is false before the first assessment.
 	HasScore               bool
 	Score, ScoreDash       int
@@ -522,25 +525,38 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		if d := decide.Latest(decided, f.Key); d != nil {
 			own.Decided, own.DecidedAt, own.DecisionNote = d.Verdict, d.At.UTC().Format(day), d.Note
 			own.Stale = !decide.SameEvidence(d.Evidence, f.Evidence)
+			if _, quieted := latest.expected[f.Key]; d.Verdict == "expected" && !quieted {
+				switch {
+				case d.Via != "":
+					own.StillOpen = "the answer was given on another device, and only an answer at this computer takes a finding out of the open ones."
+				case !d.Covers(f.Severity, f.Substance, f.Title, f.Detail):
+					own.StillOpen = "it is about something more than when you answered, or it is more severe now. Look again."
+				default:
+					own.StillOpen = "this computer shows two or more warning signs, and an answer never sets those aside."
+				}
+			}
 		}
 		return dashFinding{
-			Decided: own.Decided, DecidedAt: own.DecidedAt, DecisionNote: own.DecisionNote, Stale: own.Stale,
+			Decided: own.Decided, DecidedAt: own.DecidedAt, DecisionNote: own.DecisionNote, Stale: own.Stale, StillOpen: own.StillOpen,
 			Title: f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
 			Detail: f.Detail, Todo: f.Recommendation, Evidence: strings.Join(f.Evidence, ", "),
 			Since: first.UTC().Format(day), Days: int(now.Sub(first).Hours() / 24), Exploited: len(f.KEV) > 0,
 			Key: f.Key, Fixable: len(f.Fixes) > 0,
 		}
 	}
-	var open, done []assess.Finding
+	var open, done, expected []assess.Finding
 	for _, f := range latest.Findings {
 		if _, ok := latest.settled[f.Key]; ok {
 			done = append(done, f)
+		} else if _, ok := latest.expected[f.Key]; ok {
+			expected = append(expected, f)
 		} else {
 			open = append(open, f)
 		}
 	}
 	sortFindings(open)
 	sortFindings(done)
+	sortFindings(expected)
 
 	v := dashView{
 		Environment: latest.Environment,
@@ -551,7 +567,9 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		Unread:      unread,
 	}
 	v.Stale = v.AgeDays >= staleDays
-	v.Likely, v.Warning = Compromise(latest.Findings)
+	// The owner's answers never take a sign from a host that shows two or
+	// more, so leaving the expected findings out here changes the warnings only.
+	v.Likely, v.Warning = Compromise(append(append([]assess.Finding(nil), open...), done...))
 	for i := range v.Likely {
 		v.Likely[i].Host = hostLabel(v.Likely[i].Host)
 	}
@@ -563,6 +581,9 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		d := item(f)
 		d.FixedAt = latest.settled[f.Key].UTC().Format(stamp)
 		v.Settled = append(v.Settled, d)
+	}
+	for _, f := range expected {
+		v.Expected = append(v.Expected, item(f))
 	}
 
 	v.HasScore = true
@@ -657,6 +678,9 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 			if !was[f.Key] {
 				added = append(added, f)
 			}
+		}
+		for _, f := range expected {
+			is[f.Key] = true // set aside by the owner, which is not resolved
 		}
 		for _, f := range prev.Findings {
 			if !is[f.Key] {
