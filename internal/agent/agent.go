@@ -14,6 +14,11 @@
 //     are findings the owner has not been briefed on;
 //   - have that model draft one check from an answer "I do not expect this"
 //     (internal/rules). A draft checks nothing until the owner approves it;
+//   - open a case file for a host that shows two or more signs of an attack,
+//     and mark the steps of an open case that the folder shows were done
+//     (internal/incident);
+//   - note the charter's rules the first time, so a later round can say that
+//     they changed (charter.go);
 //   - rewrite the overview.
 //
 // Each of these reads the environment folder (and the public feeds) and
@@ -87,7 +92,42 @@ type State struct {
 	// alone on this computer; zero when none is recorded.
 	AloneOn  bool
 	AloneRun time.Time
+	// Cases are the open case files (internal/incident).
+	Cases []CaseNote
+	// Isolated is when this computer was cut off the network, if it still is.
+	Isolated time.Time
+	// Warned is what the live watch warned about in the last day, by host.
+	Warned []Warn
+	// WatchHost is the host the live watch last ran on, and WatchLast its
+	// last check. WatchStopped: it ran as a standing watch and no longer does.
+	WatchHost    string
+	WatchLast    time.Time
+	WatchStopped bool
+	// Charter is what differs between the charter a round last knew and the
+	// one there is now, in whitehat's words; CharterSince is when it knew it.
+	Charter      []string
+	CharterSince time.Time
 }
+
+// CaseNote is one open case, as the list shows it.
+type CaseNote struct {
+	ID, Host    string
+	Opened      time.Time
+	Done, Total int
+	Next        string // the next step, in whitehat's fixed words; "" when all are marked
+}
+
+// Warn is the live watch's warnings about one host in the last day.
+type Warn struct {
+	Host  string
+	Count int
+	Signs []string // whitehat's fixed words for each kind of sign
+}
+
+// urgentRank is the last rank that calls for the owner now: a case, a cut
+// network, a changed charter, a fix that did not hold, a warning of the
+// live watch.
+const urgentRank = 3
 
 // NeedFeeds says whether a round should fetch the threat data, and why.
 func NeedFeeds(s State) (bool, string) {
@@ -126,7 +166,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // compromise, fix-back, question, collect, fix, confirm, alone, draft, model
+	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, watch-warn, question, collect, fix, confirm, draft, alone, watch, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -143,7 +183,43 @@ func Needs(s State, model bool) []Need {
 	if env == "" {
 		env = "<folder>"
 	}
+	const stamp = "2006-01-02 15:04 UTC"
+	hasCase := map[string]bool{}
+	for _, c := range s.Cases {
+		hasCase[c.Host] = true
+		text := fmt.Sprintf("A case is open on %s since %s: %d of %d steps are marked done.", c.Host, c.Opened.UTC().Format(stamp), c.Done, c.Total)
+		if c.Next != "" {
+			text += " Next: " + c.Next
+		} else {
+			text += " Every step is marked. Close it with a note that says how it ended."
+		}
+		add(0, "case", c.Host, text, "whitehat case -env "+env+" -show "+c.ID)
+	}
+	if !s.Isolated.IsZero() {
+		add(0, "isolated", "", "This computer has been cut off the network since "+s.Isolated.UTC().Format(stamp)+". Programs that were running on it are still running.",
+			"When it is safe, from an elevated prompt: whitehat isolate -env "+env+" -undo")
+	}
+	if len(s.Charter) > 0 {
+		add(1, "charter", "", "CHARTER.md is not as whitehat knew it on "+s.CharterSince.UTC().Format(stamp)+": "+strings.Join(s.Charter, "; ")+
+			". The charter binds whitehat as it is written now. If you made this change, say so. If you did not, something else changed your rules: put them back.",
+			"Read it with: whitehat charter -env "+env+"   then accept it with: whitehat charter -env "+env+" -accept")
+	}
+	for _, w := range s.Warned {
+		if hasCase[w.Host] {
+			continue // the case says it, with the steps
+		}
+		add(3, "watch-warn", w.Host, "The live watch on "+w.Host+" warned "+plural(w.Count, "time", "times")+" in the last day: "+strings.Join(w.Signs, "; ")+
+			". One sign alone often has an innocent cause. Two different ones within half an hour are treated as an attack.",
+			"whitehat watch -env "+env+" -status")
+	}
+	if s.WatchStopped {
+		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
+			"scripts\\Schedule-Reports.ps1 -Watch, from an elevated PowerShell, or: whitehat watch -env "+env)
+	}
 	for _, h := range s.Likely {
+		if hasCase[h] {
+			continue
+		}
 		add(0, "compromise", h, "The last assessment found two or more different signs of an intrusion on "+h+". If you cannot explain every one, take that computer off the network.",
 			"The warning at the top of the overview lists the signs.")
 	}
@@ -151,14 +227,14 @@ func Needs(s State, model bool) []Need {
 	for _, f := range s.Follow {
 		switch f.State {
 		case "back":
-			add(1, "fix-back", f.Host, "A fix did not hold on "+f.Host+": \""+f.Title+"\" was fixed, and the inventory collected afterwards still shows the problem. Something may be undoing it.",
+			add(2, "fix-back", f.Host, "A fix did not hold on "+f.Host+": \""+f.Title+"\" was fixed, and the inventory collected afterwards still shows the problem. Something may be undoing it.",
 				"Open the finding on the overview ("+f.Key+").")
 		case "waiting":
 			waiting[f.Host] = append(waiting[f.Host], f.Title)
 		}
 	}
 	if s.Questions > 0 {
-		add(2, "question", "", "whitehat has "+plural(s.Questions, "question", "questions")+" for you about findings the models could not settle. Only you know the answer.",
+		add(4, "question", "", "whitehat has "+plural(s.Questions, "question", "questions")+" for you about findings the models could not settle. Only you know the answer.",
 			"\"Questions for you\" on the overview, or: whitehat decisions -env "+env+" -questions")
 	}
 	stale := map[string]bool{}
@@ -173,14 +249,14 @@ func Needs(s State, model bool) []Need {
 		switch age := int(s.Now.Sub(h.Collected).Hours() / 24); {
 		case h.Collected.IsZero():
 			stale[h.Name] = true
-			add(3, "collect", h.Name, "No inventory of "+h.Name+" has been collected, so nothing is known about it.", how)
+			add(5, "collect", h.Name, "No inventory of "+h.Name+" has been collected, so nothing is known about it.", how)
 		case s.MaxAge > 0 && age > s.MaxAge:
 			stale[h.Name] = true
-			add(3, "collect", h.Name, fmt.Sprintf("The inventory of %s is %d days old; the charter allows %d. What the overview says about it may no longer be true.", h.Name, age, s.MaxAge), how)
+			add(5, "collect", h.Name, fmt.Sprintf("The inventory of %s is %d days old; the charter allows %d. What the overview says about it may no longer be true.", h.Name, age, s.MaxAge), how)
 		}
 	}
 	if s.Fixable > 0 {
-		add(4, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
+		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
 			"\"Fix this\" on the finding, or: whitehat fix -env "+env+" -list")
 	}
@@ -193,19 +269,19 @@ func Needs(s State, model bool) []Need {
 		if stale[h] {
 			continue // already asked for, with a stronger reason
 		}
-		add(5, "confirm", h, plural(len(waiting[h]), "fix", "fixes")+" on "+h+" "+map[bool]string{true: "is", false: "are"}[len(waiting[h]) == 1]+
+		add(7, "confirm", h, plural(len(waiting[h]), "fix", "fixes")+" on "+h+" "+map[bool]string{true: "is", false: "are"}[len(waiting[h]) == 1]+
 			" confirmed only by the fix's own check so far. The next inventory of "+h+" says whether "+map[bool]string{true: "it", false: "they"}[len(waiting[h]) == 1]+" held.", "Collect from "+h+" when convenient.")
 	}
 	if s.Drafts > 0 {
-		add(6, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
+		add(8, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
 			"whitehat rules -env "+env+" -list")
 	}
 	if s.AloneOn && (s.AloneRun.IsZero() || s.Now.Sub(s.AloneRun) > Quiet) {
-		add(7, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
+		add(9, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
 			"scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
 	}
 	if !model && s.Due > 0 {
-		add(8, "model", "", plural(s.Due, "open finding has", "open findings have")+" not been looked into, because this round had no local model.",
+		add(10, "model", "", plural(s.Due, "open finding has", "open findings have")+" not been looked into, because this round had no local model.",
 			"Run the round with -model <name>, or: whitehat brief -env "+env+" -model <name>")
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rank < out[j].Rank })
@@ -289,6 +365,9 @@ var stepWords = map[string]string{
 	"brief":    "had the local model write a briefing",
 	"overview": "rewrote the overview",
 	"draft":    "had the local model draft a check for you to read",
+	"case":     "opened a case file for signs of an attack",
+	"follow":   "marked a step of a case that the folder shows was done",
+	"charter":  "noted the charter's rules, to tell you when they change",
 }
 
 // Did says what a step was, and how it went.

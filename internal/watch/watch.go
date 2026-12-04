@@ -78,6 +78,11 @@ var what = map[string]string{
 	"decoy-touched":  "a decoy file was changed or deleted",
 }
 
+// What returns whitehat's fixed words for a sign, or "" for a key this
+// version does not know. Readers of the alerts file use it in place of the
+// words stored there, which are only as trustworthy as the file.
+func What(key string) string { return what[key] }
+
 // Result is the outcome of one check.
 type Result struct {
 	At    time.Time `json:"at"`

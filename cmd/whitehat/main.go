@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/assess"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
@@ -71,7 +72,8 @@ Usage:
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
-  whitehat agent    -env dir [-model name] [-dry-run] [-show]   one round of the agent: fetch threat data, assess and brief when they are due, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat case     -env dir [-list] [-show name] [-done name -step step] [-close name -note text] [-open host]  the case file of a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and the steps for you; whitehat marks the steps it can see were done
   whitehat rules    -env dir [-list] [-draft -key finding -model name] [-show id] [-approve id -sha hash] [-remove id]  checks you add to whitehat's own: a local model may draft one, and it checks nothing until you have read and approved it
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
   whitehat pool     join|preview|trust|hold|sync|status -env dir [-url address] [-git]  share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
@@ -83,7 +85,7 @@ Usage:
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
-  whitehat charter  [-env dir]                                check CHARTER.md
+  whitehat charter  [-env dir] [-accept]                      check CHARTER.md; -accept tells whitehat that the rules as they are now are the ones you mean
   whitehat init     -env dir                                  start a new environment from the template
   whitehat version
 
@@ -130,6 +132,8 @@ func main() {
 		err = cmdBrief(ctx, os.Args[2:])
 	case "agent":
 		err = cmdAgent(ctx, os.Args[2:])
+	case "case":
+		err = cmdCase(os.Args[2:])
 	case "rules":
 		err = cmdRules(ctx, os.Args[2:])
 	case "eval":
@@ -1130,11 +1134,33 @@ func cmdHunt(args []string) error {
 func cmdCharter(args []string) error {
 	fs := flag.NewFlagSet("charter", flag.ExitOnError)
 	env := fs.String("env", ".", "environment folder")
+	accept := fs.Bool("accept", false, "record the rules as they are now as the ones you mean, so the agent stops saying that they changed")
 	fs.Parse(args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
 		return err
 	}
+	defer func() {
+		seen, ok := agent.SeenCharter(*env)
+		changes := agent.CharterChanges(seen.Terms, agent.TermsOf(c))
+		switch {
+		case *accept:
+			if err := agent.AcceptCharter(*env, c, time.Now()); err != nil {
+				fmt.Println("could not record the charter:", err)
+				return
+			}
+			for _, ch := range changes {
+				fmt.Println("  accepted:", ch)
+			}
+			fmt.Println("whitehat has recorded the rules as they are now as the ones you mean.")
+		case ok && len(changes) > 0:
+			fmt.Printf("\nSince %s, when whitehat last noted the rules:\n", seen.At.UTC().Format("2006-01-02 15:04 UTC"))
+			for _, ch := range changes {
+				fmt.Println("  -", ch)
+			}
+			fmt.Printf("If you made this change: whitehat charter -env %s -accept\nIf you did not, put the rules back: something else edited the file.\n", *env)
+		}
+	}()
 	fmt.Printf("CHARTER.md is valid: environment %q, %d hosts, %d crown jewels, %d expected listeners\n",
 		c.Environment, len(c.Hosts), len(c.Jewels), len(c.Listeners))
 	for _, h := range c.Hosts {

@@ -10,6 +10,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
+	"whitehat/internal/isolate"
 	"whitehat/internal/remediate"
 	"whitehat/internal/rules"
 	"whitehat/internal/snapshot"
@@ -44,6 +45,18 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		s.AloneRun = r.At
 	}
 	s.Drafts = len(rules.Drafts(env))
+	s.Cases = caseNotes(env, c, now)
+	if iso := isolate.Load(env); iso.Active {
+		s.Isolated = iso.At
+	}
+	names := map[string]bool{}
+	for _, h := range c.Hosts {
+		names[h.Name] = true
+	}
+	s.Warned, s.WatchHost, s.WatchLast, s.WatchStopped = watchNotes(env, names, now)
+	if seen, ok := agent.SeenCharter(env); ok {
+		s.Charter, s.CharterSince = agent.CharterChanges(seen.Terms, agent.TermsOf(c)), seen.At
+	}
 	for _, f := range Followups(env, local, now) {
 		s.Follow = append(s.Follow, agent.Follow{Host: f.Host, Title: f.Title, State: f.State, Key: f.Key})
 	}

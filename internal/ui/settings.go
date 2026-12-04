@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/auth"
 	"whitehat/internal/charter"
 	"whitehat/internal/pool"
@@ -328,6 +329,7 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			fail(err)
 			break
 		}
+		s.acceptShare(charterPath)
 		res.Msg = "Sharing is off. What you shared before stays in the group's repository until someone removes it there."
 	case what == "share/on":
 		if r.PostFormValue("confirm") != "yes" {
@@ -342,6 +344,7 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			fail(err)
 			break
 		}
+		s.acceptShare(charterPath)
 		out, err := s.shareNow(r.Context())
 		res.Output = out
 		if err != nil {
@@ -399,4 +402,13 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 		return
 	}
 	s.settings(w, nil, res)
+}
+
+// acceptShare tells the agent's record of the charter (internal/agent) that
+// the sharing rule is as the person just set it here, with their two presses.
+// No other rule is touched: a change to another rule is still reported.
+func (s *Server) acceptShare(charterPath string) {
+	if c, err := charter.Load(charterPath); err == nil {
+		agent.AcceptRule(s.Env, "share_decisions", c)
+	}
 }

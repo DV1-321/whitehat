@@ -16,7 +16,8 @@
 // name it does not recognise. The age of a file is read from its name.
 //
 // Incidents. A recorded incident is a level-2 alert of the live watch (two or
-// more signs of an attack) or a use of "whitehat isolate". Everything dated
+// more signs of an attack), a use of "whitehat isolate", or a case file
+// (cases/, which trim never touches). Everything dated
 // from HoldBefore before an incident to HoldAfter after it is kept, however
 // old. While the computer is still isolated, nothing at all is removed.
 package trim
@@ -33,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/incident"
 	"whitehat/internal/isolate"
 	"whitehat/internal/watch"
 )
@@ -101,6 +103,8 @@ func Run(opt Options) Result {
 			res.Incidents = append(res.Incidents, l.alert.At)
 		}
 	}
+	// A case file (internal/incident) is an incident too, whatever opened it.
+	res.Incidents = append(res.Incidents, incident.Times(opt.Env)...)
 	sort.Slice(res.Incidents, func(i, j int) bool { return res.Incidents[i].Before(res.Incidents[j]) })
 	held := func(t time.Time) bool {
 		for _, inc := range res.Incidents {

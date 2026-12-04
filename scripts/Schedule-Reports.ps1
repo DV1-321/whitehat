@@ -27,7 +27,9 @@ param(
   [string]$HostName = '',
   # Also register the agent's round: "whitehat agent" every hour, as you, with
   # no administrator rights. A round fetches threat data, assesses and briefs
-  # when they are due and lists what it needs from you. It reaches no host and
+  # when they are due, opens a case file when a host shows signs of an attack,
+  # and lists what it needs from you. A message box tells you when something
+  # urgent is new. It reaches no host and
   # fixes nothing. -Model names the local model (Ollama) for the briefing and
   # for drafting checks; without it a round does neither. See docs/AGENT.md.
   [switch]$Agent,
@@ -82,7 +84,7 @@ if ($AutoRemediate) {
   Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
 }
 if ($Agent) {
-  $ps = "& '$Whitehat' agent -env '$EnvDir'"
+  $ps = "& '$Whitehat' agent -popup -env '$EnvDir'"
   if ($Model) { $ps += " -model '$Model'" }
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)

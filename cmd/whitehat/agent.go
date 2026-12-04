@@ -11,6 +11,7 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/brief"
+	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
@@ -102,6 +103,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	noFeeds := fs.Bool("no-feeds", false, "do not fetch threat data in this round (it is the one step that uses the internet)")
 	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
 	show := fs.Bool("show", false, "print the last round again and exit")
+	pop := fs.Bool("popup", false, "on Windows, show a message box when this round needs you urgently for something the last round did not")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("agent needs -env")
@@ -171,6 +173,26 @@ func cmdAgent(ctx context.Context, args []string) error {
 			round.Steps = append(round.Steps, s)
 		}
 	}
+	// Cases: open one for a host with two or more signs of an attack, and
+	// mark what the folder shows was done. The first round also notes the
+	// charter's rules, so a later one can say that they changed.
+	if !*dry {
+		opened, marked, err := report.SyncCases(dir, now)
+		for _, id := range opened {
+			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: true, Note: id})
+		}
+		if marked > 0 {
+			round.Steps = append(round.Steps, agent.Step{ID: "follow", Why: "a case is open", OK: true})
+		}
+		if err != nil {
+			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+		}
+		if _, ok := agent.SeenCharter(dir); !ok {
+			if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && agent.AcceptCharter(dir, c, now) == nil {
+				round.Steps = append(round.Steps, agent.Step{ID: "charter", Why: "no round had noted them yet", OK: true})
+			}
+		}
+	}
 	if *dry {
 		st.Env = *env
 		for i, n := range agent.Needs(st, *model != "") {
@@ -179,6 +201,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 		fmt.Println("Nothing was done.")
 		return nil
 	}
+	before, hadRound := agent.Last(dir)
 	if len(round.Steps) > 0 || !st.Assessed.IsZero() {
 		if _, err := report.WriteDashboard(dir, time.Now().UTC()); err != nil && len(round.Steps) > 0 {
 			round.Steps = append(round.Steps, agent.Step{ID: "overview", Why: "the round changed what it shows", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
@@ -194,5 +217,15 @@ func cmdAgent(ctx context.Context, args []string) error {
 	// The overview shows the round, so it is written once more with it.
 	report.WriteDashboard(dir, time.Now().UTC())
 	fmt.Print(round.Text())
+	if *pop {
+		var had []agent.Need
+		if hadRound {
+			had = before.Needs
+		}
+		if n := agent.Urgent(had, round.Needs); n > 0 {
+			// Fixed words and a count: nothing read from a host goes into the box.
+			messageBox("whitehat needs you", fmt.Sprintf("whitehat has %d urgent thing(s) for you that were not there an hour ago. Open the overview (whitehat ui) and read the list of the agent, or run: whitehat agent -show", n))
+		}
+	}
 	return nil
 }
