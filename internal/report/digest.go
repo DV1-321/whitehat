@@ -196,7 +196,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Risk.Order < ranked[j].Risk.Order })
 	if len(ranked) > 0 {
 		w("## Fix first\n\n")
-		w("The order is a fixed rule: weaknesses used in real attacks, then those likely to be attacked soon (EPSS at or above the charter's threshold), then by severity. Between two that are equal, the host that more of the network can reach comes first. What a host can be reached from says nothing about which program is weak.\n\n")
+		w("The order is a fixed rule: weaknesses used in real attacks, then those with a public exploit or likely to be attacked soon (EPSS at or above the charter's threshold), then by severity. Between two that are equal, the host that more of the network can reach comes first. What a host can be reached from says nothing about which program is weak.\n\n")
 		w("| # | Severity | Host | Finding | Why here |\n|---|---|---|---|---|\n")
 		for i, f := range ranked {
 			if i == 10 {

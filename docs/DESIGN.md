@@ -59,7 +59,7 @@ with its source, retrieval time and SHA-256.
 
 Base severities come from each check. Critical hosts (from the charter) raise
 some findings one level. Known-exploited (KEV, or Microsoft "exploited") beats
-everything; EPSS at or above the charter threshold comes next; other fixable
+everything; a public exploit (CISA SSVC) or EPSS at or above the charter threshold comes next; other fixable
 issues follow; unfixed advisories are counted in the host model, not raised as
 findings, because there is nothing to do yet.
 

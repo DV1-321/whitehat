@@ -1,13 +1,17 @@
 package assess
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+)
 
 // Risk says where a finding stands in the order "fix this first", and why.
 // The order is a fixed rule, written here; no model takes part.
 //
-//  1. A weakness that is used in real attacks (on CISA's list).
-//  2. A weakness likely to be attacked soon (EPSS at or above the charter's
-//     threshold).
+//  1. A weakness that is used in real attacks (on CISA's list, or CISA's
+//     SSVC decision says exploitation is active).
+//  2. A weakness with a public exploit (CISA's SSVC decision "poc"), or one
+//     likely to be attacked soon (EPSS at or above the charter's threshold).
 //  3. Everything else of medium severity or worse.
 //
 // Within each of the three: the worse severity first, then the host that more
@@ -16,6 +20,11 @@ type Risk struct {
 	Order     int     `json:"order"`
 	Exploited bool    `json:"exploited,omitempty"`
 	EPSS      float64 `json:"epss,omitempty"`
+	// Exploit is CISA's SSVC decision for the worst of the finding's CVEs:
+	// "active" (exploitation seen) or "poc" (a public proof of concept
+	// exists). Automatable is CISA's "an attack on this can be automated".
+	Exploit     string `json:"exploit,omitempty"`
+	Automatable bool   `json:"automatable,omitempty"`
 	// Reach is how far the host's listeners can be reached from: public, any
 	// (every network the host is on), lan, tailnet, or "" for none seen. It
 	// is about the host, not about the weak program: whitehat cannot tell
@@ -30,6 +39,15 @@ func (k *Risk) Why() string {
 	var parts []string
 	if k.Exploited {
 		parts = append(parts, "used in real attacks (CISA)")
+	}
+	switch {
+	case k.Exploit == "active" && !k.Exploited:
+		parts = append(parts, "exploitation seen (CISA SSVC)")
+	case k.Exploit == "poc":
+		parts = append(parts, "a public exploit exists (CISA SSVC)")
+	}
+	if k.Automatable {
+		parts = append(parts, "an attack can be automated")
 	}
 	if k.EPSS > 0 {
 		parts = append(parts, "EPSS "+trim3(k.EPSS))
@@ -82,21 +100,36 @@ func (r *run) rank() {
 	for i := range res.Findings {
 		f := &res.Findings[i]
 		k := &Risk{Exploited: len(f.KEV) > 0, Reach: reach[f.Host]}
+		worst := ""
 		for _, c := range f.CVEs {
 			if sc, ok := r.in.Feeds.EPSS.Get(c); ok && sc.Score > k.EPSS {
 				k.EPSS = sc.Score
 			}
+			e, ok := r.in.Feeds.SSVC.Get(c)
+			if !ok {
+				continue
+			}
+			if e.Exploitation == "active" && k.Exploit != "active" || e.Exploitation == "poc" && k.Exploit == "" {
+				k.Exploit, worst = e.Exploitation, c
+			}
+			if e.Automatable == "yes" && e.Exploitation != "none" && e.Exploitation != "" {
+				k.Automatable = true
+			}
 		}
 		tier := 2
 		switch {
-		case k.Exploited:
+		case k.Exploited || k.Exploit == "active":
 			tier = 0
-		case threshold > 0 && k.EPSS >= threshold:
+		case threshold > 0 && k.EPSS >= threshold, k.Exploit == "poc":
 			tier = 1
 		case sevRank[f.Severity] < sevRank["medium"]:
 			continue
 		}
 		f.Risk = k
+		if worst != "" {
+			e, _ := r.in.Feeds.SSVC.Get(worst)
+			f.Evidence = uniq(append(f.Evidence, r.feedEv("ssvc", "ssvc:"+worst, fmt.Sprintf("%s: CISA SSVC exploitation %s, automatable %s, technical impact %s", worst, orNotStated(e.Exploitation), orNotStated(e.Automatable), orNotStated(e.Impact)))))
+		}
 		items = append(items, item{i, tier})
 	}
 	sort.SliceStable(items, func(a, b int) bool {
@@ -119,4 +152,11 @@ func (r *run) rank() {
 	for n, it := range items {
 		res.Findings[it.i].Risk.Order = n + 1
 	}
+}
+
+func orNotStated(s string) string {
+	if s == "" {
+		return "not stated"
+	}
+	return s
 }

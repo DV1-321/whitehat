@@ -59,6 +59,7 @@ type CVENote struct {
 	CVE      string
 	KEV      *feeds.KEVEntry
 	EPSS     *feeds.EPSSScore
+	SSVC     *feeds.SSVCEntry
 	MSRC     []MSRCRef
 	OSV      []OSVRef
 	Hosts    []string
@@ -97,6 +98,9 @@ func (r *run) note(cve string) *CVENote {
 		if s, ok := r.in.Feeds.EPSS.Get(cve); ok {
 			sc := s
 			n.EPSS = &sc
+		}
+		if e, ok := r.in.Feeds.SSVC.Get(cve); ok {
+			n.SSVC = &e
 		}
 		r.res.Notes[cve] = n
 	}

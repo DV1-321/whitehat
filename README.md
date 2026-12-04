@@ -66,7 +66,8 @@ this has had an outside security review.
 | The agent's round | `whitehat agent -env <dir> [-model <name>]` | the machine that holds the environment | Does the reading work that is due (threat data, assessment, briefing), opens a case file when a host shows signs of an attack, tells you when the charter's rules changed, then lists what it needs from you. Reaches no host and fixes nothing. See docs/AGENT.md. |
 | A case | `whitehat case -env <dir> [-show <name>]` | the machine that holds the environment | The file for a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and six steps for you. whitehat marks the steps it can see were done; you close it. See docs/AGENT.md. |
 | Other devices | `whitehat collect`, `whitehat assess` | each host | The collector reads the list each computer keeps of the devices it has just talked to on its own network. The assessment reports the ones that are neither in the charter nor collected. Nothing is sent onto the network to find them. See [docs/DEVICES.md](docs/DEVICES.md). |
-| The order to fix in | `whitehat report -period daily` | anywhere | The digest starts with the open findings in one fixed order: used in real attacks, then likely to be attacked soon (EPSS), then by severity, with the reason for each place. |
+| The order to fix in | `whitehat report -period daily` | anywhere | The digest starts with the open findings in one fixed order: used in real attacks, then a public exploit exists (CISA SSVC) or likely to be attacked soon (EPSS), then by severity, with the reason for each place. |
+| PCI DSS pointers | `whitehat pci -env <dir>` | anywhere | Lists the open findings under the PCI DSS v4.0.1 requirement each one touches. A pointer into the standard, not an assessment; none of the standard's text is in the program. See docs/PCI.md. |
 | History | the History link on the page (`whitehat ui`) | the machine that holds the environment | Every assessment still kept, what has been open longest, and changes that came and went without your answer. Read-only. |
 | A drill | `whitehat drill [-env <dir>]` | the machine that holds the environment | Checks that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log goes through the live watch's check, the assessment, the case file and the agent's list. Touches nothing real. With `-env` it also says what the real inventories could not show. See docs/AGENT.md. |
 | Checks you add | `whitehat rules -env <dir> -list` | the machine that holds the environment | A local model may draft one; it checks nothing until you read and approve it. See docs/RULES.md. |
@@ -256,7 +257,7 @@ internal/decide/         the owner's decisions about findings
 internal/decoy/          decoy files that reveal ransomware or a wiper
 internal/doctor/         checks whitehat's own setup, tools and data
 internal/drift/          what changed between two snapshots of a host
-internal/feeds/          downloads with provenance; KEV, EPSS, OSV, MSRC parsers
+internal/feeds/          downloads with provenance; KEV, EPSS, OSV, MSRC, SSVC parsers
 internal/fix/            applies what a finding offers ("whitehat fix", Fix buttons)
 internal/hunt/           look-back over retained snapshots and alerts
 internal/investigate/    local model looks into one finding, with lookups

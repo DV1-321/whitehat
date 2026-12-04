@@ -47,9 +47,11 @@ on. They stay in your environment folder like everything else in it.
 first": the open findings in one order, each with the reason for its place.
 The order is a fixed rule in the program. No model takes part.
 
-1. Weaknesses that CISA lists as used in real attacks.
-2. Weaknesses likely to be attacked soon: an EPSS score at or above
-   `epss_threshold` in the charter.
+1. Weaknesses that CISA lists as used in real attacks, or whose CISA SSVC
+   decision says exploitation is active.
+2. Weaknesses with a public exploit (CISA's SSVC decision "poc"), and those
+   likely to be attacked soon: an EPSS score at or above `epss_threshold`
+   in the charter.
 3. Everything else of medium severity or worse.
 
 Within each of the three, the worse severity comes first, then the host

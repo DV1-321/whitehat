@@ -14,6 +14,38 @@ report lists them.
 | OSV.dev, Ubuntu (optional) | Canonical's Ubuntu security notices in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Ubuntu/all.zip | CC-BY-SA 4.0 (Canonical) | Ubuntu hosts |
 | Microsoft MSRC | Monthly security releases in CVRF form, including fixed build numbers | https://api.msrc.microsoft.com/cvrf/v3.0/updates and `/cvrf/v3.0/cvrf/<yyyy-Mmm>` | Microsoft terms of use; public API, no key needed. Local use only. | Windows build vs. fixed build; exploited flags |
 
+| CISA Vulnrichment (SSVC) | CISA's own decision points for each CVE it has looked at: is it being exploited, does a public proof of concept exist, can an attack be automated, how much does an attacker gain | https://codeload.github.com/cisagov/vulnrichment/tar.gz/refs/heads/develop (the whole repository as one archive, about 115 MB) | CC0 1.0 per CISA's vulnrichment repository | The order to fix in: "a public exploit exists" and "an attack can be automated"; knowledge notes |
+
+The SSVC archive is every record of the repository, so the download says
+nothing about which CVEs your hosts have. whitehat reads it once and keeps a
+7 MB index (`ssvc/index.csv`) of three words per CVE. Only the words SSVC
+defines are kept; no other text of a record is read into a report or shown
+to a model. Leave it out with `-sources kev,epss,osv,msrc,release`.
+
+## What about zero-days
+
+No list names a weakness before its maker knows of it. What the free
+sources give is the nearest things:
+
+- **used in real attacks**: CISA KEV, and Microsoft's "exploited" mark in
+  the monthly release, which often covers a weakness attacked before the
+  update existed;
+- **a public exploit exists**: CISA's SSVC decision "poc";
+- **likely to be attacked soon**: FIRST EPSS.
+
+For an attack no list knows, whitehat has the checks that do not need a CVE:
+the live watch, the event-log findings, changes between inventories, decoy
+files and the case file.
+
+## Looked at and left out
+
+| Source | Why not |
+|---|---|
+| NIST NVD (public domain) | The yearly files are 25 to 50 MB each and all change daily. They would add CVSS scores, which the Debian and Microsoft data already give for the software whitehat matches. |
+| ENISA EUVD (EU) | Its list of exploited weaknesses is close to CISA's, and its API is still marked beta. |
+| Exploit-DB, Metasploit, GitHub proof-of-concept lists | Not government sources; they hold exploit code or links to it, which this project does not download. CISA's "poc" says the same thing in one word. |
+| PCI DSS | Not a data source and not free text: see PCI.md. |
+
 ## whitehat's own release list
 
 With the threat data, `whitehat feeds update` also asks GitHub for the list of
@@ -22,7 +54,7 @@ one request that sends nothing about your computer beyond the program's
 version in the User-Agent. Only version numbers are read from the reply. When
 a newer one exists, the live overview shows "Update available" with a link to
 its release page. whitehat never downloads or installs a release. Leave it out
-with `-sources kev,epss,osv,msrc`.
+with `-sources kev,epss,osv,msrc,ssvc`.
 
 ## Curated facts in the code
 

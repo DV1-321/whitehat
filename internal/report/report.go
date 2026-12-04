@@ -421,7 +421,7 @@ func noteMarkdown(res *assess.Result, n *assess.CVENote) string {
 	}
 	w("hosts: [%s]\nfindings: [%s]\nupdated: %s\nsources:\n", strings.Join(n.Hosts, ", "), strings.Join(n.Findings, ", "), res.GeneratedAt.UTC().Format(time.RFC3339))
 	for _, f := range res.Feeds {
-		use := (f.Source == "kev" && n.KEV != nil) || (f.Source == "epss" && n.EPSS != nil)
+		use := (f.Source == "kev" && n.KEV != nil) || (f.Source == "epss" && n.EPSS != nil) || (f.Source == "ssvc" && n.SSVC != nil)
 		for _, m := range n.MSRC {
 			use = use || f.Source == "msrc/"+m.Month
 		}
@@ -449,6 +449,27 @@ func noteMarkdown(res *assess.Result, n *assess.CVENote) string {
 	}
 	if n.EPSS != nil {
 		w("## Exploit prediction (FIRST EPSS)\n\n%.1f%% estimated chance of exploitation in the next 30 days (higher than %.1f%% of scored CVEs).\n\n", n.EPSS.Score*100, n.EPSS.Percentile*100)
+	}
+	if s := n.SSVC; s != nil {
+		w("## CISA's assessment (SSVC)\n\n")
+		switch s.Exploitation {
+		case "active":
+			w("- Exploitation: seen in real attacks\n")
+		case "poc":
+			w("- Exploitation: a public proof of concept exists\n")
+		case "none":
+			w("- Exploitation: none known when CISA looked\n")
+		}
+		switch s.Automatable {
+		case "yes":
+			w("- An attack on it can be automated\n")
+		case "no":
+			w("- An attack on it cannot be automated\n")
+		}
+		if s.Impact != "" {
+			w("- What an attacker gains: %s control\n", s.Impact)
+		}
+		w("\n")
 	}
 	if len(n.MSRC) > 0 {
 		w("## Microsoft\n\n")

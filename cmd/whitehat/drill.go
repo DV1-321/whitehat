@@ -9,6 +9,7 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/drill"
+	"whitehat/internal/report"
 )
 
 // cmdDrill is "whitehat drill": a made-up attack passed through the live
@@ -41,5 +42,25 @@ func cmdDrill(args []string) error {
 	if n := len(r.Failed()); n > 0 {
 		return fmt.Errorf("the drill failed in %d part(s)", n)
 	}
+	return nil
+}
+
+// cmdPCI prints the open findings under the PCI DSS requirements they touch.
+func cmdPCI(args []string) error {
+	fs := flag.NewFlagSet("pci", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("usage: whitehat pci -env <folder>")
+	}
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	text, err := report.PCI(dir, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	fmt.Print(text)
 	return nil
 }

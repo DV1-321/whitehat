@@ -229,7 +229,7 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 
 // UpdateOptions choose what to download.
 type UpdateOptions struct {
-	Sources       []string // kev, epss, osv, msrc
+	Sources       []string // kev, epss, osv, msrc, ssvc, release
 	OSVEcosystems []string // Debian, Ubuntu
 	MSRCMonths    int
 	Log           io.Writer
@@ -283,6 +283,22 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				}
 				run(src)
 			}
+		case "ssvc":
+			// Validation reads the whole archive; keep what it read, so the
+			// index is not made from a second pass.
+			var read *SSVC
+			src := SSVCSource()
+			src.Validate = func(p string) error {
+				x, err := readSSVCArchive(p)
+				if err == nil {
+					read = x
+				}
+				return err
+			}
+			run(src)
+			if err := s.syncSSVCIndex(read); err != nil {
+				fmt.Fprintf(opt.Log, "  %-22s the index could not be made: %v\n", "ssvc", short(err))
+			}
 		case "msrc":
 			if err := s.updateMSRC(ctx, opt, run); err != nil && len(s.msrcDocs()) == 0 {
 				missing = append(missing, "msrc (monthly documents)")
@@ -297,7 +313,7 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				fmt.Fprintf(opt.Log, "checked\n")
 			}
 		default:
-			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, release)", name)
+			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, ssvc, release)", name)
 		}
 	}
 	if len(missing) > 0 {

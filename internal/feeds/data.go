@@ -310,6 +310,7 @@ func urgencyOf(m map[string]any) string {
 type Data struct {
 	KEV      *KEV
 	EPSS     *EPSS
+	SSVC     *SSVC      // nil when CISA's decision points are not downloaded
 	MSRC     []*MSRCDoc // newest first
 	OSVZips  map[string]string
 	Metas    map[string]Meta
@@ -352,6 +353,16 @@ func (s *Store) Load(opt LoadOptions) *Data {
 		f.Close()
 	} else {
 		d.Problems = append(d.Problems, "EPSS scores not downloaded")
+	}
+	// CISA's SSVC decision points only add to the order findings are listed
+	// in, so a folder without them is not a problem worth a line.
+	if f, err := os.Open(s.path(ssvcIndex)); err == nil {
+		if x, err := ParseSSVCIndex(f); err == nil {
+			d.SSVC = x
+		} else {
+			d.Problems = append(d.Problems, err.Error())
+		}
+		f.Close()
 	}
 	for _, eco := range []string{"Debian", "Ubuntu"} {
 		src, _ := OSVSource(eco)

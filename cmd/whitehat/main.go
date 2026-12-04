@@ -58,7 +58,7 @@ Usage:
   whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
   whitehat collect  -list                                     show every query the collector can run
   whitehat collect-android [-env dir] [-host name] [-list]    read an Android phone on a USB cable (adb; you approve it on the phone)
-  whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC)
+  whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC, SSVC)
   whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
@@ -74,6 +74,7 @@ Usage:
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
   whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, run the drill once a week, then list what it needs from you, most urgent first; reaches no host and fixes nothing
   whitehat case     -env dir [-list] [-show name] [-done name -step step] [-close name -note text] [-open host]  the case file of a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and the steps for you; whitehat marks the steps it can see were done
+  whitehat pci      -env dir  list the open findings of the newest assessment under the PCI DSS requirement each one touches; a pointer into the standard, not an assessment of compliance
   whitehat drill    [-env dir]  check that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log is passed through the live watch's check, the assessment, the case file and the agent's list; touches nothing real; with -env it also says what your real inventories could not show
   whitehat rules    -env dir [-list] [-draft -key finding -model name] [-show id] [-approve id -sha hash] [-remove id]  checks you add to whitehat's own: a local model may draft one, and it checks nothing until you have read and approved it
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
@@ -137,6 +138,8 @@ func main() {
 		err = cmdCase(os.Args[2:])
 	case "drill":
 		err = cmdDrill(os.Args[2:])
+	case "pci":
+		err = cmdPCI(os.Args[2:])
 	case "rules":
 		err = cmdRules(ctx, os.Args[2:])
 	case "eval":
@@ -281,12 +284,12 @@ func cmdCollect(ctx context.Context, args []string) error {
 
 func cmdFeeds(ctx context.Context, args []string) error {
 	if len(args) == 0 || (args[0] != "update" && args[0] != "status") {
-		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc]")
+		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc,ssvc]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("feeds "+sub, flag.ExitOnError)
 	data := fs.String("data", defaultData(), "folder for downloaded threat data (env WHITEHAT_DATA)")
-	sources := fs.String("sources", "kev,epss,osv,msrc,release", "which sources to update; release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
+	sources := fs.String("sources", "kev,epss,osv,msrc,ssvc,release", "which sources to update; release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
 	osvEco := fs.String("osv-ecosystems", "Debian", "OSV ecosystems to download (Debian, Ubuntu)")
 	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
 	fs.Parse(args[1:])
