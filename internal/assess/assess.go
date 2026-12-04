@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
 	"whitehat/internal/hunt"
+	"whitehat/internal/rules"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
 )
@@ -35,9 +36,11 @@ type Input struct {
 	// Scan is the newest network scan (whitehat scan), or nil when there is none.
 	Scan             *scan.Scan
 	SnapshotProblems []string
-	Feeds            *feeds.Data
-	Now              time.Time
-	Ctx              context.Context
+	// Rules are the checks the owner added to the built-in ones (internal/rules).
+	Rules []rules.Rule
+	Feeds *feeds.Data
+	Now   time.Time
+	Ctx   context.Context
 }
 
 // Finding is one thing that needs a person's attention.
@@ -226,6 +229,7 @@ func Run(in Input) *Result {
 		if phone, adb := s.Platform == "android", h.Collector == "adb"; phone || adb {
 			if phone && adb {
 				r.android(h, s, v)
+				r.custom(h, s)
 				r.outside(h, s, v)
 			} else {
 				r.check(h.Name, "platform", "fail", "the newest snapshot is for "+s.Platform+", which does not fit this host in the charter")
@@ -269,6 +273,7 @@ func Run(in Input) *Result {
 		r.autostart(h, s)
 		r.decoys(h, s)
 		r.changes(h, s)
+		r.custom(h, s)
 		r.outside(h, s, v)
 	}
 	r.patterns()

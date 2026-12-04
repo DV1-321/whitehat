@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/fix"
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 )
@@ -201,6 +202,10 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
 	}
 	v.Alone = aloneView(env, now)
+	v.Agent = agentView(env, now)
+	if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil {
+		v.Follow = followView(Followups(env, fix.LocalHost(env, c, now), now))
+	}
 	v.FormAction = "'none'"
 	if live != nil {
 		v.Live, v.FormAction = live, "'self'"
@@ -317,18 +322,7 @@ var inventoryStamp = regexp.MustCompile(`-(\d{8}T\d{6}Z)\.json$`)
 // than the host's newest inventory. The next collection ends this: from then
 // on the assessment says by itself whether the problem is gone.
 func settle(env string, run *pastRun) {
-	collected := map[string]time.Time{}
-	files, _ := filepath.Glob(filepath.Join(env, "inventory", "*.json"))
-	for _, f := range files {
-		m := inventoryStamp.FindStringSubmatch(filepath.Base(f))
-		if m == nil {
-			continue
-		}
-		host := strings.TrimSuffix(filepath.Base(f), m[0])
-		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) {
-			collected[host] = t
-		}
-	}
+	collected := collectedAt(env)
 	for _, f := range run.Findings {
 		if len(f.Fixes) == 0 {
 			continue
@@ -419,6 +413,10 @@ type dashView struct {
 	// Alone is what whitehat did, and may do, to this computer without being
 	// asked; nil while the charter does not allow it and it did nothing.
 	Alone *dashAlone
+	// Agent is the agent's list; Follow is where each fix of the last 30 days
+	// stands (follow.go).
+	Agent  *dashAgent
+	Follow []dashFollow
 	// Settled are findings of the last assessment that whitehat has fixed
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.

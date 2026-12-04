@@ -39,6 +39,7 @@ import (
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/rules"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/trim"
@@ -70,6 +71,8 @@ Usage:
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
+  whitehat agent    -env dir [-model name] [-dry-run] [-show]   one round of the agent: fetch threat data, assess and brief when they are due, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat rules    -env dir [-list] [-draft -key finding -model name] [-show id] [-approve id -sha hash] [-remove id]  checks you add to whitehat's own: a local model may draft one, and it checks nothing until you have read and approved it
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
   whitehat pool     join|preview|trust|hold|sync|status -env dir [-url address] [-git]  share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file [-part train|test]] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
@@ -125,6 +128,10 @@ func main() {
 		err = cmdInvestigate(ctx, os.Args[2:])
 	case "brief":
 		err = cmdBrief(ctx, os.Args[2:])
+	case "agent":
+		err = cmdAgent(ctx, os.Args[2:])
+	case "rules":
+		err = cmdRules(ctx, os.Args[2:])
 	case "eval":
 		err = cmdEval(ctx, os.Args[2:])
 	case "pool":
@@ -330,7 +337,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	for _, p := range scanProblems {
 		fmt.Fprintln(os.Stderr, "scan file not used:", p)
 	}
-	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Feeds: fd, Now: at, Ctx: ctx})
+	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Feeds: fd, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {

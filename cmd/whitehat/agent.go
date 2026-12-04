@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/agent"
+	"whitehat/internal/brief"
+	"whitehat/internal/decide"
+	"whitehat/internal/feeds"
+	"whitehat/internal/llm"
+	"whitehat/internal/report"
+	"whitehat/internal/rules"
+)
+
+// feedsAge is when the older of the two core threat-data sources was last
+// fetched or checked; zero when one of them was never fetched.
+func feedsAge(data string) time.Time {
+	metas, _ := feeds.NewStore(data).AllMeta()
+	at := map[string]time.Time{}
+	for _, m := range metas {
+		t := m.FetchedAt
+		if m.CheckedAt.After(t) {
+			t = m.CheckedAt
+		}
+		at[m.Source] = t
+	}
+	oldest := at["kev"]
+	if e := at["epss"]; e.Before(oldest) {
+		oldest = e
+	}
+	return oldest
+}
+
+// draftedFile lists the decisions a round has already tried to draft a check
+// from, so that each is tried once.
+const draftedFile = "drafted-from.txt"
+
+// draftFromDecision has the model draft one check from the newest answer "I
+// do not expect this" that no round has tried yet. The draft waits for the
+// owner like any other; a round approves nothing.
+func draftFromDecision(ctx context.Context, env string, opt llm.Options, now time.Time) (did bool, note string, err error) {
+	ds, _ := decide.Load(env)
+	p := filepath.Join(env, agent.Dir, draftedFile)
+	b, _ := os.ReadFile(p)
+	tried := map[string]bool{}
+	for _, id := range strings.Fields(string(b)) {
+		tried[id] = true
+	}
+	for i := len(ds) - 1; i >= 0; i-- {
+		d := ds[i]
+		if d.Verdict != "unexpected" || tried[d.ID] || now.Sub(d.At) > 30*24*time.Hour || strings.HasPrefix(d.Key, "custom/") {
+			continue
+		}
+		os.MkdirAll(filepath.Dir(p), 0o750)
+		f, ferr := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		if ferr != nil {
+			return false, "", ferr
+		}
+		f.WriteString(d.ID + "\n")
+		f.Close()
+		about := "The owner said they did not expect this. Write a check that would catch the same kind of thing again, on any host of this kind.\nFinding: " + d.Title + "\nDetail: " + d.Detail
+		r, _, err := draftRule(ctx, env, opt, d.Host, about, "your answer \"not expected\" on "+d.Key, now)
+		if err != nil {
+			return true, "", err
+		}
+		return true, "draft " + r.ID, nil
+	}
+	return false, "", nil
+}
+
+// cmdAgent is "whitehat agent": one round (see internal/agent). It does the
+// reading work that is due, by itself, and prints what it needs from the
+// owner. It reaches no host and changes none.
+func cmdAgent(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("agent", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder (required)")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
+	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model for the briefing and for drafting checks (empty: neither)")
+	second := fs.String("second", "", "a second local model for the briefing, asked separately")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	noFeeds := fs.Bool("no-feeds", false, "do not fetch threat data in this round (it is the one step that uses the internet)")
+	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
+	show := fs.Bool("show", false, "print the last round again and exit")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("agent needs -env")
+	}
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	if *show {
+		r, ok := agent.Last(dir)
+		if !ok {
+			return fmt.Errorf("no round is recorded in %s yet", filepath.Join(dir, agent.Dir))
+		}
+		fmt.Print(r.Text())
+		return nil
+	}
+	now := time.Now().UTC()
+	look := func() (agent.State, error) {
+		st, err := report.AgentState(dir, time.Now().UTC())
+		st.Env, st.FeedsAt = *env, feedsAge(*data)
+		return st, err
+	}
+	st, err := look()
+	if err != nil {
+		return err
+	}
+	round := &agent.Round{At: now, Model: *model}
+	step := func(id, why string, run func() error) {
+		if *dry {
+			fmt.Printf("would: %s, because %s\n", agent.Step{ID: id, OK: true}.Did(), why)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "whitehat agent: %s, because %s\n", id, why)
+		s := agent.Step{ID: id, Why: why, OK: true}
+		if err := run(); err != nil {
+			s.OK, s.Note = false, feeds.Clean(llm.Clip(err.Error(), 200))
+		}
+		round.Steps = append(round.Steps, s)
+		if st2, err := look(); err == nil {
+			st = st2
+		}
+	}
+	if do, why := agent.NeedFeeds(st); do && !*noFeeds {
+		step("feeds", why, func() error { return cmdFeeds(ctx, []string{"update", "-data", *data}) })
+	}
+	if do, why := agent.NeedAssess(st); do {
+		step("assess", why, func() error { return cmdAssess(ctx, []string{"-env", dir, "-data", *data}) })
+	}
+	opt := llm.Options{Host: *ollama, Model: *model}
+	if do, why := agent.NeedBrief(st, *model != ""); do {
+		step("brief", why, func() error {
+			text, err := briefNow(ctx, dir, opt, *second, brief.Max, 10*time.Minute)
+			if err == nil {
+				fmt.Fprintln(os.Stderr, text)
+			}
+			return err
+		})
+	}
+	if *model != "" && !*dry && len(rules.Drafts(dir)) < 5 {
+		// At most one draft a round, and none while five already wait: the
+		// owner reads every one.
+		if did, note, err := draftFromDecision(ctx, dir, opt, now); did {
+			s := agent.Step{ID: "draft", Why: "you answered \"I do not expect this\" on a finding", OK: err == nil, Note: note}
+			if err != nil {
+				s.Note = feeds.Clean(llm.Clip(err.Error(), 200))
+			}
+			round.Steps = append(round.Steps, s)
+		}
+	}
+	if *dry {
+		st.Env = *env
+		for i, n := range agent.Needs(st, *model != "") {
+			fmt.Printf("needs %d: %s\n", i+1, n.Text)
+		}
+		fmt.Println("Nothing was done.")
+		return nil
+	}
+	if len(round.Steps) > 0 || !st.Assessed.IsZero() {
+		if _, err := report.WriteDashboard(dir, time.Now().UTC()); err != nil && len(round.Steps) > 0 {
+			round.Steps = append(round.Steps, agent.Step{ID: "overview", Why: "the round changed what it shows", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+		}
+	}
+	if st2, err := look(); err == nil {
+		st = st2
+	}
+	round.Needs = agent.Needs(st, *model != "")
+	if err := round.Save(dir); err != nil {
+		return err
+	}
+	// The overview shows the round, so it is written once more with it.
+	report.WriteDashboard(dir, time.Now().UTC())
+	fmt.Print(round.Text())
+	return nil
+}

@@ -1,0 +1,125 @@
+package report
+
+import (
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/remediate"
+)
+
+// Following a fix through.
+//
+// A fix checks itself when it is made: the same command that found the
+// problem looks again. That is the fixing computer's own word, a minute
+// later. Whether the fix held is a different question, and the next inventory
+// of the host answers it: the assessment of that inventory either still has a
+// finding that names the fix, or it does not.
+//
+// Nothing here acts. A fix that did not hold is said, and the finding it
+// belongs to is open again by itself; whether to fix it again is the owner's
+// decision (or, for the protections on the safe list, the next run alone).
+
+// followShown is how far back fixes are followed.
+const followShown = 30 * 24 * time.Hour
+
+// Followup is where one fix stands.
+type Followup struct {
+	Host, Kind, Target, Title string
+	FixedAt                   time.Time
+	Alone                     bool
+	// State is "waiting" (no inventory of the host, or no assessment of it,
+	// since the fix), "held" (assessed since, and no finding names the fix) or
+	// "back" (assessed since, and a finding that names the fix is open).
+	State string
+	Text  string // the state in words
+	Key   string // the open finding, when the state is "back"
+}
+
+// collectedAt is when each host's newest inventory was collected, by the time
+// in its file name.
+func collectedAt(env string) map[string]time.Time {
+	collected := map[string]time.Time{}
+	files, _ := filepath.Glob(filepath.Join(env, "inventory", "*.json"))
+	for _, f := range files {
+		m := inventoryStamp.FindStringSubmatch(filepath.Base(f))
+		if m == nil {
+			continue
+		}
+		host := strings.TrimSuffix(filepath.Base(f), m[0])
+		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) {
+			collected[host] = t
+		}
+	}
+	return collected
+}
+
+// Followups says, for every fix of the last 30 days that still stands in the
+// log, whether a later inventory has confirmed it. local is the charter host
+// this environment folder's own log speaks for when an entry names none.
+func Followups(env, local string, now time.Time) []Followup {
+	made := remediate.Fixes(env, now.Add(-followShown))
+	if len(made) == 0 {
+		return nil
+	}
+	runs, _ := loadRuns(env, now)
+	collected := collectedAt(env)
+	const stamp = "2006-01-02 15:04 UTC"
+	var out []Followup
+	for _, m := range made {
+		host := m.Host
+		if host == "" {
+			host = local
+		}
+		if host == "" {
+			continue // the log does not say which host, and this computer is not one of the charter's
+		}
+		f := Followup{Host: host, Kind: m.Kind, Target: m.Target, Title: m.Title, FixedAt: m.At, Alone: m.Alone, State: "waiting"}
+		inv := collected[host]
+		switch {
+		case !inv.After(m.At):
+			f.Text = "No inventory of " + host + " has been collected since the fix, so it is confirmed only by the fix's own check. Collect from " + host + " to confirm it."
+		case len(runs) == 0 || !runs[len(runs)-1].At.After(inv):
+			f.Text = "An inventory of " + host + " was collected on " + inv.UTC().Format(stamp) + ", after the fix. The next assessment will say whether the fix held."
+		default:
+			f.State = "held"
+			f.Text = "Held: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + " no longer shows the problem."
+			for _, fd := range runs[len(runs)-1].Findings {
+				if fd.Host != host {
+					continue
+				}
+				for _, fx := range fd.Fixes {
+					if fx.Kind == m.Kind && fx.Target == m.Target {
+						f.State, f.Key = "back", fd.Key
+						f.Text = "Did not hold: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + ", after the fix, still has the finding \"" + fd.Title + "\". Either something undid the fix, or the finding is about more than this fix changes."
+					}
+				}
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// dashFollow is one followed fix, as the page shows it.
+type dashFollow struct {
+	Followup
+	At, Class, Word string
+}
+
+func followView(fs []Followup) []dashFollow {
+	var out []dashFollow
+	for _, f := range fs {
+		d := dashFollow{Followup: f, At: f.FixedAt.UTC().Format("2006-01-02 15:04 UTC")}
+		switch f.State {
+		case "held":
+			d.Class, d.Word = "good", "held"
+		case "back":
+			d.Class, d.Word = "bad", "did not hold"
+		default:
+			d.Class, d.Word = "note", "not confirmed yet"
+		}
+		out = append(out, d)
+	}
+	return out
+}

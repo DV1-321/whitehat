@@ -1,0 +1,341 @@
+// Package agent is whitehat's standing round: the one place that looks at the
+// whole environment folder, decides what whitehat should do next by itself,
+// and says what it needs from the owner.
+//
+// "whitehat agent" makes one round. A scheduled task (or the page, while it
+// runs) starts it; nothing starts a round from a finding, a feed, an
+// inventory or a model.
+//
+// What a round may do by itself is this list and no more:
+//   - fetch the public threat data, when the local copy is older than a day;
+//   - assess, when an inventory has arrived since the last assessment or that
+//     assessment is older than a day;
+//   - have the local model write a briefing, when a model was named and there
+//     are findings the owner has not been briefed on;
+//   - have that model draft one check from an answer "I do not expect this"
+//     (internal/rules). A draft checks nothing until the owner approves it;
+//   - rewrite the overview.
+//
+// Each of these reads the environment folder (and the public feeds) and
+// writes into it. A round reaches no host, collects nothing, fixes nothing
+// and approves nothing. Everything else it puts on a list for the owner, in
+// whitehat's own words, most urgent first.
+//
+// The order of that list is a fixed rule in this file. No model ranks, adds
+// or words an item.
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	// Dir is the folder of the environment that keeps the rounds.
+	Dir = "agent"
+	// Day is how old threat data or an assessment may be before a round
+	// renews it.
+	Day = 24 * time.Hour
+	// Quiet is how long after its last round the overview says that the agent
+	// has stopped making rounds.
+	Quiet = 26 * time.Hour
+	// keep is how long the record of a round is kept.
+	keep  = 30 * 24 * time.Hour
+	last  = "last-round.json"
+	lines = "rounds.jsonl"
+)
+
+// Host is what a round knows about one host of the charter.
+type Host struct {
+	Name      string
+	OS        string
+	Collector string    // osquery, adb or none
+	Collected time.Time // its newest inventory; zero when there is none
+	Local     bool      // the computer whitehat runs on
+}
+
+// Follow is one fix whitehat is following (see internal/report, follow.go).
+type Follow struct {
+	Host, Title, State, Key string
+}
+
+// State is everything a round looks at. internal/report fills it from the
+// environment folder.
+type State struct {
+	Now      time.Time
+	Env      string // as the owner would type it, for the commands in the list
+	MaxAge   int    // the charter's max_snapshot_age_days
+	Hosts    []Host
+	FeedsAt  time.Time // when the oldest of the threat-data sources was fetched; zero: never
+	Assessed time.Time // the newest assessment; zero: none
+	// Inventory is when the newest inventory file arrived.
+	Inventory time.Time
+	Likely    []string // hosts the newest assessment calls a likely compromise
+	Due       int      // open findings the owner has not been briefed on
+	Questions int      // questions waiting for the owner's answer
+	Fixable   int      // open findings of medium severity or worse that name a built-in fix
+	Follow    []Follow
+	// Drafts is how many checks a model has drafted that wait for the owner
+	// to read them (see internal/rules).
+	Drafts int
+	// AloneOn: the charter says auto_actions: safe. AloneRun is the last run
+	// alone on this computer; zero when none is recorded.
+	AloneOn  bool
+	AloneRun time.Time
+}
+
+// NeedFeeds says whether a round should fetch the threat data, and why.
+func NeedFeeds(s State) (bool, string) {
+	switch {
+	case s.FeedsAt.IsZero():
+		return true, "there is no threat data yet"
+	case s.Now.Sub(s.FeedsAt) > Day:
+		return true, "the threat data is from " + s.FeedsAt.UTC().Format("2006-01-02 15:04 UTC") + ", more than a day ago"
+	}
+	return false, ""
+}
+
+// NeedAssess says whether a round should assess, and why.
+func NeedAssess(s State) (bool, string) {
+	switch {
+	case s.Inventory.IsZero():
+		return false, "" // nothing to assess
+	case s.Assessed.IsZero():
+		return true, "there is an inventory and no assessment yet"
+	case s.Inventory.After(s.Assessed):
+		return true, "an inventory has arrived since the assessment of " + s.Assessed.UTC().Format("2006-01-02 15:04 UTC")
+	case s.Now.Sub(s.Assessed) > Day:
+		return true, "the last assessment is more than a day old, and the threat data has moved on since"
+	}
+	return false, ""
+}
+
+// NeedBrief says whether a round should have the model write a briefing.
+func NeedBrief(s State, model bool) (bool, string) {
+	if !model || s.Due == 0 || s.Assessed.IsZero() {
+		return false, ""
+	}
+	return true, plural(s.Due, "open finding has", "open findings have") + " not been in a briefing"
+}
+
+// Need is one thing only the owner can do.
+type Need struct {
+	Rank int    `json:"rank"` // lower is more urgent
+	Kind string `json:"kind"` // compromise, fix-back, question, collect, fix, confirm, alone, draft, model
+	Host string `json:"host,omitempty"`
+	Text string `json:"text"`
+	How  string `json:"how,omitempty"` // a command or a place on the page
+}
+
+// Needs lists what the owner has to do, most urgent first. model says whether
+// a local model is set up for this round.
+func Needs(s State, model bool) []Need {
+	var out []Need
+	add := func(rank int, kind, host, text, how string) {
+		out = append(out, Need{Rank: rank, Kind: kind, Host: host, Text: text, How: how})
+	}
+	env := s.Env
+	if env == "" {
+		env = "<folder>"
+	}
+	for _, h := range s.Likely {
+		add(0, "compromise", h, "The last assessment found two or more different signs of an intrusion on "+h+". If you cannot explain every one, take that computer off the network.",
+			"The warning at the top of the overview lists the signs.")
+	}
+	waiting := map[string][]string{}
+	for _, f := range s.Follow {
+		switch f.State {
+		case "back":
+			add(1, "fix-back", f.Host, "A fix did not hold on "+f.Host+": \""+f.Title+"\" was fixed, and the inventory collected afterwards still shows the problem. Something may be undoing it.",
+				"Open the finding on the overview ("+f.Key+").")
+		case "waiting":
+			waiting[f.Host] = append(waiting[f.Host], f.Title)
+		}
+	}
+	if s.Questions > 0 {
+		add(2, "question", "", "whitehat has "+plural(s.Questions, "question", "questions")+" for you about findings the models could not settle. Only you know the answer.",
+			"\"Questions for you\" on the overview, or: whitehat decisions -env "+env+" -questions")
+	}
+	stale := map[string]bool{}
+	for _, h := range s.Hosts {
+		if h.Collector == "none" {
+			continue
+		}
+		how := "On " + h.Name + ", as administrator (root on Linux): whitehat collect, then copy the file into the inventory folder."
+		if h.Collector == "adb" {
+			how = "Switch on USB debugging on the phone, connect it by cable, and run: whitehat collect-android -env " + env + " -host " + h.Name
+		}
+		switch age := int(s.Now.Sub(h.Collected).Hours() / 24); {
+		case h.Collected.IsZero():
+			stale[h.Name] = true
+			add(3, "collect", h.Name, "No inventory of "+h.Name+" has been collected, so nothing is known about it.", how)
+		case s.MaxAge > 0 && age > s.MaxAge:
+			stale[h.Name] = true
+			add(3, "collect", h.Name, fmt.Sprintf("The inventory of %s is %d days old; the charter allows %d. What the overview says about it may no longer be true.", h.Name, age, s.MaxAge), how)
+		}
+	}
+	if s.Fixable > 0 {
+		add(4, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
+			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
+			"\"Fix this\" on the finding, or: whitehat fix -env "+env+" -list")
+	}
+	hosts := make([]string, 0, len(waiting))
+	for h := range waiting {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	for _, h := range hosts {
+		if stale[h] {
+			continue // already asked for, with a stronger reason
+		}
+		add(5, "confirm", h, plural(len(waiting[h]), "fix", "fixes")+" on "+h+" "+map[bool]string{true: "is", false: "are"}[len(waiting[h]) == 1]+
+			" confirmed only by the fix's own check so far. The next inventory of "+h+" says whether "+map[bool]string{true: "it", false: "they"}[len(waiting[h]) == 1]+" held.", "Collect from "+h+" when convenient.")
+	}
+	if s.Drafts > 0 {
+		add(6, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
+			"whitehat rules -env "+env+" -list")
+	}
+	if s.AloneOn && (s.AloneRun.IsZero() || s.Now.Sub(s.AloneRun) > Quiet) {
+		add(7, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
+			"scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
+	}
+	if !model && s.Due > 0 {
+		add(8, "model", "", plural(s.Due, "open finding has", "open findings have")+" not been looked into, because this round had no local model.",
+			"Run the round with -model <name>, or: whitehat brief -env "+env+" -model <name>")
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Rank < out[j].Rank })
+	return out
+}
+
+// Step is one thing a round did by itself.
+type Step struct {
+	ID   string `json:"step"` // feeds, assess, brief, overview
+	Why  string `json:"why"`
+	OK   bool   `json:"ok"`
+	Note string `json:"note,omitempty"` // why it failed, in one line
+}
+
+// Round is the record of one round.
+type Round struct {
+	At    time.Time `json:"at"`
+	Model string    `json:"model,omitempty"`
+	Steps []Step    `json:"steps"`
+	Needs []Need    `json:"needs"`
+}
+
+// Save writes the round as the last one and adds a line to the record, from
+// which lines older than 30 days are dropped.
+func (r *Round) Save(env string) error {
+	dir := filepath.Join(env, Dir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(r, "", "  ")
+	tmp := filepath.Join(dir, last+".tmp")
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o640); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, last)); err != nil {
+		return err
+	}
+	var keepLines []string
+	old, _ := os.ReadFile(filepath.Join(dir, lines))
+	for _, l := range strings.Split(string(old), "\n") {
+		var p struct {
+			At time.Time `json:"at"`
+		}
+		if json.Unmarshal([]byte(l), &p) == nil && r.At.Sub(p.At) <= keep {
+			keepLines = append(keepLines, l)
+		}
+	}
+	// The record says what was done and how many things were asked for; the
+	// words of the list are in the last round only.
+	line, _ := json.Marshal(struct {
+		At    time.Time `json:"at"`
+		Steps []Step    `json:"steps"`
+		Needs int       `json:"needs"`
+	}{r.At, r.Steps, len(r.Needs)})
+	keepLines = append(keepLines, string(line))
+	tmp = filepath.Join(dir, lines+".tmp")
+	if err := os.WriteFile(tmp, []byte(strings.Join(keepLines, "\n")+"\n"), 0o640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, lines))
+}
+
+// Last returns the last round, if there is one.
+func Last(env string) (*Round, bool) {
+	p := filepath.Join(env, Dir, last)
+	if st, err := os.Stat(p); err != nil || st.Size() > 1<<20 {
+		return nil, false
+	}
+	b, err := os.ReadFile(p)
+	var r Round
+	if err != nil || json.Unmarshal(b, &r) != nil || r.At.IsZero() {
+		return nil, false
+	}
+	return &r, true
+}
+
+// stepWords says a step in words.
+var stepWords = map[string]string{
+	"feeds":    "fetched the public threat data",
+	"assess":   "assessed the inventories",
+	"brief":    "had the local model write a briefing",
+	"overview": "rewrote the overview",
+	"draft":    "had the local model draft a check for you to read",
+}
+
+// Did says what a step was, and how it went.
+func (s Step) Did() string {
+	w, ok := stepWords[s.ID]
+	if !ok {
+		w = "did something this version does not know (" + s.ID + ")"
+	}
+	if !s.OK {
+		return "tried and failed: " + w
+	}
+	return w
+}
+
+// Text is the round for a terminal.
+func (r *Round) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "whitehat's round of %s\n\n", r.At.UTC().Format("2006-01-02 15:04 UTC"))
+	if len(r.Steps) == 0 {
+		b.WriteString("It did nothing by itself: the threat data and the assessment are current.\n")
+	} else {
+		b.WriteString("What it did by itself (it reached no host and changed none):\n")
+		for _, s := range r.Steps {
+			fmt.Fprintf(&b, "  - %s, because %s", s.Did(), s.Why)
+			if s.Note != "" {
+				b.WriteString(" (" + s.Note + ")")
+			}
+			b.WriteString("\n")
+		}
+	}
+	if len(r.Needs) == 0 {
+		b.WriteString("\nIt needs nothing from you.\n")
+		return b.String()
+	}
+	b.WriteString("\nWhat it needs from you, most urgent first:\n")
+	for i, n := range r.Needs {
+		fmt.Fprintf(&b, "  %d. %s\n", i+1, n.Text)
+		if n.How != "" {
+			b.WriteString("     " + n.How + "\n")
+		}
+	}
+	return b.String()
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}

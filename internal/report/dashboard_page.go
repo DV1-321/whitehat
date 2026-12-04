@@ -201,7 +201,16 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
 {{end}}</div>
 
-{{with .Alone}}<h2>What whitehat did by itself</h2>
+{{with .Agent}}<h2>The agent's list</h2>
+<div class="card agent{{if .Quiet}} quiet-run{{end}}">
+{{if .Ran}}<p class="muted">Last round {{.At}}.{{if .Quiet}} <b>That is more than a day ago, so the scheduled task for it may have stopped.</b>{{end}} {{if .Steps}}By itself it {{range $i, $s := .Steps}}{{if $i}}; {{end}}{{$s.Did}}{{if $s.Note}} ({{$s.Note}}){{end}}{{end}}.{{else}}It had nothing to do by itself: the threat data and the assessment were current.{{end}} A round reaches no host, collects nothing and fixes nothing.</p>
+{{else}}<p class="muted">No round has been made yet. A round fetches threat data, assesses and writes a briefing when they are due, and reaches no host: <code>whitehat agent -env &lt;this folder&gt;</code>. This list is worked out from what is in the folder now.</p>{{end}}
+{{if .Needs}}<p><b>What it needs from you, most urgent first</b></p>
+<ol>{{range .Needs}}<li>{{.Text}}{{if .How}}<br><span class="muted">{{.How}}</span>{{end}}</li>
+{{end}}</ol>
+<p class="muted">The order is a fixed rule and the words are whitehat's own. No model adds to this list or ranks it.</p>
+{{else}}<p>It needs nothing from you right now.</p>{{end}}</div>
+{{end}}{{with .Alone}}<h2>What whitehat did by itself</h2>
 <div class="card alone{{if .Quiet}} quiet-run{{end}}">
 {{if .On}}<p>The charter says <code>auto_actions: safe</code>, so whitehat switches these protections back on without asking, on the computer it runs on and nowhere else:</p>
 <ul>{{range .May}}<li>{{.}}</li>{{end}}</ul>
@@ -264,7 +273,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Settled}}<h2>Fixed by whitehat, to be confirmed</h2>
 <div class="card"><p class="muted">whitehat applied the fix for these and its own check afterwards found the problem gone. They no longer count in the score or the lists above. The next collection of the host confirms it, or opens the finding again.</p>
 <ul>{{range .Settled}}<li><span class="pill good">fixed {{.FixedAt}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul></div>{{end}}
-</section>
+{{if .Follow}}<h2>Did the fixes hold?</h2>
+<div class="card"><p class="muted">Every fix whitehat made in the last 30 days that has not been undone. A fix checks itself when it is made; whether it held is said by the next inventory of that host. whitehat does not fix anything again because of this list.</p>
+<ul>{{range .Follow}}<li><span class="pill {{.Class}}">{{.Word}}</span> <b>{{.Host}}: {{.Title}}</b> <span class="muted">fixed {{.At}}{{if .Alone}}, by whitehat alone{{end}}</span><br>{{.Text}}</li>
+{{end}}</ul></div>{{end}}</section>
 
 {{if or .Compared .Bars}}<section class="page" id="changes">
 {{if .Compared}}<h2>Since the last check</h2>
