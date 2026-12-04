@@ -250,7 +250,7 @@ func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool)
 	ok := false
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == tg && e.Where == where {
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == tg && (e.Where == where || (e.Action == "undo" && e.Where == "")) {
 			at, ok = e.At, e.Action == "fix" && (e.Outcome == "fixed" || e.Outcome == "already") && e.At.After(since)
 		}
 	}

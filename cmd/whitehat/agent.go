@@ -48,26 +48,41 @@ func draftFromDecision(ctx context.Context, env string, opt llm.Options, now tim
 	ds, _ := decide.Load(env)
 	p := filepath.Join(env, agent.Dir, draftedFile)
 	b, _ := os.ReadFile(p)
-	tried := map[string]bool{}
+	// "id" is an answer a draft was made from; "id?" is one attempt that
+	// failed (the model was not running, or gave nothing usable). Three of
+	// those and it is left be.
+	tried, failed := map[string]bool{}, map[string]int{}
 	for _, id := range strings.Fields(string(b)) {
-		tried[id] = true
+		if strings.HasSuffix(id, "?") {
+			failed[strings.TrimSuffix(id, "?")]++
+		} else {
+			tried[id] = true
+		}
+	}
+	mark := func(s string) error {
+		os.MkdirAll(filepath.Dir(p), 0o750)
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = f.WriteString(s + "\n")
+		return err
 	}
 	for i := len(ds) - 1; i >= 0; i-- {
 		d := ds[i]
-		if d.Verdict != "unexpected" || tried[d.ID] || now.Sub(d.At) > 30*24*time.Hour || strings.HasPrefix(d.Key, "custom/") {
+		if d.Verdict != "unexpected" || tried[d.ID] || failed[d.ID] >= 3 || now.Sub(d.At) > 30*24*time.Hour || strings.HasPrefix(d.Key, "custom/") {
 			continue
 		}
-		os.MkdirAll(filepath.Dir(p), 0o750)
-		f, ferr := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
-		if ferr != nil {
-			return false, "", ferr
-		}
-		f.WriteString(d.ID + "\n")
-		f.Close()
 		about := "The owner said they did not expect this. Write a check that would catch the same kind of thing again, on any host of this kind.\nFinding: " + d.Title + "\nDetail: " + d.Detail
 		r, _, err := draftRule(ctx, env, opt, d.Host, about, "your answer \"not expected\" on "+d.Key, now)
 		if err != nil {
+			mark(d.ID + "?")
 			return true, "", err
+		}
+		// Without the mark the next round would draft the same again.
+		if merr := mark(d.ID); merr != nil {
+			return true, "draft " + r.ID, merr
 		}
 		return true, "draft " + r.ID, nil
 	}

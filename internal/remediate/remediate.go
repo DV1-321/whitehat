@@ -298,7 +298,7 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		if err != nil {
 			outcome = "undo failed"
 		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Action: "undo", Outcome: outcome, Mode: opt.Mode})
+		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Action: "undo", Outcome: outcome, Mode: opt.Mode, Where: opt.Where})
 		return err
 	}
 	return fmt.Errorf("unknown control %q", id)

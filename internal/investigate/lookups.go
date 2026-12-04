@@ -277,6 +277,7 @@ func appHistory(c *Case, arg string) string {
 	type seen struct {
 		n           int
 		first, last string
+		in          int // the last inventory it was counted in
 	}
 	apps := map[string]*seen{}
 	for _, s := range c.History {
@@ -285,6 +286,7 @@ func appHistory(c *Case, arg string) string {
 		}
 		total++
 		at := s.CollectedAt.UTC().Format("2006-01-02")
+		// Counted once for each inventory, however many were taken that day.
 		for _, row := range s.Rows("packages") {
 			name := llm.Clip(row["name"], maxCell)
 			if !strings.Contains(strings.ToLower(name), word) {
@@ -295,10 +297,10 @@ func appHistory(c *Case, arg string) string {
 				a = &seen{first: at}
 				apps[name] = a
 			}
-			if a.last != at {
+			if a.in != total {
 				a.n++
 			}
-			a.last = at
+			a.in, a.last = total, at
 		}
 	}
 	switch {

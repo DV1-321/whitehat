@@ -87,7 +87,10 @@ func cmdView(ctx context.Context, args []string) error {
 		}
 		return report.DashboardRemote(envAbs, now, &report.Remote{Token: token})
 	}}
-	if answers {
+	// Set whatever the charter says now: it is read again on every request,
+	// so adding or taking out the row needs no restart.
+	s.Can = func() bool { ok, err := allowed(); return err == nil && ok }
+	{
 		// Only a question whitehat asks now can be answered, and only with the
 		// evidence it showed. The finding is found here, from the token; the
 		// request never names it.

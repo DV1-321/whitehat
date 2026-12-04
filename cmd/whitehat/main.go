@@ -600,7 +600,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("not confirmed; nothing was changed")
 		}
 	}
-	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now}
+	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.

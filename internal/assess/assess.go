@@ -234,6 +234,16 @@ func Run(in Input) *Result {
 			} else {
 				r.check(h.Name, "platform", "fail", "the newest snapshot is for "+s.Platform+", which does not fit this host in the charter")
 				r.cover(fmt.Sprintf("The newest snapshot for %s is a %s one, but the charter says os %s with collector %s; it was not assessed (%s).", h.Name, s.Platform, h.OS, h.Collector, s.File))
+				// Not assessed must never mean "nothing found": a host that
+				// sends the wrong kind of inventory would hide everything
+				// else about itself that way.
+				r.add(Finding{
+					Key: "coverage/" + h.Name + "/wrong-platform", Host: h.Name, Category: "coverage", Severity: "high",
+					Title:          fmt.Sprintf("The newest inventory of %s is of the wrong kind, so %s was not checked", h.Name, h.Name),
+					Detail:         fmt.Sprintf("The charter says %s runs %s and is read with the collector %s, but its newest inventory says it is a %s system. whitehat ran none of its checks on it: nothing about %s in this report is current. A mistake when copying files can cause this. So can a host that was tampered with and now sends a false inventory.", h.Name, h.OS, h.Collector, s.Platform, h.Name),
+					Recommendation: "Look at the file " + s.File + " in the inventory folder. If it was filed under the wrong host name, move or delete it and collect again. If you did not put it there, treat " + h.Name + " as possibly tampered with.",
+					Evidence:       []string{r.ruleEv("inventory-fits-host", "an inventory must be of the system and collector the charter names for its host", "whitehat")},
+				})
 			}
 			continue
 		}

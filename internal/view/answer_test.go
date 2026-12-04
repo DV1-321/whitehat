@@ -126,3 +126,24 @@ func TestReadOnlyRefusesPost(t *testing.T) {
 		t.Fatalf("%d %v", w.Code, w.Header())
 	}
 }
+
+// The charter is asked on each request: with the row gone the page is
+// read-only again without a restart, and with it back the answers return.
+func TestAnswersFollowTheCharter(t *testing.T) {
+	on, n := false, 0
+	s := &Server{Host: aHost, Link: aLink, Render: func(time.Time) ([]byte, error) { return []byte("x"), nil },
+		Answer: func(string, bool) error { n++; return nil }, Can: func() bool { return on }}
+	body := "q=" + strings.Repeat("ab", 16) + "&a=yes"
+	if w := post(s, "/"+aLink+"/answer", body, nil); w.Code != http.StatusMethodNotAllowed || n != 0 ||
+		!strings.Contains(w.Header().Get("Content-Security-Policy"), "form-action 'none'") {
+		t.Fatalf("off: %d %d %v", w.Code, n, w.Header())
+	}
+	on = true
+	if w := post(s, "/"+aLink+"/answer", body, nil); w.Code != http.StatusSeeOther || n != 1 {
+		t.Fatalf("on: %d %d", w.Code, n)
+	}
+	// Someone without the link learns nothing about which mode it is in.
+	if w := post(s, "/abcdefghijklmnoq/answer", body, nil); strings.Contains(w.Header().Get("Content-Security-Policy"), "'self'") {
+		t.Error("a wrong link was told that answers are on")
+	}
+}

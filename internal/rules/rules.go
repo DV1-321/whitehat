@@ -178,6 +178,10 @@ func (r *Rule) Normalize() error {
 			no("comparison %d: the column name is not one an inventory can have", i+1)
 		case !validOp(c.Op):
 			no("comparison %d: the comparison must be one of %s", i+1, strings.Join(Ops, ", "))
+		case strings.Contains(strings.ToLower(c.Value), "://") || strings.Contains(strings.ToLower(c.Value), "www.") ||
+			strings.ContainsAny(c.Value, "`$<>") || (c.Op != "contains-any" && strings.Contains(c.Value, "|")):
+			// The value is shown in the finding too.
+			no("comparison %d: the value may not hold a link, a command or markup", i+1)
 		case c.Value == "" || len([]rune(c.Value)) > maxValue:
 			no("comparison %d: the value must be 1 to %d characters", i+1, maxValue)
 		case c.Op == "above" || c.Op == "below":

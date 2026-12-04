@@ -198,6 +198,9 @@ type Server struct {
 	// Answer, when set, takes the owner's yes (true) or no to the question a
 	// token stands for. Nil: the page is read-only and every POST is refused.
 	Answer func(token string, yes bool) error
+	// Can, when set, is asked on each request whether answers are allowed
+	// now (the charter may have changed since the start). Nil: they are.
+	Can func() bool
 
 	mu      sync.Mutex
 	page    []byte
@@ -297,12 +300,6 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex, nofollow")
 		post := r.Method == http.MethodPost && s.Answer != nil
-		if s.Answer != nil {
-			// "same-origin" keeps the link out of every other site's sight just
-			// as well, and lets the browser name this page as a form's sender.
-			h.Set("Content-Security-Policy", policyAnswers)
-			h.Set("Referrer-Policy", "same-origin")
-		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !post {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "this page is read-only", http.StatusMethodNotAllowed)
@@ -325,6 +322,17 @@ func (s *Server) Handler() http.Handler {
 		}
 		if !linkRe.MatchString(s.Link) || len(r.URL.Path) != len(want) || subtle.ConstantTimeCompare([]byte(r.URL.Path), []byte(want)) != 1 {
 			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		// Only a caller who passed the three checks learns, or changes, more.
+		if s.Answer != nil && (s.Can == nil || s.Can()) {
+			// "same-origin" keeps the link out of every other site's sight just
+			// as well, and lets the browser name this page as a form's sender.
+			h.Set("Content-Security-Policy", policyAnswers)
+			h.Set("Referrer-Policy", "same-origin")
+		} else if post {
+			h.Set("Allow", "GET, HEAD")
+			http.Error(w, "this page is read-only", http.StatusMethodNotAllowed)
 			return
 		}
 		if post {

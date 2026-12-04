@@ -11,7 +11,9 @@ import (
 // It goes by the newest assessment: a finding about the host named local that
 // offers a control as its fix, and whose newest decision is "expected" on the
 // evidence the finding still rests on. A decision on other evidence, or an
-// "unexpected" one, leaves nothing alone. Only the owner writes decisions.
+// "unexpected" one, leaves nothing alone. Only the owner writes decisions,
+// and only one given on this computer counts here: a yes on the phone page
+// (decide.Decision.Via) informs, and holds back no fix.
 func Leave(env, local string) map[string]string {
 	findings, err := Latest(env)
 	if err != nil || local == "" {
@@ -24,7 +26,7 @@ func Leave(env, local string) map[string]string {
 			continue
 		}
 		d := decide.Latest(ds, f.Key)
-		if d == nil || d.Verdict != "expected" || !decide.SameEvidence(d.Evidence, f.Evidence) {
+		if d == nil || d.Via != "" || d.Verdict != "expected" || !decide.SameEvidence(d.Evidence, f.Evidence) {
 			continue
 		}
 		for _, fx := range f.Fixes {

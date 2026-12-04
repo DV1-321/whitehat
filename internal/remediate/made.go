@@ -38,7 +38,17 @@ func Fixes(dir string, since time.Time) []Made {
 		if e.Action == "fix" && e.Outcome == "already" {
 			continue // nothing was changed, so nothing to follow
 		}
-		last[e.Where+"\x00"+e.ID+"\x00"+e.Target] = e
+		tail := "\x00" + e.ID + "\x00" + e.Target
+		if e.Action == "undo" && e.Where == "" {
+			// An undo that names no host (older logs) speaks for this
+			// control wherever the log has it.
+			for k := range last {
+				if strings.HasSuffix(k, tail) {
+					last[k] = e
+				}
+			}
+		}
+		last[e.Where+tail] = e
 	}
 	var out []Made
 	for _, e := range last {

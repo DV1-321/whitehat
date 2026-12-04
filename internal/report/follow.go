@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/assess"
 	"whitehat/internal/remediate"
 )
 
@@ -37,9 +38,11 @@ type Followup struct {
 }
 
 // collectedAt is when each host's newest inventory was collected, by the time
-// in its file name.
+// in its file name. A file dated later than now is not counted: the assessor
+// refuses it too, and it would make every fix look confirmed.
 func collectedAt(env string) map[string]time.Time {
 	collected := map[string]time.Time{}
+	latest := time.Now().UTC().Add(10 * time.Minute)
 	files, _ := filepath.Glob(filepath.Join(env, "inventory", "*.json"))
 	for _, f := range files {
 		m := inventoryStamp.FindStringSubmatch(filepath.Base(f))
@@ -47,11 +50,21 @@ func collectedAt(env string) map[string]time.Time {
 			continue
 		}
 		host := strings.TrimSuffix(filepath.Base(f), m[0])
-		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) {
+		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) && t.Before(latest) {
 			collected[host] = t
 		}
 	}
 	return collected
+}
+
+// unread reports whether the newest assessment refused the host's inventory.
+func unread(fs []assess.Finding, host string) bool {
+	for _, f := range fs {
+		if f.Key == "coverage/"+host+"/wrong-platform" {
+			return true
+		}
+	}
+	return false
 }
 
 // Followups says, for every fix of the last 30 days that still stands in the
@@ -79,6 +92,8 @@ func Followups(env, local string, now time.Time) []Followup {
 		switch {
 		case !inv.After(m.At):
 			f.Text = "No inventory of " + host + " has been collected since the fix, so it is confirmed only by the fix's own check. Collect from " + host + " to confirm it."
+		case len(runs) > 0 && unread(runs[len(runs)-1].Findings, host):
+			f.Text = "The newest inventory of " + host + " could not be assessed (see the finding about it), so it says nothing about this fix yet."
 		case len(runs) == 0 || !runs[len(runs)-1].At.After(inv):
 			f.Text = "An inventory of " + host + " was collected on " + inv.UTC().Format(stamp) + ", after the fix. The next assessment will say whether the fix held."
 		default:
