@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"whitehat/internal/agent"
+	"whitehat/internal/assess"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
@@ -57,6 +58,13 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	if seen, ok := agent.SeenCharter(env); ok {
 		s.Charter, s.CharterSince = agent.CharterChanges(seen.Terms, agent.TermsOf(c)), seen.At
 	}
+	if d, ok := agent.LastDrill(env); ok {
+		for _, part := range d.Failed {
+			if w := agent.DrillPart(part); w != "" {
+				s.DrillFailed, s.DrillAt = append(s.DrillFailed, w), d.At
+			}
+		}
+	}
 	for _, f := range Followups(env, local, now) {
 		s.Follow = append(s.Follow, agent.Follow{Host: f.Host, Title: f.Title, State: f.State, Key: f.Key})
 	}
@@ -80,7 +88,45 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	for _, a := range likely {
 		s.Likely = append(s.Likely, a.Host)
 	}
+	if seen, ok := agent.SeenKEV(env); ok {
+		s.Exploited = agent.NewKEV(seen, openKEV(open, names), now)
+	}
 	return s, nil
+}
+
+// openKEV lists, for each host of the charter, the CVEs of its open findings
+// that CISA lists as used in attacks.
+func openKEV(open []assess.Finding, hosts map[string]bool) map[string][]string {
+	out := map[string][]string{}
+	seen := map[string]bool{}
+	for _, f := range open {
+		for _, c := range f.KEV {
+			if hosts[f.Host] && agent.ValidCVE(c) && !seen[f.Host+" "+c] {
+				seen[f.Host+" "+c] = true
+				out[f.Host] = append(out[f.Host], c)
+			}
+		}
+	}
+	return out
+}
+
+// SyncExploited is the round's note of which open weaknesses are on CISA's
+// list of those used in attacks, so the next rounds can say which are new
+// there (internal/agent, exploited.go). It writes that one note.
+func SyncExploited(env string, now time.Time) error {
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	open, _, _, err := Open(env, now)
+	if err != nil {
+		return nil // no assessment yet: nothing to note
+	}
+	names := map[string]bool{}
+	for _, h := range c.Hosts {
+		names[h.Name] = true
+	}
+	return agent.NoteKEV(env, openKEV(open, names), now)
 }
 
 // dashAgent is the agent's part of the overview: what its last round did by

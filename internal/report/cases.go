@@ -323,3 +323,74 @@ func watchNotes(env string, hosts map[string]bool, now time.Time) (warned []agen
 	}
 	return warned, host, last, stopped
 }
+
+// dashCase is one open case on the overview: the signs, the steps with who
+// marked each, and whether the evidence files are still as they were.
+type dashCase struct {
+	ID, Host, Opened, From string
+	Signs                  []string
+	Steps                  []dashStep
+	Evidence               []dashEvidence
+	Done, Total            int
+	Tampered               bool // an evidence file is changed or missing
+}
+
+type dashStep struct {
+	ID, Text, How string
+	N             int
+	Done          bool
+	By, At, Note  string
+}
+
+type dashEvidence struct {
+	Path, SHA, State string
+	Bad              bool
+}
+
+// casesView is the open cases for the overview, oldest first, and how many
+// closed ones are kept. It reads only: a step the folder shows as done is
+// shown as done, and written to the case by the next round.
+func casesView(env string, now time.Time) (open []dashCase, closed int) {
+	cases := incident.Load(env)
+	if len(cases) == 0 {
+		return nil, 0
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return nil, 0
+	}
+	const stamp = "2006-01-02 15:04 UTC"
+	var view *caseView
+	for i := range cases {
+		cs := &cases[i]
+		if !cs.Open() {
+			closed++
+			continue
+		}
+		if view == nil {
+			v := loadCaseView(env, c, now)
+			view = &v
+		}
+		cs.See(view.facts, now)
+		d := dashCase{ID: cs.ID, Host: cs.Host, Opened: cs.Opened.UTC().Format(stamp), Signs: cs.Signs,
+			From: map[string]string{"assessment": "an assessment found the signs", "watch": "the live watch saw the signs", "you": "you opened it"}[cs.Source]}
+		d.Done, d.Total = cs.Progress()
+		for n, st := range incident.Steps {
+			ds := dashStep{ID: st.ID, N: n + 1, Text: cs.Words(st.Text, env), How: cs.Words(st.How, env)}
+			for _, done := range cs.Done {
+				if done.Step == st.ID {
+					ds.Done, ds.By, ds.At, ds.Note = true, done.By, done.At.UTC().Format(stamp), done.Note
+				}
+			}
+			d.Steps = append(d.Steps, ds)
+		}
+		state := cs.Verify(env)
+		for j, e := range cs.Evidence {
+			de := dashEvidence{Path: e.Path, SHA: e.SHA256, State: state[j], Bad: state[j] != "unchanged"}
+			d.Tampered = d.Tampered || de.Bad
+			d.Evidence = append(d.Evidence, de)
+		}
+		open = append(open, d)
+	}
+	return open, closed
+}

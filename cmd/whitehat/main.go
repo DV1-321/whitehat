@@ -72,8 +72,9 @@ Usage:
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
-  whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, run the drill once a week, then list what it needs from you, most urgent first; reaches no host and fixes nothing
   whitehat case     -env dir [-list] [-show name] [-done name -step step] [-close name -note text] [-open host]  the case file of a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and the steps for you; whitehat marks the steps it can see were done
+  whitehat drill    [-env dir]  check that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log is passed through the live watch's check, the assessment, the case file and the agent's list; touches nothing real; with -env it also says what your real inventories could not show
   whitehat rules    -env dir [-list] [-draft -key finding -model name] [-show id] [-approve id -sha hash] [-remove id]  checks you add to whitehat's own: a local model may draft one, and it checks nothing until you have read and approved it
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
   whitehat pool     join|preview|trust|hold|sync|status -env dir [-url address] [-git]  share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
@@ -134,6 +135,8 @@ func main() {
 		err = cmdAgent(ctx, os.Args[2:])
 	case "case":
 		err = cmdCase(os.Args[2:])
+	case "drill":
+		err = cmdDrill(os.Args[2:])
 	case "rules":
 		err = cmdRules(ctx, os.Args[2:])
 	case "eval":

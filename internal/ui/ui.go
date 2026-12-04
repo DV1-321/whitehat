@@ -396,14 +396,18 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 	if strings.Contains(id, "/") {
 		res := &report.ActionResult{}
 		ok := false
-		if strings.HasPrefix(id, "decide/") {
-			// The one press that carries words: the person's own note.
+		if strings.HasPrefix(id, "decide/") || strings.HasPrefix(id, "case/") {
+			// The presses that carry words: the person's own note.
 			r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 			if err := r.ParseForm(); err != nil {
 				http.Error(w, "that was too long", http.StatusBadRequest)
 				return
 			}
-			ok = s.decidePress(strings.TrimPrefix(id, "decide/"), r.PostFormValue("note"), res)
+			if strings.HasPrefix(id, "case/") {
+				ok = s.casePress(strings.TrimPrefix(id, "case/"), r.PostFormValue("note"), res)
+			} else {
+				ok = s.decidePress(strings.TrimPrefix(id, "decide/"), r.PostFormValue("note"), res)
+			}
 		} else {
 			ok = s.fixPress(r.Context(), id, res)
 		}

@@ -223,6 +223,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 	}
 	v.Alone = aloneView(env, now)
 	v.Agent = agentView(env, now)
+	v.Cases, v.ClosedCases = casesView(env, now)
 	if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil {
 		v.Follow = followView(Followups(env, fix.LocalHost(env, c, now), now))
 	}
@@ -443,6 +444,9 @@ type dashView struct {
 	// stands (follow.go).
 	Agent  *dashAgent
 	Follow []dashFollow
+	// Cases are the open case files; ClosedCases is how many closed ones are kept.
+	Cases       []dashCase
+	ClosedCases int
 	// Settled are findings of the last assessment that whitehat has fixed
 	// since. They are left out of the score, the counts and the lists above,
 	// and shown apart until the next collection confirms them.

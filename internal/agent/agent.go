@@ -107,6 +107,13 @@ type State struct {
 	// one there is now, in whitehat's words; CharterSince is when it knew it.
 	Charter      []string
 	CharterSince time.Time
+	// Exploited are open weaknesses that became known as used in attacks
+	// within the last week (exploited.go).
+	Exploited []Exploit
+	// DrillFailed names the parts that did not notice the made-up attack of
+	// the last drill, at DrillAt; empty when it passed or none was run.
+	DrillFailed []string
+	DrillAt     time.Time
 }
 
 // CaseNote is one open case, as the list shows it.
@@ -125,8 +132,8 @@ type Warn struct {
 }
 
 // urgentRank is the last rank that calls for the owner now: a case, a cut
-// network, a changed charter, a fix that did not hold, a warning of the
-// live watch.
+// network, a changed charter, a fix that did not hold, a weakness newly used
+// in attacks, a warning of the live watch, a failed drill.
 const urgentRank = 3
 
 // NeedFeeds says whether a round should fetch the threat data, and why.
@@ -166,7 +173,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, watch-warn, question, collect, fix, confirm, draft, alone, watch, model
+	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, alone, watch, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -211,6 +218,17 @@ func Needs(s State, model bool) []Need {
 		add(3, "watch-warn", w.Host, "The live watch on "+w.Host+" warned "+plural(w.Count, "time", "times")+" in the last day: "+strings.Join(w.Signs, "; ")+
 			". One sign alone often has an innocent cause. Two different ones within half an hour are treated as an attack.",
 			"whitehat watch -env "+env+" -status")
+	}
+	for _, e := range s.Exploited {
+		add(2, "exploited", e.Host, plural(len(e.CVEs), "weakness", "weaknesses")+" on "+e.Host+" "+map[bool]string{true: "is", false: "are"}[len(e.CVEs) == 1]+
+			" on CISA's list of weaknesses used in real attacks, and "+map[bool]string{true: "was", false: "were"}[len(e.CVEs) == 1]+" not when whitehat looked before "+e.Since.UTC().Format(stamp)+": "+listCVEs(e.CVEs)+
+			". Either the list grew or a new inventory showed it. Attackers are using "+map[bool]string{true: "it", false: "these"}[len(e.CVEs) == 1]+" now, so the update for it comes before the other findings.",
+			"The finding that names it is under Findings on the overview, with the update to install.")
+	}
+	if len(s.DrillFailed) > 0 {
+		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not notice it: "+strings.Join(s.DrillFailed, ", ")+
+			". Until a drill passes, do not rely on whitehat to warn you.",
+			"whitehat drill -env "+env)
 	}
 	if s.WatchStopped {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
@@ -368,6 +386,7 @@ var stepWords = map[string]string{
 	"case":     "opened a case file for signs of an attack",
 	"follow":   "marked a step of a case that the folder shows was done",
 	"charter":  "noted the charter's rules, to tell you when they change",
+	"drill":    "ran a drill with a made-up attack, to check that it still notices one",
 }
 
 // Did says what a step was, and how it went.

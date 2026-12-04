@@ -210,6 +210,20 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}</ol>
 <p class="muted">The order is a fixed rule and the words are whitehat's own. No model adds to this list or ranks it.</p>
 {{else}}<p>It needs nothing from you right now.</p>{{end}}</div>
+{{end}}{{if .Cases}}<h2 id="cases">Open cases</h2>
+<p class="muted">A case is opened when a computer shows two or more signs of an attack. The steps and their words are a fixed list of whitehat's. It marks a step only when this folder shows it was done; the others are yours to mark. Marking a step or closing a case writes the case file and nothing else: no computer is reached or changed.</p>
+{{range .Cases}}{{$id := .ID}}<div class="card case"><p><b>{{.Host}}</b> <span class="pill bad">case open</span> <span class="muted">since {{.Opened}}{{if .From}}: {{.From}}{{end}}. {{.Done}} of {{.Total}} steps are marked. Case {{.ID}}.</span></p>
+{{if .Signs}}<p>The signs:</p><ul>{{range .Signs}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<ol>{{range .Steps}}<li>{{if .Done}}<span class="pill good">done</span> {{end}}{{.Text}}
+{{if .Done}}<br><span class="muted">Marked by {{.By}}, {{.At}}{{if .Note}}: {{.Note}}{{end}}</span>
+{{else}}{{if .How}}<br><span class="muted">{{.How}}</span>{{end}}
+{{if $.Live}}<form class="fixit" method="post" action="/run/case/done/{{$id}}/{{.ID}}#cases"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="What you did (optional)" aria-label="What you did"> <button>I did this</button></form>{{end}}{{end}}</li>
+{{end}}</ol>
+{{if .Evidence}}<p>The evidence, as it was when the case was opened{{if .Tampered}}. <b>A file is no longer as it was. Something changed or removed it after the case was opened.</b>{{end}}</p>
+<ul>{{range .Evidence}}<li>{{if .Bad}}<span class="pill bad">{{.State}}</span>{{else}}<span class="pill good">{{.State}}</span>{{end}} <code>{{.Path}}</code> <span class="muted">sha256 {{.SHA}}</span></li>{{end}}</ul>{{end}}
+{{if $.Live}}<form class="fixit" method="post" action="/run/case/close/{{.ID}}#cases"><input type="text" name="note" maxlength="200" autocomplete="off" required placeholder="How it ended, in your words" aria-label="How it ended"> <button>Close this case</button> <span class="muted">A closed case is kept. The same signs do not open it again.</span></form>
+{{else}}<p class="muted">Mark a step or close the case on the live page (<code>whitehat ui</code>), or with <code>whitehat case</code>.</p>{{end}}</div>
+{{end}}{{end}}{{if .ClosedCases}}<p class="muted">{{.ClosedCases}} closed {{if eq .ClosedCases 1}}case is{{else}}cases are{{end}} kept: <code>whitehat case -env &lt;this folder&gt; -list</code></p>
 {{end}}{{with .Alone}}<h2>What whitehat did by itself</h2>
 <div class="card alone{{if .Quiet}} quiet-run{{end}}">
 {{if .On}}<p>The charter says <code>auto_actions: safe</code>, so whitehat switches these protections back on without asking, on the computer it runs on and nowhere else:</p>

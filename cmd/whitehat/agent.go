@@ -13,6 +13,7 @@ import (
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/drill"
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
 	"whitehat/internal/report"
@@ -186,6 +187,25 @@ func cmdAgent(ctx context.Context, args []string) error {
 		}
 		if err != nil {
 			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+		}
+		// Which open weaknesses are on the list of those used in attacks: noted
+		// each round, so the next one can say which are new there.
+		if err := report.SyncExploited(dir, now); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat agent: the note of exploited weaknesses was not written:", err)
+		}
+		// The drill: a made-up attack through the same code, once a week and
+		// after every new version.
+		last, had := agent.LastDrill(dir)
+		if do, why := agent.NeedDrill(last, had, Version, now); do {
+			d := drill.Run("", now)
+			s := agent.Step{ID: "drill", Why: why, OK: len(d.Failed()) == 0}
+			if !s.OK {
+				s.Note = fmt.Sprintf("%d of %d parts did not notice it", len(d.Failed()), len(d.Checks))
+			}
+			if err := agent.SaveDrill(dir, d.Record(Version)); err != nil {
+				s.OK, s.Note = false, feeds.Clean(llm.Clip(err.Error(), 200))
+			}
+			round.Steps = append(round.Steps, s)
 		}
 		if _, ok := agent.SeenCharter(dir); !ok {
 			if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && agent.AcceptCharter(dir, c, now) == nil {

@@ -20,9 +20,14 @@ In this order, and only when it is due:
 5. Opens a case file for a host that shows two or more signs of an attack,
    and marks the steps of an open case that the folder shows were done. See
    "Case files" below.
-6. Notes the charter's rules the first time, so that a later round can tell
+6. Notes which open weaknesses are on CISA's list of those used in real
+   attacks, so that the next rounds can say which are new there. See "Newly
+   used in attacks" below.
+7. Runs the drill, once a week and after every new version. See "The drill"
+   below.
+8. Notes the charter's rules the first time, so that a later round can tell
    you when they change. See "When the charter changes" below.
-7. Writes the overview again.
+9. Writes the overview again.
 
 A round reaches no host. It does not collect, does not use SSH or adb, and
 fixes nothing. `-dry-run` prints what it would do and does none of it.
@@ -36,8 +41,9 @@ No model adds to the list or ranks it.
 1. An open case, with its next step. This computer cut off the network.
    Signs that add up to a possible compromise on a host with no case.
 2. The charter's rules are not as whitehat last knew them.
-3. A fix that did not hold: a later inventory shows the problem again.
-4. Warnings of the live watch in the last day.
+3. A fix that did not hold: a later inventory shows the problem again. A
+   weakness on one of your hosts that is newly known to be used in attacks.
+4. Warnings of the live watch in the last day. A drill that failed.
 5. Questions the briefing left open.
 6. Hosts with no inventory, or one older than the charter allows.
 7. Findings of medium severity or worse that have a built-in fix.
@@ -98,9 +104,71 @@ whitehat case -env <folder> -open <host>         # open one yourself
 Cases are kept. `whitehat trim` keeps everything dated from 30 days before
 a case was opened to 7 days after.
 
+The overview shows each open case under "Open cases": the signs, the steps
+and who marked each, and whether every evidence file is still as it was. On
+the live page (`whitehat ui`) each step has an "I did this" button and the
+case has "Close this case", which needs your note. Both write the case file
+and nothing else. The phone view shows the cases and has no buttons for them.
+
 A case reaches no host and changes nothing on one. The steps are advice.
 The SHA-256 values say whether a file changed after the case was opened;
 they cannot say whether it was changed before.
+
+## Newly used in attacks
+
+An assessment already marks a weakness that CISA lists as used in real
+attacks (the KEV list). What it cannot say is that this is news: the list
+grows every week, and a weakness you have looked at for a month reads the
+same on the day it is added.
+
+So each round notes, per host, which open weaknesses are on that list. When
+a later round finds one that was not there before, the agent's list names
+the host and the CVE numbers for seven days, among the urgent items. That
+happens when CISA adds a weakness you already had, and when a new inventory
+shows one that is already listed. The first round of a folder only takes
+note and calls nothing new. A weakness that is fixed leaves the list at once.
+
+The note is `agent/exploited-seen.json` and holds times only. The host and
+the numbers always come from the newest assessment.
+
+## The drill
+
+`whitehat drill` checks that whitehat still notices an attack, by giving it
+a made-up one. A detector that has gone blind looks the same as a quiet
+network, so this is the one check that fails loudly.
+
+It makes up a computer that does not exist (`drill-pc`), gives it a new
+administrator and a cleared log, and passes that through the same code a
+real inventory goes through. Four parts each have to notice:
+
+- the live watch's check: an alarm, and only one for one attack;
+- the assessment: both findings, and "likely compromise";
+- the case file: opened, with the signs and evidence that matches its SHA-256;
+- the agent's list: the case first, and counted as urgent.
+
+A clean made-up inventory has to pass all of them without an alarm.
+
+Everything happens in memory and in a temporary folder that is removed. No
+host is reached, nothing on this computer is changed, and nothing is written
+to a log a real detector reads. No model takes part.
+
+A round runs the drill by itself once a week and after every new version. A
+failed drill is on the agent's list, among the urgent items, until one passes.
+
+`powershell
+whitehat drill                  # the four parts
+whitehat drill -env <folder>    # also: what your real inventories could not show
+`
+
+With `-env` it also reads the folder and says where the real computers are
+blind: a host with no inventory or only one, a collection without
+administrator rights, a table the collector could not read, a live watch that
+is not running. These do not fail the drill.
+
+What it proves: this build's rules fire on that attack. What it does not
+prove: that an attack of another kind would be seen, or that the scheduled
+tasks run. It plants nothing on a real computer, so it does not test the
+real logs end to end.
 
 ## When the charter changes
 
@@ -135,8 +203,9 @@ others.
 
 ## What it keeps
 
-`agent/last-round.json`, `agent/rounds.jsonl` and `agent/charter-seen.json`
-in the environment folder, and the case files in `cases/`. Rounds older than
+`agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
+`agent/exploited-seen.json` and `agent/drill.json` in the environment
+folder, and the case files in `cases/`. Rounds older than
 30 days are dropped. Cases are kept.
 
 ## Not checked
@@ -146,5 +215,9 @@ in the environment folder, and the case files in `cases/`. Rounds older than
 - No real attack has opened a case. Cases were opened in tests and on a copy
   of a real environment, by hand.
 - The message box was not shown from the scheduled task.
+- "Newly used in attacks" was tested with made-up CVE numbers. No real
+  addition to CISA's list has been seen through it yet.
+- The drill was never seen to fail on a real build; a failure was only made up
+  in a test.
 - Whether a model's draft is a good check is for you to judge when you read
   it. whitehat only checks that it has the right shape.
