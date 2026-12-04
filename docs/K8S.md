@@ -94,6 +94,11 @@ version with your own.
 4. Set three values in `deploy/k8s-collector`:
    - `cronjob.yaml`: the cluster's name after `-host`, and the image's version.
    - `inbox.yaml`: the path of the inbox folder as the cluster sees it.
+     On Docker Desktop this path exists only in a cluster of the type
+     "kubeadm". A cluster of the type "kind" sees no folder of the computer:
+     the pod stays in `ContainerCreating` and its events say "hostPath type
+     check failed". Choose kubeadm under Settings, Kubernetes (changing the
+     type resets the cluster).
    - `networkpolicy.yaml`: the API's address, if your cluster enforces policies.
 
 5. Apply it, and check what the reader may do:
