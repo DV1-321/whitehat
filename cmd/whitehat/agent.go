@@ -182,6 +182,10 @@ func cmdAgent(ctx context.Context, args []string) error {
 	// mark what the folder shows was done. The first round also notes the
 	// charter's rules, so a later one can say that they changed.
 	if !*dry {
+		// The steps above took time, and an assessment this round made is
+		// dated after the round began: read the clock again, or what follows
+		// would pass that assessment over as one from the future.
+		now = time.Now().UTC()
 		opened, marked, err := report.SyncCases(dir, now)
 		for _, id := range opened {
 			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: true, Note: id})

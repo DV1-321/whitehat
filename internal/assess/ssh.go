@@ -296,7 +296,7 @@ func (r *run) sshSources(h charter.Host, s *snapshot.Snapshot, span string) (out
 		}
 		if at, rows, ok := r.look(who, "scripts"); ok {
 			note += fmt.Sprintf(". %d is more than a person signs in by hand; at the closer look of %s, %s", t.in, at.UTC().Format("2006-01-02 15:04 UTC"), running(who, rows))
-		} else if r.ask(who, "scripts", fmt.Sprintf("%d SSH sign-ins to %s %s came from it, more than a person makes by hand", t.in, h.Name, span)) {
+		} else if r.ask(who, "scripts", fmt.Sprintf("%d SSH sign-ins to %s came from it (%s), more than a person makes by hand", t.in, h.Name, span)) {
 			note += fmt.Sprintf(". %d is more than a person signs in by hand: a program on %s does it. Which one is not known yet; the agent's round asks %s for a closer look", t.in, who, who)
 		}
 	}
