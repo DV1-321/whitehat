@@ -161,8 +161,9 @@ var Pack = []Query{
 	{Name: "ssh_signins", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: "SELECT CASE WHEN data LIKE '%Accepted password for %' THEN 'password-accepted' WHEN data LIKE '%Failed password for %' THEN 'password-failed' ELSE 'key-accepted' END AS kind, " +
 			"count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "' " +
-			"AND (data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %') GROUP BY kind;",
-		Why: "how many SSH sign-ins of the last 30 days used a password and how many a key; the lines are counted on the host, no name or address is read"},
+			"AND (data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %') GROUP BY kind " +
+			"UNION ALL SELECT 'log-start' AS kind, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "';",
+		Why: "how many SSH sign-ins of the last 30 days used a password and how many a key, and how far back the server's log goes (it is small and forgets quickly on a busy server); the lines are counted on the host, no name or address is read"},
 	{Name: "malwarebytes_records", Platforms: []string{windows}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime, size",
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\%'`,

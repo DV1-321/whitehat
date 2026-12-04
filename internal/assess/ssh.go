@@ -63,9 +63,17 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	counted := s.Platform == "windows" && s.Has("ssh_signins")
 	var accepted, failed, byKey int
 	var last string
+	// The server's log is small and forgets: what it proves reaches back only
+	// to its oldest line, which can be hours on a busy server.
+	span := "in the last 30 days at most (how far back the server's log goes was not read)"
 	for _, row := range s.Rows("ssh_signins") {
 		n, _ := strconv.Atoi(row["n"])
 		switch row["kind"] {
+		case "log-start":
+			if d := day(row["first"]); d != "" {
+				span = "since " + d + ", which is as far back as the server's log goes"
+			}
+			continue
 		case "password-accepted":
 			accepted += n
 		case "password-failed":
@@ -83,15 +91,15 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	passwords := counted && accepted+failed > 0
 
 	if passwords {
-		r.check(h.Name, "SSH sign-in", "fail", fmt.Sprintf("passwords are asked for (%d accepted, %d refused in 30 days)", accepted, failed))
+		r.check(h.Name, "SSH sign-in", "fail", fmt.Sprintf("passwords are asked for (%d accepted, %d refused %s)", accepted, failed, span))
 		sev := "medium"
 		if failed >= failedSignInLimit || len(accounts) > 0 {
 			sev = "high"
 		}
-		detail := fmt.Sprintf("The SSH server on %s recorded %s accepted and %s refused in the last 30 days, most recently on %s, and %s by key. "+
+		detail := fmt.Sprintf("The SSH server on %s recorded %s accepted and %s refused %s, most recently on %s, and %s by key. "+
 			"So a password is enough to sign in over SSH. Programs on the internet and on infected devices guess passwords all day, lately also for accounts named after AI agents. "+
 			"The agent reads the counts only: not which account, not from where.",
-			h.Name, plural(accepted, "password sign-in", "password sign-ins"), plural(failed, "password", "passwords"), last, plural(byKey, "sign-in", "sign-ins"))
+			h.Name, plural(accepted, "password sign-in", "password sign-ins"), plural(failed, "password", "passwords"), span, last, plural(byKey, "sign-in", "sign-ins"))
 		if failed >= failedSignInLimit {
 			detail += fmt.Sprintf(" %d refused passwords is more than mistyping explains.", failed)
 		}
@@ -126,7 +134,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 
 	switch {
 	case counted:
-		r.check(h.Name, "SSH sign-in", "pass", fmt.Sprintf("no password was accepted or refused in 30 days (%d sign-ins by key); the setting itself is not read", byKey))
+		r.check(h.Name, "SSH sign-in", "pass", fmt.Sprintf("no password was accepted or refused %s (%d sign-ins by key); the setting itself is not read", span, byKey))
 	case s.Platform == "windows":
 		r.check(h.Name, "SSH sign-in", "skip", "this inventory is from a collector that does not count SSH sign-ins; collect again")
 	default:
@@ -135,7 +143,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	if len(accounts) == 0 {
 		return
 	}
-	why := "No password was accepted or refused there in the last 30 days, but the setting itself is not read."
+	why := "No password was accepted or refused there " + span + ", but the setting itself is not read."
 	if !counted {
 		why = "Whether a password is enough to sign in was not checked on this host."
 	}

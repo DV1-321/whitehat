@@ -61,9 +61,10 @@ func TestSSHAccess(t *testing.T) {
 	// Keys only.
 	got, note := sshRun(t, func(s *snapshot.Snapshot) {
 		serve(s)
-		setRows(s, "ssh_signins", []map[string]string{kind("key-accepted", "12")})
+		setRows(s, "ssh_signins", []map[string]string{kind("key-accepted", "12"),
+			{"kind": "log-start", "n": "900", "first": "2026-03-04T19:20:54.9877321Z", "last": "2026-03-04T20:22:22Z"}})
 	})
-	if len(got) != 0 || !strings.HasPrefix(note, "pass") || !strings.Contains(note, "12 sign-ins by key") {
+	if len(got) != 0 || !strings.HasPrefix(note, "pass") || !strings.Contains(note, "12 sign-ins by key") || !strings.Contains(note, "since 2026-03-04, which is as far back") {
 		t.Fatalf("keys only: %v %q", got, note)
 	}
 	// Keys only, and an account with a name guessers try: a low finding. The
