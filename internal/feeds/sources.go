@@ -88,8 +88,12 @@ func OSVSource(eco string) (Source, error) {
 		license = "CC-BY-SA 4.0 (Canonical ubuntu-security-notices)"
 		licenseURL = "https://github.com/canonical/ubuntu-security-notices"
 		terms = "Attribution and share-alike apply if redistributed; this project does not redistribute it."
+	case "Go":
+		license = "CC-BY 4.0 (Go vulnerability database and GitHub Advisory Database, as published by OSV.dev)"
+		licenseURL = "https://go.dev/security/vuln/database"
+		terms = "Attribution applies if redistributed; this project does not redistribute it."
 	default:
-		return Source{}, fmt.Errorf("unsupported OSV ecosystem %q (use Debian or Ubuntu)", eco)
+		return Source{}, fmt.Errorf("unsupported OSV ecosystem %q (use Debian, Ubuntu or Go)", eco)
 	}
 	return Source{
 		Key:        "osv/" + eco,

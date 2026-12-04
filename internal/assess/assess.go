@@ -332,6 +332,7 @@ func Run(in Input) *Result {
 		r.collectorIntegrity(h, s)
 		r.exposure(h, s, v)
 		r.builtPrograms(h, s)
+		r.builtModules(h, s)
 		switch s.Platform {
 		case "windows":
 			r.windowsUpdates(h, s, v)

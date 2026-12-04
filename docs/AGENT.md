@@ -302,10 +302,16 @@ and runs none. From a file it keeps three things:
 - for an Electron app, its switches ("fuses"): among them whether the app
   will run a script handed to it as the app itself (`RunAsNode`).
 
-The assessment makes one finding of this, of low severity: a program that
-other computers can reach and that lacks address randomisation or
+The assessment makes two findings of this. One, of low severity: a program
+that other computers can reach and that lacks address randomisation or
 non-executable data. That is not a weakness by itself; it makes one, if the
-program has one, far easier to use. An Electron app's switches are a line
+program has one, far easier to use. The other: a program with a Go module,
+or a Go standard library, inside it that has a published advisory (OSV's
+data for Go, matched on this machine). It is low, medium when the program
+answers other computers, and high when CISA lists the weakness as used in
+attacks. It says the program contains that version; it cannot say the
+program uses the weak part of it, and the only fix is a new build from the
+program's maker. An Electron app's switches are a line
 in the checks, not a finding: using them needs a program already running
 as you.
 
@@ -318,8 +324,8 @@ whitehat does not disassemble or decompile a program, does not start or
 attach to one, and does not search programs for weaknesses nobody has
 published.
 
-Not checked: the modules are listed, not yet matched against advisories;
-a program's signature is not read; macOS programs are not read; and a
+Not checked: libraries inside programs that were not built with Go (C,
+Rust, Java, .NET, JavaScript) are not found at all; a program's signature is not read; macOS programs are not read; and a
 missing "calls are checked" (CFG) is not counted against a program, because
 most programs built with Go or Java lack it.
 

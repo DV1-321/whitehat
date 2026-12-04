@@ -239,7 +239,9 @@ func (r *OSVRecord) Match(ecosystem, name, version string, cmp func(a, b string)
 			}
 		}
 		for _, rg := range a.Ranges {
-			if rg.Type != "ECOSYSTEM" {
+			// Go's advisories give their ranges as semantic versions; the
+			// evaluation is the same and cmp is the caller's.
+			if rg.Type != "ECOSYSTEM" && rg.Type != "SEMVER" {
 				continue
 			}
 			type ev struct{ kind, v string }
@@ -364,7 +366,7 @@ func (s *Store) Load(opt LoadOptions) *Data {
 		}
 		f.Close()
 	}
-	for _, eco := range []string{"Debian", "Ubuntu"} {
+	for _, eco := range []string{"Debian", "Ubuntu", "Go"} {
 		src, _ := OSVSource(eco)
 		if _, err := os.Stat(s.path(src.File)); err == nil {
 			d.OSVZips[eco] = s.path(src.File)

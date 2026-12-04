@@ -236,7 +236,7 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 // UpdateOptions choose what to download.
 type UpdateOptions struct {
 	Sources       []string // kev, epss, osv, msrc, ssvc, release
-	OSVEcosystems []string // Debian, Ubuntu
+	OSVEcosystems []string // Debian, Ubuntu, Go
 	MSRCMonths    int
 	Log           io.Writer
 	UserAgent     string
