@@ -225,24 +225,46 @@ a real osquery.
 ## Layout
 
 ```
-cmd/whitehat/          command-line entry point
-internal/charter/      CHARTER.md parser and validation
-internal/collect/      query pack and one-shot osquery runner
-internal/feeds/        downloads with provenance; KEV, EPSS, OSV, MSRC parsers
-internal/assess/       deterministic checks, evidence, host models
-internal/report/       Markdown and JSON outputs
-internal/watch/        live watch: signs of an attack in progress, and the charter-gated response
-internal/isolate/      emergency stop (cut and restore the network)
-internal/remediate/    fixed catalogue of baseline protections
-internal/llm/          optional model summary and its citation check
-internal/debver/       Debian version comparison (matches dpkg)
-internal/winver/       Windows product names and build comparison
-skills/                remediation skills (drafts until a person approves them)
-templates/             starter CHARTER.md and SKILL.md
-deploy/                Dockerfile, Compose, Kubernetes manifests
-scripts/               install and collection helpers
-testdata/              known-answer test set
-environments/          your environments (not part of the code repository)
+cmd/whitehat/            command-line entry point and its subcommands
+cmd/whitehat-setup/      Windows setup program (installs whitehat and osquery)
+internal/assess/         deterministic checks, evidence, host models
+internal/auth/           optional sign-in for the "whitehat ui" page
+internal/brief/          briefing: the local model looks into new findings
+internal/charter/        CHARTER.md parser, validation and sharing settings
+internal/collect/        query pack and one-shot osquery runner
+internal/debver/         Debian version comparison (matches dpkg)
+internal/decide/         the owner's decisions about findings
+internal/decoy/          decoy files that reveal ransomware or a wiper
+internal/doctor/         checks whitehat's own setup, tools and data
+internal/drift/          what changed between two snapshots of a host
+internal/feeds/          downloads with provenance; KEV, EPSS, OSV, MSRC parsers
+internal/fix/            applies what a finding offers ("whitehat fix", Fix buttons)
+internal/hunt/           look-back over retained snapshots and alerts
+internal/investigate/    local model looks into one finding, with lookups
+internal/isolate/        emergency stop (cut and restore the network)
+internal/llm/            optional model summary and its citation check
+internal/pdf/            Markdown to PDF, standard library only
+internal/pool/           sharing decisions with people you trust
+internal/remediate/      fixed catalogue of baseline protections
+internal/report/         Markdown and JSON outputs, dashboard, digest, alerts
+internal/scan/           outside view of the hosts through nmap
+internal/score/          scores local models against the owner's decisions
+internal/setup/          platform-neutral parts of the Windows setup program
+internal/snapshot/       the inventory file format
+internal/testutil/       feed store built from test fixtures
+internal/trim/           removes old dated files, keeps those near an incident
+internal/ui/             the local page with buttons ("whitehat ui")
+internal/watch/          live watch: signs of an attack in progress, and the charter-gated response
+internal/winver/         Windows product names and build comparison
+skills/                  remediation skills (drafts until a person approves them)
+templates/               starter CHARTER.md and SKILL.md
+training/                fine-tuning a local model on your decisions
+docs/                    design, hardening, sign-in, pool, sources, training
+deploy/                  Dockerfile, Compose, Kubernetes manifests
+scripts/                 install, scheduling, pool sync and pre-commit helpers
+testdata/                known-answer test set
+build.ps1                builds every platform into bin/ with SHA256SUMS.txt
+environments/            your environments (not part of the code repository)
 ```
 
 ## License
