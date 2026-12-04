@@ -49,6 +49,7 @@ th{color:var(--muted);font-weight:600;border-top:0}
 td form{margin:0}
 ul{margin:0;padding-left:20px}li{margin:4px 0}
 .pkmsg{color:var(--warn);font-size:.88rem}
+.qrs{display:flex;flex-wrap:wrap;gap:28px;margin:12px 0}.qrs figure{margin:0;max-width:200px}.qrs svg{display:block;border-radius:6px}.qrs figcaption{font-size:.88rem;margin-top:6px}
 `
 
 const pageHead = `<!doctype html>
@@ -115,7 +116,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
-<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
+<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
 {{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
 
 {{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
@@ -173,6 +174,10 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <p class="muted">This makes an address nobody can guess and keeps it in the environment folder. Nothing is sent yet.</p>
 {{else}}
 <h3>On your phone</h3>
+{{if .TopicQR}}<p>Point the phone's camera at each code in turn.</p>
+<div class="qrs"><figure>{{.AppQR}}<figcaption><b>1. Get the app.</b> ntfy in Google Play. On an iPhone, look for "ntfy" in the App Store.</figcaption></figure>
+<figure>{{.TopicQR}}<figcaption><b>2. Subscribe.</b> Opens the ntfy app on your topic (Android). This code is the topic: do not let anyone photograph it.</figcaption></figure></div>
+<p class="muted">Or by hand, and on an iPhone:</p>{{end}}
 {{if .Split}}<ol><li>Install the app <b>ntfy</b> (Google Play, F-Droid or the App Store).</li>
 <li>In it, press <b>+</b> (Subscribe to topic) and type this topic:<p class="code">{{.Topic}}</p>{{if .OtherServer}}Tick "Use another server" and type <b>{{.Server}}</b>.{{end}}</li>
 <li>{{if .On}}Press <b>Send a test</b> below.{{else}}Come back here and switch messages on. A test is sent at once.{{end}}</li></ol>
@@ -183,6 +188,16 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <p class="muted">Switching on or off writes one row of your CHARTER.md, notifications, and nothing else in it.</p>{{end}}
 {{if .Last}}<p class="muted">{{.Last}}</p>{{end}}
 {{end}}{{end}}</div>
+
+<h2 id="phone">The overview on your phone</h2>
+<div class="card">{{with .Phone}}
+<p>Read the overview on your phone, without buttons, over your Tailscale network. The phone view is {{if .Running}}<span class="on">running</span>{{else}}<span class="off">not running</span>{{end}}.</p>
+<div class="qrs"><figure>{{.AppQR}}<figcaption><b>1. Get Tailscale.</b> The app in Google Play; on an iPhone, "Tailscale" in the App Store. Sign in with the account this computer uses.</figcaption></figure>
+{{if .LinkQR}}<figure>{{.LinkQR}}<figcaption><b>2. Open the overview.</b> In the browser, "Add to Home screen" keeps it one tap away. This code is the private link: do not let anyone photograph it.</figcaption></figure>{{end}}</div>
+{{if .Running}}<p class="code">{{.Link}}</p>
+{{else if .Allowed}}<p class="muted">Start it in a terminal and leave it running, then reload this page for the code of its link: <code>whitehat view -env &lt;folder&gt;</code></p>
+{{else}}<p class="muted">Your charter does not allow the phone view. To allow it, add the row <code>| remote_view | tailnet |</code> to its Rules table, then start <code>whitehat view -env &lt;folder&gt;</code> and reload this page for the code of its link. See docs/VIEW.md.</p>{{end}}
+{{end}}</div>
 
 <h2 id="signin">Sign-in</h2>
 <div class="card">

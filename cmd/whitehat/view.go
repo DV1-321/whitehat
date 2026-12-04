@@ -132,9 +132,13 @@ func cmdView(ctx context.Context, args []string) error {
   http://%s/%s/
 Open that on a device in your Tailscale network. Anyone who has the link and
 is in that network can read the overview; "whitehat view -new-link" replaces it.
+To scan it with the phone's camera instead of typing: Settings on the page (whitehat ui).
 If the page does not open, this computer's firewall is blocking port %d (see docs/VIEW.md).
 Press Ctrl+C to end it.
 `, envAbs, mode, host, link, *port)
+	if err := view.SetServing(envAbs, host); err == nil {
+		defer view.SetServing(envAbs, "")
+	}
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}

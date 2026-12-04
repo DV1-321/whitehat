@@ -61,6 +61,22 @@ func TestLink(t *testing.T) {
 	if c == a || !linkRe.MatchString(c) {
 		t.Fatalf("a fresh link is the old one: %q", c)
 	}
+	// The note of a running view gives the whole link; another address does not.
+	if _, _, ok := Serving(dir); ok {
+		t.Error("a view is said to be served before any note")
+	}
+	SetServing(dir, "192.168.1.5:47700")
+	if _, _, ok := Serving(dir); ok {
+		t.Error("an address outside Tailscale was taken")
+	}
+	SetServing(dir, "100.101.102.103:47700")
+	if host, url, ok := Serving(dir); !ok || host != "100.101.102.103:47700" || url != "http://100.101.102.103:47700/"+c+"/" {
+		t.Errorf("serving: %q %q %v", host, url, ok)
+	}
+	SetServing(dir, "")
+	if _, _, ok := Serving(dir); ok {
+		t.Error("the note stayed")
+	}
 	if err := Remove(dir); err != nil {
 		t.Fatal(err)
 	}

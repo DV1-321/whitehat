@@ -55,6 +55,10 @@ server, and tells you what to type into the phone.
   scheduled tasks, `Schedule-Reports.ps1 -Notify` runs the same command.
 
 On the phone: install the app **ntfy**, press **+**, type the topic shown.
+The page also shows two codes for the phone's camera: one opens the app in
+Google Play, the other subscribes the app to your topic (the `ntfy://` link,
+which the Android app opens; on an iPhone, type the topic). The second code
+is the topic itself, so treat a photo of it like the topic.
 
 Both write one row of `CHARTER.md` for you, `notifications`, and note it in
 `charter-changes.log`. It is one of the two rows whitehat may write; the other

@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"html/template"
+	"net"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +18,9 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/notify"
 	"whitehat/internal/pool"
+	"whitehat/internal/qr"
 	"whitehat/internal/report"
+	"whitehat/internal/view"
 )
 
 // The Settings page.
@@ -43,7 +47,55 @@ import (
 //
 // No other rule of the charter can be changed from here.
 
+// Codes for the phone's camera: the page draws a QR code (internal/qr) for
+// two fixed store links, for the address messages go to, and for the link of
+// the phone view while "whitehat view" runs. A code holds what the page
+// shows beside it in letters and nothing more; the last two are secrets, as
+// their text on this page is.
+
+// The apps in Google Play. An iPhone finds them by name in the App Store.
+const (
+	ntfyApp      = "https://play.google.com/store/apps/details?id=io.heckel.ntfy"
+	tailscaleApp = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
+)
+
+// code draws text as a QR code, or nothing when it does not fit one.
+func code(text, label string) template.HTML {
+	c, err := qr.Encode(text)
+	if err != nil {
+		return ""
+	}
+	return template.HTML(c.SVG(176, label))
+}
+
+// phoneView is the section about reading the overview on a phone.
+type phoneView struct {
+	Allowed, Running bool
+	Link             string
+	AppQR, LinkQR    template.HTML
+}
+
+func (s *Server) phoneView() *phoneView {
+	v := &phoneView{AppQR: code(tailscaleApp, "Code for the Tailscale app in Google Play")}
+	if c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md")); err == nil {
+		v.Allowed = c.Rules.RemoteView == "tailnet"
+	}
+	host, link, ok := view.Serving(s.Env)
+	if !ok || !v.Allowed {
+		return v
+	}
+	// The note can be left over from a view that was stopped hard.
+	conn, err := net.DialTimeout("tcp4", host, 500*time.Millisecond)
+	if err != nil {
+		return v
+	}
+	conn.Close()
+	v.Running, v.Link, v.LinkQR = true, link, code(link, "Code for the link of the overview")
+	return v
+}
+
 type notifyView struct {
+	AppQR, TopicQR       template.HTML
 	On, Set, Split       bool
 	Address              string // whole, when it is not server/topic
 	Server, Topic, Label string
@@ -66,6 +118,11 @@ func (s *Server) notifyView() *notifyView {
 	v.Set, v.Address, v.Label = true, t.URL, t.Label
 	v.Server, v.Topic, v.Split = notify.Parts(t.URL)
 	v.OtherServer = v.Server != notify.DefaultServer
+	if v.Split && strings.HasPrefix(v.Server, "https://") {
+		// The link the ntfy app for Android opens to subscribe.
+		v.AppQR = code(ntfyApp, "Code for the ntfy app in Google Play")
+		v.TopicQR = code("ntfy://"+strings.TrimPrefix(v.Server, "https://")+"/"+v.Topic, "Code that subscribes the ntfy app to your topic")
+	}
 	if l, ok := notify.LastSent(s.Env); ok {
 		how := "went through"
 		if !l.OK {
@@ -184,6 +241,7 @@ type settingsView struct {
 	Passkeys         []pkRow
 	Share            *shareView
 	Notify           *notifyView
+	Phone            *phoneView
 	Confirm          *shareView
 	Feeds            *report.FeedsAuto
 	Env, Data        string
@@ -262,7 +320,7 @@ func (s *Server) settings(w http.ResponseWriter, st *auth.State, res *result) {
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Notify: s.notifyView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
+		Share: s.shareView(), Notify: s.notifyView(), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}

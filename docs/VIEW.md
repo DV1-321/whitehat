@@ -27,6 +27,13 @@ It is off unless the charter allows it.
 4. Open the link on the phone. In Chrome, "Add to Home screen" keeps it one
    tap away.
 
+Instead of typing: Settings on the page (`whitehat ui`) shows, under "The
+overview on your phone", a code for the phone's camera that opens the
+Tailscale app in Google Play and, while `whitehat view` runs, a code that
+holds the link. To show it, the view notes its address and port in `view-at`
+in the environment folder and takes the note away when it ends. The code is
+the private link: treat a photo of it like the link.
+
 ### Windows Firewall
 
 Windows blocks incoming connections unless a rule allows them, and whitehat

@@ -143,6 +143,43 @@ func Link(env string, fresh bool) (string, error) {
 	return s, nil
 }
 
+// AtFile holds the address and port "whitehat view" serves on while it runs,
+// so that the Settings page of "whitehat ui" can show the whole link as a
+// code for the phone's camera. It is removed when the view ends.
+const AtFile = "view-at"
+
+// SetServing notes where the view is served; host "" takes the note away.
+func SetServing(env, host string) error {
+	p := filepath.Join(env, AtFile)
+	if host == "" {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return os.WriteFile(p, []byte(host+"\n"), 0o600)
+}
+
+// Serving returns the whole link of the view, if a view left a note that it
+// is served and the note still holds a Tailscale address and a link. Whether
+// that view still runs is for the caller to find out.
+func Serving(env string) (host, url string, ok bool) {
+	b, err := os.ReadFile(filepath.Join(env, AtFile))
+	if err != nil || len(b) > 100 {
+		return "", "", false
+	}
+	ap, err := netip.ParseAddrPort(strings.TrimSpace(string(b)))
+	if err != nil || !IsTailnet(ap.Addr()) || ap.Port() < 1024 {
+		return "", "", false
+	}
+	lb, err := os.ReadFile(filepath.Join(env, File))
+	link := strings.TrimSpace(string(lb))
+	if err != nil || !linkRe.MatchString(link) {
+		return "", "", false
+	}
+	return ap.String(), "http://" + ap.String() + "/" + link + "/", true
+}
+
 // Remove ends the link: nothing can be opened until a new one is made.
 func Remove(env string) error {
 	err := os.Remove(filepath.Join(env, File))
