@@ -1,10 +1,13 @@
 // Package setup holds the parts of the Windows setup program that do not need
 // Windows: downloading osquery, checking it against a fixed SHA-256, taking
-// osqueryi.exe out of the archive, and replacing an installed file.
+// osqueryi.exe out of the archive, and replacing an installed file. The
+// download is kept in memory from the hash check to the install, so no
+// staged copy can be swapped in between.
 package setup
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -35,54 +38,44 @@ func OsqueryURL() string {
 		"/osquery-" + OsqueryVersion + ".windows_x86_64.zip"
 }
 
-// Download saves url to dst and fails unless its SHA-256 equals wantSHA.
-// On any failure dst is removed.
-func Download(ctx context.Context, client *http.Client, url, wantSHA, dst string) (err error) {
+// Fetch downloads url into memory and fails unless its SHA-256 equals
+// wantSHA. The bytes that were hashed are the bytes returned: nothing is
+// staged on disk, where another program running as the same person (but
+// not elevated) could swap the file between the check and its use.
+func Fetch(ctx context.Context, client *http.Client, url, wantSHA string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
 	}
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() {
-		f.Close()
-		if err != nil {
-			os.Remove(dst)
-		}
-	}()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxDownload+1))
-	if err != nil {
-		return err
+	if len(data) > maxDownload {
+		return nil, errors.New("download is larger than expected; stopped")
 	}
-	if n > maxDownload {
-		return errors.New("download is larger than expected; stopped")
+	sum := sha256.Sum256(data)
+	if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSHA) {
+		return nil, fmt.Errorf("SHA-256 mismatch: got %s, expected %s", got, wantSHA)
 	}
-	got := hex.EncodeToString(h.Sum(nil))
-	if !strings.EqualFold(got, wantSHA) {
-		return fmt.Errorf("SHA-256 mismatch: got %s, expected %s", got, wantSHA)
-	}
-	return f.Close()
+	return data, nil
 }
 
-// ExtractOsqueryi writes the archive's osqueryi.exe to dst. Only that one
-// entry is read; entry names are never used as paths.
-func ExtractOsqueryi(zipPath, dst string) error {
-	zr, err := zip.OpenReader(zipPath)
+// OsqueryiFrom returns the archive's osqueryi.exe. Only that one entry is
+// read; entry names are never used as paths.
+func OsqueryiFrom(archive []byte) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer zr.Close()
 	for _, e := range zr.File {
 		name := strings.ReplaceAll(e.Name, `\`, "/")
 		if !strings.EqualFold(path.Base(name), "osqueryi.exe") || e.FileInfo().IsDir() {
@@ -90,19 +83,19 @@ func ExtractOsqueryi(zipPath, dst string) error {
 		}
 		rc, err := e.Open()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		defer rc.Close()
 		data, err := io.ReadAll(io.LimitReader(rc, maxBinary+1))
+		rc.Close()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(data) > maxBinary {
-			return errors.New("osqueryi.exe in the archive is larger than expected")
+			return nil, errors.New("osqueryi.exe in the archive is larger than expected")
 		}
-		return os.WriteFile(dst, data, 0o755)
+		return data, nil
 	}
-	return errors.New("osqueryi.exe not found in the archive")
+	return nil, errors.New("osqueryi.exe not found in the archive")
 }
 
 // ReplaceFile puts data at dst. A program that is running cannot be

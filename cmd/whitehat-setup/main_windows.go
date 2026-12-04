@@ -179,24 +179,30 @@ To remove: Settings > Apps > Installed apps > Tenkai whitehat.
 }
 
 func installOsquery(dst string) error {
-	tmp, err := os.MkdirTemp("", "whitehat-setup-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
 	fmt.Printf("  osqueryi.exe      downloading osquery %s ...\n", setup.OsqueryVersion)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	zipPath := filepath.Join(tmp, "osquery.zip")
-	if err := setup.Download(ctx, &http.Client{}, setup.OsqueryURL(), setup.OsquerySHA256, zipPath); err != nil {
+	// The archive and the program stay in memory from the hash check to the
+	// install. A staged copy in %TEMP% could be swapped by any program the
+	// person runs without elevation, between the check and the copy.
+	archive, err := setup.Fetch(ctx, &http.Client{}, setup.OsqueryURL(), setup.OsquerySHA256)
+	if err != nil {
 		return err
 	}
 	fmt.Println("  osqueryi.exe      SHA-256 matches " + setup.OsquerySHA256[:12] + "...")
-	staged := filepath.Join(tmp, "osqueryi.exe")
-	if err := setup.ExtractOsqueryi(zipPath, staged); err != nil {
+	data, err := setup.OsqueryiFrom(archive)
+	if err != nil {
 		return err
 	}
-	status, signer, err := authenticode(staged)
+	// Windows checks a signature on a file, so the bytes go to a file next
+	// to the destination, inside Program Files, where only administrators
+	// can write. The bytes installed are the ones in memory, not re-read.
+	check := dst + ".check"
+	if err := os.WriteFile(check, data, 0o755); err != nil {
+		return err
+	}
+	defer os.Remove(check)
+	status, signer, err := authenticode(check)
 	if err != nil {
 		return fmt.Errorf("could not check the signature: %w", err)
 	}
@@ -204,10 +210,6 @@ func installOsquery(dst string) error {
 		return fmt.Errorf("the signature on osqueryi.exe is %q, not Valid; it was not installed", status)
 	}
 	fmt.Println("  osqueryi.exe      signature Valid: " + signer)
-	data, err := os.ReadFile(staged)
-	if err != nil {
-		return err
-	}
 	if err := setup.ReplaceFile(dst, data); err != nil {
 		return err
 	}

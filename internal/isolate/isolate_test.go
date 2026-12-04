@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -66,5 +68,26 @@ func TestIsolate(t *testing.T) {
 	sys.ups, sys.fail = []Adapter{{7, "Ethernet 2"}}, true
 	if err := Run(ctx, opt); err == nil || !Load(env).Active {
 		t.Error("a failed disable must report the error and keep the record")
+	}
+}
+
+// A link planted where the record goes is replaced, never written through.
+func TestSaveDoesNotFollowAPlantedLink(t *testing.T) {
+	env, elsewhere := t.TempDir(), t.TempDir()
+	victim := filepath.Join(elsewhere, "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(env, FileName)); err != nil {
+		t.Skip("cannot make a symbolic link here:", err)
+	}
+	if err := save(env, State{Active: true, Adapters: []int{7}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Fatalf("the save wrote through the link: %q", b)
+	}
+	if st := Load(env); !st.Active || len(st.Adapters) != 1 || st.Adapters[0] != 7 {
+		t.Fatalf("record not saved: %+v", st)
 	}
 }
