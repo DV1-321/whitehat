@@ -244,6 +244,12 @@
   },
   {
    "host": "pvebox",
+   "name": "SSH sign-in",
+   "status": "skip",
+   "note": "whether passwords are accepted is not read on linux in this version"
+  },
+  {
+   "host": "pvebox",
    "name": "autostart",
    "status": "skip",
    "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"

@@ -158,6 +158,11 @@ var Pack = []Query{
 	{Name: "new_services", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: "SELECT data, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'System' AND eventid = 7045 AND timestamp = '" + days30 + "' GROUP BY data;",
 		Why: "services installed in the last 30 days and the program each one runs; a new service is a common way for malware to survive a restart"},
+	{Name: "ssh_signins", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT CASE WHEN data LIKE '%Accepted password for %' THEN 'password-accepted' WHEN data LIKE '%Failed password for %' THEN 'password-failed' ELSE 'key-accepted' END AS kind, " +
+			"count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'OpenSSH/Operational' AND timestamp = '" + days30 + "' " +
+			"AND (data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %') GROUP BY kind;",
+		Why: "how many SSH sign-ins of the last 30 days used a password and how many a key; the lines are counted on the host, no name or address is read"},
 	{Name: "malwarebytes_records", Platforms: []string{windows}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime, size",
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\%'`,

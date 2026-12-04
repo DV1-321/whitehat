@@ -291,6 +291,7 @@ func Run(in Input) *Result {
 			}
 			r.check(h.Name, "platform", "skip", "only inventory and the firewall state are assessed for "+s.Platform+" in this version")
 		}
+		r.sshAccess(h, s)
 		if s.Platform == "windows" {
 			r.secureBoot(h, s)
 		}

@@ -46,6 +46,7 @@ var skipped = map[string]bool{
 	"events_application":   true,
 	"new_services":         true,
 	"malwarebytes_records": true,
+	"ssh_signins":          true,
 	"decoys":               true, // the decoy check judges these
 	"whitehat_alone":       true, // whitehat's own record; the overview shows it
 	"adb_info":             true, // the tool that read a phone, not the phone
