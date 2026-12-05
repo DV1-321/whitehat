@@ -19,6 +19,46 @@ if (Get-Command gitleaks -ErrorAction SilentlyContinue) {
   }
 } else { Write-Warning 'gitleaks is not installed; the secret scan was skipped' }
 
+# Code signing (Windows programs only). Off unless one of these is set:
+#   $env:WHITEHAT_SIGN_THUMBPRINT  the SHA-1 thumbprint of a code-signing
+#                                  certificate in the certificate store (the
+#                                  key may sit on a hardware token);
+#   $env:WHITEHAT_SIGN_DLIB and $env:WHITEHAT_SIGN_METADATA
+#                                  Microsoft's signing service: the path of its
+#                                  Azure.CodeSigning.Dlib.dll and of the
+#                                  metadata.json naming the account and profile.
+# Optional: $env:WHITEHAT_SIGNTOOL (path of signtool.exe) and
+# $env:WHITEHAT_SIGN_TIMESTAMP (an RFC 3161 timestamp server).
+# No password, key or token is read by this script or kept in the repository.
+# A release that was asked to be signed and could not be is not built.
+$signing = [bool]($env:WHITEHAT_SIGN_THUMBPRINT -or $env:WHITEHAT_SIGN_DLIB)
+$signtool = $null
+if ($signing) {
+  $signtool = $env:WHITEHAT_SIGNTOOL
+  if (-not $signtool) { $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source }
+  if (-not $signtool) {
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+      Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $signtool -or -not (Test-Path $signtool)) { throw 'signing was asked for, but signtool.exe was not found (install the Windows SDK, or set WHITEHAT_SIGNTOOL); nothing was built' }
+  if ($env:WHITEHAT_SIGN_DLIB -and -not $env:WHITEHAT_SIGN_METADATA) { throw 'WHITEHAT_SIGN_DLIB needs WHITEHAT_SIGN_METADATA; nothing was built' }
+} else { Write-Warning 'no signing certificate is configured; the Windows programs will not be signed' }
+
+function Add-Signature([string]$file) {
+  if (-not $signing) { return }
+  if ($env:WHITEHAT_SIGN_DLIB) {
+    $ts = if ($env:WHITEHAT_SIGN_TIMESTAMP) { $env:WHITEHAT_SIGN_TIMESTAMP } else { 'http://timestamp.acs.microsoft.com' }
+    & $signtool sign /fd SHA256 /tr $ts /td SHA256 /dlib $env:WHITEHAT_SIGN_DLIB /dmdf $env:WHITEHAT_SIGN_METADATA $file
+  } else {
+    $ts = if ($env:WHITEHAT_SIGN_TIMESTAMP) { $env:WHITEHAT_SIGN_TIMESTAMP } else { 'http://timestamp.digicert.com' }
+    & $signtool sign /fd SHA256 /tr $ts /td SHA256 /sha1 $env:WHITEHAT_SIGN_THUMBPRINT $file
+  }
+  if ($LASTEXITCODE -ne 0) { throw "signing failed for $file" }
+  $s = Get-AuthenticodeSignature -LiteralPath $file
+  if ($s.Status -ne 'Valid') { throw "the signature on $file is $($s.Status), not Valid" }
+  Write-Host "signed $file ($($s.SignerCertificate.Subject))"
+}
+
 Write-Host 'Running tests...'
 go test ./...
 if ($LASTEXITCODE -ne 0) { throw 'tests failed; nothing was built' }
@@ -37,6 +77,7 @@ foreach ($t in $targets) {
   $out = "bin\whitehat-$($t.os)-$($t.arch)$($t.ext)"
   go build -trimpath -ldflags "-s -w -X main.Version=$version" -o $out .\cmd\whitehat
   if ($LASTEXITCODE -ne 0) { throw "build failed for $($t.os)/$($t.arch)" }
+  if ($t.os -eq 'windows') { Add-Signature $out }   # before the hash, the zip and the setup program take it
   $h = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
   Add-Content bin\SHA256SUMS.txt "$h  $(Split-Path $out -Leaf)"
   Write-Host "built $out"
@@ -81,6 +122,73 @@ try {
   Remove-Item $payload -ErrorAction SilentlyContinue
   Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
 }
+Add-Signature (Join-Path $dist $setup)
 $h = (Get-FileHash (Join-Path $dist $setup) -Algorithm SHA256).Hash.ToLower()
 Add-Content (Join-Path $dist 'SHA256SUMS.txt') "$h  $setup"
 Write-Host "built dist\$setup"
+
+# winget manifest for this release, written next to the packages (a folder, so
+# it is not uploaded with them). It names the setup program by the hash just
+# computed. Sending it to github.com/microsoft/winget-pkgs is a person's step:
+# see docs/RELEASING.md.
+$repo = 'https://github.com/DV1-321/whitehat'
+$wg = Join-Path $dist "winget\manifests\t\Tenkai\whitehat\$version"
+New-Item -ItemType Directory -Force -Path $wg | Out-Null
+$schema = '1.6.0'
+$head = { param($kind) "# yaml-language-server: `$schema=https://aka.ms/winget-manifest.$kind.$schema.schema.json`n" }
+Set-Content (Join-Path $wg 'Tenkai.whitehat.yaml') -Encoding utf8 ((& $head 'version') + @"
+PackageIdentifier: Tenkai.whitehat
+PackageVersion: $version
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: $schema
+"@)
+Set-Content (Join-Path $wg 'Tenkai.whitehat.installer.yaml') -Encoding utf8 ((& $head 'installer') + @"
+PackageIdentifier: Tenkai.whitehat
+PackageVersion: $version
+InstallerType: exe
+Scope: machine
+InstallModes:
+- silent
+InstallerSwitches:
+  Silent: -quiet
+  SilentWithProgress: -quiet
+UpgradeBehavior: install
+ElevationRequirement: elevationRequired
+AppsAndFeaturesEntries:
+- DisplayName: Tenkai whitehat
+  Publisher: Tenkai
+  ProductCode: whitehat
+Installers:
+- Architecture: x64
+  InstallerUrl: $repo/releases/download/v$version/$setup
+  InstallerSha256: $($h.ToUpper())
+ManifestType: installer
+ManifestVersion: $schema
+"@)
+Set-Content (Join-Path $wg 'Tenkai.whitehat.locale.en-US.yaml') -Encoding utf8 ((& $head 'defaultLocale') + @"
+PackageIdentifier: Tenkai.whitehat
+PackageVersion: $version
+PackageLocale: en-US
+Publisher: Tenkai
+PublisherUrl: $repo
+PublisherSupportUrl: $repo/issues
+PackageName: whitehat
+PackageUrl: $repo
+License: Apache-2.0
+LicenseUrl: $repo/blob/main/LICENSE
+ShortDescription: A defensive security agent for a home network or small lab.
+Description: |-
+  whitehat learns what each computer on a small network runs, keeps a local copy of public threat data, and writes a plain-English report of what to fix first.
+  It is defensive only: its collectors are read-only, and it changes a computer only where its owner's charter allows.
+  The setup program installs whitehat and downloads osquery, which it uses to take inventory.
+Tags:
+- security
+- osquery
+- home-lab
+- hardening
+ReleaseNotesUrl: $repo/releases/tag/v$version
+ManifestType: defaultLocale
+ManifestVersion: $schema
+"@)
+Write-Host "wrote the winget manifest to dist\winget (PackageIdentifier Tenkai.whitehat)"
