@@ -86,7 +86,7 @@ func (r *run) windowsSystemDrive(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	if row == nil {
-		r.check(h.Name, name, "skip", "not checked: BitLocker reported nothing about "+drive)
+		r.check(h.Name, name, "skip", "not checked: BitLocker reported nothing about "+drive+", the drive Windows runs from; check in an elevated PowerShell with: manage-bde -status "+drive)
 		return
 	}
 	protection, conversion, percent := row["protection_status"], row["conversion_status"], row["percentage_encrypted"]

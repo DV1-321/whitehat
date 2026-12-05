@@ -272,6 +272,11 @@ func TestFirewallOutside(t *testing.T) {
 	old.StartedAt = Now.AddDate(0, 0, -60)
 	self := probeScan(winTarget(445))
 	self.Scanner = "WIN1.lan"
+	// The charter calls the host win1; its computer name is another.
+	renamed := probeScan(winTarget(445))
+	renamed.Scanner = "desktop-7"
+	named := win("1")
+	setRows(named, "system_info", []map[string]string{{"hostname": "DESKTOP-7"}})
 	failed := winTarget(445)
 	failed.Error = "timed out"
 	for _, c := range []struct {
@@ -283,6 +288,7 @@ func TestFirewallOutside(t *testing.T) {
 		{"no scan", nil, win("1"), "no network scan has been taken"},
 		{"old scan", old, win("1"), "60 days old"},
 		{"scan from the host itself", self, win("1"), "from win1 itself"},
+		{"scan from the host itself, under its computer name", renamed, named, "from win1 itself"},
 		{"the host says its firewall is off", probeScan(winTarget(445)), win("0"), "itself reports"},
 		{"no firewall settings in the inventory", probeScan(winTarget(445)), probeSnap("win1", "windows", nil), "no firewall settings"},
 		{"settings that could not be read", probeScan(winTarget(445)), probeSnap("win1", "windows", map[string][]map[string]string{"firewall_profiles": nil}), "could not be read"},

@@ -355,7 +355,9 @@ func (r *run) firewallOutside(h charter.Host, s *snapshot.Snapshot) {
 		return
 	}
 	scanner := feeds.Clean(sc.Scanner)
-	if sameMachine(sc.Scanner, h.Name) {
+	// The charter may call the host something other than its computer name,
+	// so the name its own inventory gives is asked too.
+	if sameMachine(sc.Scanner, h.Name) || sameMachine(sc.Scanner, s.First("system_info")["hostname"]) {
 		r.check(h.Name, name, "skip", "the newest network scan was taken from "+h.Name+" itself, and a machine cannot give an outside view of itself")
 		return
 	}
