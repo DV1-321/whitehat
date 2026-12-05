@@ -14,6 +14,13 @@
 //     minutes are treated as a likely attack: a message box, and, only when
 //     the charter says emergency_isolation: auto, the emergency stop
 //     (internal/isolate), which a person undoes with "whitehat isolate -undo";
+//   - two signs are tripwires: a decoy file that was read (decoy-read) and a
+//     sign-in attempt on the decoy account (decoy-signin). Nothing legitimate
+//     causes either, so one of them alone is an alarm: the message box and the
+//     message to the owner, once per sign in 30 minutes. A tripwire alone
+//     never cuts the network. It counts as one sign like any other, and the
+//     network is cut only under the rule above: two or more different signs,
+//     and the charter saying auto;
 //   - the charter is read again at the moment of acting, so switching auto off
 //     takes effect without restarting the watch.
 //
@@ -77,7 +84,13 @@ var what = map[string]string{
 	"temp-listener":  "a program started listening on the network from a temporary folder",
 	"temp-autostart": "a program in a temporary folder was set to start by itself",
 	"decoy-touched":  "a decoy file was changed or deleted",
+	"decoy-read":     "a decoy file was read",
+	"decoy-signin":   "someone tried to sign in to the decoy account, or it was enabled or changed",
 }
+
+// tripwires are the signs that are an alarm by themselves (see the package
+// comment). An alarm tells the owner; it does not cut the network.
+var tripwires = map[string]bool{"decoy-read": true, "decoy-signin": true}
 
 // What returns whitehat's fixed words for a sign, or "" for a key this
 // version does not know. Readers of the alerts file use it in place of the
@@ -94,6 +107,10 @@ type Result struct {
 	// Respond is true on the check where level 2 is first reached. It is not
 	// true again until every sign has gone, so the watch acts once per incident.
 	Respond bool `json:"-"`
+	// Alarm holds the tripwire signs to tell the owner about on this check:
+	// each one when it is first seen, and again only when it is still (or
+	// again) there after Window.
+	Alarm []string `json:"alarm,omitempty"`
 }
 
 // Watcher remembers the state at the first check, so later checks can tell
@@ -103,6 +120,8 @@ type Watcher struct {
 	first map[string]time.Time       // kind + item -> when it was first seen
 	prev  map[string]bool
 	spent bool // level 2 was reached and has not cleared yet
+	// alarmed is when the owner was last told about each tripwire sign.
+	alarmed map[string]time.Time
 }
 
 // Check evaluates one live snapshot.
@@ -265,12 +284,60 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		}
 	}
 
+	// Tripwires: reads of a decoy file and sign-ins on the decoy account in
+	// the last 30 minutes, as the collector cut them out of the Security log
+	// (internal/collect, decoyevents.go). They are events, so there is no
+	// state at the start to compare with: what is in the window is a sign.
+	if readable("live_decoy_reads", "reads of the decoy files (needs administrator rights)") {
+		var reads []string
+		scans := 0
+		for _, row := range s.Rows("live_decoy_reads") {
+			switch {
+			case row["marker"] != "":
+				res.Notes = append(res.Notes, "there were more reads of files named like a decoy than one check takes; older ones in the window were not looked at")
+			case assess.OwnScanner(row["program"]):
+				// Microsoft Defender and the search indexer read every file. Their
+				// reads are said and are no alarm; assess.OwnScanner says what
+				// that costs.
+				scans++
+			default:
+				reads = append(reads, assess.DecoyReadLine(row))
+			}
+		}
+		if scans > 0 {
+			res.Notes = append(res.Notes, fmt.Sprintf("reads of a decoy file by Windows' own scanner or search indexer are not counted as a sign (%d in %d minutes)", scans, collect.LiveWindowMinutes))
+		}
+		if reads = distinct(reads); len(reads) > 0 {
+			add("decoy-read", limit(reads))
+		}
+	}
+	if readable("live_decoy_signins", "sign-ins on the decoy account (needs administrator rights)") {
+		var tries []string
+		for _, row := range s.Rows("live_decoy_signins") {
+			if row["marker"] != "" {
+				res.Notes = append(res.Notes, "there were more sign-in events naming a decoy account than one check takes; older ones in the window were not looked at")
+			} else if line := assess.DecoySignInLine(row); line != "" {
+				tries = append(tries, line)
+			}
+		}
+		if tries = distinct(tries); len(tries) > 0 {
+			add("decoy-signin", limit(tries))
+		}
+	}
+
 	cur := map[string]bool{}
 	for _, sg := range res.Signs {
 		if !w.prev[sg.Key] {
 			res.New = append(res.New, sg.Key)
 		}
 		cur[sg.Key] = true
+		if at, told := w.alarmed[sg.Key]; tripwires[sg.Key] && (!told || now.Sub(at) > Window) {
+			if w.alarmed == nil {
+				w.alarmed = map[string]time.Time{}
+			}
+			w.alarmed[sg.Key] = now
+			res.Alarm = append(res.Alarm, sg.Key)
+		}
 	}
 	w.prev = cur
 	switch {
@@ -284,6 +351,18 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		w.spent = false
 	}
 	return res
+}
+
+// distinct returns the different lines of items, sorted.
+func distinct(items []string) []string {
+	sort.Strings(items)
+	var out []string
+	for i, v := range items {
+		if i == 0 || v != items[i-1] {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func limit(items []string) string {
@@ -351,6 +430,7 @@ type Alert struct {
 	Level  int       `json:"level"`
 	Signs  []Sign    `json:"signs"`
 	New    []string  `json:"new"`
+	Alarm  []string  `json:"alarm,omitempty"` // tripwire signs the owner was told about
 	Action string    `json:"action"`
 }
 
@@ -369,7 +449,10 @@ type Options struct {
 	Collect  func(context.Context) (*snapshot.Snapshot, error)
 	Rules    func() (charter.Rules, error)
 	Isolate  func(context.Context) error
-	Notify   func(isolated bool) // message box with fixed wording; nil: none
+	// Notify shows a message box with fixed wording; nil: none. isolated
+	// false: signs of an attack (two or more, or a decoy that was tripped)
+	// and the network was not cut.
+	Notify func(isolated bool)
 	// Away sends the owner a message of fixed words somewhere else, when the
 	// charter allows it (internal/notify); nil: none. cut: the network is
 	// about to be cut.
@@ -419,10 +502,13 @@ func Run(ctx context.Context, opt Options) error {
 					say("note: %s", n)
 				}
 			}
-			if len(res.New) > 0 {
-				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Action: "warning logged"}
-				if res.Respond {
+			if len(res.New) > 0 || len(res.Alarm) > 0 {
+				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Alarm: res.Alarm, Action: "warning logged"}
+				switch {
+				case res.Respond:
 					a.Action = respond(ctx, opt)
+				case len(res.Alarm) > 0:
+					a.Action = tripped(opt)
 				}
 				for _, sg := range res.Signs {
 					say("SIGN: %s%s", sg.What, paren(sg.Detail))
@@ -488,6 +574,24 @@ func respond(ctx context.Context, opt Options) string {
 	}
 	notify(true)
 	return "cut this computer off the network (undo: whitehat isolate -undo)"
+}
+
+// tripped is the reaction to a tripwire sign that did not, with another sign,
+// make a likely attack: the owner is told, here and away, with the same fixed
+// words as for a likely attack that did not cut the network. It never calls
+// Isolate, whatever the charter says: cutting the network stays with respond
+// and its rule of two different signs.
+func tripped(opt Options) string {
+	if opt.DryRun {
+		return "dry run: the owner would have been told that a decoy was tripped"
+	}
+	if opt.Away != nil {
+		opt.Away(false)
+	}
+	if opt.Notify != nil {
+		opt.Notify(false)
+	}
+	return "alarm: a decoy was tripped and the owner was told. The network was not cut: one sign alone never cuts it"
 }
 
 func levelName(l int) string {

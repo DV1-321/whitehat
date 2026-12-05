@@ -9,7 +9,8 @@ const min30 = "1800000" // LiveWindowMinutes in milliseconds
 // livePack holds the queries only the live watch asks: the same event numbers
 // as the full pack, over the last 30 minutes instead of 7 or 30 days. Like the
 // full pack they are compiled in and read counts and dates, never event text
-// (new services excepted, for the program path).
+// (new services excepted, for the program path, and the decoy events, which
+// the collector cuts down to a few fixed fields: decoyevents.go).
 var livePack = []Query{
 	{Name: "live_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,5001,5010,5012", min30),
@@ -23,6 +24,12 @@ var livePack = []Query{
 	{Name: "live_services", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: "SELECT data, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'System' AND eventid = 7045 AND timestamp = '" + min30 + "' GROUP BY data;",
 		Why: "services installed in the last 30 minutes and the program each one runs"},
+	{Name: "live_decoy_reads", Platforms: []string{windows}, Tables: []string{"windows_eventlog"}, Post: postDecoyReads,
+		SQL: decoyReadsSQL(min30),
+		Why: "who read a decoy file in the last 30 minutes (see decoy_reads). Not run when no decoy file is recorded"},
+	{Name: "live_decoy_signins", Platforms: []string{windows}, Tables: []string{"windows_eventlog"}, Post: postDecoySignIns,
+		SQL: decoySignInsSQL(min30),
+		Why: "sign-in attempts on the decoy account in the last 30 minutes (see decoy_signins). Not run when no decoy account is recorded"},
 }
 
 // liveFromPack names the full-pack queries the live watch also runs, to

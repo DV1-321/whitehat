@@ -108,14 +108,21 @@ func (r *run) decoys(h charter.Host, s *snapshot.Snapshot) {
 		r.check(h.Name, "decoys", "fail", "the decoy list could not be read: "+t.Error)
 		return
 	}
+	// Rows of another kind (the decoy account, the note about the audit
+	// setting) are not files; decoyEvents reports on them.
 	var bad []string
+	files := 0
 	for _, row := range t.Rows {
+		if row["kind"] != "" && row["kind"] != "file" {
+			continue
+		}
+		files++
 		if row["status"] != "intact" {
 			bad = append(bad, row["path"]+" ("+row["status"]+")")
 		}
 	}
 	if len(bad) == 0 {
-		r.check(h.Name, "decoys", "pass", plural(len(t.Rows), "decoy file is", "decoy files are")+" as planted")
+		r.check(h.Name, "decoys", "pass", plural(files, "decoy file is", "decoy files are")+" as planted")
 		return
 	}
 	r.check(h.Name, "decoys", "fail", plural(len(bad), "decoy file is", "decoy files are")+" not as planted")

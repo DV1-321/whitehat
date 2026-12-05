@@ -95,7 +95,20 @@ func (r *run) changes(h charter.Host, s *snapshot.Snapshot) {
 			Recommendation: ifYours + h.Name + ": remove the rights, then check the account's recent sign-ins and what it installed.",
 		}, "admins")
 	}
-	if added := pick("users", "added"); len(added) > 0 {
+	// The decoy account (whitehat decoy account) is new by the owner's own
+	// hand and is not reported as a new account. If it gains administrator
+	// rights, the finding above still says so.
+	added := pick("users", "added")
+	if da := decoyAccountOf(s); da != "" {
+		var rest []string
+		for _, u := range added {
+			if !strings.EqualFold(u, da) {
+				rest = append(rest, u)
+			}
+		}
+		added = rest
+	}
+	if len(added) > 0 {
 		raise("new account", Finding{
 			Key: "change/" + h.Name + "/users", Severity: bump("low", h.Criticality, "medium"),
 			Title:          fmt.Sprintf("%s has %s since the previous snapshot", h.Name, plural(len(added), "new local account", "new local accounts")),

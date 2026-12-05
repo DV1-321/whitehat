@@ -272,3 +272,131 @@ func TestGaps(t *testing.T) {
 		t.Fatalf("a short pause counted: %+v", st.Gaps)
 	}
 }
+
+const (
+	decoyFile = `C:\Users\dana\Documents\bank-logins.csv`
+	defender  = `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.11-0\MsMpEng.exe`
+)
+
+func decoyRead(program string) map[string]string {
+	return map[string]string{"datetime": "2026-12-01T12:00:30.0000000Z", "path": decoyFile, "program": program, "pid": "0x1a2c", "access": "0x1"}
+}
+
+func decoySignIn(id, source string) map[string]string {
+	return map[string]string{"datetime": "2026-12-01T12:00:30.0000000Z", "eventid": id, "account": "svc_backup", "source": source}
+}
+
+// A decoy that is read, or a sign-in attempt on the decoy account, is an
+// alarm by itself, once in 30 minutes. It is still one sign: level 1, and no
+// response that could cut the network.
+func TestTripwires(t *testing.T) {
+	quiet := map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{}}, "live_decoy_signins": {Rows: rows{}}}
+	read := map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(`C:\Tools\grab.exe`), decoyRead(`C:\Tools\grab.exe`)}}, "live_decoy_signins": {Rows: rows{}}}
+	w := &Watcher{}
+	if r := w.Check(snap(quiet), t0); r.Level != 0 || len(r.Alarm) != 0 || len(r.Notes) != 0 {
+		t.Fatalf("quiet: %+v", r)
+	}
+	r := w.Check(snap(read), t0.Add(time.Minute))
+	if keys(r) != "decoy-read" || r.Level != 1 || r.Respond || strings.Join(r.Alarm, ",") != "decoy-read" || r.Signs[0].Detail != decoyFile+` read by C:\Tools\grab.exe` {
+		t.Fatalf("one read: %+v", r)
+	}
+	// The event stays in the 30-minute window: the same sign, no second alarm.
+	if r = w.Check(snap(read), t0.Add(2*time.Minute)); r.Level != 1 || len(r.Alarm) != 0 || len(r.New) != 0 {
+		t.Fatalf("repeat: %+v", r)
+	}
+	// Still (or again) there after the window: the owner is told again, and
+	// it is still not a response.
+	if r = w.Check(snap(read), t0.Add(2*time.Minute+Window)); strings.Join(r.Alarm, ",") != "decoy-read" || r.Respond || r.Level != 1 {
+		t.Fatalf("after the window: %+v", r)
+	}
+
+	// Windows' own scanner and indexer: said, and neither a sign nor an alarm.
+	w = &Watcher{}
+	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(defender), decoyRead(`C:\Windows\System32\SearchProtocolHost.exe`)}}}), t0)
+	if r.Level != 0 || len(r.Signs) != 0 || len(r.Alarm) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "(2 in 30 minutes)") {
+		t.Fatalf("scanner reads: %+v", r)
+	}
+	// A program that only has the scanner's name, somewhere else, is an alarm.
+	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(defender), decoyRead(`C:\Users\dana\AppData\Local\Temp\MsMpEng.exe`), {"marker": "limit", "n": "200"}}}}), t0.Add(time.Minute))
+	if keys(r) != "decoy-read" || len(r.Alarm) != 1 || len(r.Notes) != 2 || strings.Contains(r.Signs[0].Detail, "Platform") {
+		t.Fatalf("a look-alike: %+v", r)
+	}
+
+	// Sign-ins on the decoy account. A failed one is enough.
+	w = &Watcher{}
+	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_signins": {Rows: rows{decoySignIn("4625", "192.0.2.7"), decoySignIn("4625", "192.0.2.7"), decoySignIn("4722", "")}}}), t0)
+	if keys(r) != "decoy-signin" || r.Level != 1 || strings.Join(r.Alarm, ",") != "decoy-signin" ||
+		r.Signs[0].Detail != "svc_backup: failed sign-in from 192.0.2.7; svc_backup: the account was enabled" {
+		t.Fatalf("sign-in: %+v", r)
+	}
+	// Host text in a detail is cleaned like every other.
+	r = (&Watcher{}).Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead("C:\\x\x1b[2J.exe")}}}), t0)
+	if len(r.Signs) != 1 || strings.ContainsRune(r.Signs[0].Detail, 0x1b) {
+		t.Fatalf("control characters: %+v", r)
+	}
+	// Unreadable is said, and is not "none".
+	r = (&Watcher{}).Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Error: "denied"}, "live_decoy_signins": {Error: "denied"}}), t0)
+	if len(r.Notes) != 2 || len(r.Signs) != 0 {
+		t.Fatalf("unreadable: %+v", r)
+	}
+	// Both tripwires are two different signs, as any two signs are.
+	r = (&Watcher{}).Check(snap(map[string]snapshot.Table{"live_decoy_reads": read["live_decoy_reads"], "live_decoy_signins": {Rows: rows{decoySignIn("4625", "")}}}), t0)
+	if r.Level != 2 || !r.Respond || len(r.Alarm) != 2 {
+		t.Fatalf("both: %+v", r)
+	}
+	for k := range tripwires {
+		if What(k) == "" {
+			t.Errorf("no words for %s", k)
+		}
+	}
+}
+
+// One tripped decoy tells the owner and never cuts the network, whatever the
+// charter says. With a second, different sign the rule of two applies as it
+// always did.
+func TestRunTripwire(t *testing.T) {
+	trip := snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(`C:\Tools\grab.exe`)}}})
+	both := snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(`C:\Tools\grab.exe`)}}, "live_system": {Rows: rows{{"eventid": "104", "n": "1"}}}})
+	cases := []struct {
+		name, mode string
+		s          *snapshot.Snapshot
+		dry        bool
+		wantCut    bool
+		wantAway   string
+		wantBox    string
+		wantAction string
+		wantLevel  int
+	}{
+		{name: "one trip, auto", mode: "auto", s: trip, wantAway: "alert", wantBox: "alert", wantAction: "alarm: a decoy was tripped", wantLevel: 1},
+		{name: "one trip, off", mode: "off", s: trip, wantAway: "alert", wantBox: "alert", wantAction: "The network was not cut", wantLevel: 1},
+		{name: "one trip, dry run", mode: "auto", s: trip, dry: true, wantAction: "dry run", wantLevel: 1},
+		{name: "a trip and another sign, auto", mode: "auto", s: both, wantCut: true, wantAway: "cut", wantBox: "cut", wantAction: "cut this computer off the network", wantLevel: 2},
+		{name: "a trip and another sign, off", mode: "off", s: both, wantAway: "alert", wantBox: "alert", wantAction: "alert only", wantLevel: 2},
+	}
+	word := map[bool]string{true: "cut", false: "alert"}
+	for _, c := range cases {
+		env := t.TempDir()
+		cut, away, box, aways := false, "", "", 0
+		var out bytes.Buffer
+		err := Run(context.Background(), Options{
+			Env: env, Host: "pc", Once: true, DryRun: c.dry, Elevated: true, Out: &out,
+			Now:     func() time.Time { return t0 },
+			Collect: func(context.Context) (*snapshot.Snapshot, error) { return c.s, nil },
+			Rules:   func() (charter.Rules, error) { return charter.Rules{EmergencyIsolation: c.mode}, nil },
+			Isolate: func(context.Context) error { cut = true; return nil },
+			Notify:  func(isolated bool) { box = word[isolated] },
+			Away:    func(isCut bool) { away = word[isCut]; aways++ },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts := Alerts(env, 10)
+		if len(alerts) != 1 || alerts[0].Level != c.wantLevel || !strings.Contains(alerts[0].Action, c.wantAction) || strings.Join(alerts[0].Alarm, ",") != "decoy-read" {
+			t.Errorf("%s: alerts %+v", c.name, alerts)
+		}
+		if cut != c.wantCut || away != c.wantAway || box != c.wantBox || aways > 1 {
+			t.Errorf("%s: cut=%v away=%q (%d) box=%q", c.name, cut, away, aways, box)
+		}
+	}
+
+}

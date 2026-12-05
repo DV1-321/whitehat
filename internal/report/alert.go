@@ -25,6 +25,10 @@ var signs = map[string]string{
 	"exposure/temp-path":    "a program is listening on the network from a temporary folder",
 	"change/admins":         "a new administrator account appeared",
 	"change/ssh-keys":       "a new SSH login key appeared",
+	// Decoys (whitehat decoy): nothing legitimate touches one.
+	"decoy/touched": "a decoy file was changed or deleted",
+	"decoy/read":    "a decoy file was read",
+	"decoy/signin":  "someone tried to sign in to the decoy account, or it was enabled or changed",
 }
 
 // signOf returns the plain description if the finding is a sign of compromise.

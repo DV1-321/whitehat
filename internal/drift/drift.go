@@ -57,6 +57,8 @@ var skipped = map[string]bool{
 	"look_scripts":   true,
 	"look_power":     true,
 	"decoys":         true, // the decoy check judges these
+	"decoy_reads":    true, // events of the last 30 days; the decoy check judges them
+	"decoy_signins":  true,
 	"whitehat_alone": true, // whitehat's own record; the overview shows it
 	"adb_info":       true, // the tool that read a phone, not the phone
 }

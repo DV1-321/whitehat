@@ -1,12 +1,15 @@
 package decoy
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+var ctx = context.Background()
 
 func status(t *testing.T, list string) map[string]string {
 	t.Helper()
@@ -59,7 +62,7 @@ func TestPlantCheckRemove(t *testing.T) {
 		t.Errorf("after rewrite: %v", st)
 	}
 	// A changed decoy is left on disk by Remove, and the list is emptied.
-	removed, left, err := Remove(list)
+	removed, left, err := Remove(ctx, list, nil)
 	if err != nil || len(removed) != 0 || len(left) != 1 {
 		t.Errorf("remove: %v %v %v", removed, left, err)
 	}
@@ -77,9 +80,9 @@ func TestPlantCheckRemove(t *testing.T) {
 	if st := status(t, list); st[names[1]] != Missing {
 		t.Errorf("after delete: %v", st)
 	}
-	Remove(list)
+	Remove(ctx, list, nil)
 	added, _, _ = Plant(list, dir, time.Now())
-	if removed, left, _ := Remove(list); len(removed) != 1 || len(left) != 0 {
+	if removed, left, _ := Remove(ctx, list, nil); len(removed) != 1 || len(left) != 0 {
 		t.Errorf("clean remove: %v %v", removed, left)
 	}
 	if _, err := os.Stat(added[0].Path); err == nil {

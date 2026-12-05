@@ -57,6 +57,8 @@ var wording = map[string]string{
 	"android":                    "Is this how you mean your phone HOST to be?",
 	"autostart":                  "Did you install what starts by itself on HOST?",
 	"decoy":                      "Did you change, move or delete these decoy files on HOST yourself?",
+	"decoy/read":                 "Did you open these decoy files on HOST yourself, or with a program you run there (a backup, a sync or a search tool)?",
+	"decoy/signin":               "Did you try to sign in to the decoy account on HOST, or enable or change it, yourself?",
 	"exposure":                   "Do you mean HOST to offer this to other computers?",
 	"outside":                    "Do you mean HOST to be reachable from the internet this way?",
 	"events/malware":             "Do you know what was detected on HOST, and did you bring it there on purpose (a test file, a tool of yours)?",

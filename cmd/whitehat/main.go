@@ -94,6 +94,7 @@ Usage:
   whitehat seal     -env dir [-status|-remove]              sign the charter with a passphrase; a change nobody sealed switches whitehat's powers off
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
+  whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir] [-accept]                      check CHARTER.md; -accept tells whitehat that the rules as they are now are the ones you mean
   whitehat init     -env dir                                  start a new environment from the template
@@ -180,7 +181,7 @@ func main() {
 	case "hunt":
 		err = cmdHunt(os.Args[2:])
 	case "decoy":
-		err = cmdDecoy(os.Args[2:])
+		err = cmdDecoy(ctx, os.Args[2:])
 	case "trim":
 		err = cmdTrim(os.Args[2:])
 	case "charter":
@@ -738,7 +739,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 	interval := fs.Duration("interval", time.Minute, "time between checks (at least 15s)")
 	once := fs.Bool("once", false, "check once and exit")
 	dry := fs.Bool("dry-run", false, "never cut the network or show a message box; say what would have been done")
-	pop := fs.Bool("popup", false, "show a Windows message box when two or more signs are seen")
+	pop := fs.Bool("popup", false, "show a Windows message box when two or more signs are seen, or a decoy is tripped")
 	status := fs.Bool("status", false, "say whether a watch is running here and list its recent alerts, then exit")
 	list := fs.Bool("list", false, "print the queries each check runs, and exit")
 	osq := fs.String("osquery", "", "path to osqueryi, or osqueryd (default: next to this program, then standard install paths)")
@@ -822,7 +823,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 			if isolated {
 				messageBox("whitehat: network cut", "whitehat saw two or more signs of an attack on this computer and cut it off the network. Programs already running are still running. Read watch-alerts.jsonl in the environment folder. To reconnect when it is safe, run from an elevated prompt: whitehat isolate -undo")
 			} else {
-				messageBox("whitehat: likely attack", "whitehat saw two or more signs of an attack on this computer in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect this computer now. Details: whitehat watch -status")
+				messageBox("whitehat: signs of an attack", "whitehat saw signs of an attack on this computer in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect this computer now. Details: whitehat watch -status")
 			}
 		}
 	}
@@ -1084,17 +1085,38 @@ func cmdChanges(args []string) error {
 	return nil
 }
 
-// cmdDecoy plants, checks and removes decoy files on this computer; see
-// internal/decoy. Planting is always started by a person.
-func cmdDecoy(args []string) error {
-	const usage = "usage: whitehat decoy plant -dir <folder> | status | remove"
+// cmdDecoy plants, checks and removes decoys on this computer; see
+// internal/decoy. Every change is started by a person; the two that change
+// Windows itself (account, audit) need administrator rights and a typed word.
+func cmdDecoy(ctx context.Context, args []string) error {
+	const usage = "usage: whitehat decoy plant -dir <folder> | account -name <name> | audit | status | remove"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	fs := flag.NewFlagSet("decoy "+args[0], flag.ExitOnError)
 	dir := fs.String("dir", "", "plant: the folder to put the decoy files in (for example your Documents folder)")
+	name := fs.String("name", "", "account: the decoy account's name, one of: "+strings.Join(decoy.AccountNames, ", "))
+	yes := fs.Bool("yes", false, "account, audit: do not ask for confirmation")
 	fs.Parse(args[1:])
 	list := decoy.ListPath()
+	// changing is the gate before "account" and "audit": Windows only, an
+	// elevated prompt, and the word typed by a person.
+	changing := func(what string) error {
+		if !decoy.Supported {
+			return fmt.Errorf("decoy %s is built for Windows only. On this computer whitehat sees a decoy file that was changed or deleted (whitehat decoy plant), and nothing else", args[0])
+		}
+		if !collect.Elevated() {
+			return fmt.Errorf("this needs administrator rights; run it from an elevated prompt")
+		}
+		if !*yes {
+			fmt.Print(what + "\nType DECOY to go ahead: ")
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			if strings.TrimSpace(line) != "DECOY" {
+				return fmt.Errorf("not confirmed; nothing was changed")
+			}
+		}
+		return nil
+	}
 	switch args[0] {
 	case "plant":
 		if *dir == "" {
@@ -1111,8 +1133,39 @@ func cmdDecoy(args []string) error {
 			return err
 		}
 		if len(added) > 0 {
-			fmt.Printf("\nRecorded in %s. Leave these files alone: every collection and the live watch now check that they are unchanged.\nThey hold random filler, no real passwords. A changed or deleted decoy is reported; someone who only reads one is not seen.\n", list)
+			fmt.Printf("\nRecorded in %s. Leave these files alone: every collection and the live watch now check that they are unchanged.\nThey hold random filler, no real passwords. A changed or deleted decoy is reported.\nSomeone who only reads one is seen only on Windows, and only after you run, from an elevated prompt: whitehat decoy audit\n", list)
 		}
+		return nil
+	case "account":
+		if *name == "" {
+			return fmt.Errorf("account needs -name <name>, one of: %s", strings.Join(decoy.AccountNames, ", "))
+		}
+		if err := changing("This creates a local account named " + *name + " on THIS computer: disabled, in no group, with a random password that is kept nowhere.\nNobody can sign in with it. A sign-in attempt on it is reported. Undo: whitehat decoy remove"); err != nil {
+			return err
+		}
+		if err := decoy.NewAccount(ctx, list, *name, time.Now(), nil); err != nil {
+			return err
+		}
+		fmt.Printf("created: account %s (disabled, in no group)\n\nRecorded in %s. Decoy files you plant from now on name this account with a made-up password.\nEvery collection and the live watch now read the Security log for sign-in attempts on it; that needs administrator rights.\n", *name, list)
+		return nil
+	case "audit":
+		if err := changing("This changes THIS computer so that Windows logs who reads the decoy files:\n  - it switches on success auditing for \"File System\" (Object Access), if it is off, and notes how it was;\n  - it puts an audit entry (Everyone, read, success) on each recorded decoy file.\nNo other file is audited. Undo: whitehat decoy remove"); err != nil {
+			return err
+		}
+		audited, failed, err := decoy.Audit(ctx, list, time.Now(), nil)
+		for _, p := range audited {
+			fmt.Println("audited:", p)
+		}
+		for _, p := range failed {
+			fmt.Println("NOT audited:", p)
+		}
+		if err != nil {
+			return err
+		}
+		if len(failed) > 0 {
+			return fmt.Errorf("%d decoy file(s) could not be audited; reads of them are not seen", len(failed))
+		}
+		fmt.Println("\nReads of these files are now written to the Security log, and every collection and the live watch look for them there.\nWindows' own scanner and search indexer read files too; their reads are noted and are not an alarm.")
 		return nil
 	case "status":
 		rows, err := decoy.Check(list)
@@ -1120,20 +1173,42 @@ func cmdDecoy(args []string) error {
 			return err
 		}
 		if rows == nil {
-			fmt.Println("No decoy files are planted on this computer. Plant some with: whitehat decoy plant -dir <folder>")
+			fmt.Println("No decoys are planted on this computer. Plant some with: whitehat decoy plant -dir <folder>")
 			return nil
 		}
 		for _, r := range rows {
-			fmt.Printf("%-10s %s (planted %s)\n", r["status"], r["path"], r["planted"])
+			switch r["kind"] {
+			case decoy.KindAccount:
+				fmt.Printf("%-8s %-10s %s (created %s; sign-in attempts are read from the Security log)\n", "account", "recorded", r["name"], r["planted"])
+			case decoy.KindAuditPolicy:
+				how := "it was on already and will be left on"
+				if r["switched_on"] == "true" {
+					how = "whitehat switched it on and `decoy remove` switches it off again"
+				}
+				fmt.Printf("%-8s %-10s File System auditing: %s (noted %s)\n", "setting", "recorded", how, r["planted"])
+			default:
+				reads := "reads are not seen: run `whitehat decoy audit`"
+				if r["audited"] == "true" {
+					reads = "reads are logged"
+				}
+				fmt.Printf("%-8s %-10s %s (planted %s; %s)\n", "file", r["status"], r["path"], r["planted"], reads)
+			}
 		}
 		return nil
 	case "remove":
-		removed, left, err := decoy.Remove(list)
+		recs, err := decoy.Load(list)
+		if err != nil {
+			return err
+		}
+		if decoy.NeedsAdmin(recs) && !collect.Elevated() {
+			return fmt.Errorf("the decoy list records a change to Windows (an account, an audit entry or the audit setting); taking it back needs administrator rights. Run this from an elevated prompt. Nothing was changed")
+		}
+		removed, left, err := decoy.Remove(ctx, list, nil)
 		for _, p := range removed {
 			fmt.Println("removed:", p)
 		}
 		for _, p := range left {
-			fmt.Println("left on disk for you to look at:", p)
+			fmt.Println("left for you to look at:", p)
 		}
 		if err == nil {
 			fmt.Println("The decoy list is empty now.")
@@ -1173,7 +1248,7 @@ func cmdHunt(args []string) error {
 	for _, p := range problems {
 		fmt.Fprintln(os.Stderr, "not used:", p)
 	}
-	reports := hunt.Analyze(hist, watchAlerts(*env), hunt.Options{Now: now, Temp: assess.RunsFromTemp})
+	reports := hunt.Analyze(hist, watchAlerts(*env), hunt.Options{Now: now, Temp: assess.RunsFromTemp, Scanner: assess.OwnScanner})
 	hosts := make([]string, 0, len(reports))
 	for h := range reports {
 		if *host == "" || strings.EqualFold(h, *host) {

@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/decoy"
 	"whitehat/internal/drift"
 	"whitehat/internal/snapshot"
 )
@@ -54,6 +55,8 @@ var weights = map[string]struct {
 	"came-and-went":  {3, "an account or login key that appeared and was removed again"},
 	"temp-autostart": {3, "a program in a temporary folder set to start by itself"},
 	"decoy":          {3, "a decoy file was changed or deleted"},
+	"decoy-read":     {3, "a decoy file was read"},
+	"decoy-signin":   {3, "a sign-in attempt on the decoy account, or the account enabled or changed"},
 	"new-autostart":  {1, "a new program set to start by itself"},
 	"protection":     {2, "a protection setting changed or went away"},
 	"watch":          {2, "a warning from the live watch"},
@@ -136,6 +139,9 @@ type Options struct {
 	// Temp reports whether a program path is in a temporary or shared folder.
 	// Nil: no path counts as temporary.
 	Temp func(path string) bool
+	// Scanner reports whether a program path is one of Windows' own scanners
+	// or indexers, whose reads of a decoy file are not a sign. Nil: none is.
+	Scanner func(path string) bool
 }
 
 // Analyze builds the timeline of every host in history (snapshots oldest
@@ -215,9 +221,13 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 		}
 		changes, _ := drift.Compare(prev, cur)
 		by := map[string][]string{}
+		// The decoy account (whitehat decoy account) is the owner's own and
+		// is not counted as a new account.
+		decoyAccount := decoy.AccountIn(cur.Rows("decoys"))
 		for _, c := range changes {
 			id := c.Table + "\x00" + c.Subject
 			switch {
+			case c.Table == "users" && c.Kind == "added" && decoyAccount != "" && strings.EqualFold(c.Subject, decoyAccount):
 			case c.Table == "admins" && c.Kind == "added":
 				by["new-admin"] = append(by["new-admin"], c.Subject)
 				appeared[id] = cur.CollectedAt
@@ -272,9 +282,42 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 			was[row["path"]] = row["status"] != "intact"
 		}
 		for _, row := range cur.Rows("decoys") {
+			if row["kind"] != "" && row["kind"] != decoy.KindFile {
+				continue // the decoy account and the audit note are not files
+			}
 			if row["status"] != "intact" && !was[row["path"]] {
 				by["decoy"] = append(by["decoy"], row["path"]+" ("+row["status"]+")")
 			}
+		}
+		// Decoy reads and sign-ins on the decoy account that this snapshot
+		// holds and the previous one did not. Each snapshot looks 30 days
+		// back, so the same event is in many of them; it counts once, at the
+		// first snapshot that shows it.
+		seen := map[string]bool{}
+		for _, table := range []string{"decoy_reads", "decoy_signins"} {
+			for _, row := range prev.Rows(table) {
+				seen[table+"\x00"+eventID(row)] = true
+			}
+		}
+		for _, row := range cur.Rows("decoy_reads") {
+			if row["marker"] != "" || seen["decoy_reads\x00"+eventID(row)] || opt.Scanner != nil && opt.Scanner(row["program"]) {
+				continue
+			}
+			program := row["program"]
+			if program == "" {
+				program = "a program Windows did not name"
+			}
+			by["decoy-read"] = append(by["decoy-read"], row["path"]+" read by "+program)
+		}
+		for _, row := range cur.Rows("decoy_signins") {
+			if row["marker"] != "" || seen["decoy_signins\x00"+eventID(row)] || !signInEvents[row["eventid"]] {
+				continue
+			}
+			line := row["account"] + ": event " + row["eventid"]
+			if row["source"] != "" {
+				line += " from " + row["source"]
+			}
+			by["decoy-signin"] = append(by["decoy-signin"], line)
 		}
 		// Tables the same collector version read last time and cannot read now.
 		if prev.Collector.Version == cur.Collector.Version {
@@ -294,6 +337,15 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 		}
 	}
 	return out
+}
+
+// signInEvents are the Security events the collector reads for the decoy
+// account (collect.DecoySignInEvents).
+var signInEvents = map[string]bool{"4624": true, "4625": true, "4648": true, "4722": true, "4724": true, "4738": true}
+
+// eventID identifies one decoy event across snapshots: when, what, and who.
+func eventID(row map[string]string) string {
+	return strings.Join([]string{row["datetime"], row["eventid"], row["path"], row["program"], row["pid"], row["source"]}, "\x00")
 }
 
 // elevated reports whether the collector had administrator or root rights

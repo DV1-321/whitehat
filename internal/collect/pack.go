@@ -15,6 +15,9 @@ type Query struct {
 	Tables    []string          `json:"tables"`
 	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint", "program-only" or "drop"
 	Why       string            `json:"why"`
+	// Post names a fixed cut applied to the answer before it is kept
+	// (decoyevents.go); empty for all but the decoy event queries.
+	Post string `json:"post,omitempty"`
 }
 
 const (
@@ -153,8 +156,10 @@ var Pack = []Query{
 
 	// --- Windows logs and malware-scan records. Only counts and dates of a
 	// fixed list of event numbers are read, never the events themselves. The
-	// exceptions: new_services needs the service's program path, and
-	// ssh_sources the address a sign-in came from.
+	// exceptions: new_services needs the service's program path,
+	// ssh_sources the address a sign-in came from, and decoy_reads and
+	// decoy_signins a few fixed fields of the events about this computer's
+	// decoys (decoyevents.go).
 	{Name: "events_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,5001,5010,5012", days30),
 		Why: "how often Microsoft Defender found malware or had its protection turned off in the last 30 days"},
@@ -194,6 +199,14 @@ var Pack = []Query{
 	{Name: "reach_application", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: logReach("Application"),
 		Why: "how far back the Application log goes"},
+	// Decoys (whitehat decoy). These two read whole events, and the collector
+	// cuts them down before the snapshot is written: see decoyevents.go.
+	{Name: "decoy_reads", Platforms: []string{windows}, Tables: []string{"windows_eventlog"}, Post: postDecoyReads,
+		SQL: decoyReadsSQL(days30),
+		Why: "who read a decoy file in the last 30 days, where the owner switched that auditing on (whitehat decoy audit); kept are the time, the decoy's path, the program and its process number, the kind of access and the reading account's number. Not run when no decoy file is recorded"},
+	{Name: "decoy_signins", Platforms: []string{windows}, Tables: []string{"windows_eventlog"}, Post: postDecoySignIns,
+		SQL: decoySignInsSQL(days30),
+		Why: "sign-in attempts on the decoy account, and its being enabled or changed, in the last 30 days; kept are the time, the event number, the address it came from, the kind of sign-in and the reason it failed. Not run when no decoy account is recorded"},
 	{Name: "malwarebytes_records", Platforms: []string{windows}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime, size",
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\%'`,

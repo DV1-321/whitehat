@@ -367,6 +367,7 @@ func Run(in Input) *Result {
 		}
 		r.autostart(h, s)
 		r.decoys(h, s)
+		r.decoyEvents(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)

@@ -46,7 +46,7 @@ const (
 // Kinds of message. Each has fixed words below.
 const (
 	Urgent = "urgent" // the round has new urgent things for the owner
-	Attack = "attack" // the live watch saw signs of an attack and did not cut the network
+	Attack = "attack" // the live watch saw two or more signs of an attack, or a tripped decoy, and did not cut the network
 	Cut    = "cut"    // the live watch is cutting this computer off the network
 	Test   = "test"   // the owner asked for a test
 	Seal   = "seal"   // the charter was changed without the owner's passphrase
@@ -206,7 +206,7 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 	case Urgent:
 		return "whitehat needs you", fmt.Sprintf("whitehat on %s has %d urgent thing(s) for you that were not there before. Open the overview and read the agent's list.", on, count), true
 	case Attack:
-		return "whitehat: likely attack", "whitehat on " + on + " saw two or more signs of an attack in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect that computer.", true
+		return "whitehat: signs of an attack", "whitehat on " + on + " saw signs of an attack in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect that computer.", true
 	case Cut:
 		return "whitehat: cutting the network", "whitehat on " + on + " saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running.", true
 	case Seal:

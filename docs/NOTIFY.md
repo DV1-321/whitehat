@@ -13,7 +13,7 @@ is ever in a message. These are all four messages:
 | When | Words |
 |---|---|
 | A round of the agent has urgent things that were not there the round before | "whitehat on *name* has *N* urgent thing(s) for you that were not there before. Open the overview and read the agent's list." |
-| The live watch saw two or more signs of an attack and did not cut the network | "whitehat on *name* saw two or more signs of an attack in the last 30 minutes. It did NOT cut the network. If you cannot explain the signs, disconnect that computer." |
+| The live watch saw two or more signs of an attack, or a decoy that was tripped (a decoy file read, a sign-in attempt on the decoy account), and did not cut the network | "whitehat on *name* saw signs of an attack in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect that computer." |
 | The live watch is about to cut the network (`emergency_isolation: auto`) | "whitehat on *name* saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running." |
 | You asked for a test | "This is a test from whitehat on *name*. ..." |
 

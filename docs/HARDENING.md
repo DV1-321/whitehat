@@ -680,8 +680,10 @@ minute and reacts to signs of an attack in progress.
 
 What it reads on every check (`whitehat watch -list` prints the queries):
 events of the last 30 minutes with a fixed list of numbers (counts and dates;
-for new services also the program path), the administrators list, SSH login
-keys on Linux, the listening ports and the antivirus products. The queries are
+for new services also the program path; for decoys a few fixed fields of the
+events about them, and only where a decoy is recorded), the administrators
+list, SSH login keys on Linux, the listening ports, the startup items and the
+antivirus products. The queries are
 compiled in and run through the same one-shot osquery shell and hardened flags
 as a collection, with only the tables those queries need enabled.
 
@@ -697,12 +699,21 @@ The signs, a fixed list:
 | A new administrator | compared with the list when the watch started |
 | A new SSH login key (Linux) | compared the same way |
 | A program newly listening on the network from a temporary folder | compared the same way |
+| A program in a temporary folder newly set to start by itself | startup items, compared the same way |
+| A decoy file changed or deleted | size and change time of the planted files, compared the same way |
+| A decoy file was read (tripwire) | Security 4663 for a recorded decoy file; only after `whitehat decoy audit` |
+| A sign-in attempt on the decoy account, or the account enabled or changed (tripwire) | Security 4624/4625/4648/4722/4724/4738 for the recorded decoy account |
 
 The response:
 
 - **One sign**: a line in `watch-alerts.jsonl` and on the watch's console.
+- **One tripwire sign** (the last two rows): also a message box (`-popup`)
+  and, if you set one up, the message to your phone (docs/NOTIFY.md), once per
+  sign in 30 minutes. It never cuts the network by itself, whatever the
+  charter says. See "Decoys that report reads and sign-ins" below.
 - **Two or more different signs within 30 minutes**: also a message box
-  (`-popup`), and the page from `whitehat ui` shows a notice for 24 hours.
+  (`-popup`), and the page from `whitehat ui` shows a notice for 24 hours. A
+  tripwire counts as one sign here, like any other.
 - **Only if the charter says `emergency_isolation | auto`**, and the watch runs
   as administrator: it also runs the emergency stop above on that computer,
   once per incident. The charter is read again at that moment, so changing the
@@ -745,6 +756,116 @@ Limits to be honest about:
   keeps encrypting local files.
 - Windows is where it has been run. The Linux and macOS query sets exist but
   have not been tried, and the emergency stop is Windows only.
+
+## Decoys that report reads and sign-ins (`whitehat decoy account`, `audit`)
+
+A planted decoy file (`whitehat decoy plant`) reports being changed or
+deleted. That catches ransomware and misses the quieter intruder, who only
+opens files to look for passwords. Two further decoys catch that, on Windows:
+
+- **A decoy account**: a local account with a plausible name that nobody can
+  sign in with. A sign-in attempt on it means someone is trying account
+  names, or found the name in a decoy file.
+- **Read auditing on the decoy files**: Windows logs who opens them.
+
+Both change the computer, so both are commands you start yourself, from an
+elevated prompt, and confirm by typing a word. Nothing in whitehat runs them
+for you. Run them in this order, so that the decoy files name the account:
+
+```powershell
+# In an elevated PowerShell, on the computer to protect.
+whitehat decoy account -name svc_backup
+whitehat decoy plant -dir "$env:USERPROFILE\Documents"
+whitehat decoy audit
+whitehat decoy status
+```
+
+The account name must be one of: `svc_backup`, `sqladmin`, `helpdesk2`,
+`svc_scan`, `ftpuser`, `printsvc`, `backupadmin`, `svc_sync`. If you planted
+decoy files before, run `whitehat decoy remove` first and plant again, or the
+old files will not name the account.
+
+What changes on the computer:
+
+| Command | Change | How `whitehat decoy remove` undoes it |
+|---|---|---|
+| `decoy account` | Creates one local account: disabled, in no group (so not in Users and not an administrator), with a random password that is made inside the command that creates the account and kept nowhere. A name that already exists is refused. | Deletes the account, but only if the list records that whitehat created it and it is still disabled and in no group. One that somebody enabled or put in a group is left for you to look at. |
+| `decoy plant` | Writes the two decoy files. With an account recorded, one line in each names it with a made-up password (never the account's own). | Deletes each file that is still exactly as planted; a changed one stays. |
+| `decoy audit` | Switches on success auditing for the audit subcategory "File System" (Object Access), if it was off, and notes in the list how it was. Puts one audit entry (Everyone, read data, success) on each decoy file. No other file gets an entry, so no other file is logged. | Takes the entry off each file. Switches "File System" success auditing off again only if whitehat switched it on; if it was on before, it is left on. |
+
+Every change is written to `%ProgramData%\whitehat\decoys.json` before it is
+made. `decoy remove` needs an elevated prompt once the list records any of
+them; what it could not undo stays in the list and it says so.
+
+What you then get:
+
+- Every collection reads the Security log for the last 30 days, and the live
+  watch for the last 30 minutes. The queries are compiled in and ask for
+  events that mention any of whitehat's decoy names; the collector then keeps
+  only the events about the files and the account recorded on that computer,
+  and of those only fixed fields: for a read the time, the decoy's path, the
+  program and its process number, the kind of access and the reading
+  account's number (SID); for a sign-in the time, the event number, the
+  address it came from, the kind of sign-in and the failure codes. The event
+  text is not kept, and no other account's name is.
+- The assessment raises `decoy/<host>/read` (high) and `decoy/<host>/signin`
+  (high; critical when the account was signed in to, enabled, given a
+  password or changed). Each counts as a sign of compromise. If you answer
+  "I expect this", the answer speaks for that program and that file, or that
+  kind of attempt from that address; a different one is still reported.
+- In the live watch each is a **tripwire**: one alone is an alarm (the
+  message box, and the message to your phone if you set that up), once per
+  sign in 30 minutes.
+
+One trip never cuts the network. Even with `emergency_isolation | auto`, the
+network is cut only on two or more different signs within 30 minutes, as
+before. A decoy read and a sign-in attempt on the decoy account are two
+different signs.
+
+Reads by Windows' own scanner and search indexer are not an alarm: Microsoft
+Defender (`MsMpEng.exe` under `C:\ProgramData\Microsoft\Windows
+Defender\Platform\<version>\` or `C:\Program Files\Windows Defender\`) and
+`SearchProtocolHost.exe` and `SearchIndexer.exe` under `C:\Windows\System32\`.
+They are counted and shown as a note. The cost: code running inside one of
+those programs, or an administrator who replaced one, reads a decoy unseen.
+Another antivirus, a backup or a sync program will trip the alarm when it
+reads the files; plant the decoys in a folder those do not cover, or answer
+the finding.
+
+What this cannot see:
+
+- Anything on a computer where `decoy audit` was not run: there a read
+  leaves no trace. The checks then say "not read", never "none".
+- Linux and macOS. Reads and sign-ins are built for Windows only; there a
+  decoy file still reports being changed or deleted.
+- Anything without administrator rights for the collector or the watch: the
+  Security log is not readable without them.
+- Anything older than the Security log holds. It has a fixed size and forgets
+  its oldest lines; the check says how far back it goes. Each query also
+  takes at most 200 events, newest first, and says when it hit that.
+- Someone with administrator rights. They can clear the Security log (which
+  is itself a sign whitehat reports), switch the auditing off, take the
+  audit entry off a file, or delete `decoys.json`.
+- Someone who knows the names. The file names and the eight account names
+  are in this public code, so a careful intruder who has read it avoids them.
+- A read through a path Windows records differently from the one planted
+  (a share, a short name), and reads on a drive that does not keep audit
+  entries (FAT, most network drives).
+
+Not yet proven on a real computer: the commands behind `decoy account` and
+`decoy audit`, and the field names of events 4663 and 4624/4625 as osquery
+returns them, have tests only against made-up data, because a test must not
+create accounts or change audit settings. Before relying on it: run the four
+commands above, open one decoy file in Notepad, run `whitehat watch -once`
+and `whitehat collect`, and check that the read is reported and that the
+file still shows as intact. A Windows that is not in English reports its
+audit setting in its own words, which `decoy audit` does not read; it then
+stops and changes nothing.
+
+An older whitehat that reads a list with an account in it takes that line
+for a missing file and reports a touched decoy. Update whitehat on a computer
+before running `decoy account` or `decoy audit` there, and do not go back to
+an older version while they are in place.
 
 ## What changes in Phase 2
 

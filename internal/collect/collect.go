@@ -149,9 +149,24 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		Tables:      map[string]snapshot.Table{},
 		Warnings:    warnings,
 	}
+	// The decoys a person planted on this host, if any (whitehat decoy). The
+	// list decides which decoy events are kept; it never changes a query.
+	list := opt.DecoyList
+	if list == "" {
+		list = decoy.ListPath()
+	}
+	decoys, _ := decoy.Load(list) // a list that cannot be read is reported below
 	for _, q := range queries {
 		fmt.Fprintf(opt.Stderr, "  %-20s ", q.Name)
-		t := runQuery(ctx, bin, prefix, flags, env, q, opt.Timeout)
+		var t snapshot.Table
+		switch {
+		case q.Post == "":
+			t = runQuery(ctx, bin, prefix, flags, env, q, opt.Timeout)
+		case !decoyAsked(q.Post, decoys):
+			t = decoyNotAsked(q)
+		default:
+			t = keepDecoyEvents(runQuery(ctx, bin, prefix, flags, env, q, opt.Timeout), q.Post, decoys)
+		}
 		if t.Error != "" {
 			fmt.Fprintf(opt.Stderr, "error: %s\n", firstLine(t.Error))
 		} else {
@@ -159,14 +174,9 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		}
 		s.Tables[q.Name] = t
 	}
-	// Decoy files, if a person planted any on this host (whitehat decoy plant).
-	// Only their existence, size and change time are looked at.
-	list := opt.DecoyList
-	if list == "" {
-		list = decoy.ListPath()
-	}
+	// Of a decoy file only its existence, size and change time are looked at.
 	if rows, err := decoy.Check(list); rows != nil || err != nil {
-		t := snapshot.Table{Source: "decoy-check", Query: "existence, size and change time of the files listed in " + decoy.ListName, Rows: rows}
+		t := snapshot.Table{Source: "decoy-check", Query: "existence, size and change time of the files listed in " + decoy.ListName + ", and the decoy account it records", Rows: rows}
 		if err != nil {
 			t.Error = err.Error()
 		}
