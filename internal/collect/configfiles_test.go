@@ -254,8 +254,38 @@ func TestSshdOrder(t *testing.T) {
 			[]string{"include=dropins sshd_config", "permitrootlogin=no 10-m.conf", "permitrootlogin=yes@some 10-m.conf", "passwordauthentication=no sshd_config", "passwordauthentication=yes@some sshd_config",
 				"permitrootlogin=no@all sshd_config", "include=dropins@all sshd_config", "permitrootlogin=no@all 10-m.conf", "permitrootlogin=yes@some 10-m.conf"},
 		},
+		"how a password gets in besides PasswordAuthentication": {
+			map[string]string{"/etc/ssh/sshd_config": "UsePAM yes\nChallengeResponseAuthentication no\nKbdInteractiveAuthentication yes\nUsePAM maybe\n" +
+				"AuthenticationMethods publickey,password publickey,keyboard-interactive:pam\nAuthenticationMethods any\nauthenticationmethods \"PublicKey,Hostbased\" gssapi-with-mic\n" +
+				"AuthenticationMethods publickey,secret-word keyboard-interactive:CANARY\nAuthenticationMethods\nAuthenticationMethods " + strings.Repeat("publickey ", sshdLists+1) + "\n" +
+				"Match User deploy\nAuthenticationMethods password\nKbdInteractiveAuthentication yes\n"},
+			[]string{"usepam=yes sshd_config", "kbdinteractiveauthentication=no sshd_config", "kbdinteractiveauthentication=yes sshd_config", "usepam=other sshd_config",
+				"authenticationmethods=publickey,password publickey,keyboard-interactive sshd_config", "authenticationmethods=any sshd_config", "authenticationmethods=publickey,hostbased gssapi-with-mic sshd_config",
+				"authenticationmethods=publickey,other keyboard-interactive sshd_config", "authenticationmethods=other sshd_config", "authenticationmethods=other sshd_config",
+				"authenticationmethods=password@some sshd_config", "kbdinteractiveauthentication=yes@some sshd_config"},
+		},
+		"a file that starts with a byte order mark is not read": {
+			map[string]string{
+				"/etc/ssh/sshd_config":               "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication no\n",
+				"/etc/ssh/sshd_config.d/10-bom.conf": "\xef\xbb\xbfPasswordAuthentication yes\nPermitRootLogin yes\n",
+				"/etc/ssh/sshd_config.d/20-ok.conf":  "PermitRootLogin no\n",
+			},
+			[]string{"include=dropins sshd_config", "problem=byte-order-mark 10-bom.conf", "permitrootlogin=no 20-ok.conf", "passwordauthentication=no sshd_config"},
+		},
+		"a main file that starts with a byte order mark": {
+			map[string]string{"/etc/ssh/sshd_config": "\xef\xbb\xbf# comment\nPasswordAuthentication no\n"},
+			[]string{"problem=byte-order-mark sshd_config"},
+		},
 	} {
-		same(t, name, short(sshdTable(tree(t, tc.files))), tc.want)
+		tb := sshdTable(tree(t, tc.files))
+		same(t, name, short(tb), tc.want)
+		if b, _ := json.Marshal(tb); strings.Contains(string(b), "CANARY") || strings.Contains(string(b), "secret-word") {
+			t.Errorf("%s: text of a file reached the table: %s", name, b)
+		}
+	}
+	// The assessment tells today's collector from an older one by this word.
+	if !strings.Contains(sshdQuery, "UsePAM") {
+		t.Error("the question of sshd_config no longer names UsePAM")
 	}
 }
 

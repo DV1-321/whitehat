@@ -45,7 +45,7 @@ const stigSource = "https://public.cyber.mil/stigs/downloads/"
 // design: S for SSH, F for the firewall, D for disks, U for updates.
 var hardRules = map[string]hardRule{
 	"S1": {Says: "a password is not enough to sign in over SSH (read from the sign-in log)", STIG: []string{"APPL-15-001150", "UBTU-24-400030", "RHEL-09-255035"}, Built: true},
-	"S2": {Says: "sshd_config says PasswordAuthentication no", STIG: []string{"UBTU-24-400030", "RHEL-09-255035", "APPL-15-001150"}, Built: true},
+	"S2": {Says: "by sshd_config a password alone is not enough to sign in, through PasswordAuthentication or through keyboard-interactive sign-in and PAM", STIG: []string{"UBTU-24-400030", "RHEL-09-255035", "APPL-15-001150"}, Built: true},
 	"S3": {Says: "root cannot sign in over SSH (PermitRootLogin no)", STIG: []string{"RHEL-09-255045", "APPL-15-001100"}, Built: true},
 	"S4": {Says: "sshd_config says PermitEmptyPasswords no and PermitUserEnvironment no", STIG: []string{"UBTU-22-255025", "UBTU-24-300031", "RHEL-09-255040"}, Built: true},
 	"S5": {Says: "what the SSH server offers matches what its files say", STIG: []string{"APPL-15-001150", "UBTU-24-400030", "RHEL-09-255035"}, Built: true},
@@ -188,11 +188,12 @@ func configProblem(rows []map[string]string) string {
 			continue
 		}
 		what := map[string]string{
-			"missing":     "does not exist",
-			"unreadable":  "could not be read (it may be readable by root only)",
-			"not-regular": "is not a plain file (a link, for example), so it was not opened",
-			"too-big":     "is larger than whitehat reads",
-			"too-many":    "holds more files than whitehat reads",
+			"missing":         "does not exist",
+			"unreadable":      "could not be read (it may be readable by root only)",
+			"not-regular":     "is not a plain file (a link, for example), so it was not opened",
+			"too-big":         "is larger than whitehat reads",
+			"too-many":        "holds more files than whitehat reads",
+			"byte-order-mark": "starts with a byte order mark, which sshd takes as a keyword it does not know and refuses, so what the file says is not what a server uses; save it as plain UTF-8 and check with `sudo sshd -t`",
 		}[row["value"]]
 		if what == "" {
 			what = "could not be used"

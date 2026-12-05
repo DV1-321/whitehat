@@ -2,6 +2,7 @@ package assess
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"whitehat/internal/charter"
@@ -142,9 +143,11 @@ func (r *run) windowsSystemDrive(h charter.Host, s *snapshot.Snapshot) {
 //   - "/" is itself an open LUKS volume: pass;
 //   - "/" is a plain partition with a file system on it, or the host has no
 //     LUKS volume at all: fail;
-//   - "/" is a device-mapper volume (LVM, for example) and the host has a LUKS
-//     volume somewhere: not checked, because whether one sits on the other
-//     cannot be read. ZFS, a network file system and other layouts likewise.
+//   - "/" is a device-mapper volume and every LVM physical volume of the host
+//     is an open LUKS volume (LVM on LUKS, what the installers make): pass;
+//   - "/" is a device-mapper volume otherwise and the host has a LUKS volume
+//     somewhere: not checked, because whether one sits on the other cannot be
+//     read. ZFS, a network file system and other layouts likewise.
 //
 // What it does not prove: a disk that encrypts itself (a self-encrypting
 // drive) is not seen and reads as not encrypted.
@@ -222,17 +225,37 @@ func (r *run) linuxRootEncryption(h charter.Host, s *snapshot.Snapshot) {
 		part = blk[alias]
 	}
 	listed := part != nil && part["parent"] != ""
+	// LVM on LUKS, which Ubuntu's and Debian's installers make when asked to
+	// encrypt: the opened LUKS volume is an LVM physical volume, and the
+	// system is on a logical volume. osquery does not say which physical
+	// volume a logical volume is on, but when every physical volume of the
+	// host is an open encrypted volume, every logical volume is on one.
+	var pvs, plainPVs []string
+	for n, b := range blk {
+		if !strings.EqualFold(b["type"], "LVM2_member") {
+			continue
+		}
+		pvs = append(pvs, n)
+		if d := enc[n]; d == nil || d["encrypted"] != "1" {
+			plainPVs = append(plainPVs, n)
+		}
+	}
+	sort.Strings(pvs)
 	why := ""
 	switch {
 	case len(blk) == 0:
 		r.check(h.Name, name, "skip", "not checked: the host reported no disks")
+		return
+	case mapped && len(pvs) > 0 && len(plainPVs) == 0:
+		r.check(h.Name, name, "pass", "the root file system is on the volume "+dev+", and every LVM physical volume of "+h.Name+" ("+listLimit(pvs, 3)+") is an open encrypted volume, so its logical volumes are on encrypted storage (LVM on LUKS). "+
+			"This takes "+dev+" to be an LVM volume: osquery does not say which volume sits on which; `lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT` shows it")
 		return
 	case !luks:
 		why = "no disk or partition of " + h.Name + " holds a LUKS volume, and none is open"
 	case !mapped && listed:
 		why = "the root file system (" + orUnknown(fs) + ") is written straight onto the partition " + dev + ", with no encrypted volume in between"
 	default:
-		r.check(h.Name, name, "skip", "not checked: the root file system is on "+dev+", and "+h.Name+" has an encrypted volume, but whether the one sits on the other cannot be read from osquery (LVM on LUKS and RAID on LUKS look like this); check with: lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT")
+		r.check(h.Name, name, "skip", "not checked: the root file system is on "+dev+", and "+h.Name+" has an encrypted volume, but whether the one sits on the other cannot be read from osquery (RAID on LUKS looks like this, and so does LVM with a physical volume that is not encrypted); check with: lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT")
 		return
 	}
 	r.check(h.Name, name, "fail", "the root file system is not on an encrypted volume: "+why)

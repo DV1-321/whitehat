@@ -127,6 +127,41 @@ func TestSSHProbe(t *testing.T) {
 		t.Errorf("keyboard-interactive: %+v", r.res.Findings)
 	}
 
+	// Set against the host's own files (S2), which are judged first.
+	withFiles := func(sc *scan.Scan, lines ...string) *run {
+		snaps := lin()
+		snaps["lin1"].Tables["update_log"] = snapshot.Table{}
+		setRows(snaps["lin1"], "sshd_config", cfg(lines...))
+		r := probeRun(t, sc, snaps)
+		r.sshdSettings(probeHost(t, r, "lin1"), snaps["lin1"])
+		r.sshProbe(probeHost(t, r, "lin1"), snaps["lin1"])
+		return r
+	}
+	kbdOnly := probeScan(target(offered("publickey", "keyboard-interactive")))
+	// The files say UsePAM no: nothing stands behind keyboard-interactive.
+	r = withFiles(kbdOnly, "passwordauthentication=no sshd_config", "usepam=no sshd_config")
+	if c := checkOf(t, r.res, "lin1", name); c.Status != "pass" || !strings.Contains(c.Note, "UsePAM no") || probeFinding(r, "ssh/lin1/offers-keyboard-interactive") != nil {
+		t.Errorf("keyboard-interactive with UsePAM no: %s (%s) %+v", c.Status, c.Note, r.res.Findings)
+	}
+	// The files already say a password gets in that way: confirmed, not said twice.
+	r = withFiles(kbdOnly, "passwordauthentication=no sshd_config", "usepam=yes sshd_config")
+	if c := checkOf(t, r.res, "lin1", name); c.Status != "fail" || !strings.Contains(c.Note, "confirms") || probeFinding(r, "ssh/lin1/offers-keyboard-interactive") != nil || probeFinding(r, "ssh/lin1/password-setting") == nil {
+		t.Errorf("keyboard-interactive the files already report: %s (%s) %+v", c.Status, c.Note, r.res.Findings)
+	}
+	r = withFiles(probeScan(target(offered("publickey", "password", "keyboard-interactive"))), "passwordauthentication=yes sshd_config")
+	if c := checkOf(t, r.res, "lin1", name); c.Status != "fail" || !strings.Contains(c.Note, "confirms") || probeFinding(r, "ssh/lin1/offers-password") != nil || probeFinding(r, "ssh/lin1/password-setting") == nil {
+		t.Errorf("a password the files already report: %s (%s) %+v", c.Status, c.Note, r.res.Findings)
+	}
+	// The files say it is off, with PAM, and the server offers it: a contradiction.
+	r = withFiles(kbdOnly, "passwordauthentication=no sshd_config", "kbdinteractiveauthentication=no sshd_config", "usepam=yes sshd_config")
+	if f := probeFinding(r, "ssh/lin1/offers-keyboard-interactive"); f == nil || f.Severity != "medium" || f.Facts["contradicts_files"] != "yes" || !strings.Contains(f.Title, "though its files say it does not") {
+		t.Errorf("keyboard-interactive against the files: %+v", f)
+	}
+	r = withFiles(probeScan(target(offered("publickey", "password"))), "passwordauthentication=no sshd_config", "kbdinteractiveauthentication=no sshd_config", "usepam=yes sshd_config")
+	if f := probeFinding(r, "ssh/lin1/offers-password"); f == nil || f.Facts["contradicts_files"] != "yes" {
+		t.Errorf("a password against the files: %+v", f)
+	}
+
 	// One address offers a password, the other does not: the host fails.
 	r = judge(probeScan(target(offered("publickey")), scan.Target{Host: "lin1", Address: "100.64.0.7", Scope: "tailnet", Open: []int{22}, SSH: offered("password", "publickey")}))
 	if probeFinding(r, "ssh/lin1/offers-password") == nil {

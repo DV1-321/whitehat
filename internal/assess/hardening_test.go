@@ -59,7 +59,11 @@ func debian(role string) (func(h *charter.Host), func(s *snapshot.Snapshot)) {
 func cfg(lines ...string) []map[string]string {
 	rows := []map[string]string{}
 	for i, l := range lines {
-		kv, file, _ := strings.Cut(l, " ")
+		// The file is the last word: a value of AuthenticationMethods has spaces.
+		kv, file := l, ""
+		if i := strings.LastIndex(l, " "); i >= 0 {
+			kv, file = l[:i], l[i+1:]
+		}
 		k, v, _ := strings.Cut(kv, "=")
 		v, m, _ := strings.Cut(v, "@")
 		switch {
@@ -205,6 +209,7 @@ func TestSshdConfigCases(t *testing.T) {
 		findings []string  // the ssh/<host>/... findings expected, by their last part
 	}
 	inc := "include=dropins sshd_config"
+	const noPw, pam, noRoot = "passwordauthentication=no sshd_config", "usepam=yes sshd_config", "permitrootlogin=no sshd_config"
 	for name, tc := range map[string]struct {
 		proxmox bool
 		rows    []string
@@ -248,6 +253,43 @@ func TestSshdConfigCases(t *testing.T) {
 			want: want{[3]string{"pass", "pass", "fail"}, []string{"unsafe-settings"}}},
 		"one unsafe, the other unknown": {rows: []string{"passwordauthentication=no sshd_config", "permitrootlogin=no sshd_config", "permitemptypasswords=other sshd_config", "permituserenvironment=yes sshd_config"},
 			want: want{[3]string{"pass", "pass", "fail"}, []string{"unsafe-settings"}}},
+		// When a password alone is enough: the cases tried against a real sshd.
+		"Ubuntu's own file: all three set": {rows: []string{noPw, "kbdinteractiveauthentication=no sshd_config", pam, noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"keyboard-interactive on, with PAM": {rows: []string{noPw, "kbdinteractiveauthentication=yes sshd_config", pam, noRoot},
+			want: want{[3]string{"fail", "pass", "pass"}, []string{"password-setting"}}},
+		"PAM, and no keyboard-interactive line: its default is yes": {rows: []string{noPw, pam, noRoot},
+			want: want{[3]string{"fail", "pass", "pass"}, []string{"password-setting"}}},
+		"keyboard-interactive on, without PAM": {rows: []string{noPw, "kbdinteractiveauthentication=yes sshd_config", "usepam=no sshd_config", noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"the first keyboard-interactive line wins": {rows: []string{inc, "kbdinteractiveauthentication=no 10-hard.conf", noPw, "kbdinteractiveauthentication=yes sshd_config", pam, noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"passwords on, but a key is the only method": {rows: []string{"passwordauthentication=yes sshd_config", pam, "authenticationmethods=publickey sshd_config", noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"passwords on, but a key is needed as well": {rows: []string{"passwordauthentication=yes sshd_config", pam, "authenticationmethods=publickey,password sshd_config", noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"two lists, and the second is a password alone": {rows: []string{"passwordauthentication=yes sshd_config", "authenticationmethods=publickey password sshd_config", noRoot},
+			want: want{[3]string{"fail", "pass", "pass"}, []string{"password-setting"}}},
+		"the only method is keyboard-interactive through PAM": {rows: []string{noPw, pam, "authenticationmethods=keyboard-interactive sshd_config", noRoot},
+			want: want{[3]string{"fail", "pass", "pass"}, []string{"password-setting"}}},
+		"a list names a method that is switched off": {rows: []string{noPw, "kbdinteractiveauthentication=no sshd_config", pam, "authenticationmethods=publickey password sshd_config", noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"a method whitehat does not know": {rows: []string{"passwordauthentication=yes sshd_config", "authenticationmethods=publickey,other sshd_config", noRoot},
+			want: want{[3]string{"skip", "pass", "pass"}, nil}},
+		"an unknown keyboard-interactive value that cannot matter": {rows: []string{noPw, "kbdinteractiveauthentication=other sshd_config", "usepam=no sshd_config", noRoot},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"an unknown keyboard-interactive value that decides": {rows: []string{noPw, "kbdinteractiveauthentication=other sshd_config", pam, noRoot},
+			want: want{[3]string{"skip", "pass", "pass"}, nil}},
+		"Match turns keyboard-interactive back on": {rows: []string{noPw, "kbdinteractiveauthentication=no sshd_config", pam, noRoot, "kbdinteractiveauthentication=yes@some sshd_config"},
+			want: want{[3]string{"pass", "pass", "pass"}, []string{"password-match"}}},
+		"Match lifts the need for a key": {rows: []string{"passwordauthentication=yes sshd_config", "authenticationmethods=publickey sshd_config", noRoot, "authenticationmethods=any@some sshd_config"},
+			want: want{[3]string{"pass", "pass", "pass"}, []string{"password-match"}}},
+		"Match says passwords, where a key is needed anyway": {rows: []string{noPw, "authenticationmethods=publickey sshd_config", noRoot, "passwordauthentication=yes@some sshd_config"},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"Match turns keyboard-interactive on, without PAM": {rows: []string{noPw, "kbdinteractiveauthentication=no sshd_config", noRoot, "kbdinteractiveauthentication=yes@some sshd_config"},
+			want: want{[3]string{"pass", "pass", "pass"}, nil}},
+		"a file with a byte order mark": {rows: []string{inc, "problem=byte-order-mark 10-bom.conf", noPw, noRoot},
+			want: want{[3]string{"skip", "skip", "skip"}, nil}},
 	} {
 		row, change := debian("workstation")
 		if tc.proxmox {
@@ -311,9 +353,55 @@ func TestSshdFindings(t *testing.T) {
 	if answer, why := sshdPasswords(snap); answer != "" || !strings.Contains(why, "includes a file outside") {
 		t.Errorf("sshdPasswords = %q, %q", answer, why)
 	}
+	// An inventory from a collector that did not keep UsePAM has no rows for
+	// it, and that is not "no file sets it".
+	old := snap.Tables["sshd_config"]
+	old.Rows, old.Query = cfg("passwordauthentication=no sshd_config"), "the values of PasswordAuthentication, PermitRootLogin"
+	snap.Tables["sshd_config"] = old
+	if answer, why := sshdPasswords(snap); answer != "" || !strings.Contains(why, "keyboard-interactive") || !strings.Contains(why, "collect again") {
+		t.Errorf("sshdPasswords from an older collector = %q, %q", answer, why)
+	}
+	if a := sshdSetting(snap, "permitrootlogin"); a.Value != "prohibit-password" {
+		t.Errorf("an older collector's table no longer answers for PermitRootLogin: %+v", a)
+	}
 	delete(snap.Tables, "sshd_config")
 	if answer, why := sshdPasswords(snap); answer != "" || !strings.Contains(why, "collect again") {
 		t.Errorf("sshdPasswords without the table = %q, %q", answer, why)
+	}
+
+	// Through keyboard-interactive only: the finding says so and names the
+	// setting that stops it.
+	res = hardRun(t, host, row, func(s *snapshot.Snapshot) {
+		change(s)
+		setRows(s, "sshd_config", cfg("passwordauthentication=no sshd_config", "usepam=yes sshd_config"))
+	})
+	ruled(t, res)
+	kbd := byKey(res)["ssh/"+host+"/password-setting"]
+	if !strings.Contains(kbd.Title, "keyboard-interactive") || !strings.Contains(kbd.Detail, "/etc/ssh/sshd_config says UsePAM yes") ||
+		!strings.Contains(kbd.Detail, "no file sets KbdInteractiveAuthentication, and OpenSSH then uses yes") || !strings.Contains(kbd.Recommendation, "`KbdInteractiveAuthentication no`") ||
+		strings.Contains(kbd.Recommendation, "`PasswordAuthentication no`") || kbd.Facts["password_through"] != "keyboard-interactive" {
+		t.Errorf("keyboard-interactive: %q %q %q %v", kbd.Title, kbd.Detail, kbd.Recommendation, kbd.Facts)
+	}
+}
+
+// passwordAlone against what a real sshd did (OpenSSH 9.6 on Ubuntu 24.04).
+func TestPasswordAlone(t *testing.T) {
+	for _, tc := range []struct{ pa, kbd, pam, methods, want string }{
+		{"no", "no", "yes", "any", ""},
+		{"no", "yes", "yes", "any", "keyboard-interactive"},
+		{"no", "yes", "no", "any", ""},
+		{"yes", "yes", "yes", "any", "password keyboard-interactive"},
+		{"yes", "yes", "yes", "publickey", ""},
+		{"yes", "yes", "yes", "publickey,password", ""},
+		{"yes", "no", "yes", "publickey password", "password"},
+		{"no", "yes", "yes", "keyboard-interactive", "keyboard-interactive"},
+		{"yes", "yes", "yes", "password,keyboard-interactive", "password keyboard-interactive"},
+		{"no", "yes", "yes", "password,keyboard-interactive publickey", ""},
+		{"yes", "yes", "yes", "hostbased gssapi-with-mic publickey,keyboard-interactive", ""},
+	} {
+		if got := strings.Join(passwordAlone(tc.pa, tc.kbd, tc.pam, tc.methods), " "); got != tc.want {
+			t.Errorf("PasswordAuthentication %s, KbdInteractiveAuthentication %s, UsePAM %s, AuthenticationMethods %s: %q, want %q", tc.pa, tc.kbd, tc.pam, tc.methods, got, tc.want)
+		}
 	}
 }
 
@@ -540,6 +628,7 @@ func TestLinuxRootEncryption(t *testing.T) {
 	plain := []map[string]string{{"name": "/dev/sda"}, {"name": "/dev/sda1", "parent": "/dev/sda", "type": "vfat"}, {"name": "/dev/sda2", "parent": "/dev/sda", "type": "ext4", "uuid": "u2"}}
 	plainEnc := []map[string]string{{"name": "/dev/sda", "encrypted": "0"}, {"name": "/dev/sda2", "encrypted": "0"}}
 	luks := []map[string]string{{"name": "/dev/sda"}, {"name": "/dev/sda2", "parent": "/dev/sda", "type": "ext4"}, {"name": "/dev/sda3", "parent": "/dev/sda", "type": "crypto_LUKS"}, {"name": "/dev/dm-0"}, {"name": "/dev/dm-1"}}
+	lvmOnLuks := []map[string]string{{"name": "/dev/sda"}, {"name": "/dev/sda2", "parent": "/dev/sda", "type": "ext4"}, {"name": "/dev/sda3", "parent": "/dev/sda", "type": "crypto_LUKS"}, {"name": "/dev/dm-0", "type": "LVM2_member"}, {"name": "/dev/dm-1", "type": "ext4"}}
 	luksEnc := []map[string]string{{"name": "/dev/sda3", "encrypted": "0"}, {"name": "/dev/dm-0", "encrypted": "1", "type": "aes-xts-plain64"}, {"name": "/dev/dm-1", "encrypted": "0"}}
 	for name, tc := range map[string]struct {
 		role   string // "" leaves the lab's Proxmox hypervisor as it is
@@ -555,13 +644,17 @@ func TestLinuxRootEncryption(t *testing.T) {
 		"plain partition, LUKS holds other data": {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", luks, luksEnc), "fail", "medium"},
 		"LVM with no LUKS anywhere":              {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-0", "ext4", append([]map[string]string{{"name": "/dev/dm-0"}}, plain...), plainEnc), "fail", "medium"},
 		"LVM, and a LUKS volume somewhere":       {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-1", "ext4", luks, luksEnc), "skip", ""},
-		"software RAID, and a LUKS volume":       {"workstation", layout("/dev/md0", "/dev/md0", "ext4", append([]map[string]string{{"name": "/dev/md0", "type": "ext4"}}, luks...), luksEnc), "skip", ""},
-		"ZFS":                                    {"workstation", layout("rpool/ROOT/pve-1", "", "zfs", plain, plainEnc), "skip", ""},
-		"a network file system":                  {"workstation", layout("192.0.2.5:/export/root", "", "nfs4", plain, plainEnc), "skip", ""},
-		"a container":                            {"workstation", layout("overlay", "", "overlay", nil, nil), "skip", ""},
-		"a container by its role":                {"lxc container for dns", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "skip", ""},
-		"no disks reported":                      {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", nil, plainEnc), "skip", ""},
-		"an older collector":                     {"workstation", func(s *snapshot.Snapshot) {}, "skip", ""},
+		"LVM on LUKS, as Ubuntu installs it":     {"workstation", layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc), "pass", ""},
+		"LVM on LUKS, and a second physical volume that is not encrypted": {"workstation", layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4",
+			append([]map[string]string{{"name": "/dev/sdb1", "parent": "/dev/sdb", "type": "LVM2_member"}}, lvmOnLuks...), luksEnc), "skip", ""},
+		"plain partition, LVM on LUKS holds other data": {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", lvmOnLuks, luksEnc), "fail", "medium"},
+		"software RAID, and a LUKS volume":              {"workstation", layout("/dev/md0", "/dev/md0", "ext4", append([]map[string]string{{"name": "/dev/md0", "type": "ext4"}}, luks...), luksEnc), "skip", ""},
+		"ZFS":                                           {"workstation", layout("rpool/ROOT/pve-1", "", "zfs", plain, plainEnc), "skip", ""},
+		"a network file system":                         {"workstation", layout("192.0.2.5:/export/root", "", "nfs4", plain, plainEnc), "skip", ""},
+		"a container":                                   {"workstation", layout("overlay", "", "overlay", nil, nil), "skip", ""},
+		"a container by its role":                       {"lxc container for dns", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "skip", ""},
+		"no disks reported":                             {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", nil, plainEnc), "skip", ""},
+		"an older collector":                            {"workstation", func(s *snapshot.Snapshot) {}, "skip", ""},
 		"the mount list failed": {"workstation", func(s *snapshot.Snapshot) {
 			layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc)(s)
 			s.Tables["root_mount"] = snapshot.Table{Source: "osquery", Error: "no such table: mounts"}

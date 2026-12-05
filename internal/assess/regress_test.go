@@ -57,6 +57,11 @@ func setRows(s *snapshot.Snapshot, table string, rows []map[string]string) {
 	if t.Source == "" {
 		t.Source = "osquery"
 	}
+	// The collector of today says in its question that it reads UsePAM; the
+	// assessment takes an sshd_config table without that as an older one.
+	if table == "sshd_config" && t.Query == "" {
+		t.Source, t.Query = "config-files", "the values of PasswordAuthentication, KbdInteractiveAuthentication, UsePAM, AuthenticationMethods"
+	}
 	s.Tables[table] = t
 }
 

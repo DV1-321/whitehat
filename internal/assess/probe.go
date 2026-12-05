@@ -224,9 +224,41 @@ func (r *run) sshProbe(h charter.Host, s *snapshot.Snapshot) {
 		" without sending a password or a key. A Match block in sshd_config can give other accounts or other addresses a different answer, and whether root may sign in is not shown."
 	facts := map[string]string{"methods": strings.Join(o.Methods, ","), "scanner": scanner}
 
+	// What the host's own files say (the check on sshd_config, S2), when that
+	// check gave an answer. The same thing is not reported twice: where the
+	// files or the host's sign-in log already say a password is enough, the
+	// server's answer confirms it in the check and adds no second finding.
+	filesSay := ""
+	for _, c := range r.res.Checks {
+		if c.Host == h.Name && c.Name == checkSSHPasswords && (c.Status == "pass" || c.Status == "fail") {
+			filesSay = c.Status
+		}
+	}
+	for _, f := range r.res.Findings {
+		switch f.Key {
+		case "ssh/" + h.Name + "/passwords":
+			r.check(h.Name, name, "fail", said+"; this confirms the finding from the host's own sign-in log, and no second finding is made")
+			return
+		case "ssh/" + h.Name + "/password-setting":
+			r.check(h.Name, name, "fail", said+"; this confirms what the host's sshd_config says (the check \""+checkSSHPasswords+"\"), and no second finding is made")
+			return
+		}
+	}
+	const usual = " Both cannot be right. The usual reasons: the SSH service was not restarted after the file was changed, a Match block gives some accounts or addresses another answer, or the server reads a file whitehat did not."
+
 	if !o.Password {
-		r.check(h.Name, name, "fail", said+". keyboard-interactive usually asks for the account's password, but can also be a one-time code; the answer does not show which")
-		r.add(Finding{
+		// sshd offers keyboard-interactive with UsePAM no as well, when no
+		// password can get through it; the answer does not show which. So it
+		// counts only where the files say UsePAM yes, or say nothing.
+		pam := ""
+		if filesSay == "pass" {
+			pam = sshdSetting(s, "usepam").Value
+		}
+		if pam == "no" {
+			r.check(h.Name, name, "pass", said+". keyboard-interactive is offered, but the host's sshd_config says UsePAM no, and then no password gets through it; `password` is not offered. Other accounts and whether root may sign in are not shown by this")
+			return
+		}
+		f := Finding{
 			Key: "ssh/" + h.Name + "/offers-keyboard-interactive", Host: h.Name, Category: "access", Severity: "low",
 			Title: "The SSH server on " + h.Name + " offers keyboard-interactive sign-in, which usually means a password",
 			Detail: "A" + said[1:] + ". It does not offer `password`, but it offers `keyboard-interactive`. On most systems that is the server asking for the account's password in another way (through PAM), and such a password can be guessed like any other. " +
@@ -235,26 +267,28 @@ func (r *run) sshProbe(h charter.Host, s *snapshot.Snapshot) {
 			Evidence:       ev,
 			Facts:          facts,
 			Substance:      []string{"SSH server on " + h.Name + " offers keyboard-interactive"},
-		})
+		}
+		note := said + ". keyboard-interactive usually asks for the account's password, but can also be a one-time code; the answer does not show which"
+		if pam == "yes" {
+			f.Severity = "medium"
+			f.Title = "The SSH server on " + h.Name + " offers keyboard-interactive sign-in, though its files say it does not"
+			f.Detail = "A" + said[1:] + ". It offers `keyboard-interactive`. The files on " + h.Name + " say UsePAM yes, so that is PAM asking for the account's password; and they were read as not letting a password alone sign in (the check \"" + checkSSHPasswords + "\")." + usual + limits
+			f.Recommendation = rec
+			f.Facts["contradicts_files"] = "yes"
+			note = said + ". keyboard-interactive is offered; this contradicts sshd_config, which was read as not letting a password in that way"
+		}
+		r.check(h.Name, name, "fail", note)
+		r.add(f)
 		return
 	}
 	note := said + ". A password is offered"
-	// The host's own log may already have shown the same thing (sshAccess).
-	for _, f := range r.res.Findings {
-		if f.Key == "ssh/"+h.Name+"/passwords" {
-			r.check(h.Name, name, "fail", note+"; this confirms the finding from the host's own sign-in log, and no second finding is made")
-			return
-		}
-	}
 	files := ""
 	title := "The SSH server on " + h.Name + " offers sign-in by password"
-	for _, c := range r.res.Checks {
-		if c.Host == h.Name && c.Name == checkSSHPasswords && c.Status == "pass" {
-			files = " The files on " + h.Name + " say otherwise: its sshd_config was read as PasswordAuthentication no (the check \"" + checkSSHPasswords + "\"). Both cannot be right. The usual reasons: the SSH service was not restarted after the file was changed, a Match block gives some accounts or addresses another answer, or the server reads a file whitehat did not."
-			title = "The SSH server on " + h.Name + " offers sign-in by password, though its files say it does not"
-			note += "; this contradicts sshd_config, which says no"
-			facts["contradicts_files"] = "yes"
-		}
+	if filesSay == "pass" {
+		files = " The files on " + h.Name + " say otherwise: its sshd_config was read as not letting a password alone sign in (the check \"" + checkSSHPasswords + "\")." + usual
+		title = "The SSH server on " + h.Name + " offers sign-in by password, though its files say it does not"
+		note += "; this contradicts sshd_config, which says no"
+		facts["contradicts_files"] = "yes"
 	}
 	r.check(h.Name, name, "fail", note)
 	also := ""

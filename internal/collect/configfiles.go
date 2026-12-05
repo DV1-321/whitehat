@@ -45,9 +45,11 @@ const (
 
 	configSource = "config-files"
 	// ConfigAbout says, for "whitehat collect -list", what this step reads.
-	ConfigAbout = "sshd_config, ufw_defaults, apt_periodic: a few settings that only a text file holds\n  whitehat reads these files itself, for reading only: /etc/ssh/sshd_config, /etc/ssh/sshd_config.d/*.conf, /etc/default/ufw, /etc/apt/apt.conf.d/*.\n  It keeps the values of PasswordAuthentication, PermitRootLogin, PermitEmptyPasswords, PermitUserEnvironment, DEFAULT_INPUT_POLICY and\n  APT::Periodic::Unattended-Upgrade, each only as a word from a fixed list, and no other text of a file. Linux."
+	ConfigAbout = "sshd_config, ufw_defaults, apt_periodic: a few settings that only a text file holds\n  whitehat reads these files itself, for reading only: /etc/ssh/sshd_config, /etc/ssh/sshd_config.d/*.conf, /etc/default/ufw, /etc/apt/apt.conf.d/*.\n  It keeps the values of PasswordAuthentication, KbdInteractiveAuthentication (or ChallengeResponseAuthentication), UsePAM, AuthenticationMethods,\n  PermitRootLogin, PermitEmptyPasswords, PermitUserEnvironment, DEFAULT_INPUT_POLICY and APT::Periodic::Unattended-Upgrade, each only as words\n  from a fixed list, and no other text of a file. Linux."
 
-	sshdQuery = "the values of PasswordAuthentication, PermitRootLogin, PermitEmptyPasswords and PermitUserEnvironment in " + sshdMain + " and " + sshdDropDir + "/*.conf, in the order sshd reads them; no other text of a file"
+	// The assessment reads from this text whether the collector kept UsePAM
+	// and the keywords that go with it; a test holds the word in place.
+	sshdQuery = "the values of PasswordAuthentication, KbdInteractiveAuthentication (or its old name ChallengeResponseAuthentication), UsePAM, AuthenticationMethods, PermitRootLogin, PermitEmptyPasswords and PermitUserEnvironment in " + sshdMain + " and " + sshdDropDir + "/*.conf, in the order sshd reads them; no other text of a file"
 	ufwQuery  = "the value of DEFAULT_INPUT_POLICY in " + ufwDefaults + "; no other text of the file"
 	aptQuery  = "the values of APT::Periodic::Unattended-Upgrade in " + aptConfDir + "/*, in the order apt reads them; no other text of a file"
 
@@ -63,9 +65,54 @@ var ConfigPaths = []string{sshdMain, sshdDropDir + "/*.conf", ufwDefaults, aptCo
 
 // sshdKeywords are the settings of sshd_config whose values are kept, and
 // sshdValues the values that are kept as they are.
-var sshdKeywords = map[string]bool{"passwordauthentication": true, "permitrootlogin": true, "permitemptypasswords": true, "permituserenvironment": true}
+// A keyword is written under the name it stands for here: sshd takes
+// ChallengeResponseAuthentication as another name of
+// KbdInteractiveAuthentication, one setting, so the first of either wins.
+var sshdKeywords = map[string]string{
+	"passwordauthentication": "passwordauthentication", "permitrootlogin": "permitrootlogin", "permitemptypasswords": "permitemptypasswords", "permituserenvironment": "permituserenvironment",
+	"kbdinteractiveauthentication": sshdKbd, "challengeresponseauthentication": sshdKbd, "usepam": "usepam", sshdMethods: sshdMethods,
+}
+
+const (
+	sshdKbd     = "kbdinteractiveauthentication"
+	sshdMethods = "authenticationmethods"
+	// sshdLists bounds the lists of one AuthenticationMethods line, and the
+	// methods of one list.
+	sshdLists = 16
+)
 
 var sshdValues = map[string]bool{"yes": true, "no": true, "prohibit-password": true, "without-password": true, "forced-commands-only": true}
+
+// sshdMethodNames are the sign-in methods OpenSSH knows, and "any".
+var sshdMethodNames = map[string]bool{"any": true, "publickey": true, "password": true, "keyboard-interactive": true, "hostbased": true, "gssapi-with-mic": true, "none": true}
+
+// methodLists writes the value of AuthenticationMethods from fixed words
+// only: the lists, separated by spaces, each a row of method names separated
+// by commas ("publickey,password keyboard-interactive"). What follows a colon
+// (the device of keyboard-interactive, "pam" for one) is dropped, and a name
+// OpenSSH does not have becomes "other". A line with too many lists or
+// methods is "other" as a whole.
+func methodLists(args []string) string {
+	if len(args) == 0 || len(args) > sshdLists {
+		return "other"
+	}
+	lists := make([]string, len(args))
+	for i, arg := range args {
+		methods := strings.Split(strings.ToLower(arg), ",")
+		if len(methods) > sshdLists {
+			return "other"
+		}
+		for j, m := range methods {
+			m, _, _ = strings.Cut(m, ":")
+			if !sshdMethodNames[m] {
+				m = "other"
+			}
+			methods[j] = m
+		}
+		lists[i] = strings.Join(methods, ",")
+	}
+	return strings.Join(lists, " ")
+}
 
 // plainName says whether a file name is one a "*" in a folder stands for: no
 // folder in it, and no leading dot.
@@ -247,17 +294,19 @@ func narrower(outer, inner string) string {
 }
 
 // sshdTable reads sshd_config the way sshd does and writes one row for each
-// time one of the four keywords is set, in the order sshd meets them: the
+// time one of the keywords above is set, in the order sshd meets them: the
 // drop-in files stand where the main file's Include line is, in name order.
 // sshd uses the first value it meets, so the order is what decides. A Match
 // block ends with the file it is in.
 //
 // Rows: seq (the order), file, keyword, value, match ("" outside a Match
-// block, "all" inside "Match all", "some" inside any other). Besides the four
+// block, "all" inside "Match all", "some" inside any other). Besides those
 // keywords: keyword "include" with value "dropins" or "elsewhere" (an Include
 // of anything else, which is not followed), and keyword "problem" with value
-// "missing", "unreadable", "not-regular", "too-big" or "too-many" for a file
-// or folder that could not be used.
+// "missing", "unreadable", "not-regular", "too-big", "too-many" or
+// "byte-order-mark" for a file or folder that could not be used.
+// KbdInteractiveAuthentication stands for ChallengeResponseAuthentication too,
+// and the value of AuthenticationMethods is written by methodLists.
 func sshdTable(c *configReader) snapshot.Table {
 	start := time.Now()
 	var rows []map[string]string
@@ -266,6 +315,13 @@ func sshdTable(c *configReader) snapshot.Table {
 	}
 	var walk func(file string, text []byte, main bool, outer string)
 	walk = func(file string, text []byte, main bool, outer string) {
+		// sshd does not skip a byte order mark: it takes the first line as a
+		// keyword it does not know and refuses the whole configuration. What
+		// such a file says is then not what any server uses, so it is not read.
+		if strings.HasPrefix(string(text), "\xef\xbb\xbf") {
+			emit(file, configProblem, "byte-order-mark", "")
+			return
+		}
 		block := ""
 		for _, line := range strings.Split(string(text), "\n") {
 			keyword, args := sshdLine(line)
@@ -298,12 +354,14 @@ func sshdTable(c *configReader) snapshot.Table {
 						}
 					}
 				}
-			case sshdKeywords[keyword]:
+			case sshdKeywords[keyword] == sshdMethods:
+				emit(file, sshdMethods, methodLists(args), in)
+			case sshdKeywords[keyword] != "":
 				value := "other"
 				if len(args) == 1 && sshdValues[strings.ToLower(args[0])] {
 					value = strings.ToLower(args[0])
 				}
-				emit(file, keyword, value, in)
+				emit(file, sshdKeywords[keyword], value, in)
 			}
 		}
 	}

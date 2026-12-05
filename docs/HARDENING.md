@@ -949,7 +949,7 @@ inventory taken without administrator rights and one older than
 
 | # | Check | System | Rule | Read from | Severity |
 |---|---|---|---|---|---|
-| S2 | `PasswordAuthentication no` | Linux | UBTU-24-400030, RHEL-09-255035 | `sshd_config` | medium |
+| S2 | a password alone is not enough to sign in over SSH: neither `PasswordAuthentication` nor keyboard-interactive sign-in through PAM lets one in (see "When a password alone is enough") | Linux | UBTU-24-400030, RHEL-09-255035 | `sshd_config` | medium |
 | S3 | root cannot sign in over SSH (`PermitRootLogin no`; on Proxmox VE anything but `yes` passes, because its cluster needs root by key) | Linux | RHEL-09-255045 | `sshd_config` | medium |
 | S4 | `PermitEmptyPasswords no` and `PermitUserEnvironment no` | Linux | UBTU-22-255025, UBTU-24-300031, RHEL-09-255040 | `sshd_config` | high |
 | F4 | the firewall drops incoming traffic that no rule allows | Linux | RHEL-09-251020 | `ufw_defaults`, `iptables`, `services` | medium |
@@ -997,12 +997,19 @@ the collector reads four fixed places itself, for reading only:
   followed; the check then says "not checked".
 - A link, a device or a folder in place of a file is refused. So is a file
   over 256 KiB and a folder with more than 100 files.
-- Of a file only the values of `PasswordAuthentication`, `PermitRootLogin`,
-  `PermitEmptyPasswords`, `PermitUserEnvironment`, `DEFAULT_INPUT_POLICY` and
-  `APT::Periodic::Unattended-Upgrade` are kept, and of a value only a word
-  from a fixed list (`yes`, `no`, `drop`, a number of days). Anything else
-  becomes `other`. No line of a file reaches the inventory. The conditions of
-  a `Match` block are not kept either, only that there is one.
+- Of a file only the values of `PasswordAuthentication`,
+  `KbdInteractiveAuthentication` (or its old name
+  `ChallengeResponseAuthentication`), `UsePAM`, `AuthenticationMethods`,
+  `PermitRootLogin`, `PermitEmptyPasswords`, `PermitUserEnvironment`,
+  `DEFAULT_INPUT_POLICY` and `APT::Periodic::Unattended-Upgrade` are kept, and
+  of a value only words from a fixed list (`yes`, `no`, `drop`, a number of
+  days, OpenSSH's own method names). Anything else becomes `other`. No line of
+  a file reaches the inventory. The conditions of a `Match` block are not kept
+  either, only that there is one.
+- A file of `sshd_config` that starts with a byte order mark is not read, and
+  the SSH checks then say "not checked": sshd takes the mark as part of a
+  keyword it does not know and refuses the configuration, so what the file
+  says is not what a server uses.
 - A test fails the build when this code names or reads another path
   (`internal/collect/configfiles_test.go`).
 
@@ -1013,14 +1020,56 @@ when the `Include` comes first, and the main file decides when its own line
 comes first. A value inside a `Match` block is reported and is never taken as
 the value for everybody, except inside `Match all`.
 
+### When a password alone is enough (S2)
+
+`PasswordAuthentication no` on its own does not stop passwords. With
+`UsePAM yes`, which Debian, Ubuntu and RHEL all ship, keyboard-interactive
+sign-in asks PAM, and PAM asks for the account's password. So S2 reads four
+keywords, each by the first-value rule above:
+
+| keyword | when no file sets it |
+|---|---|
+| `PasswordAuthentication` | `yes` |
+| `KbdInteractiveAuthentication`, or its old name `ChallengeResponseAuthentication` (one setting: whichever comes first wins) | `yes` |
+| `UsePAM` | `no` (but every distribution's own file sets `yes`) |
+| `AuthenticationMethods` | `any` |
+
+A method takes a password when it is `password` and `PasswordAuthentication`
+is `yes`, or when it is `keyboard-interactive` and both
+`KbdInteractiveAuthentication` and `UsePAM` are `yes`. S2 fails when:
+
+- `AuthenticationMethods` is `any` and either method takes a password; or
+- one of the lists of `AuthenticationMethods` (they are separated by spaces)
+  is made only of methods that take a password, such as `password` or
+  `keyboard-interactive:pam`. A list that also names `publickey`, `hostbased`
+  or `gssapi-with-mic`, such as `publickey,password`, needs more than a
+  password, so it passes.
+
+A method name whitehat does not know gives "not checked". So does a setting
+with a value it does not know, unless the answer is the same whatever that
+setting is. A `Match` block is reported, at low severity, when its lines let
+a password alone in where the settings for everybody do not.
+
+An inventory taken by whitehat 0.3.27 or older has only
+`PasswordAuthentication`; S2 then says "not checked, collect again".
+
+These rules were checked against a real sshd (OpenSSH 9.6 on Ubuntu 24.04) by
+an outside tester, who found that the first version of S2 passed hosts where
+a password signed in through keyboard-interactive.
+
 What these checks do not prove:
 
 - They read files, not the running server. A server started with other
-  options, or not reloaded since a file changed, can differ. Sign-in by
-  keyboard-interactive (PAM) is a separate setting and is not read.
+  options, or not reloaded since a file changed, can differ. What PAM itself
+  is set to ask (a one-time code in place of the password, for example) is
+  not read: keyboard-interactive with `UsePAM yes` is taken as the account's
+  password.
 - D2 answers only where it is sure. osquery does not say which volume sits on
-  which, so LVM on LUKS reads as "not checked", and so do ZFS and a disk that
-  encrypts itself.
+  which. LVM on LUKS, as the Ubuntu and Debian installers make it, passes when
+  every LVM physical volume of the host is an open encrypted volume, and the
+  check then says that it takes the root volume to be an LVM volume. LVM with
+  a physical volume that is not encrypted, RAID on LUKS, ZFS and a disk that
+  encrypts itself read as "not checked".
 - U3 reads when the log of unattended-upgrades was last written, not what the
   run did. On RPM systems it reads only that a dnf-automatic timer runs.
 - U2 reads the policy only. It is a different question from the control
@@ -1037,7 +1086,12 @@ sign-in methods it offers. It sends no password and no key: it asks as an
 account that does not exist (`whitehat-probe`) and keeps only the list of
 methods from the refusal. The assessment then reports a server that offers
 `password` or `keyboard-interactive`, and says so plainly when the server's
-answer contradicts what its `sshd_config` says.
+answer contradicts what its `sshd_config` says. Where the host's files (S2) or
+its sign-in log already report that a password is enough, the server's answer
+confirms that in the check and makes no second finding. sshd offers
+`keyboard-interactive` with `UsePAM no` as well, when no password gets through
+it, so that answer is a finding only where the files say `UsePAM yes` or were
+not read.
 
 The same scan is set against the firewall each host reports. Where a host says
 it blocks incoming connections by default and a port the charter does not list

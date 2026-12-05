@@ -16,13 +16,56 @@ const (
 
 // sshdDefaults are what OpenSSH does when no file sets a keyword, and
 // sshdKnown the values whitehat knows for each.
-var sshdDefaults = map[string]string{"passwordauthentication": "yes", "permitrootlogin": "prohibit-password", "permitemptypasswords": "no", "permituserenvironment": "no"}
+var sshdDefaults = map[string]string{"passwordauthentication": "yes", "permitrootlogin": "prohibit-password", "permitemptypasswords": "no", "permituserenvironment": "no",
+	sshdKbd: "yes", "usepam": "no", sshdMethods: "any"}
 
 var sshdKnown = map[string]map[string]bool{
 	"passwordauthentication": {"yes": true, "no": true},
 	"permitemptypasswords":   {"yes": true, "no": true},
 	"permituserenvironment":  {"yes": true, "no": true},
 	"permitrootlogin":        {"yes": true, "no": true, "prohibit-password": true, "without-password": true, "forced-commands-only": true},
+	sshdKbd:                  {"yes": true, "no": true},
+	"usepam":                 {"yes": true, "no": true},
+}
+
+// The collector writes ChallengeResponseAuthentication, the old name of the
+// same setting, as KbdInteractiveAuthentication.
+const (
+	sshdKbd     = "kbdinteractiveauthentication"
+	sshdMethods = "authenticationmethods"
+)
+
+// sshdLater are the keywords the collector keeps since it reads how a
+// password can get in besides PasswordAuthentication. An inventory from before
+// has no rows for them, which must not be read as "no file sets them".
+var sshdLater = map[string]bool{sshdKbd: true, "usepam": true, sshdMethods: true}
+
+// sshdAlone are the sign-in methods that, by themselves, are more than a
+// password; sshdByPassword those a password can satisfy.
+var (
+	sshdAlone      = map[string]bool{"publickey": true, "hostbased": true, "gssapi-with-mic": true}
+	sshdByPassword = map[string]bool{"password": true, "keyboard-interactive": true}
+)
+
+// sshdKnows says whether whitehat knows a value of a keyword. A value of
+// AuthenticationMethods is "any" or lists of methods it knows (the collector
+// writes any other name as "other").
+func sshdKnows(keyword, value string) bool {
+	if keyword != sshdMethods {
+		return sshdKnown[keyword][value]
+	}
+	if value == "any" {
+		return true
+	}
+	lists := strings.Fields(value)
+	for _, list := range lists {
+		for _, m := range strings.Split(list, ",") {
+			if !sshdAlone[m] && !sshdByPassword[m] {
+				return false
+			}
+		}
+	}
+	return len(lists) > 0
 }
 
 // sshdAnswer is what the files say sshd uses for one keyword.
@@ -68,6 +111,8 @@ func sshdSetting(s *snapshot.Snapshot, keyword string) sshdAnswer {
 		return sshdAnswer{Why: "this inventory is from a collector that does not read sshd_config; collect again"}
 	case t.Error != "":
 		return sshdAnswer{Why: "sshd_config could not be read"}
+	case sshdLater[keyword] && !strings.Contains(t.Query, "UsePAM"):
+		return sshdAnswer{Why: "this inventory is from a collector that does not read whether a password gets in through keyboard-interactive sign-in (KbdInteractiveAuthentication, UsePAM, AuthenticationMethods); collect again"}
 	}
 	rows := bySeq(t.Rows)
 	if why := configProblem(rows); why != "" {
@@ -100,11 +145,192 @@ func sshdSetting(s *snapshot.Snapshot, keyword string) sshdAnswer {
 	if a.Value == "" {
 		a.Value = sshdDefaults[keyword]
 	}
-	if !sshdKnown[keyword][a.Value] {
+	if !sshdKnows(keyword, a.Value) {
 		return sshdAnswer{Why: a.File + " gives " + keyword + " a value whitehat does not know"}
 	}
 	a.Some = uniq(a.Some)
 	return a
+}
+
+// passwordAlone says whether a password, and nothing else, signs in under one
+// set of values, and through which methods ("password",
+// "keyboard-interactive").
+//
+// A method takes a password when it is password and PasswordAuthentication is
+// yes, or keyboard-interactive and both KbdInteractiveAuthentication and
+// UsePAM are yes: sshd then hands the question to PAM, which asks for the
+// account's password. (With UsePAM no sshd on Linux still offers
+// keyboard-interactive, but nothing stands behind it.) With
+// AuthenticationMethods any, one such method is enough. Otherwise one of its
+// lists must be made only of such methods: "publickey,password" needs a key as
+// well, "publickey password" does not.
+func passwordAlone(pa, kbd, pam, methods string) (ways []string) {
+	on := map[string]bool{"password": pa == "yes", "keyboard-interactive": kbd == "yes" && pam == "yes"}
+	seen := map[string]bool{}
+	if methods == "any" {
+		seen = on
+	}
+	for _, list := range strings.Fields(methods) {
+		if list == "any" {
+			continue
+		}
+		all := true
+		ms := strings.Split(list, ",")
+		for _, m := range ms {
+			all = all && on[m]
+		}
+		for _, m := range ms {
+			seen[m] = seen[m] || all
+		}
+	}
+	for _, m := range []string{"password", "keyboard-interactive"} {
+		if seen[m] {
+			ways = append(ways, m)
+		}
+	}
+	return ways
+}
+
+// sshdPasswordAnswer is what the files of an SSH server say about signing in
+// with a password alone.
+type sshdPasswordAnswer struct {
+	// Alone is "yes", "no", or "" when the files do not settle it; Why then
+	// says why.
+	Alone string
+	Why   string
+	// Ways are the methods a password gets in through, when Alone is yes.
+	Ways []string
+	// Said tells in words which settings decide, each with its file.
+	Said string
+	// PAM is the value of UsePAM, "" when not known.
+	PAM string
+	// Match are the lines in Match blocks that let a password alone in for
+	// some sign-ins, when Alone is no.
+	Match []string
+}
+
+// someValues are the values Match blocks give a keyword, without their files.
+func someValues(a sshdAnswer, keyword string) (out []string) {
+	for _, s := range a.Some {
+		if i := strings.LastIndex(s, " in "); i > 0 && sshdKnows(keyword, s[:i]) {
+			out = append(out, s[:i])
+		}
+	}
+	return out
+}
+
+// sshdPasswordAlone works out S2 from the four settings that decide it. A
+// setting that is not known is tried both ways: when the answer is the same
+// either way it stands, and when it is not, the answer is "not known" with
+// that setting's reason.
+func sshdPasswordAlone(s *snapshot.Snapshot) sshdPasswordAnswer {
+	pa, kbd := sshdSetting(s, "passwordauthentication"), sshdSetting(s, sshdKbd)
+	pam, am := sshdSetting(s, "usepam"), sshdSetting(s, sshdMethods)
+	out := sshdPasswordAnswer{PAM: pam.Value}
+	either := func(a sshdAnswer, both ...string) []string {
+		if a.Value != "" {
+			return []string{a.Value}
+		}
+		if out.Why == "" {
+			out.Why = a.Why
+		}
+		return both
+	}
+	pas, kbds, pams := either(pa, "yes", "no"), either(kbd, "yes", "no"), either(pam, "yes", "no")
+	ams := either(am, "any", "publickey")
+	yes, no := 0, 0
+	for _, a := range pas {
+		for _, k := range kbds {
+			for _, p := range pams {
+				for _, m := range ams {
+					if ways := passwordAlone(a, k, p, m); len(ways) > 0 {
+						yes++
+						out.Ways = ways
+					} else {
+						no++
+					}
+				}
+			}
+		}
+	}
+	if yes > 0 && no > 0 {
+		out.Ways = nil
+		return out
+	}
+	out.Why = ""
+	// Which settings decide, in words.
+	var said []string
+	say := func(a sshdAnswer, name string) {
+		if a.Value != "" {
+			said = append(said, a.where(name))
+		}
+	}
+	if yes > 0 {
+		out.Alone = "yes"
+		for _, w := range out.Ways {
+			if w == "password" {
+				say(pa, "PasswordAuthentication")
+			} else {
+				say(kbd, "KbdInteractiveAuthentication")
+				say(pam, "UsePAM")
+			}
+		}
+		if am.Value != "any" {
+			say(am, "AuthenticationMethods")
+		}
+		out.Said = strings.Join(said, "; ")
+		return out
+	}
+	out.Alone = "no"
+	say(pa, "PasswordAuthentication")
+	say(kbd, "KbdInteractiveAuthentication")
+	if kbd.Value != "no" {
+		say(pam, "UsePAM")
+	}
+	if am.Value != "" && am.Value != "any" {
+		say(am, "AuthenticationMethods")
+	}
+	out.Said = strings.Join(said, "; ")
+	// A Match block that gives one of the settings a value under which a
+	// password alone gets in. UsePAM cannot stand in a Match block.
+	if out.PAM != "" && pa.Value != "" && kbd.Value != "" && am.Value != "" {
+		out.Match = sshdMatchOpens(pa, kbd, am, out.PAM)
+	}
+	return out
+}
+
+// sshdMatchOpens lists the lines in Match blocks that let a password alone in
+// for some sign-ins, where the settings for everybody do not. Which lines
+// stand in the same block is not collected, so every mix of the values the
+// blocks give is tried, and a line is listed when its value is part of a mix
+// that lets a password in. UsePAM cannot stand in a Match block.
+func sshdMatchOpens(pa, kbd, am sshdAnswer, pam string) (lines []string) {
+	settings := []struct {
+		name, keyword string
+		a             sshdAnswer
+	}{{"PasswordAuthentication", "passwordauthentication", pa}, {"KbdInteractiveAuthentication", sshdKbd, kbd}, {"AuthenticationMethods", sshdMethods, am}}
+	var values [3][]string
+	for i, st := range settings {
+		values[i] = append([]string{st.a.Value}, someValues(st.a, st.keyword)...)
+	}
+	opening := [3]map[string]bool{{}, {}, {}}
+	for _, a := range values[0] {
+		for _, k := range values[1] {
+			for _, m := range values[2] {
+				if len(passwordAlone(a, k, pam, m)) > 0 {
+					opening[0][a], opening[1][k], opening[2][m] = true, true, true
+				}
+			}
+		}
+	}
+	for i, st := range settings {
+		for _, line := range st.a.Some {
+			if cut := strings.LastIndex(line, " in "); cut > 0 && line[:cut] != st.a.Value && opening[i][line[:cut]] {
+				lines = append(lines, st.name+" "+line)
+			}
+		}
+	}
+	return uniq(lines)
 }
 
 // sshdPasswords says whether the files of an SSH server let a password be
@@ -114,8 +340,8 @@ func sshdSetting(s *snapshot.Snapshot, keyword string) sshdAnswer {
 // server that listens); a caller that compares it with something else should
 // read that check's status too.
 func sshdPasswords(s *snapshot.Snapshot) (answer, why string) {
-	a := sshdSetting(s, "passwordauthentication")
-	return a.Value, a.Why
+	a := sshdPasswordAlone(s)
+	return a.Alone, a.Why
 }
 
 // someWith keeps the Match-block values that begin with one of the given
@@ -163,30 +389,55 @@ func (r *run) sshdSettings(h charter.Host, s *snapshot.Snapshot) {
 	proxmox := r.isProxmox(h)
 
 	// S2: a password is not enough.
-	pw := sshdSetting(s, "passwordauthentication")
+	// PasswordAuthentication no does not settle it: with UsePAM yes, which the
+	// distributions ship, keyboard-interactive sign-in asks PAM, and PAM asks
+	// for the account's password.
+	pw := sshdPasswordAlone(s)
 	switch {
-	case pw.Value == "":
+	case pw.Alone == "":
 		r.check(h.Name, checkSSHPasswords, "skip", "not checked: "+pw.Why)
-	case pw.Value == "yes":
-		r.check(h.Name, checkSSHPasswords, "fail", pw.where("PasswordAuthentication"))
+	case pw.Alone == "yes":
+		byPassword, byKbd := false, false
+		for _, w := range pw.Ways {
+			byPassword = byPassword || w == "password"
+			byKbd = byKbd || w == "keyboard-interactive"
+		}
+		title := "The SSH server on " + h.Name + " is set to take passwords"
+		how, set := "", "`PasswordAuthentication no`"
+		substance := []string{"PasswordAuthentication yes on " + h.Name}
+		switch {
+		case byKbd && !byPassword:
+			title = "The SSH server on " + h.Name + " takes a password through keyboard-interactive sign-in"
+			how = "`PasswordAuthentication no` alone does not stop this: with UsePAM yes, keyboard-interactive sign-in hands the question to PAM, and PAM asks for the account's password. "
+			set = "`KbdInteractiveAuthentication no`"
+			substance = []string{"a password is enough through keyboard-interactive sign-in on " + h.Name}
+		case byKbd:
+			how = "A password gets in a second way too: with UsePAM yes, keyboard-interactive sign-in hands the question to PAM, and PAM asks for the account's password. Turning off PasswordAuthentication alone would leave that open. "
+			set = "`PasswordAuthentication no` and `KbdInteractiveAuthentication no`"
+		}
+		if byKbd {
+			set += " (leave UsePAM as it is; other things on the system need it)"
+		}
+		r.check(h.Name, checkSSHPasswords, "fail", "a password alone signs in: "+pw.Said)
 		r.harden("S2", Finding{
 			Key: "ssh/" + h.Name + "/password-setting", Host: h.Name, Category: "access", Severity: bump("medium", h.Criticality, "high"),
-			Title: "The SSH server on " + h.Name + " is set to take passwords",
-			Detail: "On " + h.Name + ", " + pw.where("PasswordAuthentication") + ". sshd uses the first value it meets, and the files in /etc/ssh/sshd_config.d are read where the main file's Include line stands, so a file there can decide against the main file. " +
+			Title: title,
+			Detail: "On " + h.Name + ", a password alone is enough to sign in over SSH: " + pw.Said + ". " + how + "sshd uses the first value it meets, and the files in /etc/ssh/sshd_config.d are read where the main file's Include line stands, so a file there can decide against the main file. " +
 				"A password can be guessed, and programs on the internet and on infected devices guess all day; a key cannot be guessed." + sshdLimit,
-			Recommendation: "First make sure you can sign in to " + h.Name + " with a key from every device you use. Then set `PasswordAuthentication no` in the file named above, or in a file of /etc/ssh/sshd_config.d whose name sorts before it. " + sshdReload,
+			Recommendation: "First make sure you can sign in to " + h.Name + " with a key from every device you use. Then set " + set + " in the file named above, or in a file of /etc/ssh/sshd_config.d whose name sorts before it. " + sshdReload,
 			Evidence:       ev,
-			Substance:      []string{"PasswordAuthentication yes on " + h.Name},
+			Facts:          map[string]string{"password_through": strings.Join(pw.Ways, ",")},
+			Substance:      substance,
 		})
 	default:
-		note := pw.where("PasswordAuthentication") + "; sign-in by keyboard-interactive (PAM) is a separate setting and is not read"
-		if on := someWith(pw.Some, "yes"); len(on) > 0 {
-			note += "; a Match block turns passwords back on for some sign-ins (" + listLimit(on, 3) + ")"
+		note := "a password alone does not sign in: " + pw.Said
+		if len(pw.Match) > 0 {
+			note += "; a Match block lets a password in for some sign-ins (" + listLimit(pw.Match, 3) + ")"
 			r.harden("S2", Finding{
 				Key: "ssh/" + h.Name + "/password-match", Host: h.Name, Category: "access", Severity: "low",
 				Title: "A Match block lets some sign-ins to " + h.Name + " use a password",
-				Detail: "For sign-ins in general the SSH server on " + h.Name + " takes no passwords (" + pw.where("PasswordAuthentication") + "). A Match block makes an exception: PasswordAuthentication " + strings.Join(on, "; ") + ". " +
-					"whitehat reads that the exception is there, not whom it is for: the conditions of a Match block are not collected." + sshdLimit,
+				Detail: "For sign-ins in general a password alone does not sign in to " + h.Name + " over SSH (" + pw.Said + "). A Match block makes an exception: " + strings.Join(pw.Match, "; ") + ". " +
+					"whitehat reads that the exception is there, not whom it is for: the conditions of a Match block are not collected, nor which lines stand in the same block." + sshdLimit,
 				Recommendation: "Look at the Match block in that file. If the exception is for an address or account you chose, say you expect this. If not, remove the line. " + sshdReload,
 				Evidence:       ev,
 				Substance:      []string{"PasswordAuthentication yes in a Match block on " + h.Name},
