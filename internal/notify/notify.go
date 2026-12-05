@@ -7,8 +7,9 @@
 //     has set an address with "whitehat notify -to". Either alone sends
 //     nothing;
 //   - the words of every message are fixed in this file. The only things
-//     placed in them are a count and, if the owner set one, a label the owner
-//     typed for this computer. No host name, user, address, path, finding or
+//     placed in them are a count, if the owner set one a label the owner
+//     typed for this computer, and the 16 hex characters that anchor the
+//     evidence record. No host name, user, address, path, finding or
 //     word of a model ever leaves in a message;
 //   - the address must be https (http only to this computer itself), carry no
 //     user name or password, and is never followed to another place;
@@ -220,6 +221,17 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 // Send posts one message to the owner's address and notes how it went. The
 // caller has checked that the charter allows it. doer is nil outside tests.
 func Send(ctx context.Context, env, kind string, count int, now time.Time, doer *http.Client) error {
+	return SendAnchored(ctx, env, kind, count, "", now, doer)
+}
+
+var anchorRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// SendAnchored is Send with the anchor of the evidence record added to the
+// text (internal/locker): 16 hex characters made from hashes on this computer,
+// which say nothing about what was seen. Once it is on the owner's phone, a
+// later rewrite of the record on this computer no longer matches it. An
+// anchor of any other form is left out.
+func SendAnchored(ctx context.Context, env, kind string, count int, anchor string, now time.Time, doer *http.Client) error {
 	t, ok := Load(env)
 	if !ok {
 		return fmt.Errorf("no address is set (whitehat notify -env <folder> -to https://...)")
@@ -227,6 +239,9 @@ func Send(ctx context.Context, env, kind string, count int, now time.Time, doer 
 	title, text, ok := Message(kind, count, t.Label)
 	if !ok {
 		return fmt.Errorf("unknown kind of message %q", kind)
+	}
+	if anchorRe.MatchString(anchor) {
+		text += " Evidence anchor: " + anchor + ". Keep this message: whitehat evidence -env <folder> shows whether the record still matches it."
 	}
 	err := post(ctx, t.URL, title, text, doer)
 	l := Last{At: now.UTC(), Kind: kind, OK: err == nil}

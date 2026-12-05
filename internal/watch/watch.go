@@ -457,6 +457,11 @@ type Options struct {
 	// charter allows it (internal/notify); nil: none. cut: the network is
 	// about to be cut.
 	Away func(cut bool)
+	// Record is called with every alert before anybody is told or anything is
+	// done about it, so that what was seen is written down first (the
+	// evidence record, internal/locker); nil: none. The alert's Action is not
+	// yet known then.
+	Record func(Alert)
 }
 
 // Run checks until the context ends (or once).
@@ -504,6 +509,9 @@ func Run(ctx context.Context, opt Options) error {
 			}
 			if len(res.New) > 0 || len(res.Alarm) > 0 {
 				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Alarm: res.Alarm, Action: "warning logged"}
+				if opt.Record != nil && !opt.DryRun {
+					opt.Record(a)
+				}
 				switch {
 				case res.Respond:
 					a.Action = respond(ctx, opt)

@@ -42,8 +42,12 @@ type Input struct {
 	// Looks are the answers to closer looks that the round kept.
 	Looks []Look
 	Feeds *feeds.Data
-	Now   time.Time
-	Ctx   context.Context
+	// Evidence holds, per host whose inventory was compared with the witness
+	// copy of its evidence record, the problems found (internal/locker); a
+	// host that was compared and is in order has an empty entry.
+	Evidence map[string][]string
+	Now      time.Time
+	Ctx      context.Context
 }
 
 // Finding is one thing that needs a person's attention.
@@ -368,6 +372,7 @@ func Run(in Input) *Result {
 		r.autostart(h, s)
 		r.decoys(h, s)
 		r.decoyEvents(h, s)
+		r.evidenceRecord(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)

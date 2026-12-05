@@ -825,3 +825,34 @@ func TestLockLeftBehind(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+// An anchor sent at one entry is still found after more entries, and not
+// after the record was started again.
+func TestFind(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	h0, err := Append(env, "drill", map[string]string{"n": "0"}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Append(env, "drill", map[string]string{"n": "1"}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if seq, ok := Find(env, Anchor(h0)); !ok || seq != 0 {
+		t.Errorf("the first anchor: %d %v", seq, ok)
+	}
+	if _, ok := Find(env, "0123456789abcdef"); ok {
+		t.Error("an anchor of no entry was found")
+	}
+	if _, ok := Find(env, "not an anchor"); ok {
+		t.Error("a string that is no anchor was found")
+	}
+	os.Remove(filepath.Join(env, Dir, ChainName))
+	os.Remove(filepath.Join(env, Dir, HeadName))
+	if _, err := Append(env, "drill", nil, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Find(env, Anchor(h0)); ok {
+		t.Error("an anchor of the record before was found in the one started again")
+	}
+}

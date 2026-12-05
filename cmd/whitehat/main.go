@@ -37,6 +37,7 @@ import (
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
+	"whitehat/internal/locker"
 	"whitehat/internal/notify"
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
@@ -95,6 +96,9 @@ Usage:
   whitehat hunt     [-env dir] [-host name]                   look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
   whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files
+  whitehat decoyport -env dir -ports 2222[,23] [-status]     listen on a port nothing of yours uses, on this computer's private addresses, and report who connects (charter must say decoy_port: listen)
+  whitehat contain  -env dir -block addr | -undo addr | -status  Windows, elevated: block one address at THIS computer's firewall, or take the block off (charter must say containment: allowed)
+  whitehat evidence -env dir [-anchor hex]                   say whether the record of what the tripwires saw still holds together, and whether an anchor from a message is in it
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir] [-accept]                      check CHARTER.md; -accept tells whitehat that the rules as they are now are the ones you mean
   whitehat init     -env dir                                  start a new environment from the template
@@ -182,6 +186,12 @@ func main() {
 		err = cmdHunt(os.Args[2:])
 	case "decoy":
 		err = cmdDecoy(ctx, os.Args[2:])
+	case "decoyport":
+		err = cmdDecoyPort(ctx, os.Args[2:])
+	case "contain":
+		err = cmdContain(ctx, os.Args[2:])
+	case "evidence":
+		err = cmdEvidence(os.Args[2:])
 	case "trim":
 		err = cmdTrim(os.Args[2:])
 	case "charter":
@@ -313,6 +323,12 @@ func cmdCollect(ctx context.Context, args []string) error {
 		rows := remediate.Rows(*env, allowed, s.CollectedAt.Add(-30*24*time.Hour))
 		s.Tables[remediate.AloneTable] = snapshot.Table{Source: "acting-alone", Query: "the last run and the changes of 30 days in acting-alone.json and remediation-log.jsonl of the environment folder", Rows: rows}
 		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", remediate.AloneTable, len(rows))
+		// So does the end of its evidence record: hashes and counts only, for
+		// another host of the owner's to keep and compare (internal/locker).
+		if chain := locker.Rows(*env); true {
+			s.Tables[locker.Table] = snapshot.Table{Source: "evidence-record", Query: "the number of entries and the hashes of the last ones in evidence/chain.jsonl of the environment folder; no fact and no file name", Rows: chain}
+			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", locker.Table, len(chain))
+		}
 	}
 	path := *out
 	if path == "" {
@@ -395,7 +411,24 @@ func cmdAssess(ctx context.Context, args []string) error {
 	for _, p := range scanProblems {
 		fmt.Fprintln(os.Stderr, "scan file not used:", p)
 	}
-	res := assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, Now: at, Ctx: ctx})
+	// Each host's inventory carries where its evidence record ended. A copy is
+	// kept here and compared with the one before, so that a record cut or
+	// rewritten on that host shows on this one (internal/locker).
+	witnessed := map[string][]string{}
+	if *now == "" {
+		for name, s := range snaps {
+			if !s.Has(locker.Table) {
+				continue
+			}
+			problems, err := locker.Witness(*env, name, s.Rows(locker.Table), at)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "evidence record of %s not compared: %v\n", name, err)
+				continue
+			}
+			witnessed[name] = problems
+		}
+	}
+	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {
@@ -808,15 +841,22 @@ func cmdWatch(ctx context.Context, args []string) error {
 			return c.Rules, nil
 		},
 		Isolate: func(ctx context.Context) error {
+			evidence(*env, "isolate", map[string]string{"host": name, "by": "the live watch"}, nil)
 			return isolate.Run(ctx, isolate.Options{Env: *env, Now: time.Now().UTC(), Out: os.Stdout})
 		},
+	}
+	// What was seen is written into the evidence record before anybody is
+	// told, so the message can carry the anchor of the record as it then ends.
+	anchor := ""
+	opt.Record = func(a watch.Alert) {
+		anchor = evidence(*env, "watch", watchEvidence(a), nil)
 	}
 	opt.Away = func(cut bool) {
 		kind := notify.Attack
 		if cut {
 			kind = notify.Cut
 		}
-		tellAway(ctx, *env, kind, 0)
+		tellAwayAnchored(ctx, *env, kind, 0, anchor)
 	}
 	if *pop {
 		opt.Notify = func(isolated bool) {

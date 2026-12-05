@@ -156,6 +156,12 @@ func phoneSteps(address string) string {
 // and says on the terminal when it could not. It is what the round and the
 // live watch call; the charter is read again each time.
 func tellAway(ctx context.Context, dir, kind string, count int) {
+	tellAwayAnchored(ctx, dir, kind, count, "")
+}
+
+// tellAwayAnchored is tellAway with the anchor of the evidence record in the
+// message, when there is one.
+func tellAwayAnchored(ctx context.Context, dir, kind string, count int, anchor string) {
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil || c.Rules.Notifications != "urgent" {
 		return
@@ -163,7 +169,7 @@ func tellAway(ctx context.Context, dir, kind string, count int) {
 	if _, ok := notify.Load(dir); !ok {
 		return // the round's list says that no address is set
 	}
-	if err := notify.Send(ctx, dir, kind, count, time.Now().UTC(), nil); err != nil {
+	if err := notify.SendAnchored(ctx, dir, kind, count, anchor, time.Now().UTC(), nil); err != nil {
 		fmt.Println("whitehat: the message to you was not sent:", err)
 	}
 }

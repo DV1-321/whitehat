@@ -858,3 +858,24 @@ func Witness(dir, host string, rows []map[string]string, now time.Time) (problem
 	b, _ := json.MarshalIndent(next, "", " ")
 	return problems, safefile.Write(filepath.Join(wdir, host+".json"), append(b, '\n'), 0o640)
 }
+
+// Find looks for the entry an anchor was made at: the anchor in a message on
+// the owner's phone names the record as it ended then. ok is false when no
+// entry of the record as it is now gives that anchor, which means the record
+// was rewritten or replaced since, or the anchor is of another record.
+func Find(env, anchor string) (seq int, ok bool) {
+	if !ValidAnchor(anchor) {
+		return 0, false
+	}
+	s := load(env)
+	if s.broken || len(s.shas) == 0 {
+		return 0, false
+	}
+	id := genesisID(s.nonce)
+	for i, sum := range s.shas {
+		if Anchor(Head{Seq: i, SHA256: sum, Genesis: id}) == anchor {
+			return i, true
+		}
+	}
+	return 0, false
+}

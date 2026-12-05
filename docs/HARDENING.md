@@ -874,3 +874,63 @@ the same table allowlist and disabled extensions, read its configuration only
 from a root-owned file, run under osquery's watchdog limits, sign each snapshot,
 and push it (never pull) to the agent over Tailscale, with an ACL that lets the
 hosts reach only the agent's ingest port.
+
+## The decoy port
+
+`whitehat decoyport -env <folder> -ports 2222` listens on a port that nothing
+of yours has a reason to connect to. Whoever connects is written down and you
+are told. It runs only while the charter says `decoy_port | listen`.
+
+- It listens only on this computer's private IPv4 addresses and its Tailscale
+  address, and only on ports from a list fixed in the program (21, 23, 2222,
+  2323, 3306, 5900, 8081), three at most. A port already in use is an error.
+- Nothing a caller sends is read as words or answered. A count, a SHA-256 and
+  the first 64 bytes as hex are kept, with the address the connection came
+  from.
+- At most 32 connections at once and 60 written trips an hour.
+- Other computers reach it only if this computer's firewall lets them in on
+  that port. That rule is yours to add, for your own network only.
+- The address a trip names can be forged on a local network. A trip is a
+  reason to look. whitehat blocks nothing because of one.
+
+`whitehat decoyport -env <folder> -status` says whether one is running and
+lists the last trips.
+
+## Blocking one address
+
+`whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
+the firewall of the computer it runs on, in both directions. Windows only,
+from an elevated prompt, and only while the charter says
+`containment | allowed`. A person starts it; whitehat never blocks an address
+by itself.
+
+- It refuses this computer's own addresses, its default gateway, the Tailscale
+  range and every address the charter names.
+- At most 16 addresses. The record (`containment.json`) is written before the
+  firewall is changed, and the firewall is read back afterwards.
+- `-undo <address>` or `-undo-all` takes the block off. `-status` compares the
+  record with the firewall and changes nothing.
+- `-for 24h` notes when a block is meant to end; `whitehat contain -expire`
+  takes off the ones that are due.
+- Each firewall command can take half a minute.
+
+## The evidence record
+
+Every alert of the live watch, every decoy port trip, a broken seal, a cut of
+the network and every block is written as one line of
+`<folder>/evidence/chain.jsonl`. Each line names the SHA-256 of the line
+before it, so a removed or changed line shows.
+
+- `whitehat evidence -env <folder>` says whether the record holds together.
+- A message to your phone carries 16 characters, the anchor of the record as
+  it ended then. `whitehat evidence -env <folder> -anchor <those characters>`
+  says whether the record still holds that entry.
+- `whitehat collect -env <folder>` puts the end of the record (hashes and
+  counts, no fact and no file name) into the inventory. The computer that
+  assesses keeps a copy and reports when a host's record was cut, rewritten,
+  replaced or removed.
+
+What it does not prove: the record is that computer's own word and clock.
+Somebody who can write the folder can rewrite all of it so that it holds
+together again. Only an anchor already on your phone, and the copy on your
+other computer, show that.

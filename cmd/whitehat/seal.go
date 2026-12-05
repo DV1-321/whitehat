@@ -156,8 +156,9 @@ func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
 	// The message goes when the sealed charter allowed messages: the charter
 	// as it is now is not the owner's word, and may have been changed to
 	// forbid them.
+	anchor := evidence(dir, "seal", map[string]string{"why": st.Why()}, []string{filepath.Join(dir, "CHARTER.md"), filepath.Join(dir, "agent", seal.TripLog)})
 	if _, ok := notify.Load(dir); ok && st.Notify {
-		if err := notify.Send(ctx, dir, notify.Seal, 1, time.Now().UTC(), nil); err != nil {
+		if err := notify.SendAnchored(ctx, dir, notify.Seal, 1, anchor, time.Now().UTC(), nil); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat: the message to you was not sent:", err)
 		}
 	}

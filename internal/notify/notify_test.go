@@ -129,3 +129,27 @@ func TestSend(t *testing.T) {
 		t.Error("the address is still there after Clear")
 	}
 }
+
+// The anchor of the evidence record is the one more thing a message may
+// carry, and only in its exact form.
+func TestSendAnchored(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+	}))
+	defer srv.Close()
+	env := t.TempDir()
+	if err := Set(env, To{URL: srv.URL + "/topic"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	if err := SendAnchored(context.Background(), env, Attack, 0, "0123456789abcdef", now, nil); err != nil || !strings.Contains(got, "Evidence anchor: 0123456789abcdef.") {
+		t.Errorf("anchored: %v %q", err, got)
+	}
+	for _, bad := range []string{"", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "see http://x.example"} {
+		if err := SendAnchored(context.Background(), env, Attack, 0, bad, now, nil); err != nil || strings.Contains(got, "anchor") {
+			t.Errorf("anchor %q went into the message: %v %q", bad, err, got)
+		}
+	}
+}

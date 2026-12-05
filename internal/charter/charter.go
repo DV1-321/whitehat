@@ -136,6 +136,15 @@ type Rules struct {
 	// words to the one address the owner set with "whitehat notify -to" (see
 	// internal/notify). Nothing read from a host is in a message.
 	Notifications string
+	// Containment is "off" (the default) or "allowed". When allowed, a person
+	// may tell whitehat to block one address at the firewall of the computer it
+	// runs on ("whitehat contain", internal/contain). whitehat never blocks an
+	// address by itself: the address a connection came from can be forged.
+	Containment string
+	// DecoyPort is "off" (the default) or "listen". With listen, "whitehat
+	// decoyport" may listen on this computer's private addresses, on ports from
+	// a compiled-in list, and write down who connects (internal/decoyport).
+	DecoyPort string
 	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
 	// put right alone on the computer it runs on. It needs auto_actions: safe.
 	AutoAlso []string
@@ -157,7 +166,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -206,6 +215,7 @@ func Load(path string) (*Charter, error) {
 		}
 		c.Rules.AutoActions, c.Rules.AutoAlso = "none", nil
 		c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
+		c.Rules.Containment, c.Rules.DecoyPort = "off", "off"
 	}
 	return c, nil
 }
@@ -470,6 +480,8 @@ func Parse(text string) (*Charter, error) {
 		RemoteAnswers:       "off",
 		MCP:                 "off",
 		Notifications:       "off",
+		Containment:         "off",
+		DecoyPort:           "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -561,6 +573,16 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.Notifications = strings.ToLower(v)
 				if v := c.Rules.Notifications; v != "off" && v != "urgent" {
 					bad(ln, "notifications must be off or urgent")
+				}
+			case "containment":
+				c.Rules.Containment = strings.ToLower(v)
+				if v := c.Rules.Containment; v != "off" && v != "allowed" {
+					bad(ln, "containment must be off or allowed")
+				}
+			case "decoy_port":
+				c.Rules.DecoyPort = strings.ToLower(v)
+				if v := c.Rules.DecoyPort; v != "off" && v != "listen" {
+					bad(ln, "decoy_port must be off or listen")
 				}
 			case "msrc_months":
 				n, err := strconv.Atoi(v)
