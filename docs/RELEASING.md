@@ -18,6 +18,25 @@ set, and warns and builds unsigned when neither is:
 | `WHITEHAT_SIGN_THUMBPRINT` | a code-signing certificate in the Windows certificate store, named by its SHA-1 thumbprint. The key may sit on a hardware token; Windows asks for its PIN. |
 | `WHITEHAT_SIGN_DLIB` and `WHITEHAT_SIGN_METADATA` | Microsoft's signing service: the path of its `Azure.CodeSigning.Dlib.dll`, and of the `metadata.json` that names the endpoint, account and certificate profile. Sign in first (`az login`). |
 
+Microsoft's service is called Artifact Signing (before that, Trusted
+Signing). Its `Azure.CodeSigning.Dlib.dll` comes with
+`winget install -e --id Microsoft.Azure.ArtifactSigningClientTools`, and it
+needs the .NET 8 runtime and a recent `signtool.exe` from the Windows SDK.
+`metadata.json` holds three names and no secret:
+
+```json
+{
+  "Endpoint": "https://eus.codesigning.azure.net",
+  "CodeSigningAccountName": "<account>",
+  "CertificateProfileName": "<profile>"
+}
+```
+
+The endpoint must be the one for the region the account was made in. Its
+certificates last three days, so the timestamp the script asks for is what
+keeps a signature valid afterwards. Setup is in Microsoft's quickstart:
+<https://learn.microsoft.com/azure/artifact-signing/quickstart>.
+
 Optional: `WHITEHAT_SIGNTOOL` (the path of `signtool.exe`, otherwise it is
 looked for on the PATH and in the Windows SDK) and `WHITEHAT_SIGN_TIMESTAMP`
 (a timestamp server).
