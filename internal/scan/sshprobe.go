@@ -223,7 +223,7 @@ func AskSSH(ctx context.Context, sc *Scan, stderr io.Writer) {
 		notRun(SSHNoClient, "the OpenSSH client (ssh) is not installed in its standard folder on this computer")
 		return
 	}
-	if problem := collect.BinaryProblem(bin); problem != "" {
+	if problem := collect.BinaryProblem(bin); problem != "" && !windowsOwnSSH(bin) {
 		notRun(SSHUnsafeClient, bin+": "+problem)
 		return
 	}
@@ -240,6 +240,14 @@ func AskSSH(ctx context.Context, sc *Scan, stderr io.Writer) {
 	defer os.RemoveAll(dir)
 	info.Path, info.SHA256 = bin, sum
 	env := minimalEnv()
+	if runtime.GOOS == "windows" {
+		// The Windows client exits without a word when ProgramData is not set.
+		pd := os.Getenv("ProgramData")
+		if pd == "" {
+			pd = `C:\ProgramData`
+		}
+		env = append(env, "ProgramData="+pd)
+	}
 	for i := range sc.Targets {
 		t := &sc.Targets[i]
 		if t.Error != "" || !hasPort(t.Open, 22) || ctx.Err() != nil {
@@ -311,6 +319,27 @@ func resolveSSH() (string, error) {
 		return p, nil
 	}
 	return "", fmt.Errorf("ssh not found in its standard install folder")
+}
+
+// windowsOwnSSH reports whether bin is the OpenSSH client that comes with
+// Windows, in System32\OpenSSH. That folder is outside Program Files, which
+// BinaryProblem requires, but only Windows' own installer may write there: an
+// ordinary user cannot replace the file. Nothing else in the Windows folder is
+// accepted.
+func windowsOwnSSH(bin string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	for _, d := range []string{"System32", "Sysnative"} {
+		if strings.EqualFold(filepath.Clean(bin), filepath.Join(root, d, "OpenSSH", "ssh.exe")) {
+			return true
+		}
+	}
+	return false
 }
 
 // firstProgram returns the first candidate that is a regular file, with links
