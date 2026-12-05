@@ -225,10 +225,27 @@ func authenticode(file string) (status, signer string, err error) {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command",
 		"$s = Get-AuthenticodeSignature -LiteralPath $env:WHITEHAT_SETUP_FILE; $s.Status; $s.SignerCertificate.Subject")
-	cmd.Env = append(os.Environ(), "WHITEHAT_SETUP_FILE="+file)
+	// PSModulePath is left out: set by a newer PowerShell the setup was
+	// started from, it can keep Windows PowerShell from loading the module
+	// that holds Get-AuthenticodeSignature, and the answer is then empty.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "WHITEHAT_SETUP_FILE="+file)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return "", "", err
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		said := strings.Join(strings.Fields(stderr.String()), " ")
+		if len(said) > 300 {
+			said = said[:300]
+		}
+		return "", "", fmt.Errorf("Windows PowerShell gave no answer about the signature (%s)", said)
 	}
 	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r", "")), "\n")
 	status = strings.TrimSpace(lines[0])
