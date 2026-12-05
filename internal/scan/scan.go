@@ -12,6 +12,9 @@
 //     never scanned.
 //   - A person starts it (whitehat scan). Nothing schedules it.
 //
+// With -ssh, the scan also asks each SSH server it found which sign-in
+// methods it offers, under the same rules (sshprobe.go).
+//
 // A TCP connect scan opens a connection to each port and closes it again. It
 // sends no data to the service and changes nothing on the target.
 package scan
@@ -65,6 +68,9 @@ type Scan struct {
 	Nmap       Tool      `json:"nmap"`
 	Targets    []Target  `json:"targets"`
 	Skipped    []string  `json:"skipped,omitempty"` // addresses and hosts left out, with the reason
+	// SSHProbe is set when the scan also asked the SSH servers which sign-in
+	// methods they offer (whitehat scan -ssh; sshprobe.go).
+	SSHProbe *SSHProbe `json:"ssh_probe,omitempty"`
 
 	File   string `json:"-"`
 	SHA256 string `json:"-"`
@@ -88,6 +94,9 @@ type Target struct {
 	Filtered int    `json:"filtered"`
 	Error    string `json:"error,omitempty"`
 	Millis   int64  `json:"millis"`
+	// SSH is what the SSH server at this address answered when asked which
+	// sign-in methods it offers; nil when it was not asked.
+	SSH *SSHAnswer `json:"ssh,omitempty"`
 }
 
 var tailnet4 = mustCIDR("100.64.0.0/10")
@@ -394,18 +403,8 @@ func resolveNmap(path string) (string, error) {
 	} else {
 		candidates = []string{"/usr/bin/nmap", "/usr/local/bin/nmap", "/opt/homebrew/bin/nmap"}
 	}
-	for _, c := range candidates {
-		abs, err := filepath.Abs(c)
-		if err != nil {
-			continue
-		}
-		real, err := filepath.EvalSymlinks(abs)
-		if err != nil {
-			continue
-		}
-		if st, err := os.Stat(real); err == nil && st.Mode().IsRegular() {
-			return real, nil
-		}
+	if p := firstProgram(candidates); p != "" {
+		return p, nil
 	}
 	if path != "" {
 		return "", fmt.Errorf("nmap not found at %s", path)
@@ -477,6 +476,7 @@ func Load(path string) (*Scan, error) {
 	}
 	sum := sha256.Sum256(raw)
 	s.File, s.SHA256 = path, hex.EncodeToString(sum[:])
+	s.cleanSSH()
 	return &s, nil
 }
 

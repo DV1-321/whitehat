@@ -184,6 +184,12 @@
   },
   {
    "host": "oldwin",
+   "name": "automatic updates",
+   "status": "skip",
+   "note": "not checked: this inventory is older than the charter allows; collect again"
+  },
+  {
+   "host": "oldwin",
    "name": "autostart",
    "status": "skip",
    "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"
@@ -205,6 +211,18 @@
    "name": "decoys",
    "status": "skip",
    "note": "no decoy files planted on this host (whitehat decoy plant)"
+  },
+  {
+   "host": "oldwin",
+   "name": "encryption: system disk",
+   "status": "skip",
+   "note": "not checked: this inventory is older than the charter allows; collect again"
+  },
+  {
+   "host": "oldwin",
+   "name": "firewall seen from outside",
+   "status": "skip",
+   "note": "no network scan has been taken; run: whitehat scan"
   },
   {
    "host": "oldwin",
@@ -244,9 +262,39 @@
   },
   {
    "host": "pvebox",
+   "name": "SSH empty passwords and user environment (sshd_config)",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read sshd_config; collect again"
+  },
+  {
+   "host": "pvebox",
+   "name": "SSH methods offered",
+   "status": "skip",
+   "note": "no network scan has been taken; run: whitehat scan -ssh"
+  },
+  {
+   "host": "pvebox",
+   "name": "SSH passwords (sshd_config)",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read sshd_config; collect again"
+  },
+  {
+   "host": "pvebox",
+   "name": "SSH root sign-in (sshd_config)",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read sshd_config; collect again"
+  },
+  {
+   "host": "pvebox",
    "name": "SSH sign-in",
    "status": "skip",
-   "note": "whether passwords are accepted is not read on linux in this version"
+   "note": "sign-ins by password are not counted from the log on linux in this version; the setting is judged by the check \"SSH passwords (sshd_config)\""
+  },
+  {
+   "host": "pvebox",
+   "name": "automatic updates",
+   "status": "skip",
+   "note": "not judged: Proxmox VE advises against unattended upgrades of its own packages; the pending-updates check covers this host"
   },
   {
    "host": "pvebox",
@@ -271,6 +319,24 @@
    "name": "decoys",
    "status": "skip",
    "note": "no decoy files planted on this host (whitehat decoy plant)"
+  },
+  {
+   "host": "pvebox",
+   "name": "encryption: system disk",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read where the system is stored; collect again"
+  },
+  {
+   "host": "pvebox",
+   "name": "firewall default for incoming traffic",
+   "status": "skip",
+   "note": "not checked: the packet filter rules were not collected"
+  },
+  {
+   "host": "pvebox",
+   "name": "firewall seen from outside",
+   "status": "skip",
+   "note": "no network scan has been taken; run: whitehat scan"
   },
   {
    "host": "pvebox",
@@ -346,6 +412,12 @@
   },
   {
    "host": "winbox",
+   "name": "automatic updates",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read the Windows Update policy; collect again"
+  },
+  {
+   "host": "winbox",
    "name": "autostart",
    "status": "skip",
    "note": "this snapshot has no list of startup items or scheduled tasks; collect again with this version"
@@ -370,6 +442,12 @@
   },
   {
    "host": "winbox",
+   "name": "encryption: system disk",
+   "status": "skip",
+   "note": "not checked: this inventory is from a collector that does not read which drive Windows runs from; collect again"
+  },
+  {
+   "host": "winbox",
    "name": "encryption: winbox-store",
    "status": "fail",
    "note": "BitLocker protection off"
@@ -379,6 +457,12 @@
    "name": "encryption: winbox-vault",
    "status": "skip",
    "note": "V: not mounted"
+  },
+  {
+   "host": "winbox",
+   "name": "firewall seen from outside",
+   "status": "skip",
+   "note": "no network scan has been taken; run: whitehat scan"
   },
   {
    "host": "winbox",

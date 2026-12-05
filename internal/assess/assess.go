@@ -301,6 +301,7 @@ func Run(in Input) *Result {
 			// A host without a collector is still seen from outside.
 			if h.Collector == "none" {
 				r.outside(h, &snapshot.Snapshot{}, v)
+				r.sshProbe(h, &snapshot.Snapshot{})
 			}
 			continue
 		}
@@ -366,6 +367,7 @@ func Run(in Input) *Result {
 			r.check(h.Name, "platform", "skip", "only inventory and the firewall state are assessed for "+s.Platform+" in this version")
 		}
 		r.sshAccess(h, s)
+		r.hardening(h, s)
 		if s.Platform == "windows" {
 			r.secureBoot(h, s)
 		}
@@ -376,6 +378,8 @@ func Run(in Input) *Result {
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)
+		r.sshProbe(h, s)
+		r.firewallOutside(h, s)
 	}
 	r.neighbours()
 	r.patterns()

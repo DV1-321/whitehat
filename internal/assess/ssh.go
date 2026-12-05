@@ -150,7 +150,11 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	case s.Platform == "windows":
 		r.check(h.Name, "SSH sign-in", "skip", "this inventory is from a collector that does not count SSH sign-ins; collect again")
 	default:
-		r.check(h.Name, "SSH sign-in", "skip", "whether passwords are accepted is not read on "+s.Platform+" in this version")
+		note := "whether passwords are accepted is not read on " + s.Platform + " in this version"
+		if s.Platform == "linux" {
+			note = "sign-ins by password are not counted from the log on linux in this version; the setting is judged by the check \"" + checkSSHPasswords + "\""
+		}
+		r.check(h.Name, "SSH sign-in", "skip", note)
 	}
 	if len(accounts) == 0 {
 		return
@@ -158,6 +162,9 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 	why := "No password was accepted or refused there " + span + ", but the setting itself is not read."
 	if !counted {
 		why = "Whether a password is enough to sign in was not checked on this host."
+	}
+	if s.Platform == "linux" {
+		why = "Whether a password is enough to sign in is judged by the check \"" + checkSSHPasswords + "\"."
 	}
 	r.add(Finding{
 		Key: "ssh/" + h.Name + "/agent-accounts", Host: h.Name, Category: "access", Severity: "low",

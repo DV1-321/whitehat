@@ -88,7 +88,7 @@ Usage:
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file [-part train|test]] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
-  whitehat scan     [-env dir] [-host name] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
+  whitehat scan     [-env dir] [-host name] [-ssh] [-dry-run]  check from this machine which ports of the charter's hosts answer (nmap)
   whitehat changes  [-env dir] [-host name] [-last n]       show what changed between snapshots, per host
   whitehat sbom     -env dir [-host name]                   write a software bill of materials (CycloneDX) for each host, from its newest inventory
   whitehat inspect  [-modules] file...                      read how program files on this computer were built (protections, Go modules, Electron switches); runs none
@@ -276,6 +276,9 @@ func cmdCollect(ctx context.Context, args []string) error {
 		}
 		if p == "windows" || p == "linux" {
 			fmt.Printf("\n%s\n", collect.BuiltAbout)
+		}
+		if p == "linux" {
+			fmt.Printf("\n%s\n", collect.ConfigAbout)
 		}
 		fmt.Println("\nCloser looks. None is part of a collection unless -look names it, or the agent's round asked for it in the folder given with -env:")
 		for _, l := range collect.Looks {
@@ -1028,6 +1031,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	host := fs.String("host", "", "scan only this charter host")
 	dry := fs.Bool("dry-run", false, "print what would be scanned and exit")
 	unsafe := fs.Bool("allow-unsafe-nmap", false, "run even if a non-administrator could replace the nmap binary (testing only)")
+	askSSH := fs.Bool("ssh", false, "also ask each SSH server found on port 22 which sign-in methods it offers (no password or key is sent; the server logs one refused sign-in for "+scan.ProbeUser+")")
 	fs.Parse(args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
@@ -1046,6 +1050,9 @@ func cmdScan(ctx context.Context, args []string) error {
 	for _, s := range skipped {
 		fmt.Fprintf(os.Stderr, "  left out: %s\n", feeds.Clean(s))
 	}
+	if *askSSH {
+		fmt.Fprintf(os.Stderr, "whitehat scan -ssh: where port 22 answers, one question with fixed arguments: ssh %s <address>\n", strings.Join(scan.SSHArgs(), " "))
+	}
 	if *dry {
 		return nil
 	}
@@ -1055,6 +1062,11 @@ func cmdScan(ctx context.Context, args []string) error {
 	sc, err := scan.Run(ctx, targets, skipped, scan.Options{NmapPath: *nmap, AllowUnsafe: *unsafe, Stderr: os.Stderr})
 	if err != nil {
 		return err
+	}
+	if *askSSH {
+		// The answers go into the same scan file; a question that could not be
+		// asked is recorded there too and does not fail the scan.
+		scan.AskSSH(ctx, sc, os.Stderr)
 	}
 	dir := filepath.Join(*env, "scans")
 	if err := os.MkdirAll(dir, 0o750); err != nil {

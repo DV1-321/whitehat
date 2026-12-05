@@ -281,6 +281,23 @@ var Pack = []Query{
 	{Name: "disk_encryption", Platforms: []string{linux}, Tables: []string{"disk_encryption"},
 		SQL: "SELECT name, uuid, encrypted, type, encryption_status FROM disk_encryption WHERE name NOT LIKE '/dev/loop%' AND name NOT LIKE '/dev/ram%';",
 		Why: "which disks are encrypted"},
+	// Where the system itself is stored, to say whether that is encrypted. Only
+	// the one mount "/" is asked for, and of a disk its name, the disk it is a
+	// part of and what it holds; no label, which a person chooses.
+	{Name: "root_mount", Platforms: []string{linux}, Tables: []string{"mounts"},
+		SQL: "SELECT device, device_alias, path, type FROM mounts WHERE path = '/';",
+		Why: "which device the system itself is stored on, and with which file system"},
+	{Name: "block_devices", Platforms: []string{linux}, Tables: []string{"block_devices"},
+		SQL: "SELECT name, parent, type, uuid FROM block_devices WHERE name NOT LIKE '/dev/loop%' AND name NOT LIKE '/dev/ram%';",
+		Why: "the disks and their parts, and which of them holds an encrypted (LUKS) volume"},
+	// Whether updates install themselves, and when that last ran. Of the log
+	// only the time it was last written is read.
+	{Name: "update_timers", Platforms: []string{linux}, Tables: []string{"systemd_units"},
+		SQL: "SELECT id, active_state, sub_state, unit_file_state FROM systemd_units WHERE id IN ('apt-daily.timer','apt-daily-upgrade.timer','dnf-automatic.timer','dnf-automatic-install.timer','dnf5-automatic.timer');",
+		Why: "whether the timers that install updates by themselves are running"},
+	{Name: "update_log", Platforms: []string{linux}, Tables: []string{"file"},
+		SQL: fileMeta("path, mtime", "path = '/var/log/unattended-upgrades/unattended-upgrades.log'"),
+		Why: "when automatic updates last ran, from the time their log was last written; the log is never opened"},
 	{Name: "docker_containers", Platforms: []string{linux, darwin}, Tables: []string{"docker_containers"},
 		SQL: "SELECT id, name, image, image_id, state, status, privileged, readonly_rootfs FROM docker_containers;",
 		Why: "containers, and whether any run privileged"},
@@ -307,6 +324,12 @@ var Pack = []Query{
 	{Name: "windows_update_pause", Platforms: []string{windows}, Tables: []string{"registry"},
 		SQL: registry([2]string{hklm + `SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`, "'PauseUpdatesExpiryTime','PauseQualityUpdatesEndTime'"}),
 		Why: "whether Windows Update is paused, which explains a missing security update"},
+	{Name: "windows_update_policy", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry([2]string{hklm + `SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`, "'NoAutoUpdate','AUOptions'"}),
+		Why: "whether a policy switches automatic updates off; no row means no such policy is set"},
+	{Name: "system_root", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry([2]string{hklm + `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, "'SystemRoot'"}),
+		Why: "which drive Windows runs from, to look up that drive's BitLocker state"},
 	{Name: "kernel_guard", Platforms: []string{windows}, Tables: []string{"registry"},
 		SQL: registry(
 			[2]string{hklm + `SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity`, "'Enabled'"},

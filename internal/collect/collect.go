@@ -190,6 +190,15 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		fmt.Fprintf(opt.Stderr, "  %-20s %d programs, %d modules\n", "built", len(programs.Rows), len(modules.Rows))
 		s.Tables["built"], s.Tables["built_modules"] = programs, modules
 	}
+	// A few settings that only a text file holds, read from four fixed places
+	// (configfiles.go). Only the values of the keywords named there are kept.
+	if configHere(opt) {
+		tables := configTables(&configReader{})
+		fmt.Fprintf(opt.Stderr, "  %-20s %s\n", "config files", configNote(tables))
+		for name, t := range tables {
+			s.Tables[name] = t
+		}
+	}
 	if opt.Platform == linux && opt.AptSimulation {
 		if _, err := os.Stat("/usr/bin/apt-get"); err == nil {
 			fmt.Fprintf(opt.Stderr, "  %-20s ", "apt_pending")

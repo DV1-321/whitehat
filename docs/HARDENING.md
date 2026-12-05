@@ -934,3 +934,116 @@ What it does not prove: the record is that computer's own word and clock.
 Somebody who can write the folder can rewrite all of it so that it holds
 together again. Only an anchor already on your phone, and the copy on your
 other computer, show that.
+
+## Settings checked against published rules
+
+A short list of settings for SSH, the host firewall, disk encryption and
+automatic updates. Each check points at a DISA STIG rule (US government work,
+public domain) or says that there is none. All of them only report: none names
+a fix and none changes a host.
+
+Each ends in pass, fail, or "not checked, because ...". A table the host did
+not send, a value whitehat does not know, a file that could not be read, an
+inventory taken without administrator rights and one older than
+`max_snapshot_age_days` all give "not checked", never a pass.
+
+| # | Check | System | Rule | Read from | Severity |
+|---|---|---|---|---|---|
+| S2 | `PasswordAuthentication no` | Linux | UBTU-24-400030, RHEL-09-255035 | `sshd_config` | medium |
+| S3 | root cannot sign in over SSH (`PermitRootLogin no`; on Proxmox VE anything but `yes` passes, because its cluster needs root by key) | Linux | RHEL-09-255045 | `sshd_config` | medium |
+| S4 | `PermitEmptyPasswords no` and `PermitUserEnvironment no` | Linux | UBTU-22-255025, UBTU-24-300031, RHEL-09-255040 | `sshd_config` | high |
+| F4 | the firewall drops incoming traffic that no rule allows | Linux | RHEL-09-251020 | `ufw_defaults`, `iptables`, `services` | medium |
+| D1 | the drive Windows runs from is protected by BitLocker; "encrypted, but suspended" is its own finding | Windows | WN11-00-000030 | `bitlocker`, `system_root` | medium; low when the charter's role says server |
+| D2 | the Linux root file system is on an encrypted (LUKS) volume | Linux | UBTU-22-231010, UBTU-24-600090, RHEL-09-231190 | `root_mount`, `block_devices`, `disk_encryption` | medium; low when the charter's role says server |
+| D3 | FileVault is on | macOS | APPL-15-005020 | `disk_encryption` | medium |
+| U2 | no policy switches automatic updates off | Windows | none; the closest is WN11-00-000040 | `windows_update_policy` | low |
+| U3 | automatic security updates are on and have run in the last 14 days | Debian, Ubuntu; RPM systems (timer only) | none; the closest is RHEL-09-211015 | `deb_packages`, `update_timers`, `apt_periodic`, `update_log` | low |
+
+The checks that were there before rest on these rules: a password is not
+enough over SSH, read from the Windows sign-in log (APPL-15-001150,
+UBTU-24-400030, RHEL-09-255035); Windows Firewall on (WNFWA-000001 to -000003)
+and blocking by default (WNFWA-000004, -000012, -000020); a Linux host firewall
+(UBTU-22-251015, UBTU-24-100310, RHEL-09-251015); the macOS firewall
+(APPL-15-005050); security updates installed (WN11-00-000040, RHEL-09-211010,
+RHEL-09-211015). The IDs are in one table, `hardRules` in
+`internal/assess/hardening.go`, with the release each was taken from
+(Ubuntu 22.04 V2R8, Ubuntu 24.04 V1R6, RHEL 9 V2R10). A test fails the build
+when a finding of these checks names no rule.
+
+When they apply:
+
+- The SSH checks run only where `listening_ports` shows an SSH server.
+- The encryption and update checks leave out containers. U3 leaves out
+  Proxmox VE, which advises against unattended upgrades of its own packages.
+- "The charter's role says server" means: the word server, servers or
+  hypervisor stands in the host's role, or its system is proxmox, and the role
+  does not also say laptop or notebook.
+
+### The config files the collector reads itself
+
+osquery has no table for `sshd_config`, UFW's defaults or apt's settings
+except `augeas`, which can read any file and stays off the allowlist. On Linux
+the collector reads four fixed places itself, for reading only:
+
+```
+/etc/ssh/sshd_config
+/etc/ssh/sshd_config.d/*.conf
+/etc/default/ufw
+/etc/apt/apt.conf.d/*
+```
+
+- The paths are compiled in. An `Include` in `sshd_config` that points
+  anywhere else, and an `#include` in an apt file, is noted and never
+  followed; the check then says "not checked".
+- A link, a device or a folder in place of a file is refused. So is a file
+  over 256 KiB and a folder with more than 100 files.
+- Of a file only the values of `PasswordAuthentication`, `PermitRootLogin`,
+  `PermitEmptyPasswords`, `PermitUserEnvironment`, `DEFAULT_INPUT_POLICY` and
+  `APT::Periodic::Unattended-Upgrade` are kept, and of a value only a word
+  from a fixed list (`yes`, `no`, `drop`, a number of days). Anything else
+  becomes `other`. No line of a file reaches the inventory. The conditions of
+  a `Match` block are not kept either, only that there is one.
+- A test fails the build when this code names or reads another path
+  (`internal/collect/configfiles_test.go`).
+
+`sshd_config` is read the way sshd reads it: the first value of a keyword
+wins, keywords in any case, and the drop-in files stand where the main file's
+`Include` line is, in name order. So a drop-in decides against the main file
+when the `Include` comes first, and the main file decides when its own line
+comes first. A value inside a `Match` block is reported and is never taken as
+the value for everybody, except inside `Match all`.
+
+What these checks do not prove:
+
+- They read files, not the running server. A server started with other
+  options, or not reloaded since a file changed, can differ. Sign-in by
+  keyboard-interactive (PAM) is a separate setting and is not read.
+- D2 answers only where it is sure. osquery does not say which volume sits on
+  which, so LVM on LUKS reads as "not checked", and so do ZFS and a disk that
+  encrypts itself.
+- U3 reads when the log of unattended-upgrades was last written, not what the
+  run did. On RPM systems it reads only that a dnf-automatic timer runs.
+- U2 reads the policy only. It is a different question from the control
+  `windows-updates`, which asks Windows what its last search found; with
+  automatic updates off Windows searches seldom, so "nothing offered" there
+  says less.
+- As everywhere: this is the host's own word. A host that was taken over can
+  say anything.
+
+## Asking the SSH server itself, and the firewall seen from outside
+
+`whitehat scan -ssh` asks each SSH server the scan found on port 22 which
+sign-in methods it offers. It sends no password and no key: it asks as an
+account that does not exist (`whitehat-probe`) and keeps only the list of
+methods from the refusal. The assessment then reports a server that offers
+`password` or `keyboard-interactive`, and says so plainly when the server's
+answer contradicts what its `sshd_config` says.
+
+The same scan is set against the firewall each host reports. Where a host says
+it blocks incoming connections by default and a port the charter does not list
+still answered over the local network, the check `firewall seen from outside`
+fails: a rule lets the port in, or the firewall is not doing what the host
+reports. A scan taken from the host itself, a tailnet address, and a scan that
+is too old give "not checked", never a pass.
+
+Neither check changes anything on any host.
