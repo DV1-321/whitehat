@@ -7,9 +7,9 @@ import "html/template"
 //
 // These three pages carry the one script whitehat has (authScript below). It
 // does two things. It asks the browser for a passkey and puts the answer into
-// the form. And it draws two dots for each character typed into a passphrase
-// field, so the dots on screen do not give the length away; the field itself
-// is untouched and is sent as typed. It reads nothing else, sends nothing
+// the form. And it draws the same twelve dots in a passphrase field whatever
+// was typed, so the dots on screen say nothing about the length; the field
+// itself is untouched and is sent as typed. It reads nothing else, sends nothing
 // itself, and the overview page does not load it.
 
 const pageStyle = `:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
@@ -288,7 +288,7 @@ var w=document.createElement('span'),d=document.createElement('span');
 w.className='pw';d.className='dots';d.setAttribute('aria-hidden','true');
 i.parentNode.insertBefore(w,i);w.appendChild(i);w.appendChild(d);i.classList.add('masked');
 if(i.autofocus)i.focus();
-function draw(){d.textContent=new Array(2*i.value.length+1).join('•');d.scrollLeft=d.scrollWidth;}
+function draw(){d.textContent=i.value?'••••••••••••':'';}
 ['input','change','focus'].forEach(function(e){i.addEventListener(e,draw);});
 draw();setTimeout(draw,300);
 });

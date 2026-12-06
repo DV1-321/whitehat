@@ -78,7 +78,7 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 		t.Fatalf("welcome: %d", code)
 	}
 	if code, js, _ := ask(s, jar, "GET", "/auth.js", nil); code != 200 || !strings.Contains(js, "navigator.credentials") ||
-		!strings.Contains(js, "2*i.value.length") { // two dots for each character of a passphrase
+		strings.Contains(js, "value.length") { // the dots in a passphrase field must not follow its length
 		t.Errorf("script: %d", code)
 	}
 	if _, page, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"other"}}); !strings.Contains(page, "not the same") {
