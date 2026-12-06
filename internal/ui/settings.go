@@ -230,10 +230,11 @@ type aloneView struct {
 	Sealed  bool   // saving needs the passphrase of the seal
 	Broken  string // why the seal does not hold
 	Problem string
+	Env     string // the environment folder, for the commands the page shows
 }
 
 func (s *Server) aloneView() *aloneView {
-	v := &aloneView{}
+	v := &aloneView{Env: s.Env}
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
 	if err != nil {
 		v.Problem = err.Error()

@@ -123,7 +123,11 @@ All commands from the repository folder in PowerShell unless noted. The examples
      (whitehat is carried inside it; osquery is downloaded and checked against
      a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
      Installed apps for removal. Removal also deletes whitehat's scheduled
-     tasks; environments and threat data are left alone. The file is not
+     tasks; environments and threat data are left alone. It also adds
+     **whitehat** to the Start menu: that opens the page, and the first time
+     it makes your environment folder (`whitehat` in your own folder) with a
+     charter filled in for that computer, so steps 3 onwards need no folder
+     or file made by hand. The file is not
      code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
      `dist\SHA256SUMS.txt` first.
    - This computer, in an elevated PowerShell:

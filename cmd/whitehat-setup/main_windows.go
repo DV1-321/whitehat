@@ -164,6 +164,11 @@ func runInstall(skipOsquery bool) error {
 	}
 
 	restartWatch(dest)
+	if err := startMenu(filepath.Join(dest, "whitehat.exe")); err != nil {
+		fmt.Printf("  Start menu        entry NOT added (%v); open whitehat from a terminal instead\n", err)
+	} else {
+		fmt.Println("  Start menu        entry added (whitehat)")
+	}
 
 	if out, err := exec.Command(filepath.Join(dest, "whitehat.exe"), "version").CombinedOutput(); err == nil {
 		fmt.Printf("\nInstalled: %s", out)
@@ -171,7 +176,13 @@ func runInstall(skipOsquery bool) error {
 	exe := filepath.Join(dest, "whitehat.exe")
 	fmt.Printf(`
 Nothing was started and no service was installed.
-Next steps, from an ordinary PowerShell:
+
+To open whitehat: Start menu > whitehat.
+The first time, it makes your environment folder ("whitehat" in your own
+folder) with a CHARTER.md already filled in for this computer. You do not
+need to make a folder or a file yourself.
+
+Or from an ordinary PowerShell, with a folder of your choice:
   & '%[1]s' init -env D:\envs\home        make a new environment; its CHARTER.md is filled in for this computer
   & '%[1]s' doctor -env D:\envs\home      check the setup
   & '%[1]s' ui -env D:\envs\home          open the button page
@@ -321,6 +332,9 @@ func runUninstall() error {
 		}
 	}
 	fmt.Println("  removed whitehat.exe and osqueryi.exe")
+	if lnk := startMenuPath(); lnk != "" && os.Remove(lnk) == nil {
+		fmt.Println("  removed the Start menu entry")
+	}
 	sys("reg.exe", "delete", uninstallKey, "/f", "/reg:64")
 	fmt.Println("  removed the Installed apps entry")
 
@@ -343,6 +357,38 @@ func runUninstall() error {
 }
 
 // sys runs a Windows tool from System32 by its full path.
+// startMenuPath is the Start menu entry for every user of this computer.
+func startMenuPath() string {
+	pd := os.Getenv("ProgramData")
+	if pd == "" || !filepath.IsAbs(pd) {
+		return ""
+	}
+	return filepath.Join(pd, "Microsoft", "Windows", "Start Menu", "Programs", "whitehat.lnk")
+}
+
+// The paths reach the script through the environment, never through its text.
+const shortcutScript = `$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:WHITEHAT_LNK); $s.TargetPath = $env:WHITEHAT_EXE; $s.Arguments = 'ui'; $s.Description = 'Open whitehat on this computer'; $s.Save()`
+
+// startMenu adds the entry that opens the page: "whitehat ui" with no folder
+// named, which makes the person's own environment the first time. It runs as
+// whoever clicks it, not as an administrator.
+func startMenu(exe string) error {
+	lnk := startMenuPath()
+	if lnk == "" {
+		return errors.New("the ProgramData folder was not found")
+	}
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", shortcutScript)
+	cmd.Env = append(os.Environ(), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%v %s", err, lastLine(string(out)))
+	}
+	if _, err := os.Stat(lnk); err != nil {
+		return errors.New("the shortcut was not written")
+	}
+	return nil
+}
+
 func sys(tool string, args ...string) (string, error) {
 	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", tool), args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err

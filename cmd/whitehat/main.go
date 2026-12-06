@@ -917,7 +917,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 // stopped. See internal/ui for the limits.
 func cmdUI(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("ui", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder")
+	env := fs.String("env", "", "environment folder (without it: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder, made on first use)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	port := fs.Int("port", 0, "port on 127.0.0.1 (0: any free port)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser; print the address only")
@@ -925,12 +925,36 @@ func cmdUI(ctx context.Context, args []string) error {
 	second := fs.String("second", "", "a second Ollama model: Investigate then asks both, separately, and says whether they agree")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "Ollama address")
 	fs.Parse(args)
+	// Somebody who names no folder gets one: their own, made and filled in
+	// for this computer the first time. A folder that was named is never made
+	// here, because a mistyped path would then become a second environment.
+	named := *env != ""
+	if !named {
+		*env = "."
+		if blankCharter(".") {
+			home, err := homeEnv()
+			if err != nil {
+				return err
+			}
+			*env = home
+		}
+	}
 	envAbs, err := filepath.Abs(*env)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(envAbs, "CHARTER.md")); err != nil {
-		return fmt.Errorf("no CHARTER.md in %s; pass -env <folder>", envAbs)
+	if blankCharter(envAbs) {
+		if named {
+			return fmt.Errorf("there is no charter in %s. To start an environment there: whitehat init -env %s", envAbs, envAbs)
+		}
+		host, err := writeStarter(envAbs)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "whitehat ui: this is the first start, so your environment folder was made: %s\n", envAbs)
+		if host != "" {
+			fmt.Fprintf(os.Stderr, "  Its CHARTER.md lists this computer as %q. Next, as administrator: whitehat collect -host %s -o %s\n", host, host, filepath.Join(envAbs, "inventory", host+".json"))
+		}
 	}
 	dataAbs, err := filepath.Abs(*data)
 	if err != nil {
@@ -1401,14 +1425,8 @@ func cmdInit(args []string) error {
 	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) != "" {
 		return fmt.Errorf("%s already exists and is not empty; it was left as it is. Check it: whitehat charter -env %s", p, *env)
 	}
-	for _, d := range []string{"inventory", "model", "knowledge", "reports"} {
-		if err := os.MkdirAll(filepath.Join(*env, d), 0o750); err != nil {
-			return err
-		}
-	}
-	name, _ := os.Hostname()
-	text, host := starterCharter(charterTemplate, name, runtime.GOOS, time.Now())
-	if err := os.WriteFile(p, []byte(text), 0o640); err != nil {
+	host, err := writeStarter(*env)
+	if err != nil {
 		return err
 	}
 	fmt.Println("created", p)
@@ -1420,6 +1438,36 @@ func cmdInit(args []string) error {
 	}
 	fmt.Printf("  3. Download the threat data: whitehat feeds update\n  4. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n", *env)
 	return nil
+}
+
+// writeStarter makes the folders of a new environment and writes its charter,
+// filled in for this computer. The caller has checked that no charter with
+// anything in it is there.
+func writeStarter(env string) (host string, err error) {
+	for _, d := range []string{"inventory", "model", "knowledge", "reports"} {
+		if err := os.MkdirAll(filepath.Join(env, d), 0o750); err != nil {
+			return "", err
+		}
+	}
+	name, _ := os.Hostname()
+	text, host := starterCharter(charterTemplate, name, runtime.GOOS, time.Now())
+	return host, os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(text), 0o640)
+}
+
+// blankCharter reports an environment folder with no charter, or an empty one.
+func blankCharter(env string) bool {
+	b, err := os.ReadFile(filepath.Join(env, "CHARTER.md"))
+	return os.IsNotExist(err) || err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) == ""
+}
+
+// homeEnv is the environment folder of a person who named none: "whitehat" in
+// their own folder. It is what the Start menu entry opens.
+func homeEnv() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("your home folder was not found (%v); pass -env <folder>", err)
+	}
+	return filepath.Join(home, "whitehat"), nil
 }
 
 var starterHostRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)

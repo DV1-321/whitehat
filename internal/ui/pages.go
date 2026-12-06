@@ -55,6 +55,7 @@ th{color:var(--muted);font-weight:600;border-top:0}
 td form{margin:0}
 ul{margin:0;padding-left:20px}li{margin:4px 0}
 .pkmsg{color:var(--warn);font-size:.88rem}
+.steps{margin:0 0 14px}.steps ol{margin:6px 0;padding-left:22px}.steps li{margin:4px 0}
 .qrs{display:flex;flex-wrap:wrap;gap:28px;margin:12px 0}.qrs figure{margin:0;max-width:200px}.qrs svg{display:block;border-radius:6px}.qrs figcaption{font-size:.88rem;margin-top:6px}
 `
 
@@ -199,7 +200,8 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <div class="card">{{with .Alone}}
 <p>Tick what whitehat may do by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it.</p>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
-{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env &lt;folder&gt;</code></p>{{end}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
+{{if not .Sealed}}<div class="steps"><b>Do it in this order.</b><ol><li>Make your selections: tick the boxes below and press Save. Set the switches for sharing and phone messages above too, if you want them.</li><li>Then seal the charter, so that nobody can change what you chose without your passphrase. In a terminal opened as administrator:<br><code>whitehat seal -env {{.Env}}</code><br>It asks you for a new passphrase of 12 characters or more, twice.</li><li>From then on, Save here asks for that passphrase.</li></ol><p class="muted">Sealing is optional, and you can seal first and tick later: each later change then needs the passphrase.</p></div>{{end}}
 {{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
 <form class="col" method="post" action="/settings/alone/set">
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>

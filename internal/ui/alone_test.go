@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"html/template"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,6 +49,10 @@ func TestAloneBoxes(t *testing.T) {
 	if _, page, _ := ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, "this page never writes it") || strings.Contains(page, `value="program-updates" checked`) {
 		t.Error("the page must say why a tick cannot be saved")
 	}
+	// Not sealed yet: the page says the order, with the command for this folder.
+	if _, page, _ := ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, "Do it in this order") || !strings.Contains(page, "whitehat seal -env "+template.HTMLEscapeString(env)) {
+		t.Error("an unsealed charter must be told: select first, then seal")
+	}
 
 	write("safe")
 	for _, bad := range []url.Values{
@@ -78,6 +83,9 @@ func TestAloneBoxes(t *testing.T) {
 	}
 	if _, page, _ := ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, `name="seal"`) {
 		t.Error("a sealed charter must show the passphrase field")
+	}
+	if _, page, _ := ask(s, jar, "GET", "/settings", nil); strings.Contains(page, "Do it in this order") {
+		t.Error("a sealed charter is past the first steps")
 	}
 	for _, wrong := range []string{"", "not the passphrase"} {
 		if _, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"guest-off"}, "seal": {wrong}}); also() != "" || !strings.Contains(page, "msg failed") || !seal.Check(env).Intact() {
