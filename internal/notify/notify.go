@@ -51,6 +51,7 @@ const (
 	Cut    = "cut"    // the live watch is cutting this computer off the network
 	Test   = "test"   // the owner asked for a test
 	Seal   = "seal"   // the charter was changed without the owner's passphrase
+	Off    = "off"    // phone messages were switched off after the charter was sealed with them on
 )
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
@@ -212,6 +213,8 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: cutting the network", "whitehat on " + on + " saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running.", true
 	case Seal:
 		return "whitehat: its rules were changed", "The charter of whitehat on " + on + " was changed without your passphrase. whitehat ignores the change and keeps to the charter you sealed. If that was not you, somebody on that computer tried to change what whitehat may do.", true
+	case Off:
+		return "whitehat: phone messages switched off", "Phone messages from whitehat on " + on + " were switched off after you sealed its charter. Until they are switched on again, the only message it still sends is the one about a broken seal. If that was not you, somebody on that computer can write whitehat's charter.", true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	}

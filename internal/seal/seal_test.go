@@ -132,3 +132,26 @@ func TestSealReplaced(t *testing.T) {
 		t.Errorf("a seal of another passphrase: %+v", st)
 	}
 }
+
+// The owner is told once for each time phone messages are switched off.
+func TestOffNews(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	if OffNews(env, false) {
+		t.Fatal("news while phone messages are on")
+	}
+	for i := 0; i < 2; i++ { // until the message went, it is still news
+		if !OffNews(env, true) {
+			t.Fatalf("look %d: no news before the message went", i+1)
+		}
+	}
+	if err := OffTold(env, now); err != nil {
+		t.Fatal(err)
+	}
+	if OffNews(env, true) {
+		t.Fatal("told a second time while they stayed off")
+	}
+	if OffNews(env, false) || !OffNews(env, true) {
+		t.Fatal("switched on and off again, and no news")
+	}
+}

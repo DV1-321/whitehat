@@ -150,6 +150,7 @@ func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
 		fmt.Fprintln(os.Stderr, "whitehat: the broken seal could not be written down:", err)
 	}
 	if !st.Tripped() {
+		offWatch(ctx, dir, st)
 		return st
 	}
 	fmt.Fprintln(os.Stderr, "whitehat: THE SEAL IS BROKEN ("+st.Why()+"). The changed charter is ignored until the owner seals again: whitehat seal -env "+dir)
@@ -169,6 +170,33 @@ func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
 		messageBox("whitehat: its rules were changed", "The charter of whitehat was changed without your passphrase. whitehat ignores the change and keeps to the charter you sealed, until you seal again. If that was not you, somebody on this computer tried to change what whitehat may do.")
 	}
 	return st
+}
+
+// offWatch tells the owner once when phone messages were switched off after
+// the charter was sealed with them on. That switch is not under the seal, so
+// anyone who can write the charter can press it; this one message is what
+// keeps that from going unnoticed. It goes on the word of the seal, as the
+// message about a broken seal does, because the charter now says "off".
+func offWatch(ctx context.Context, dir string, st seal.Status) {
+	off := false
+	if st.Intact() && st.Notify {
+		c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
+		off = err == nil && c.Rules.Notifications != "urgent"
+	}
+	if !seal.OffNews(dir, off) {
+		return
+	}
+	if _, ok := notify.Load(dir); !ok {
+		return
+	}
+	now := time.Now()
+	if err := notify.Send(ctx, dir, notify.Off, 1, now.UTC(), nil); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: the message that phone messages were switched off was not sent:", err)
+		return
+	}
+	if err := seal.OffTold(dir, now); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note that the message went, so it will go again:", err)
+	}
 }
 
 // keyboard is the one reader of the passphrase prompts: a second reader would

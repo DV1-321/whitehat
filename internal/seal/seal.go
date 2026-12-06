@@ -457,6 +457,33 @@ func Remove(env, pass string) error {
 	return os.Remove(filepath.Join(env, agentDir, File))
 }
 
+// OffMark is the note, in the agent folder, that the owner was told phone
+// messages were switched off since the seal was made.
+const OffMark = "notify-off-told"
+
+// OffNews says whether to tell the owner that phone messages are off. off is
+// whether they are switched off now while the seal, still intact, was made
+// with them on. It is true once for each time they are switched off: while
+// they stay off the note keeps it quiet, and switching them on again, or
+// sealing again, removes the note. Call OffTold after the message went.
+func OffNews(env string, off bool) bool {
+	p := filepath.Join(env, agentDir, OffMark)
+	if !off {
+		os.Remove(p)
+		return false
+	}
+	_, err := os.Stat(p)
+	return os.IsNotExist(err)
+}
+
+// OffTold notes that the message about switched-off phone messages went.
+func OffTold(env string, now time.Time) error {
+	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+		return err
+	}
+	return safefile.Write(filepath.Join(env, agentDir, OffMark), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o640)
+}
+
 // Trip is one line of the record.
 type Trip struct {
 	At      time.Time `json:"at"`

@@ -115,6 +115,12 @@ owner knows. From then on:
   The cost: somebody who can write the charter can switch your phone messages
   off, or sharing on, without breaking the seal. The message about a broken
   seal is not affected; its permission is read from the seal.
+- **Switching phone messages off is itself told once.** When the charter was
+  sealed with messages on and whitehat finds them switched off, it sends one
+  last message saying so, at its next round or news check. Switching them on
+  and off again sends it again. Sealing with them off sends nothing. Somebody
+  who also deletes the stored address first, or writes the note that the
+  message went, can still stop it.
 - **Every other row needs the passphrase.** The row `auto_actions_also` is
   written only when the owner types the passphrase of the seal, and the
   charter is then sealed again with it. whitehat writes no other row.

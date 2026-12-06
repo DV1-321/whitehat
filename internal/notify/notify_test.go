@@ -52,7 +52,7 @@ func TestNewAddress(t *testing.T) {
 }
 
 func TestMessageHoldsOnlyFixedWordsCountAndLabel(t *testing.T) {
-	for _, k := range []string{Urgent, Attack, Cut, Test} {
+	for _, k := range []string{Urgent, Attack, Cut, Seal, Off, Test} {
 		title, text, ok := Message(k, 3, "desk")
 		if !ok || title == "" || !strings.Contains(text, "desk") {
 			t.Errorf("%s: %q %q %v", k, title, text, ok)
