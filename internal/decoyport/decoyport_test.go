@@ -455,9 +455,18 @@ func TestPerSourceLimit(t *testing.T) {
 		held = append(held, r.dial(t, 2222))
 	}
 	until(t, "the held connections", func() bool { return r.s.Status().Connections == MaxPerSource })
-	extra := r.dial(t, 2222)
-	if _, took := closedBy(t, extra, 3*time.Second); took > 2*time.Second {
-		t.Errorf("the one over the limit was closed after %v, want at once", took)
+	// The one over the limit is closed at once. On Linux the reset can reach
+	// the caller before its dial returns, which is the same refusal.
+	extra, err := net.DialTimeout("tcp4", r.at[2222], 3*time.Second)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("dial: %v", err)
+	}
+	if err == nil {
+		t.Cleanup(func() { extra.Close() })
+		if _, took := closedBy(t, extra, 3*time.Second); took > 2*time.Second {
+			t.Errorf("the one over the limit was closed after %v, want at once", took)
+		}
 	}
 	until(t, "the refusal to be counted", func() bool { return r.s.Status().Refused == 1 })
 	if st := r.s.Status(); st.Trips != 0 || st.Connections != MaxPerSource+1 {
