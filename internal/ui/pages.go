@@ -6,9 +6,11 @@ import "html/template"
 // only; the saved overview file has none of them.
 //
 // These three pages carry the one script whitehat has (authScript below). It
-// does one thing: it asks the browser for a passkey and puts the answer into
-// the form. It reads nothing else, sends nothing itself, and the overview
-// page does not load it.
+// does two things. It asks the browser for a passkey and puts the answer into
+// the form. And it draws two dots for each character typed into a passphrase
+// field, so the dots on screen do not give the length away; the field itself
+// is untouched and is sent as typed. It reads nothing else, sends nothing
+// itself, and the overview page does not load it.
 
 const pageStyle = `:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
 --bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
@@ -32,6 +34,10 @@ form.col{flex-direction:column;align-items:flex-start}
 label{font-weight:600}
 label.check{font-weight:400;display:flex;gap:8px;align-items:center}
 input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:240px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.pw{position:relative;display:inline-block;max-width:100%}
+input.masked{color:transparent;caret-color:transparent}input.masked::selection{color:transparent;background:transparent}input.masked::placeholder{color:var(--muted)}
+.dots{position:absolute;left:13px;right:13px;top:0;bottom:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;pointer-events:none;letter-spacing:1px}
+.pw:focus-within .dots::after{content:"";flex:none;width:1px;height:1.15em;margin-left:1px;background:var(--text)}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--note)}
 button{font:inherit;font-weight:600;font-size:.9rem;padding:7px 20px;border-radius:99px;border:1px solid var(--note);background:transparent;color:var(--note);cursor:pointer;white-space:nowrap}
 button:hover,button:focus-visible{background:var(--note);color:var(--side)}
@@ -276,6 +282,15 @@ put(f,'pk_id',c.rawId);put(f,'pk_client',r.clientDataJSON);put(f,'pk_auth',r.aut
 }
 p.then(function(){f.submit();}).catch(function(e){say(f,'That did not work: '+((e&&e.message)||e));});
 });
+});
+Array.prototype.forEach.call(document.querySelectorAll('input[type=password]'),function(i){
+var w=document.createElement('span'),d=document.createElement('span');
+w.className='pw';d.className='dots';d.setAttribute('aria-hidden','true');
+i.parentNode.insertBefore(w,i);w.appendChild(i);w.appendChild(d);i.classList.add('masked');
+if(i.autofocus)i.focus();
+function draw(){d.textContent=new Array(2*i.value.length+1).join('•');d.scrollLeft=d.scrollWidth;}
+['input','change','focus'].forEach(function(e){i.addEventListener(e,draw);});
+draw();setTimeout(draw,300);
 });
 })();
 `
