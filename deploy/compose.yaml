@@ -7,7 +7,7 @@
 name: whitehat
 
 x-hardening: &hardening
-  image: whitehat:0.3.31
+  image: whitehat:0.3.32
   read_only: true
   user: "65532:65532"
   cap_drop: ["ALL"]
