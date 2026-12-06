@@ -10,7 +10,8 @@ import (
 // Supported says whether the catalogue applies to this operating system.
 const Supported = false
 
-const thisOS = ""
+// A variable only so that the tests can model one system on any other.
+var thisOS = ""
 
 // Local has nothing to run here: the catalogue covers Windows and Linux.
 func Local(context.Context, string, string) (string, error) {

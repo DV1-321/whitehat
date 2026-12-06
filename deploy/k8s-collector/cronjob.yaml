@@ -31,9 +31,10 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: collect
-              # Built by you from this repository (docs/K8S.md); never pulled.
-              image: whitehat:0.3.35
-              imagePullPolicy: Never
+              # The image of the release. To use one you built yourself
+              # (docs/K8S.md), name it here and set imagePullPolicy to Never.
+              image: ghcr.io/dv1-321/whitehat:0.3.35
+              imagePullPolicy: IfNotPresent
               # SET THIS: -host is the cluster's name in your charter.
               args: ["collect-k8s", "-host", "cluster1", "-inbox", "/inbox"]
               securityContext:

@@ -1,0 +1,78 @@
+# Publishes the container image when a release is published:
+#   ghcr.io/<owner>/whitehat:<version>, for amd64 and arm64.
+#
+# It can also be started by hand for a version (Actions, "image", Run
+# workflow); it then builds the branch it is started from.
+#
+# The build is deploy/docker/Dockerfile, so the tests run inside it and no
+# image is published if they fail. No tag "latest" is published: name the
+# version, or pin the digest this run prints.
+#
+# The only action is pinned to the commit of a release; everything else is
+# the Docker already on the runner. The job's token may write packages and
+# read the code, nothing more.
+name: image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, for example 0.3.35"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Work out the version and the image name
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$EVENT" = "release" ]; then version="${GITHUB_REF_NAME#v}"; else version="$INPUT_VERSION"; fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "not a version: $version" >&2; exit 1
+          fi
+          # The image must say the version the code says.
+          if ! grep -Eq "Version = \"$version(-dev)?\"" cmd/whitehat/main.go; then
+            echo "cmd/whitehat/main.go does not carry version $version" >&2; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/whitehat" >> "$GITHUB_ENV"
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish
+        run: |
+          docker buildx create --use
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --file deploy/docker/Dockerfile \
+            --build-arg "VERSION=$VERSION" \
+            --tag "$IMAGE:$VERSION" \
+            --push .
+      - name: Check the published image
+        run: |
+          out="$(docker run --rm "$IMAGE:$VERSION" version)"
+          echo "$out"
+          printf '%s' "$out" | grep -Fq "$VERSION"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')"
+          {
+            echo "### Published"
+            echo
+            echo "\`$IMAGE:$VERSION\`"
+            echo
+            echo "Pinned: \`$IMAGE@$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"

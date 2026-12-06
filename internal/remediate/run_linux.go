@@ -13,7 +13,8 @@ import (
 // Supported says whether the catalogue applies to this operating system.
 const Supported = true
 
-const thisOS = "linux"
+// A variable only so that the tests can model one system on any other.
+var thisOS = "linux"
 
 // Local runs a command with the system's own shell, by its fixed path, and
 // with a fixed search path: the folders only root can write to. A failing

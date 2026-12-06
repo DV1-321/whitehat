@@ -14,7 +14,8 @@ import (
 // Supported says whether the catalogue applies to this operating system.
 const Supported = true
 
-const thisOS = "windows"
+// A variable only so that the tests can model one system on any other.
+var thisOS = "windows"
 
 // Local runs a command with Windows' own PowerShell. A failing command is an
 // error, so a fix that did not work is never reported as done.

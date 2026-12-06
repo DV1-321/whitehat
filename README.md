@@ -285,7 +285,9 @@ kubernetes. `criticality` is critical, high, medium or low.
 ## Containers and Kubernetes
 
 `deploy/docker/Dockerfile` builds a distroless, non-root image (the tests run
-during the build). `deploy/compose.yaml` runs the feeds and assess steps on
+during the build). Each release publishes it for amd64 and arm64 as
+`ghcr.io/dv1-321/whitehat:<version>`, so you can pull it instead of building
+it. `deploy/compose.yaml` runs the feeds and assess steps on
 Docker Desktop. `deploy/k8s/` has CronJobs for both steps with the restricted
 Pod Security level, no Kubernetes API token, a read-only root filesystem, the
 charter and inventory mounted read-only, and NetworkPolicies (these only work

@@ -74,8 +74,19 @@ version with your own.
    mkdir C:\envs\home\k8s-inbox
    ```
 
-3. Build the image. From a release: copy the file `whitehat` out of
-   `whitehat-0.3.35-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
+3. The image. Each release publishes one for amd64 and arm64, and
+   `cronjob.yaml` already names it, so the cluster pulls it by itself:
+
+   ```
+   ghcr.io/dv1-321/whitehat:0.3.35
+   ```
+
+   To pin exactly what runs, replace the version with the digest that
+   `docker buildx imagetools inspect ghcr.io/dv1-321/whitehat:0.3.35` prints
+   (`ghcr.io/dv1-321/whitehat@sha256:...`).
+
+   To build it yourself instead, from a release: copy the file `whitehat` out
+   of `whitehat-0.3.35-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
    into `deploy/k8s-collector`, then:
 
    ```
@@ -88,11 +99,13 @@ version with your own.
    docker build -f deploy/docker/Dockerfile -t whitehat:0.3.35 --build-arg VERSION=0.3.35 .
    ```
 
-   On Docker Desktop the cluster uses the images Docker has, so nothing is
-   pushed anywhere. On another cluster, load the image onto its nodes.
+   Then set `image: whitehat:0.3.35` and `imagePullPolicy: Never` in
+   `cronjob.yaml`. On Docker Desktop the cluster uses the images Docker has,
+   so nothing is pushed anywhere. On another cluster, load the image onto its
+   nodes.
 
 4. Set three values in `deploy/k8s-collector`:
-   - `cronjob.yaml`: the cluster's name after `-host`, and the image's version.
+   - `cronjob.yaml`: the cluster's name after `-host`.
    - `inbox.yaml`: the path of the inbox folder as the cluster sees it.
      On Docker Desktop this path exists only in a cluster of the type
      "kubeadm". A cluster of the type "kind" sees no folder of the computer:
