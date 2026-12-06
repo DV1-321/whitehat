@@ -7,7 +7,7 @@ import "html/template"
 //
 // These three pages carry the one script whitehat has (authScript below). It
 // does two things. It asks the browser for a passkey and puts the answer into
-// the form. And it draws the same twelve dots in a passphrase field whatever
+// the form. And it draws the same eight dots in a passphrase field whatever
 // was typed, so the dots on screen say nothing about the length; the field
 // itself is untouched and is sent as typed. It reads nothing else, sends nothing
 // itself, and the overview page does not load it.
@@ -290,7 +290,7 @@ var w=document.createElement('span'),d=document.createElement('span');
 w.className='pw';d.className='dots';d.setAttribute('aria-hidden','true');
 i.parentNode.insertBefore(w,i);w.appendChild(i);w.appendChild(d);i.classList.add('masked');
 if(i.autofocus)i.focus();
-function draw(){d.textContent=i.value?'••••••••••••':'';}
+function draw(){d.textContent=i.value?'••••••••':'';}
 ['input','change','focus'].forEach(function(e){i.addEventListener(e,draw);});
 draw();setTimeout(draw,300);
 });
