@@ -392,6 +392,19 @@ func Make(env, pass string, notify bool, now time.Time) (Status, error) {
 	return st, nil
 }
 
+// Verify says whether pass is the passphrase this folder's seal was made
+// with. It writes nothing.
+func Verify(env, pass string) error {
+	salt, n, id := existingKey(env)
+	if salt == nil {
+		return errors.New("there is no seal here that the passphrase can be checked against")
+	}
+	if keyID(keyFrom(pass, salt, n).Public().(ed25519.PublicKey)) != id {
+		return ErrPassphrase
+	}
+	return nil
+}
+
 // Remove takes the seal off. It needs the passphrase.
 func Remove(env, pass string) error {
 	salt, n, id := existingKey(env)

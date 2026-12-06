@@ -61,9 +61,9 @@ which the Android app opens; on an iPhone, type the topic). The second code
 is the topic itself, so treat a photo of it like the topic.
 
 Both write one row of `CHARTER.md` for you, `notifications`, and note it in
-`charter-changes.log`. It is one of the two rows whitehat may write; the other
-is `share_decisions`. Both are switches you press yourself, and neither
-decides what whitehat may do to a computer.
+`charter-changes.log`. It is one of the three rows whitehat may write. The others
+are `share_decisions` and `auto_actions_also` (see docs/HARDENING.md). All are
+switches you press yourself.
 
 ## Switch it on by hand
 

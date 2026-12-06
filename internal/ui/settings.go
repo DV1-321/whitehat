@@ -38,6 +38,11 @@ import (
 //
 // While sharing is on, the page also shares once a day (AutoPool).
 //
+// What whitehat does alone: the page writes a third row, auto_actions_also,
+// by charter.SetAutoAlso, when the person saves the tick boxes. Only names of
+// its fixed list are taken, only while the person's own row auto_actions says
+// safe, and on a sealed charter only with the seal's passphrase.
+//
 // Messages: the page makes the address messages go to (internal/notify), and
 // writes the one other row of CHARTER.md it may write: notifications, by
 // charter.SetNotifications, when the person presses the switch. The page then
@@ -211,6 +216,79 @@ func (s *Server) notifyPress(r *http.Request, what string, res *result) error {
 
 var errNoSuchPress = fmt.Errorf("no such button")
 
+type aloneItem struct {
+	ID, What string
+	On       bool
+}
+
+// aloneView is the section "What whitehat does alone": one tick box for each
+// name of charter.AlsoList.
+type aloneView struct {
+	Items   []aloneItem
+	Auto    string // the owner's row auto_actions
+	Safe    bool   // it says safe, so the boxes can be saved
+	Sealed  bool   // saving needs the passphrase of the seal
+	Broken  string // why the seal does not hold
+	Problem string
+}
+
+func (s *Server) aloneView() *aloneView {
+	v := &aloneView{}
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	if err != nil {
+		v.Problem = err.Error()
+		return v
+	}
+	on := map[string]bool{}
+	for _, id := range c.Rules.AutoAlso {
+		on[id] = true
+	}
+	for _, a := range charter.AlsoList {
+		v.Items = append(v.Items, aloneItem{a.ID, a.What, on[a.ID]})
+	}
+	v.Auto, v.Safe = c.Rules.AutoActions, c.Rules.AutoActions == "safe"
+	v.Sealed = c.Seal.Sealed
+	if c.Seal.Tripped() {
+		v.Broken = c.Seal.Why()
+	}
+	return v
+}
+
+// alonePress saves the tick boxes of "What whitehat does alone". The names
+// come from the form and are checked against the fixed list by
+// charter.SetAutoAlso; on a sealed charter the passphrase typed into the form
+// is passed on to it and kept nowhere.
+func (s *Server) alonePress(r *http.Request, res *result) error {
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+	names := r.PostForm["also"]
+	if len(names) > len(charter.AlsoList) {
+		return fmt.Errorf("that is more names than there are boxes")
+	}
+	charterPath := filepath.Join(s.Env, "CHARTER.md")
+	if err := charter.SetAutoAlso(charterPath, names, "the Settings page", r.PostFormValue("seal"), s.now()); err != nil {
+		if err == charter.ErrNeedsPassphrase {
+			return fmt.Errorf("your charter is sealed, so type the passphrase of the seal next to Save. Nothing was changed")
+		}
+		return err
+	}
+	c, err := charter.Load(charterPath)
+	if err != nil {
+		return err
+	}
+	agent.AcceptRule(s.Env, "auto_actions_also", c)
+	if len(c.Rules.AutoAlso) == 0 {
+		res.Msg = "Saved. whitehat does nothing from this list alone."
+	} else {
+		res.Msg = "Saved. whitehat may now do these alone: " + strings.Join(c.Rules.AutoAlso, ", ") + "."
+	}
+	if c.Seal.Sealed {
+		res.Msg += " The charter is sealed again with your passphrase."
+	}
+	return nil
+}
+
 type trustView struct{ Name, Info string }
 
 type keptView struct {
@@ -241,6 +319,7 @@ type settingsView struct {
 	Passkeys         []pkRow
 	Share            *shareView
 	Notify           *notifyView
+	Alone            *aloneView
 	Phone            *phoneView
 	Confirm          *shareView
 	Feeds            *report.FeedsAuto
@@ -320,7 +399,7 @@ func (s *Server) settings(w http.ResponseWriter, st *auth.State, res *result) {
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Notify: s.notifyView(), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
+		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}
@@ -576,6 +655,10 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			res.Msg = kind + " is shared again from the next time."
 		} else {
 			res.Msg = kind + " stays here from the next time. Copies others already fetched are not taken back."
+		}
+	case what == "alone/set":
+		if err := s.alonePress(r, res); err != nil {
+			fail(err)
 		}
 	case strings.HasPrefix(what, "notify/"):
 		if err := s.notifyPress(r, what, res); err == errNoSuchPress {

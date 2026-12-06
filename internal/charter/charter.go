@@ -172,7 +172,8 @@ var (
 
 // AlsoAllowed is every control the owner can add to what whitehat does alone
 // (rule auto_actions_also). It is fixed here: no finding, feed, model or page
-// adds to it. internal/remediate marks the same four controls.
+// adds to it. internal/remediate marks the same six controls, and AlsoList
+// (share.go) describes them.
 var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "linux-updates", "smb1-off", "guest-off")
 
 func set(v ...string) map[string]bool {

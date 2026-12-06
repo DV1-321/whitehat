@@ -94,7 +94,8 @@ func AcceptCharter(env string, c *charter.Charter, now time.Time) error {
 }
 
 // AcceptRule records one rule as the owner's, when a record exists. The
-// Settings page uses it after it wrote that rule on the owner's two presses,
+// Settings page and "whitehat alone" use it after they wrote that rule on the
+// owner's own press or command,
 // so the owner is not asked about a change they just made there.
 func AcceptRule(env, key string, c *charter.Charter) error {
 	s, ok := SeenCharter(env)

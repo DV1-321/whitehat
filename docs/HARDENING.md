@@ -107,8 +107,11 @@ owner knows. From then on:
 - **The owner is told once**, by a box on the screen and, when the sealed
   charter allowed messages, on the phone. The charter as changed cannot
   forbid that message: the permission is read from the seal.
-- **whitehat itself does not write to a sealed charter.** The two rows the
-  Settings page may set are refused; the owner changes them and seals again.
+- **whitehat itself does not write to a sealed charter without the
+  passphrase.** The rows `share_decisions` and `notifications` are refused on
+  the Settings page; the owner changes them and seals again. The row
+  `auto_actions_also` is written only when the owner types the passphrase of
+  the seal, and the charter is then sealed again with it.
 - **Only the passphrase seals again or takes the seal off.** It is stored
   nowhere. The seal holds the public half of a key made from it, so anyone
   can check a seal and only the passphrase can make one.
@@ -375,6 +378,29 @@ name at a time, with a charter row:
 - `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
   (some printers and network disks) still need it.
 - `guest-off` disables the built-in Guest account.
+
+You do not have to edit the table for this row. Two things write it for you,
+and each one writes only that row:
+
+- **Settings, "What whitehat does alone"** (`whitehat ui`): one tick box for
+  each of the six names. Tick to allow, untick to take it back, then Save.
+- **The command:** `whitehat alone -env <folder>` lists the six and what is
+  on. `-allow program-updates` adds a name, `-deny program-updates` takes it
+  away, and `-deny all` takes every name away.
+
+Both keep to these limits:
+
+- Only the six names above are taken. Anything else is refused.
+- `auto_actions` must already say `safe`, and that row stays yours: neither
+  the page nor the command writes it.
+- On a sealed charter both ask for the passphrase of the seal. A wrong one
+  changes nothing. The right one writes the row and seals the charter again
+  with the change in it. The passphrase is kept nowhere.
+- While the seal is broken, neither writes anything. Seal again first.
+- Each change is noted in `charter-changes.log`.
+- Each computer has its own copy of the charter, so do it on each one.
+- No finding, model, feed or schedule reaches this row. Only your own press
+  or your own command does.
 
 Each goes a step further than switching a protection back on, which is why
 you name them yourself. The row needs `auto_actions | safe`. Any other name is

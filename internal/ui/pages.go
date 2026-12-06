@@ -116,7 +116,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
-<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
+<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#alone">Acting alone</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
 {{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
 
 {{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
@@ -189,6 +189,19 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 {{if .Last}}<p class="muted">{{.Last}}</p>{{end}}
 {{end}}{{end}}</div>
 
+<h2 id="alone">What whitehat does alone</h2>
+<div class="card">{{with .Alone}}
+<p>Tick what whitehat may do by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it.</p>
+{{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env &lt;folder&gt;</code></p>{{end}}
+{{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
+<form class="col" method="post" action="/settings/alone/set">
+{{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
+{{end}}{{if .Sealed}}<label for="als">Passphrase of the seal</label><input id="als" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
+<button>Save</button></form>
+<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it. Only these six names can be in it.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same.</p>
+{{end}}{{end}}</div>
+
 <h2 id="phone">The overview on your phone</h2>
 <div class="card">{{with .Phone}}
 <p>Read the overview on your phone, without buttons, over your Tailscale network. The phone view is {{if .Running}}<span class="on">running</span>{{else}}<span class="off">not running</span>{{end}}.</p>
@@ -227,7 +240,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <tr><td>Environment folder</td><td>{{.Env}}</td></tr>
 <tr><td>Threat data folder</td><td>{{.Data}}</td></tr>
 <tr><td>Local model</td><td>{{if .Model}}{{.Model}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
-<tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the two rows this page writes are share_decisions and notifications, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
+<tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the three rows this page writes are share_decisions, notifications and auto_actions_also, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
 </table></div>
 </main>
 ` + pageFoot))

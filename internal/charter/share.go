@@ -1,11 +1,13 @@
 package charter
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,26 +16,66 @@ import (
 )
 
 // ChangesLog is the file, next to the charter, that records each time
-// whitehat changed one of the charter's two switch rows.
+// whitehat changed one of the charter's three switch rows.
 const ChangesLog = "charter-changes.log"
 
 var (
 	shareRowRe  = regexp.MustCompile(`(?i)^\s*\|\s*share_decisions\s*\|`)
 	notifyRowRe = regexp.MustCompile(`(?i)^\s*\|\s*notifications\s*\|`)
+	alsoRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*auto_actions_also\s*\|`)
 	ruleRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*([a-z_]+)\s*\|`)
 )
 
-// whitehat writes a charter in two places only, and each writes one row:
-// SetShareDecisions and SetNotifications. Both are switches about what leaves
-// this computer in a fixed, narrow form; they exist so the owner can press a
-// switch instead of editing a table. No rule that decides what whitehat may
-// do to a computer can be changed this way, and nothing a model says reaches
-// either function.
+// whitehat writes a charter in three places only, and each writes one row:
+// SetShareDecisions, SetNotifications and SetAutoAlso. They exist so the owner
+// can press a switch instead of editing a table, and each is reached only by
+// the owner's own press on the Settings page or the owner's own command.
+// Nothing a model, a finding, a feed or a schedule says reaches any of them.
+//
+// The first two are about what leaves this computer in a fixed, narrow form.
+// SetAutoAlso is the only one that touches what whitehat may do to a computer,
+// and it is held tighter: it takes names from the fixed list AlsoAllowed and
+// nothing else, it works only while the owner's own row auto_actions already
+// says "safe" and never writes that row, and on a sealed charter it needs the
+// seal's passphrase, with which it seals the charter again.
 //
 // Every other byte of the file stays as it was. The result is parsed again
 // before it replaces the file and must differ from the old charter in that
 // one rule only; otherwise nothing is written. Each change is added to
 // ChangesLog.
+
+// ErrNeedsPassphrase means the charter is sealed and no passphrase was given.
+var ErrNeedsPassphrase = errors.New("the charter is sealed, so this change needs the passphrase of the seal")
+
+// AlsoList is AlsoAllowed in the order pages and commands show it, with what
+// each name lets whitehat do alone.
+var AlsoList = []struct{ ID, What string }{
+	{"defender-signatures", "Windows: fetch Microsoft Defender's newest signatures from Microsoft"},
+	{"windows-updates", "Windows: install the security updates Windows Update offers"},
+	{"program-updates", "Windows: update installed programs through winget"},
+	{"linux-updates", "Linux: install the security updates the system's package manager offers"},
+	{"smb1-off", "Windows: switch the old SMBv1 file-sharing server off"},
+	{"guest-off", "Windows: disable the built-in Guest account"},
+}
+
+// row is one of the rows whitehat may write.
+type row struct {
+	key string
+	re  *regexp.Regexp
+	// get is the rule's value as one word; clear empties it, to compare the
+	// rest of two charters.
+	get   func(*Rules) string
+	clear func(*Rules)
+	// check may refuse the change after the charter was read.
+	check func(*Rules) error
+	// withPass: on a sealed charter the row is written when the seal's
+	// passphrase is given, and the charter is sealed again with it.
+	withPass bool
+}
+
+func word(field func(*Rules) *string) (func(*Rules) string, func(*Rules)) {
+	return func(r *Rules) string { return *field(r) }, func(r *Rules) { *field(r) = "" }
+}
 
 // SetShareDecisions writes the row share_decisions, to "pool" or "off".
 func SetShareDecisions(path string, on bool, now time.Time) error {
@@ -41,7 +83,8 @@ func SetShareDecisions(path string, on bool, now time.Time) error {
 	if on {
 		value = "pool"
 	}
-	return setRow(path, "share_decisions", value, shareRowRe, func(r *Rules) *string { return &r.ShareDecisions }, "the Settings page", now)
+	get, empty := word(func(r *Rules) *string { return &r.ShareDecisions })
+	return setRow(path, row{key: "share_decisions", re: shareRowRe, get: get, clear: empty}, value, "the Settings page", "", now)
 }
 
 // SetNotifications writes the row notifications, to "urgent" or "off". by
@@ -51,15 +94,54 @@ func SetNotifications(path string, on bool, by string, now time.Time) error {
 	if on {
 		value = "urgent"
 	}
-	return setRow(path, "notifications", value, notifyRowRe, func(r *Rules) *string { return &r.Notifications }, by, now)
+	get, empty := word(func(r *Rules) *string { return &r.Notifications })
+	return setRow(path, row{key: "notifications", re: notifyRowRe, get: get, clear: empty}, value, by, "", now)
 }
 
-func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *string, by string, now time.Time) error {
-	// A sealed charter is changed by its owner only: a row whitehat wrote
-	// would break the seal like anybody else's change.
-	if seal.Check(filepath.Dir(path)).Sealed {
-		return fmt.Errorf("the charter is sealed, so whitehat does not write to it. Set the row %q to %q yourself and seal it again: whitehat seal -env <folder>", key, value)
+func alsoWord(names []string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(n)); n != "" && n != "none" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
 	}
+	if len(out) == 0 {
+		return "none"
+	}
+	sort.Strings(out)
+	return strings.Join(out, ", ")
+}
+
+// SetAutoAlso writes the row auto_actions_also: the names, from AlsoAllowed,
+// of what whitehat may do alone beyond its safe list. No names takes them all
+// away. by says where the owner did it. pass is the passphrase of the seal,
+// needed only when the charter is sealed; it is used to check the owner and
+// to seal the changed charter, and is kept nowhere.
+func SetAutoAlso(path string, names []string, by, pass string, now time.Time) error {
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(n)); n != "" && n != "none" && !AlsoAllowed[n] {
+			return fmt.Errorf("%q cannot be added to what whitehat does alone; only the names on its fixed list can", n)
+		}
+	}
+	value := alsoWord(names)
+	return setRow(path, row{
+		key: "auto_actions_also", re: alsoRowRe,
+		get:   func(r *Rules) string { return alsoWord(r.AutoAlso) },
+		clear: func(r *Rules) { r.AutoAlso = nil },
+		check: func(r *Rules) error {
+			if value != "none" && r.AutoActions != "safe" {
+				return fmt.Errorf("whitehat acts alone only when your charter says \"| auto_actions | safe |\"; it says %q. That row is yours to set, and nothing was changed", r.AutoActions)
+			}
+			return nil
+		},
+		withPass: true,
+	}, value, by, pass, now)
+}
+
+func setRow(path string, rw row, value, by, pass string, now time.Time) error {
+	key, dir := rw.key, filepath.Dir(path)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -68,15 +150,37 @@ func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *s
 	if err != nil {
 		return fmt.Errorf("the charter has problems, so it was not changed: %v", err)
 	}
-	was := *field(&before.Rules)
+	was := rw.get(&before.Rules)
 	if was == value {
 		return nil
 	}
+	// A sealed charter is changed by its owner only: a row whitehat wrote
+	// would break the seal like anybody else's change. The passphrase is what
+	// says the owner is the one pressing.
+	sealed := seal.Check(dir)
+	switch {
+	case !sealed.Sealed:
+	case !rw.withPass:
+		return fmt.Errorf("the charter is sealed, so whitehat does not write to it. Set the row %q to %q yourself and seal it again: whitehat seal -env <folder>", key, value)
+	case sealed.Tripped():
+		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env <folder>", sealed.Why())
+	case pass == "":
+		return ErrNeedsPassphrase
+	default:
+		if err := seal.Verify(dir, pass); err != nil {
+			return err
+		}
+	}
+	if rw.check != nil {
+		if err := rw.check(&before.Rules); err != nil {
+			return err
+		}
+	}
 	lines := strings.Split(string(raw), "\n")
-	row := "| " + key + " | " + value + " |"
+	line := "| " + key + " | " + value + " |"
 	at, last := -1, -1
 	for i, l := range lines {
-		if rowRe.MatchString(l) {
+		if rw.re.MatchString(l) {
 			at = i
 		}
 		if m := ruleRowRe.FindStringSubmatch(l); m != nil && knownRuleKeys[strings.ToLower(m[1])] {
@@ -89,29 +193,30 @@ func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *s
 		if strings.HasSuffix(lines[at], "\r") {
 			cr = "\r"
 		}
-		lines[at] = row + cr
+		lines[at] = line + cr
 	case last >= 0:
 		if strings.HasSuffix(lines[last], "\r") {
 			cr = "\r"
 		}
-		lines = append(lines[:last+1], append([]string{row + cr}, lines[last+1:]...)...)
+		lines = append(lines[:last+1], append([]string{line + cr}, lines[last+1:]...)...)
 	default:
-		return fmt.Errorf("the charter has no Rules table to add the row to; add it by hand:\n    %s", row)
+		return fmt.Errorf("the charter has no Rules table to add the row to; add it by hand:\n    %s", line)
 	}
 	text := strings.Join(lines, "\n")
 	after, err := Parse(text)
 	if err != nil {
 		return fmt.Errorf("the changed charter would not be valid, so nothing was written: %v", err)
 	}
-	if *field(&after.Rules) != value {
-		return fmt.Errorf("the row could not be set, so nothing was written; set it by hand:\n    %s", row)
+	if rw.get(&after.Rules) != value {
+		return fmt.Errorf("the row could not be set, so nothing was written; set it by hand:\n    %s", line)
 	}
 	// Apart from that one rule, the two must be the same charter.
 	b, a := *before, *after
-	*field(&b.Rules), *field(&a.Rules) = "", ""
+	rw.clear(&b.Rules)
+	rw.clear(&a.Rules)
 	b.Rules.Raw, a.Rules.Raw = without(b.Rules.Raw, key), without(a.Rules.Raw, key)
 	if !reflect.DeepEqual(b, a) {
-		return fmt.Errorf("changing that row would change something else in the charter, so nothing was written; set it by hand:\n    %s", row)
+		return fmt.Errorf("changing that row would change something else in the charter, so nothing was written; set it by hand:\n    %s", line)
 	}
 	st, err := os.Stat(path)
 	if err != nil {
@@ -120,7 +225,17 @@ func setRow(path, key, value string, rowRe *regexp.Regexp, field func(*Rules) *s
 	if err := safefile.Write(path, []byte(text), st.Mode().Perm()); err != nil {
 		return err
 	}
-	f, err := safefile.Append(filepath.Join(filepath.Dir(path), ChangesLog), 0o640)
+	if sealed.Sealed {
+		// The owner's passphrase signs the charter as it now is. If that does
+		// not work, the charter goes back to the one that was sealed.
+		if _, err := seal.Make(dir, pass, after.Rules.Notifications == "urgent", now); err != nil && !seal.Check(dir).Intact() {
+			if back := safefile.Write(path, raw, st.Mode().Perm()); back != nil {
+				return fmt.Errorf("the changed charter could not be sealed (%v) and could not be put back (%v). Check the row %q and seal again: whitehat seal -env <folder>", err, back, key)
+			}
+			return fmt.Errorf("the changed charter could not be sealed, so it was put back as it was: %v", err)
+		}
+	}
+	f, err := safefile.Append(filepath.Join(dir, ChangesLog), 0o640)
 	if err != nil {
 		return nil // the charter is changed; a missing log line does not undo it
 	}

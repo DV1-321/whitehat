@@ -1,0 +1,91 @@
+package ui
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"whitehat/internal/charter"
+	"whitehat/internal/seal"
+	"whitehat/internal/testutil"
+)
+
+// The tick boxes of "What whitehat does alone" write the one row
+// auto_actions_also, only with names of the fixed list, only while the
+// owner's row says safe, and on a sealed charter only with the passphrase.
+func TestAloneBoxes(t *testing.T) {
+	seal.PinDir = t.TempDir()
+	t.Cleanup(func() { seal.PinDir = "" })
+	env := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(testutil.Root(), "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	autoRow := regexp.MustCompile(`(?m)^\| auto_actions \|[^|]*\|`)
+	charterPath := filepath.Join(env, "CHARTER.md")
+	write := func(auto string) {
+		os.WriteFile(charterPath, []byte(autoRow.ReplaceAllString(string(raw), "| auto_actions | "+auto+" |")), 0o640)
+	}
+	also := func() string {
+		c, err := charter.Load(charterPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(c.Rules.AutoAlso, ",")
+	}
+	s := &Server{Env: env, Data: t.TempDir(), Token: "tok", Host: host}
+	noSignin(s)
+	jar := map[string]string{}
+
+	write("approve")
+	if _, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"program-updates"}}); also() != "" || !strings.Contains(page, "msg failed") {
+		t.Fatal("a tick was saved while auto_actions says approve")
+	}
+	if _, page, _ := ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, "this page never writes it") || strings.Contains(page, `value="program-updates" checked`) {
+		t.Error("the page must say why a tick cannot be saved")
+	}
+
+	write("safe")
+	for _, bad := range []url.Values{
+		{"also": {"uac-on"}},
+		{"also": {"program-updates", "isolate"}},
+		{"also": {"a", "b", "c", "d", "e", "f", "g"}},
+	} {
+		if _, page, _ := ask(s, jar, "POST", "/settings/alone/set", bad); also() != "" || !strings.Contains(page, "msg failed") {
+			t.Fatalf("%v was saved", bad)
+		}
+	}
+	_, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"program-updates", "windows-updates"}})
+	if also() != "program-updates,windows-updates" || !strings.Contains(page, `value="program-updates" checked`) || strings.Contains(page, `value="guest-off" checked`) {
+		t.Fatalf("two ticks: %q", also())
+	}
+	// Unticking takes it back.
+	if ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"windows-updates"}}); also() != "windows-updates" {
+		t.Errorf("unticking one: %q", also())
+	}
+	if ask(s, jar, "POST", "/settings/alone/set", nil); also() != "" {
+		t.Errorf("unticking all: %q", also())
+	}
+
+	// Sealed: the page asks for the passphrase and seals again with it.
+	const pass = "correct horse battery"
+	if _, err := seal.Make(env, pass, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, page, _ := ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, `name="seal"`) {
+		t.Error("a sealed charter must show the passphrase field")
+	}
+	for _, wrong := range []string{"", "not the passphrase"} {
+		if _, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"guest-off"}, "seal": {wrong}}); also() != "" || !strings.Contains(page, "msg failed") || !seal.Check(env).Intact() {
+			t.Fatalf("saved with the passphrase %q", wrong)
+		}
+	}
+	_, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"guest-off"}, "seal": {pass}})
+	if also() != "guest-off" || !seal.Check(env).Intact() || !strings.Contains(page, "sealed again") || strings.Contains(page, pass) {
+		t.Fatalf("with the passphrase: %q, seal intact %v", also(), seal.Check(env).Intact())
+	}
+}
