@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # Build from the repository root:
-#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.32 .
+#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.33 .
 #
 # The image runs "feeds update", "assess" and "collect-k8s" (the read of the
 # cluster it runs in; see docs/K8S.md). The collector for a computer runs on
@@ -14,7 +14,7 @@ ARG GO_VERSION=1.27
 FROM golang:${GO_VERSION} AS build
 WORKDIR /src
 COPY . .
-ARG VERSION=0.3.32
+ARG VERSION=0.3.33
 # The tests run inside the build: an image is only produced if they pass.
 RUN CGO_ENABLED=0 go test ./... \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
