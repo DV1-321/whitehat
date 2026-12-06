@@ -35,7 +35,7 @@ label{font-weight:600}
 label.check{font-weight:400;display:flex;gap:8px;align-items:center}
 input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:240px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .pw{position:relative;display:inline-block;max-width:100%}
-input.masked{color:transparent;caret-color:transparent}input.masked::selection{color:transparent;background:transparent}input.masked::placeholder{color:var(--muted)}
+input.masked,input.masked:-webkit-autofill,input.masked:autofill{color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent}input.masked::selection{color:transparent;-webkit-text-fill-color:transparent;background:transparent}input.masked::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted)}
 .dots{position:absolute;left:13px;right:13px;top:0;bottom:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;pointer-events:none;letter-spacing:1px}
 .pw:focus-within .dots::after{content:"";flex:none;width:1px;height:1.15em;margin-left:1px;background:var(--text)}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--note)}
