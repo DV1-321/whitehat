@@ -173,7 +173,7 @@ var (
 // AlsoAllowed is every control the owner can add to what whitehat does alone
 // (rule auto_actions_also). It is fixed here: no finding, feed, model or page
 // adds to it. internal/remediate marks the same four controls.
-var AlsoAllowed = set("defender-signatures", "windows-updates", "smb1-off", "guest-off")
+var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "linux-updates", "smb1-off", "guest-off")
 
 func set(v ...string) map[string]bool {
 	m := make(map[string]bool, len(v))
@@ -554,7 +554,7 @@ func Parse(text string) (*Charter, error) {
 					switch {
 					case id == "" || id == "none":
 					case !AlsoAllowed[id]:
-						bad(ln, "auto_actions_also: %q cannot be added; only these can: defender-signatures, windows-updates, smb1-off, guest-off", id)
+						bad(ln, "auto_actions_also: %q cannot be added; only these can: defender-signatures, windows-updates, program-updates, linux-updates, smb1-off, guest-off", id)
 					default:
 						c.Rules.AutoAlso = append(c.Rules.AutoAlso, id)
 					}

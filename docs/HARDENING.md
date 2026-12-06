@@ -358,16 +358,20 @@ What can go wrong:
 
 ### Adding to that list (`auto_actions_also`)
 
-The list above is fixed. You may add up to four more controls to it, one
+The list above is fixed. You may add up to six more controls to it, one
 name at a time, with a charter row:
 
 ```
-| auto_actions_also | defender-signatures, windows-updates, smb1-off, guest-off |
+| auto_actions_also | defender-signatures, windows-updates, program-updates, linux-updates, smb1-off, guest-off |
 ```
 
 - `defender-signatures` fetches new signatures from Microsoft.
 - `windows-updates` has Windows Update install the security updates this
   computer was offered and has not installed. See below.
+- `program-updates` has winget update the other programs on a Windows
+  computer. See below.
+- `linux-updates` has a Linux computer's own package manager install the
+  security updates it was offered. See below.
 - `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
   (some printers and network disks) still need it.
 - `guest-off` disables the built-in Guest account.
@@ -402,6 +406,63 @@ control whitehat asks every hour, and has them installed then.
   The fix searches again, online.
 - **Time.** Installing can take long. The fix may run 50 minutes; the
   scheduled task allows an hour.
+
+#### `program-updates`
+
+Programs other than Windows itself: browsers, readers, remote-access tools.
+The check and the fix are both winget, the package manager that comes with
+Windows.
+
+- **Who downloads.** winget does, from the address its community source
+  names for each program, and it checks each installer against the hash
+  recorded there. whitehat downloads nothing and runs no downloaded file.
+- **Which programs.** Every program winget lists with a newer version in
+  that source (`winget upgrade --source winget` shows the list). It is all
+  of them or none: whitehat takes no list of names from the charter, a
+  finding or a model. To keep one program at its version, pin it yourself:
+  `winget pin add <id>`.
+- **No questions answered.** whitehat accepts no licence terms and answers
+  no prompt. A program that asks, or that is open and cannot be replaced, is
+  left as it is.
+- **Once a day.** A run alone tries at most once in 24 hours. When fewer
+  programs are left afterwards the record says "fixed" and names how many
+  still need you. When none could be installed it says "stuck", which is not
+  counted as a failure and sends no message.
+- **No undo.** whitehat cannot put an older version back. Try it by hand
+  first: `whitehat remediate -env <folder> -apply -only program-updates`.
+- **What it can break.** An update restarts the program it replaces. That
+  includes remote-access programs, so a connection through one drops for a
+  moment.
+- **The check uses the network.** winget asks its source each time.
+- **Not proven yet:** the check has run on a real computer; the install
+  itself has run only in tests, and neither has run from the scheduled task.
+  winget belongs to a signed-in account, and the task may not find it. The
+  check then says so and nothing is changed.
+
+#### `linux-updates`
+
+- **Who downloads.** The distribution's own tool: `unattended-upgrade` on
+  Debian and Ubuntu, `dnf upgrade --security` on Fedora and its relatives.
+  It fetches from the sources the computer is set to use, with the signature
+  checks the package manager always makes.
+- **Which updates.** Security updates only, as the distribution marks them.
+  On Debian and Ubuntu that is whatever `unattended-upgrades` is configured
+  to allow, which is security updates unless you changed it. When that
+  package is not installed the fix fails and says so.
+- **No restart**, and **no undo**, as for `windows-updates`.
+- **Once a day**, with "fixed" and "stuck" as for `program-updates`.
+- **The check uses no network.** It reads the package lists already on the
+  computer, so it is as fresh as their last refresh.
+- **It needs root and a schedule of your own.** whitehat registers no task
+  on Linux. A line for root's crontab:
+  `17 * * * * /usr/local/bin/whitehat remediate -apply -auto -env /srv/whitehat-env`
+- **Where it has run:** in Ubuntu 24.04 and Fedora 41 containers. On Ubuntu
+  it installed 32 pending security updates. On Fedora only the check ran,
+  because nothing was pending. It has not run on a real Linux host.
+
+Only a whitehat running on that kind of computer acts on these two: a
+Windows whitehat ignores `linux-updates`, a Linux one ignores the rest, and
+neither is ever sent to another host.
 
 Not tested: on the computer it was written on, Windows had nothing to
 install, so only the check has run. That the fix downloads and installs,

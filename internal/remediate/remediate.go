@@ -56,12 +56,13 @@ type Control struct {
 	// the owner can switch the protection off again.
 	Safe bool
 	// Also: not on that list, but the owner may add it, one control at a
-	// time, by naming it in the charter's auto_actions_also. These four go
+	// time, by naming it in the charter's auto_actions_also. These six go
 	// a step further than switching a protection back on: one fetches
-	// signatures from Microsoft, one has Windows Update install the security
-	// updates it was offered, two switch off something old that a household
-	// might, rarely, still use. Each can be reversed or is harmless to
-	// repeat, except an installed update, which only a person can remove.
+	// signatures from Microsoft, three have the system's own updater install
+	// updates (Windows Update, winget, or the Linux package manager), two
+	// switch off something old that a household might, rarely, still use.
+	// Each can be reversed or is harmless to repeat, except an installed
+	// update, which only a person can remove.
 	// Nothing else in the catalogue can be added: charter.AlsoAllowed is the
 	// same list, and a test holds them together.
 	Also bool
@@ -72,6 +73,39 @@ type Control struct {
 	// something new, so fixing it twice in a day says nothing about
 	// somebody switching it off.
 	Repeats bool
+	// OS is the operating system the control is for: empty for Windows, or
+	// "linux". A control is checked and fixed only by a whitehat that runs on
+	// that system, on the computer it runs on; it is never sent to another.
+	OS string
+	// Every: alone, the fix is not tried again within this time of the last
+	// try, whatever came of it.
+	Every time.Duration
+	// Partial: the fix may leave some of it undone for a reason only a person
+	// can settle (a program that is open, a package held back). When the
+	// number the check gives went down, that is "fixed"; when it did not,
+	// it is "stuck", which is said and logged and is no failure.
+	Partial bool
+}
+
+// here reports whether the control is for the system this whitehat runs on.
+func (c Control) here() bool {
+	if c.OS == "" {
+		return thisOS == "windows"
+	}
+	return c.OS == thisOS
+}
+
+// count is the number a check's answer begins with, or -1.
+func count(detail string) int {
+	n, i := 0, 0
+	for i < len(detail) && detail[i] >= '0' && detail[i] <= '9' && i < 6 {
+		n = n*10 + int(detail[i]-'0')
+		i++
+	}
+	if i == 0 {
+		return -1
+	}
+	return n
 }
 
 // wuWanted picks, from what a Windows Update search found, the updates of
@@ -96,7 +130,17 @@ const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 const guest = `Get-LocalUser | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' }`
 const defender = `$s = Get-MpComputerStatus -ErrorAction Stop; if (-not $s.AntivirusEnabled -or ($s.AMRunningMode -and $s.AMRunningMode -ne 'Normal')) { 'skip:Microsoft Defender is not the active antivirus on this computer' } `
 
-// Controls is the whole catalogue (Windows; see Supported).
+// winget is how the two commands below find Windows' own package manager:
+// by its fixed place in the account's folder, never by a search of the path.
+const winget = `$w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'; if (-not (Test-Path -LiteralPath $w)) { 'skip:winget, the package manager of Windows, is not there for the account whitehat runs as' } `
+
+// wingetRows runs winget's own listing of programs that have an update in
+// its community source and keeps the rows of the first table: lines after
+// the rule of dashes that are set in columns.
+const wingetRows = `else { $rows = @(); $in = $false; foreach ($l in @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null)) { ` +
+	`if (-not $in) { if ($l -match '^-{10,}') { $in = $true }; continue }; if ($l -match '\S\s{2,}\S') { $rows += $l } else { break } }; `
+
+// Controls is the whole catalogue (see Supported and Control.OS).
 var Controls = []Control{
 	{
 		ID: "firewall-on", Title: "Windows Firewall is on for every network type",
@@ -153,6 +197,51 @@ var Controls = []Control{
 		Also:    true,
 		Minutes: 50,
 		Repeats: true,
+	},
+	{
+		// Programs other than Windows itself. The check and the fix are both
+		// winget, the package manager that comes with Windows: it downloads
+		// each installer from the address its community source names and
+		// checks it against the hash recorded there. whitehat downloads and
+		// runs nothing itself, accepts no licence terms and answers no
+		// question: a program that asks one is left as it is.
+		ID: "program-updates", Title: "The programs winget can update are up to date",
+		Why: "Browsers, readers and remote-access programs are attacked through weaknesses that their newer versions have closed.",
+		Ref: "CIS Controls v8 7.4 (automated application patch management)",
+		Check: winget + wingetRows +
+			`if ($rows.Count) { 'bad:' + $rows.Count + ' programs have a newer version: ' + ((@($rows | ForEach-Object { ($_ -split '\s{2,}')[0] }) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
+		Fix:     winget + `else { & $w upgrade --all --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null; $global:LASTEXITCODE = 0 }`,
+		Also:    true,
+		Minutes: 50,
+		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
+	},
+	{
+		// Linux. The check reads the package manager's own local lists and
+		// uses no network. The fix is the distribution's own tool for
+		// installing security updates without a person: unattended-upgrade on
+		// Debian and Ubuntu, "dnf upgrade --security" on Fedora and its
+		// relatives. It fetches from the sources this computer is set to use,
+		// with the signature checks the package manager always makes. It
+		// never restarts the computer.
+		ID: "linux-updates", Title: "The security updates this Linux system was offered are installed",
+		Why: "A weakness that already has an update is the one attackers use most: the update itself tells them where to look.",
+		Ref: "CIS Controls v8 7.3 (automated operating system patch management)",
+		Check: `if command -v apt-get >/dev/null 2>&1; then n=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep -ci '^Inst .*security'); ` +
+			`elif command -v dnf >/dev/null 2>&1; then out=$(dnf -q -C updateinfo list --security 2>/dev/null) || { echo 'skip:dnf has no list of updates yet; it makes one at its next run'; exit 0; }; n=$(printf '%s\n' "$out" | grep -c '[^[:space:]]'); ` +
+			`else echo 'skip:this system uses neither apt nor dnf'; exit 0; fi; ` +
+			`if [ "$n" -gt 0 ]; then echo "bad:$n security updates are offered and not installed"; else echo ok; fi`,
+		Fix: `set -e; if command -v apt-get >/dev/null 2>&1; then ` +
+			`command -v unattended-upgrade >/dev/null 2>&1 || { echo 'the package unattended-upgrades is not installed; install it, or update by hand' >&2; exit 1; }; ` +
+			`apt-get update -qq; DEBIAN_FRONTEND=noninteractive unattended-upgrade; ` +
+			`else dnf -y -q upgrade --security; fi`,
+		OS:      "linux",
+		Also:    true,
+		Minutes: 50,
+		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
 	},
 	{
 		ID: "smb1-off", Title: "The SMBv1 file-sharing server is off",
@@ -262,7 +351,9 @@ func oneLine(s string) string {
 func Check(ctx context.Context, run Runner, target string) []Result {
 	out := make([]Result, 0, len(Controls))
 	for _, c := range Controls {
-		out = append(out, check(ctx, run, c, target))
+		if c.here() {
+			out = append(out, check(ctx, run, c, target))
+		}
 	}
 	return out
 }
@@ -294,7 +385,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range Controls {
-		if opt.Alone && !c.MayAlone(opt.Also) {
+		if !c.here() || (opt.Alone && !c.MayAlone(opt.Also)) {
 			continue
 		}
 		r := check(ctx, run, c, opt.Target)
@@ -312,6 +403,13 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			continue
 		}
 		was := r.Detail
+		if opt.Alone && c.Every > 0 {
+			if at := lastTry(opt.LogDir, c.ID); !at.IsZero() && opt.Now.Sub(at) < c.Every {
+				r.Detail += "; whitehat tried at " + at.UTC().Format("2006-01-02 15:04 UTC") + " and tries again a day after that"
+				out = append(out, r)
+				continue
+			}
+		}
 		fctx := ctx
 		if c.Minutes > 0 {
 			fctx = context.WithValue(ctx, minutesKey{}, c.Minutes)
@@ -325,6 +423,10 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			if c.Reboot {
 				r.Detail += "; takes effect after a restart"
 			}
+		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
+			r.State, r.Detail = "fixed", "was: "+was+"; what is left needs a person: "+again.Detail
+		} else if c.Partial && again.State == "bad" {
+			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
 		} else {
 			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 		}
@@ -399,6 +501,23 @@ func LogCommand(dir string, at time.Time, where, source, command, undo, outcome,
 	appendLog(dir, logEntry{At: at, ID: source, Where: where, Command: command, Undo: undo, Action: "command", Outcome: outcome, Detail: oneLine(detail), Mode: "asked"})
 }
 
+// lastTry is when whitehat last tried that control's fix alone, or the zero
+// time.
+func lastTry(dir, id string) time.Time {
+	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	if err != nil {
+		return time.Time{}
+	}
+	var at time.Time
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Action == "fix" && e.Mode == ModeAlone && e.At.After(at) {
+			at = e.At
+		}
+	}
+	return at
+}
+
 func lastFixed(dir, id string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, LogName))
 	if err != nil {
@@ -428,7 +547,7 @@ func FolderWarning(ctx context.Context, run Runner, env string) string {
 		return ""
 	}
 	for _, c := range Controls {
-		if c.ID != "env-acl" {
+		if c.ID != "env-acl" || !c.here() {
 			continue
 		}
 		if r := check(ctx, run, c, env); r.State == "bad" {

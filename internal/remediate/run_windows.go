@@ -14,6 +14,8 @@ import (
 // Supported says whether the catalogue applies to this operating system.
 const Supported = true
 
+const thisOS = "windows"
+
 // Local runs a command with Windows' own PowerShell. A failing command is an
 // error, so a fix that did not work is never reported as done.
 func Local(ctx context.Context, command, target string) (string, error) {

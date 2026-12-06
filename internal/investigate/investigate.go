@@ -206,7 +206,7 @@ func prompt(key string, withFixes bool) string {
 		fmt.Fprintf(&fx, "kind %s, target %s: %s\n", k.ID, target, k.Does)
 	}
 	for _, c := range remediate.Controls {
-		if !c.Manual && !c.NeedsTarget {
+		if !c.Manual && !c.NeedsTarget && c.OS == "" {
 			fmt.Fprintf(&fx, "kind control, target %s: makes sure that %s\n", c.ID, c.Title)
 		}
 	}

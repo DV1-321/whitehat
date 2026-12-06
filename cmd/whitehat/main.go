@@ -665,11 +665,14 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		return nil
 	}
 	if !remediate.Supported {
-		return fmt.Errorf("the remediation catalogue covers Windows only so far")
+		return fmt.Errorf("the remediation catalogue covers Windows and Linux only so far")
 	}
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
 	mode, target, logDir, local := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat"), ""
+	if runtime.GOOS != "windows" {
+		logDir = "/var/lib/whitehat"
+	}
 	var also []string
 	now := time.Now().UTC()
 	if *env != "" {

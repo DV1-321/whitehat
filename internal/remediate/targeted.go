@@ -139,7 +139,7 @@ func KindByID(id string) (Kind, bool) {
 func Describe(kind, target string) (title, does string, err error) {
 	if kind == "control" {
 		for _, c := range Controls {
-			if c.ID == target && !c.NeedsTarget {
+			if c.ID == target && !c.NeedsTarget && c.OS == "" {
 				return c.Title, "runs: " + c.Fix, nil
 			}
 		}
