@@ -89,6 +89,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	s.Due = len(due)
 	qs, more := brief.Questions(open, decided, past, 0)
 	s.Questions = len(qs) + more
+	s.Inquiries = inquiryNotes(env, open, decided, now)
 	for _, f := range open {
 		if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] {
 			s.Fixable++
@@ -202,6 +203,8 @@ type dashAgent struct {
 	Quiet bool   // the last round is more than a day old
 	Steps []agent.Step
 	Needs []agent.Need
+	// Following are the questions it keeps looking into by itself.
+	Following []string
 }
 
 func agentView(env string, now time.Time) *dashAgent {
@@ -216,7 +219,8 @@ func agentView(env string, now time.Time) *dashAgent {
 		v.Quiet = now.Sub(r.At) > agent.Quiet
 	}
 	v.Needs = agent.Needs(st, model || !v.Ran)
-	if !v.Ran && len(v.Needs) == 0 {
+	v.Following = agent.Following(st)
+	if !v.Ran && len(v.Needs) == 0 && len(v.Following) == 0 {
 		return nil
 	}
 	return v

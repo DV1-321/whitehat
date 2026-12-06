@@ -206,6 +206,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="card agent{{if .Quiet}} quiet-run{{end}}">
 {{if .Ran}}<p class="muted">Last round {{.At}}.{{if .Quiet}} <b>That is more than a day ago, so the scheduled task for it may have stopped.</b>{{end}} {{if .Steps}}By itself it {{range $i, $s := .Steps}}{{if $i}}; {{end}}{{$s.Did}}{{if $s.Note}} ({{$s.Note}}){{end}}{{end}}.{{else}}It had nothing to do by itself: the threat data and the assessment were current.{{end}} A round reaches no host, collects nothing and fixes nothing.</p>
 {{else}}<p class="muted">No round has been made yet. A round fetches threat data, assesses and writes a briefing when they are due, and reaches no host: <code>whitehat agent -env &lt;this folder&gt;</code>. This list is worked out from what is in the folder now.</p>{{end}}
+{{if .Following}}<p><b>What it keeps looking into by itself</b></p>
+<ul>{{range .Following}}<li>{{.}}</li>
+{{end}}</ul>
+<p class="muted">These are questions a briefing could not settle. At each newer inventory the local model looks again, in the inventories already collected, and is shown what it looked up before. Its opinion changes no finding.</p>{{end}}
 {{if .Needs}}<p><b>What it needs from you, most urgent first</b></p>
 <ol>{{range .Needs}}<li>{{.Text}}{{if .How}}<br><span class="muted">{{.How}}</span>{{end}}</li>
 {{end}}</ol>

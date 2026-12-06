@@ -17,6 +17,9 @@
 //   - open a case file for a host that shows two or more signs of an attack,
 //     and mark the steps of an open case that the folder shows were done
 //     (internal/incident);
+//   - follow a question from round to round: have that model look again at
+//     a finding it could not settle, when a newer inventory of the host has
+//     arrived (internal/inquiry). A look reads this folder and nothing else;
 //   - write down a closer look it asks a host for, by name from a fixed
 //     list, and keep the answer an inventory brings (looks.go);
 //   - note the charter's rules the first time, so a later round can say that
@@ -146,6 +149,42 @@ type State struct {
 	NotifyOn     bool
 	NotifySet    bool
 	NotifyFailed time.Time
+	// Inquiries are the lines of inquiry a round follows, and those that
+	// ended lately with the opinion "suspicious" (internal/inquiry).
+	Inquiries []InquiryNote
+}
+
+// InquiryNote is one line of inquiry, as the list shows it.
+type InquiryNote struct {
+	ID, Host, Title string
+	Kind            string // following, suspicious
+	Looks           int
+	Opened          time.Time
+}
+
+// titleOn is a finding's title with its host, which most titles already name.
+func titleOn(title, host string) string {
+	if strings.Contains(title, host) {
+		return "\"" + title + "\""
+	}
+	return "\"" + title + "\" on " + host
+}
+
+// Following says, in whitehat's words, which questions it keeps looking
+// into by itself. These are not things it needs from the owner.
+func Following(s State) []string {
+	var out []string
+	for _, q := range s.Inquiries {
+		if q.Kind != "following" {
+			continue
+		}
+		looked := "it looks again when a newer inventory of " + q.Host + " arrives"
+		if q.Looks > 0 {
+			looked = "it has looked again " + plural(q.Looks, "time", "times") + " and looks once more when a newer inventory arrives"
+		}
+		out = append(out, titleOn(q.Title, q.Host)+", since "+q.Opened.UTC().Format("2006-01-02")+": "+looked+" (whitehat inquiries -show "+q.ID+")")
+	}
+	return out
 }
 
 // AloneNote is one thing the record of acting alone on a host shows.
@@ -218,7 +257,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -313,6 +352,13 @@ func Needs(s State, model bool) []Need {
 				"Open the finding on the overview ("+f.Key+").")
 		case "waiting":
 			waiting[f.Host] = append(waiting[f.Host], f.Title)
+		}
+	}
+	for _, q := range s.Inquiries {
+		if q.Kind == "suspicious" {
+			add(4, "inquiry", q.Host, "whitehat kept looking into "+titleOn(q.Title, q.Host)+" since "+q.Opened.UTC().Format(stamp)+", over "+plural(q.Looks, "look", "looks")+
+				", and the model now finds it suspicious. That is a model's opinion and no proof; the finding and its score are as they were. Only you know whether you did this.",
+				"Read what it looked up: whitehat inquiries -env "+env+" -show "+q.ID+"   then answer the question about it on the overview.")
 		}
 	}
 	if s.Questions > 0 {
@@ -483,6 +529,7 @@ var stepWords = map[string]string{
 	"case":     "opened a case file for signs of an attack",
 	"follow":   "marked a step of a case that the folder shows was done",
 	"charter":  "noted the charter's rules, to tell you when they change",
+	"inquiry":  "followed a question it could not settle: opened, looked again at, or closed a line of inquiry",
 	"look":     "wrote down a closer look it asks a host for (a note in this folder; the host's own collector answers)",
 	"answer":   "kept a host's answer to a closer look",
 	"habit":    "noted a change in what happens regularly between your hosts",

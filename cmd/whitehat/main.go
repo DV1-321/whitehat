@@ -85,6 +85,7 @@ Usage:
   whitehat rules    -env dir [-list] [-draft -key finding -model name] [-show id] [-approve id -sha hash] [-remove id]  checks you add to whitehat's own: a local model may draft one, and it checks nothing until you have read and approved it
   whitehat eval     -env dir -models name[,name] [-max n] [-part test]  score local models on your own recorded decisions: how often does each give the answer you gave? counts only; decides nothing
   whitehat pool     join|preview|trust|hold|sync|status -env dir [-url address] [-git]  share your decisions in general form (no host, user, address or note) with people you trust, through a folder git carries; theirs inform you and decide nothing (charter: share_decisions)
+  whitehat inquiries -env dir [-show id]  the questions the agent follows from round to round: what the local model looked up each time a newer inventory arrived, and how each line ended; reads only
   whitehat decisions -env dir [-key finding -verdict expected|unexpected [-note text]] [-export file [-part train|test]] [-forget id]  record, list, export or forget your own answers about findings; whitehat remembers them and shows them to the model
   whitehat isolate  [-env dir] [-undo] [-dry-run]           break glass: cut THIS computer off the network (charter must allow it); -undo reconnects
   whitehat watch    [-env dir] [-host name] [-interval 60s] [-popup] [-status]  live: re-check THIS computer every minute for signs of an attack; cuts its network only if the charter says emergency_isolation: auto
@@ -152,6 +153,8 @@ func main() {
 		err = cmdBrief(ctx, os.Args[2:])
 	case "agent":
 		err = cmdAgent(ctx, os.Args[2:])
+	case "inquiries":
+		err = cmdInquiries(ctx, os.Args[2:])
 	case "notify":
 		err = cmdNotify(ctx, os.Args[2:])
 	case "case":

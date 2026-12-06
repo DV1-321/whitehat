@@ -85,3 +85,27 @@ func TestRoundRecord(t *testing.T) {
 		t.Errorf("text:\n%s", txt)
 	}
 }
+
+// Lines of inquiry: one that ended "suspicious" is asked about, one still
+// followed is said and asks for nothing.
+func TestInquiryNotes(t *testing.T) {
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	s := State{Now: at, Env: "E", Inquiries: []InquiryNote{
+		{ID: "aa11", Host: "here", Title: "here has 1 new listening port", Kind: "suspicious", Looks: 2, Opened: at.Add(-72 * time.Hour)},
+		{ID: "bb22", Host: "there", Title: "there has a new service", Kind: "following", Looks: 1, Opened: at.Add(-24 * time.Hour)},
+	}}
+	var got []Need
+	for _, n := range Needs(s, true) {
+		if n.Kind == "inquiry" {
+			got = append(got, n)
+		}
+	}
+	if len(got) != 1 || got[0].Rank <= urgentRank || got[0].Host != "here" || !strings.Contains(got[0].Text, "over 2 looks") ||
+		!strings.Contains(got[0].Text, "no proof") || !strings.Contains(got[0].How, "whitehat inquiries -env E -show aa11") {
+		t.Errorf("needs: %+v", got)
+	}
+	f := Following(s)
+	if len(f) != 1 || !strings.Contains(f[0], "there has a new service") || !strings.Contains(f[0], "looked again 1 time") || !strings.Contains(f[0], "bb22") {
+		t.Errorf("following: %v", f)
+	}
+}

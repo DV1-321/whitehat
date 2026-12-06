@@ -34,7 +34,9 @@ In this order, and only when it is due:
     lists other software. See "What is installed" below.
 11. Notes the charter's rules the first time, so that a later round can tell
     you when they change. See "When the charter changes" below.
-12. Writes the overview again.
+12. Follows the questions a briefing could not settle, from round to round.
+    See "Lines of inquiry" below.
+13. Writes the overview again.
 
 A round reaches no host. It does not collect, does not use SSH or adb, and
 fixes nothing. `-dry-run` prints what it would do and does none of it.
@@ -102,6 +104,36 @@ whitehat does not send unattended changes from one computer to another. That
 would take a stored way in to the other computer, and whitehat stores none.
 A cluster is only read: nothing on the list of what whitehat does alone
 applies to one, and the collector's account there can only read.
+
+## Lines of inquiry
+
+A briefing looks into a finding once. When the local model could not settle
+it, whitehat asks you, and until now that was the end of it. Now the round
+also opens a line of inquiry and keeps at the question by itself.
+
+- **When one is opened.** For each question whitehat has for you, up to 5
+  lines at a time. A fixed rule opens it; no model does.
+- **When it looks again.** At each round that finds a newer inventory of that
+  host, with the model the round was given. At most 2 looks a round. Without
+  a model a round only opens and closes lines.
+- **What a look is.** One investigation, with the same fixed list of lookups.
+  The model chooses which lookups to make, and it is shown what the earlier
+  looks found, so it can say what changed between inventories. Lookups read
+  the inventories already in the folder and the charter, and nothing else.
+- **When it ends.** The finding is gone; you answered; the model reached an
+  opinion that passed the evidence check; or it had 5 looks or 14 days. A
+  finding gets one line: an ended one is not opened again while it is kept.
+- **What it changes.** Nothing. An opinion closes the line, not the finding.
+  The finding, its score and the question to you stay as they were until you
+  answer or fix it.
+- **What you see.** The overview lists what the agent keeps looking into,
+  under its list. A line that ended with "suspicious" is put on the list of
+  what it needs from you for a week, below the urgent items; it sends no
+  phone message. `whitehat inquiries -env <folder>` lists every line, and
+  `-show <id>` prints each look with what was looked up.
+
+The lines are kept in `agent/inquiries.json`; an ended one is dropped after
+30 days. Each look is also kept as an investigation, like any other.
 
 ## Closer looks
 
@@ -404,12 +436,16 @@ others.
 ## What it keeps
 
 `agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
-`agent/exploited-seen.json`, `agent/looks.json`, `agent/habits.json` and `agent/drill.json` in the environment
+`agent/exploited-seen.json`, `agent/inquiries.json`, `agent/looks.json`, `agent/habits.json` and `agent/drill.json` in the environment
 folder, the case files in `cases/`, and one bill of materials for each host in
 `sbom/`, which is replaced when the inventory changes. Rounds older than
 30 days are dropped. Cases are kept.
 
 ## Not checked
+
+- Lines of inquiry ran on a copy of a real environment with the local model:
+  lines were opened and two looks were made and kept. No line has yet ended
+  with an opinion on real data, and none has run from the scheduled task.
 
 - A round has not been run from the scheduled task over days; it was run by
   hand, on a copy of a real environment.

@@ -15,6 +15,8 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/drill"
 	"whitehat/internal/feeds"
+	"whitehat/internal/inquiry"
+	"whitehat/internal/investigate"
 	"whitehat/internal/llm"
 	"whitehat/internal/notify"
 	"whitehat/internal/report"
@@ -276,6 +278,26 @@ func cmdAgent(ctx context.Context, args []string) error {
 		if err != nil {
 			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
 		}
+		// Lines of inquiry: questions the briefing left open are followed from
+		// round to round. With a model, it looks again where a newer inventory
+		// has arrived; without one, lines are only opened and closed.
+		{
+			var ask investigate.Ask
+			if *model != "" {
+				o := opt
+				o.JSON = true
+				ask = func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, o, turns) }
+			}
+			ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			res, err := report.SyncInquiries(ictx, dir, *model, ask, now)
+			cancel()
+			if err != nil {
+				round.Steps = append(round.Steps, agent.Step{ID: "inquiry", Why: "a question is not settled", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+			} else if res.Opened+res.Looked+res.Closed > 0 {
+				round.Steps = append(round.Steps, agent.Step{ID: "inquiry", Why: "a question is not settled", OK: true,
+					Note: fmt.Sprintf("%d opened, %d looked at again, %d closed", res.Opened, res.Looked, res.Closed)})
+			}
+		}
 		// Closer looks: write down the ones the assessment and the live watch's
 		// gaps call for, and keep the answers that inventories brought.
 		if asked, answered, err := report.SyncLooks(dir, now); err != nil {
@@ -371,5 +393,40 @@ func cmdAgent(ctx context.Context, args []string) error {
 			messageBox("whitehat needs you", fmt.Sprintf("whitehat has %d urgent thing(s) for you that were not there an hour ago. Open the overview (whitehat ui) and read the list of the agent, or run: whitehat agent -show", n))
 		}
 	}
+	return nil
+}
+
+// cmdInquiries is "whitehat inquiries": the questions the agent follows from
+// round to round (internal/inquiry). It only reads.
+func cmdInquiries(_ context.Context, args []string) error {
+	fs := flag.NewFlagSet("inquiries", flag.ExitOnError)
+	env := fs.String("env", "", "environment folder (required)")
+	show := fs.String("show", "", "print one line of inquiry in full, by its id")
+	fs.Parse(args)
+	if *env == "" {
+		return fmt.Errorf("inquiries needs -env")
+	}
+	lines := inquiry.Load(*env)
+	if *show != "" {
+		for _, l := range lines {
+			if l.ID == *show {
+				fmt.Print(l.Text())
+				return nil
+			}
+		}
+		return fmt.Errorf("there is no line of inquiry %q in %s", *show, *env)
+	}
+	if len(lines) == 0 {
+		fmt.Println("The agent follows no question. It opens a line of inquiry when a briefing could not settle a finding.")
+		return nil
+	}
+	for _, l := range lines {
+		state := "followed"
+		if !l.Open() {
+			state = "ended " + l.Closed.UTC().Format("2006-01-02") + ": " + inquiry.Outcome(l.Outcome)
+		}
+		fmt.Printf("%s  [%s] %s\n    opened %s, %d look(s), %s\n", l.ID, l.Host, l.Title, l.Opened.UTC().Format("2006-01-02"), len(l.Looks), state)
+	}
+	fmt.Printf("\nOne in full: whitehat inquiries -env %s -show <id>\n", *env)
 	return nil
 }
