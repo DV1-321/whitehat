@@ -154,16 +154,17 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	if was == value {
 		return nil
 	}
-	// A sealed charter is changed by its owner only: a row whitehat wrote
-	// would break the seal like anybody else's change. The passphrase is what
-	// says the owner is the one pressing.
+	// A sealed charter is changed by its owner only: a change to what
+	// whitehat may do breaks the seal, whoever wrote it, so that row needs
+	// the passphrase, which says the owner is the one pressing. The two
+	// opt-in switches are not under the seal and are written as they are.
 	sealed := seal.Check(dir)
 	switch {
 	case !sealed.Sealed:
-	case !rw.withPass:
-		return fmt.Errorf("the charter is sealed, so whitehat does not write to it. Set the row %q to %q yourself and seal it again: whitehat seal -env <folder>", key, value)
 	case sealed.Tripped():
 		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env <folder>", sealed.Why())
+	case !rw.withPass:
+		// The two opt-in switches are not under the seal (seal.SameButSwitches).
 	case pass == "":
 		return ErrNeedsPassphrase
 	default:
@@ -225,7 +226,7 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	if err := safefile.Write(path, []byte(text), st.Mode().Perm()); err != nil {
 		return err
 	}
-	if sealed.Sealed {
+	if sealed.Sealed && rw.withPass {
 		// The owner's passphrase signs the charter as it now is. If that does
 		// not work, the charter goes back to the one that was sealed.
 		if _, err := seal.Make(dir, pass, after.Rules.Notifications == "urgent", now); err != nil && !seal.Check(dir).Intact() {
@@ -242,6 +243,23 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	defer f.Close()
 	fmt.Fprintf(f, "%s %s: %s -> %s (the owner, from %s)\n", now.UTC().Format(time.RFC3339), key, was, value, by)
 	return nil
+}
+
+// The two opt-in switches are not under the seal: a charter that differs from
+// the sealed one in nothing else is still the owner's.
+func init() {
+	seal.SameButSwitches = func(sealed, now []byte) bool {
+		a, err1 := Parse(string(sealed))
+		b, err2 := Parse(string(now))
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		for _, c := range []*Charter{a, b} {
+			c.Rules.ShareDecisions, c.Rules.Notifications = "", ""
+			c.Rules.Raw = without(without(c.Rules.Raw, "share_decisions"), "notifications")
+		}
+		return reflect.DeepEqual(a, b)
+	}
 }
 
 func without(m map[string]string, key string) map[string]string {

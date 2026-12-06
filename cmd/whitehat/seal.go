@@ -127,6 +127,9 @@ func printSeal(dir string, st seal.Status) {
 	case st.PinProblem != "":
 		fmt.Println("Note: the key's name beside the program is not safe from a person without administrator rights: " + st.PinProblem)
 	}
+	if st.Switched {
+		fmt.Println("Note: sharing or phone messages were switched since the seal was made. Those two switches are not under the seal.")
+	}
 	if st.ProgramChanged {
 		fmt.Println("Note: whitehat itself is another file than when the seal was made. After an update of yours that is expected.")
 	}

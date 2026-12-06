@@ -8,7 +8,8 @@
 // it is the one the owner signed. When it is not, whitehat ignores the changed
 // file and keeps to the charter as it was sealed, of which the seal holds a
 // copy: a change can then neither widen what whitehat may do nor switch off
-// what the owner told it to do. If that copy is gone too, whitehat changes
+// what the owner told it to do. (The two opt-in switches, share_decisions and
+// notifications, are the exception: see SameButSwitches.) If that copy is gone too, whitehat changes
 // nothing at all. Either way it writes down what it found and says so.
 //
 // The key is made from the passphrase and is never stored. The seal holds the
@@ -67,6 +68,14 @@ var PinDir = ""
 // or "" when they cannot. The command sets it; nil means "not known".
 var Unsafe func(path string) string
 
+// SameButSwitches says whether two charters are the same apart from the two
+// opt-in switches, share_decisions and notifications. Those two say what
+// leaves the computer in a fixed form, not what whitehat may change on it,
+// and the owner decided (2026-12-05) that they are not under the seal: a
+// charter that differs from the sealed one only there is still intact. The
+// charter package sets this; nil means every difference breaks the seal.
+var SameButSwitches func(sealed, now []byte) bool
+
 // Seal is the signed statement in the seal file.
 type Seal struct {
 	Version int       `json:"version"`
@@ -98,7 +107,10 @@ type Status struct {
 	// Sealed: intact.
 	Broken []string
 	Made   time.Time
-	KeyID  string // a short name of the key
+	// Switched: the charter is the sealed one except for the two opt-in
+	// switches, which are not under the seal.
+	Switched bool
+	KeyID    string // a short name of the key
 	// Pinned: the key's name is also kept beside the program. PinProblem says
 	// why that copy is not safe from a person without administrator rights.
 	Pinned     bool
@@ -269,6 +281,8 @@ func Check(env string) Status {
 	switch {
 	case st.CharterSHA == "":
 		st.Broken = append(st.Broken, "CHARTER.md cannot be read")
+	case st.CharterSHA != s.Charter && onlySwitches(env):
+		st.Switched = true
 	case st.CharterSHA != s.Charter:
 		st.Broken = append(st.Broken, "CHARTER.md was changed after it was sealed")
 	}
@@ -280,6 +294,24 @@ func Check(env string) Status {
 		}
 	}
 	return st
+}
+
+// onlySwitches reports a charter that differs from the sealed one in nothing
+// but the owner's two opt-in switches.
+func onlySwitches(env string) bool {
+	if SameButSwitches == nil {
+		return false
+	}
+	sealed, ok := SealedCharter(env)
+	if !ok {
+		return false
+	}
+	p := filepath.Join(env, "CHARTER.md")
+	if st, err := os.Stat(p); err != nil || st.Size() > maxFile {
+		return false
+	}
+	now, err := os.ReadFile(p)
+	return err == nil && SameButSwitches(sealed, now)
 }
 
 // SealedCharter returns the charter as the owner sealed it, when the seal

@@ -107,11 +107,17 @@ owner knows. From then on:
 - **The owner is told once**, by a box on the screen and, when the sealed
   charter allowed messages, on the phone. The charter as changed cannot
   forbid that message: the permission is read from the seal.
-- **whitehat itself does not write to a sealed charter without the
-  passphrase.** The rows `share_decisions` and `notifications` are refused on
-  the Settings page; the owner changes them and seals again. The row
-  `auto_actions_also` is written only when the owner types the passphrase of
-  the seal, and the charter is then sealed again with it.
+- **The two opt-in switches are not under the seal.** The rows
+  `share_decisions` and `notifications` say what leaves the computer in a
+  fixed form, not what whitehat may change on it. The Settings page and
+  `whitehat notify -setup` write them without the passphrase, and a charter
+  that differs from the sealed one only in those two rows is still intact.
+  The cost: somebody who can write the charter can switch your phone messages
+  off, or sharing on, without breaking the seal. The message about a broken
+  seal is not affected; its permission is read from the seal.
+- **Every other row needs the passphrase.** The row `auto_actions_also` is
+  written only when the owner types the passphrase of the seal, and the
+  charter is then sealed again with it. whitehat writes no other row.
 - **Only the passphrase seals again or takes the seal off.** It is stored
   nowhere. The seal holds the public half of a key made from it, so anyone
   can check a seal and only the passphrase can make one.

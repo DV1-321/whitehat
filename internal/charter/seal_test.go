@@ -45,9 +45,19 @@ func TestLoadKeepsToTheSealedCharter(t *testing.T) {
 	if err != nil || !c.Seal.Intact() || c.FromSeal || c.Rules.AutoActions != "approve" {
 		t.Fatalf("sealed and unchanged: %v, seal %+v, from seal %v, auto_actions %q", err, c.Seal, c.FromSeal, c.Rules.AutoActions)
 	}
-	// whitehat itself does not write to a sealed charter.
-	if err := SetShareDecisions(path, true, time.Now()); err == nil || !strings.Contains(err.Error(), "sealed") {
-		t.Errorf("whitehat wrote to a sealed charter: %v", err)
+	// The two opt-in switches are not under the seal: the owner's press writes
+	// them without the passphrase, and the seal still holds.
+	on := c.Rules.Notifications != "urgent"
+	if err := SetNotifications(path, on, "a test", time.Now()); err != nil {
+		t.Fatalf("a switch on a sealed charter: %v", err)
+	}
+	c, err = Load(path)
+	if err != nil || !c.Seal.Intact() || !c.Seal.Switched || c.FromSeal || (c.Rules.Notifications == "urgent") != on {
+		t.Fatalf("after a switch: %v, seal %+v, from seal %v, notifications %q", err, c.Seal, c.FromSeal, c.Rules.Notifications)
+	}
+	// Any other row still needs the passphrase.
+	if err := SetAutoAlso(path, []string{"guest-off", "smb1-off", "linux-updates"}, "a test", "", time.Now()); err != ErrNeedsPassphrase {
+		t.Errorf("another row without the passphrase: %v", err)
 	}
 
 	// Somebody widens what whitehat may do, and removes a host.
