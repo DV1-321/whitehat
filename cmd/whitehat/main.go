@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -1395,20 +1396,60 @@ func cmdInit(args []string) error {
 		return fmt.Errorf("usage: whitehat init -env <folder>")
 	}
 	p := filepath.Join(*env, "CHARTER.md")
-	if _, err := os.Stat(p); err == nil {
-		return fmt.Errorf("%s already exists", p)
+	// A charter that is there is the owner's and is left alone. An empty file
+	// is nobody's yet: it is what somebody makes by hand before finding init.
+	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) != "" {
+		return fmt.Errorf("%s already exists and is not empty; it was left as it is. Check it: whitehat charter -env %s", p, *env)
 	}
 	for _, d := range []string{"inventory", "model", "knowledge", "reports"} {
 		if err := os.MkdirAll(filepath.Join(*env, d), 0o750); err != nil {
 			return err
 		}
 	}
-	if err := os.WriteFile(p, []byte(charterTemplate), 0o640); err != nil {
+	name, _ := os.Hostname()
+	text, host := starterCharter(charterTemplate, name, runtime.GOOS, time.Now())
+	if err := os.WriteFile(p, []byte(text), 0o640); err != nil {
 		return err
 	}
-	fmt.Printf("created %s\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n  3. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n",
-		p, *env, filepath.Join(*env, "inventory"), *env)
+	fmt.Println("created", p)
+	inv := filepath.Join(*env, "inventory")
+	if host == "" {
+		fmt.Printf("It holds an example host, server1. Replace it with your own hosts.\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n", *env, inv)
+	} else {
+		fmt.Printf("It already lists this computer as %q, so it works as it is. Add a row for each other host when you want one.\nNext:\n  1. Check it: whitehat charter -env %s\n  2. As administrator (or root), collect this computer:\n       whitehat collect -host %s -o %s\n", host, *env, host, filepath.Join(inv, host+".json"))
+	}
+	fmt.Printf("  3. Download the threat data: whitehat feeds update\n  4. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n", *env)
 	return nil
+}
+
+var starterHostRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
+// starterCharter fills the template in for the computer init runs on, so that
+// a new environment is valid before its owner has edited anything: the host
+// row, its kernel as the one crown jewel, and today's date. It returns the
+// host name it used, or "" when the computer's name or system cannot stand in
+// a charter and the template's example host stays.
+func starterCharter(tmpl, hostname, goos string, now time.Time) (text, host string) {
+	text = strings.Replace(tmpl, "updated: YYYY-MM-DD", "updated: "+now.Format("2006-01-02"), 1)
+	osName := map[string]string{"windows": "windows", "linux": "linux", "darwin": "macos"}[goos]
+	host = strings.ToLower(strings.TrimSpace(hostname))
+	if osName == "" || !starterHostRe.MatchString(host) {
+		return text, ""
+	}
+	const (
+		hostRow   = "| server1 | file server | debian | high | osquery | |\n"
+		jewelRow  = "| server1-kernel | server1 | kernel | running kernel | everything on the host depends on it |\n"
+		listenRow = "| server1 | 22 | tcp | any | sshd | administration |\n"
+	)
+	if !strings.Contains(text, hostRow) || !strings.Contains(text, jewelRow) || !strings.Contains(text, listenRow) {
+		return text, ""
+	}
+	text = strings.Replace(text, hostRow, "| "+host+" | this computer | "+osName+" | high | osquery | |\n", 1)
+	text = strings.Replace(text, jewelRow, "| "+host+"-kernel | "+host+" | kernel | running kernel | everything on the host depends on it |\n", 1)
+	// The example expects SSH. Nobody said this computer runs it, so the table
+	// starts without a row; a port that listens is then reported, not excused.
+	text = strings.Replace(text, listenRow, "", 1)
+	return text, host
 }
 
 func defaultData() string {

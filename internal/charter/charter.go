@@ -193,6 +193,9 @@ func Load(path string) (*Charter, error) {
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) == "" {
+		return nil, fmt.Errorf("the charter at %s is empty. Fill it with a starter for this computer: whitehat init -env <folder>", path)
+	}
 	c, err := Parse(string(b))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -620,6 +623,10 @@ func Parse(text string) (*Charter, error) {
 	}
 
 	if len(problems) > 0 {
+		if _, ok := tables["hosts"]; !ok && c.Environment == "" {
+			// Not a charter with mistakes but a file that was never one.
+			problems = append(problems, "This does not look like a charter yet. A starter for this computer is written by: whitehat init -env <folder>  (an example is in the README under \"The charter\")")
+		}
 		return nil, fmt.Errorf("charter has %d problem(s):\n  %s", len(problems), strings.Join(problems, "\n  "))
 	}
 	return c, nil

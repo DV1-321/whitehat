@@ -142,14 +142,23 @@ All commands from the repository folder in PowerShell unless noted. The examples
      scp .\scripts\install-whitehat.sh .\bin\whitehat-linux-amd64 root@pve1:/root/
      ssh root@pve1 "sh /root/install-whitehat.sh /root/whitehat-linux-amd64"
      ```
-3. **Check the charter** and fix the lines marked TODO
-   (`environments\homelab\CHARTER.md`):
+3. **Make your environment folder.** This writes `D:\envs\home\CHARTER.md`,
+   already filled in for the computer you run it on, so it is valid before
+   you edit anything. Do not create `CHARTER.md` by hand; an empty one is
+   refused.
    ```powershell
-   .\bin\whitehat-windows-amd64.exe charter -env environments\homelab
+   .\bin\whitehat-windows-amd64.exe init -env D:\envs\home
    ```
-4. **Collect** on each host, as administrator or root, and copy the file it
-   writes into the environment's `inventory` folder. You start every
-   collection yourself; whitehat holds no credentials for your hosts.
+   Add a row to its Hosts table for each other computer (see
+   [The charter](#the-charter) for an example), then check it:
+   ```powershell
+   .\bin\whitehat-windows-amd64.exe charter -env D:\envs\home
+   ```
+4. **Collect** on each host, as administrator or root, and put the file it
+   writes into the environment's `inventory` folder, named `<host>.json` with
+   the host's name from the charter. You start every collection yourself;
+   whitehat holds no credentials for your hosts. `init` prints this command
+   with your computer's name in it.
    ```powershell
    & 'C:\Program Files\whitehat\whitehat.exe' collect -host server1 -o server1.json
    ```
@@ -159,9 +168,11 @@ All commands from the repository folder in PowerShell unless noted. The examples
    ```
 6. **Assess:**
    ```powershell
-   .\bin\whitehat-windows-amd64.exe assess -env environments\homelab -data D:\whitehat-data -model mistral
+   .\bin\whitehat-windows-amd64.exe assess -env D:\envs\home -data D:\whitehat-data -model mistral
    ```
-7. **Read** `environments\homelab\reports\<time>-report.md`. The per-host
+   `-model` is optional and needs Ollama with that model; leave it out and
+   the assessment still runs.
+7. **Read** `D:\envs\home\reports\<time>-report.md`. The per-host
    models are in `model\` and the CVE notes in `knowledge\`.
 
 Set `WHITEHAT_DATA=D:\whitehat-data` to skip the `-data` flag. To see every
@@ -213,7 +224,54 @@ the agent: hosts, crown jewels (kernels, encrypted volumes, tunnels, key files),
 the ports you expect to be open, and rules. Two rules are enforced in code:
 `auto_actions` must be `none`, `approve` or `safe` (see Remediate above; the
 default is `none`), and `read_secret_contents` must be `never`.
-Start a new environment with `whitehat init -env <folder>`.
+
+Start a new environment with `whitehat init -env <folder>`. It writes a
+charter for the computer it runs on, with every optional rule explained in
+comments, and `whitehat charter -env <folder>` checks it after each edit.
+
+A charter needs two things: the `environment:` line at the top, between the
+`---` lines, and a `## Hosts` section with a table. Everything else is
+optional. This is a complete one for a Windows PC and a Linux server:
+
+<!-- example charter -->
+```markdown
+---
+environment: home
+owner: Your Name
+---
+
+# Charter: home
+
+## Hosts
+
+| host    | role        | os      | criticality | collector | notes |
+|---------|-------------|---------|-------------|-----------|-------|
+| my-pc   | my computer | windows | high        | osquery   |       |
+| server1 | file server | debian  | high        | osquery   |       |
+
+## Crown jewels
+
+| id             | host    | kind   | target         | why                                  |
+|----------------|---------|--------|----------------|--------------------------------------|
+| server1-kernel | server1 | kernel | running kernel | everything on the host depends on it |
+
+## Expected listeners
+
+| host    | port | proto | bind | service | why            |
+|---------|------|-------|------|---------|----------------|
+| server1 | 22   | tcp   | any  | sshd    | administration |
+
+## Rules
+
+| rule                 | value |
+|----------------------|-------|
+| auto_actions         | none  |
+| read_secret_contents | never |
+```
+
+Host names are lowercase and are the names you give `whitehat collect -host`.
+`os` is one of windows, linux, debian, ubuntu, proxmox, macos, android, ios,
+kubernetes. `criticality` is critical, high, medium or low.
 
 ## Containers and Kubernetes
 

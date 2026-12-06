@@ -172,7 +172,7 @@ func runInstall(skipOsquery bool) error {
 	fmt.Printf(`
 Nothing was started and no service was installed.
 Next steps, from an ordinary PowerShell:
-  & '%[1]s' init -env D:\envs\home        make a new environment, then edit its CHARTER.md
+  & '%[1]s' init -env D:\envs\home        make a new environment; its CHARTER.md is filled in for this computer
   & '%[1]s' doctor -env D:\envs\home      check the setup
   & '%[1]s' ui -env D:\envs\home          open the button page
 To remove: Settings > Apps > Installed apps > Tenkai whitehat.
