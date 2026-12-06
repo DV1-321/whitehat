@@ -75,17 +75,17 @@ version with your own.
    ```
 
 3. Build the image. From a release: copy the file `whitehat` out of
-   `whitehat-0.3.34-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
+   `whitehat-0.3.35-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
    into `deploy/k8s-collector`, then:
 
    ```
-   docker build -t whitehat:0.3.34 deploy/k8s-collector
+   docker build -t whitehat:0.3.35 deploy/k8s-collector
    ```
 
    Or from the source, with the tests run inside the build:
 
    ```
-   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.34 --build-arg VERSION=0.3.34 .
+   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.35 --build-arg VERSION=0.3.35 .
    ```
 
    On Docker Desktop the cluster uses the images Docker has, so nothing is
