@@ -64,14 +64,14 @@ version with your own.
    ```
 
    ```
-   whitehat charter -env D:\envs\home
-   whitehat charter -env D:\envs\home -accept
+   whitehat charter -env C:\envs\home
+   whitehat charter -env C:\envs\home -accept
    ```
 
 2. Create the inbox folder:
 
    ```
-   mkdir D:\envs\home\k8s-inbox
+   mkdir C:\envs\home\k8s-inbox
    ```
 
 3. Build the image. From a release: copy the file `whitehat` out of
@@ -121,7 +121,7 @@ version with your own.
 7. Assess. The file is taken from the inbox first.
 
    ```
-   whitehat assess -env D:\envs\home
+   whitehat assess -env C:\envs\home
    ```
 
 After that the pod writes once an hour, and the agent's round and the page

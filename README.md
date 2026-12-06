@@ -146,18 +146,23 @@ All commands from the repository folder in PowerShell unless noted. The examples
      scp .\scripts\install-whitehat.sh .\bin\whitehat-linux-amd64 root@pve1:/root/
      ssh root@pve1 "sh /root/install-whitehat.sh /root/whitehat-linux-amd64"
      ```
-3. **Make your environment folder.** This writes `D:\envs\home\CHARTER.md`,
-   already filled in for the computer you run it on, so it is valid before
-   you edit anything. Do not create `CHARTER.md` by hand; an empty one is
-   refused.
+3. **Make your environment folder.** This makes `whitehat` in your own user
+   folder (`C:\Users\<you>\whitehat` on most Windows computers) and writes its
+   `CHARTER.md`, already filled in for the computer you run it on, so it is
+   valid before you edit anything. Do not create `CHARTER.md` by hand; an
+   empty one is refused.
    ```powershell
-   .\bin\whitehat-windows-amd64.exe init -env D:\envs\home
+   .\bin\whitehat-windows-amd64.exe init
    ```
    Add a row to its Hosts table for each other computer (see
    [The charter](#the-charter) for an example), then check it:
    ```powershell
-   .\bin\whitehat-windows-amd64.exe charter -env D:\envs\home
+   .\bin\whitehat-windows-amd64.exe charter
    ```
+   **Another folder is optional.** Every command takes `-env <folder>`, on
+   any drive: `init -env C:\envs\home`, then the same `-env` on the commands
+   below. Without `-env`, a command uses the folder you are in if it holds a
+   `CHARTER.md`, and otherwise the one in your user folder.
 4. **Collect** on each host, as administrator or root, and put the file it
    writes into the environment's `inventory` folder, named `<host>.json` with
    the host's name from the charter. You start every collection yourself;
@@ -168,18 +173,18 @@ All commands from the repository folder in PowerShell unless noted. The examples
    ```
 5. **Download threat data:**
    ```powershell
-   .\bin\whitehat-windows-amd64.exe feeds update -data D:\whitehat-data
+   .\bin\whitehat-windows-amd64.exe feeds update
    ```
 6. **Assess:**
    ```powershell
-   .\bin\whitehat-windows-amd64.exe assess -env D:\envs\home -data D:\whitehat-data -model mistral
+   .\bin\whitehat-windows-amd64.exe assess -model mistral
    ```
    `-model` is optional and needs Ollama with that model; leave it out and
    the assessment still runs.
-7. **Read** `D:\envs\home\reports\<time>-report.md`. The per-host
+7. **Read** `reports\<time>-report.md` in your environment folder. The per-host
    models are in `model\` and the CVE notes in `knowledge\`.
 
-Set `WHITEHAT_DATA=D:\whitehat-data` to skip the `-data` flag. To see every
+Threat data is kept in your user folder too; `-data <folder>` or `WHITEHAT_DATA` puts it elsewhere. To see every
 query the collector can run: `whitehat collect -list`.
 
 ## Macs, phones and tablets

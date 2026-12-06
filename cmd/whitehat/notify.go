@@ -17,7 +17,7 @@ import (
 // how things stand.
 func cmdNotify(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("notify", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	to := fs.String("to", "", "the address messages are posted to, for example the topic of your own ntfy: https://host/topic")
 	label := fs.String("label", "", "with -to: your own short name for this computer, placed in each message (optional; without it a message says \"a computer\")")
 	test := fs.Bool("test", false, "send a test message now")
@@ -26,7 +26,7 @@ func cmdNotify(ctx context.Context, args []string) error {
 	server := fs.String("server", "", "with -setup: your own ntfy server, like https://ntfy.example (without it: "+notify.DefaultServer+")")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("notify needs -env")
+		return fmt.Errorf("notify needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

@@ -15,7 +15,7 @@
 # Its snapshots collect there until you fetch them.
 #
 # Run from an elevated PowerShell:
-#   .\scripts\Schedule-Collect.ps1 -EnvDir D:\envs\home -HostName pc1
+#   .\scripts\Schedule-Collect.ps1 -EnvDir C:\envs\home -HostName pc1
 # Remove the task:
 #   .\scripts\Schedule-Collect.ps1 -Remove
 param(

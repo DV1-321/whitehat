@@ -50,7 +50,7 @@ server, and tells you what to type into the phone.
 - On the page (`whitehat ui`): Settings, **Messages to your phone**. Make the
   address, subscribe on the phone, press **Switch messages on and send a
   test**.
-- In a terminal: `whitehat notify -env D:\envs\home -setup -label desk`, with
+- In a terminal: `whitehat notify -env C:\envs\home -setup -label desk`, with
   `-server https://ntfy.example` for your own server. When you register the
   scheduled tasks, `Schedule-Reports.ps1 -Notify` runs the same command.
 
@@ -71,16 +71,16 @@ switches you press yourself.
 
    `| notifications | urgent |`
 
-   then accept the change: `whitehat charter -env D:\envs\home -accept`
+   then accept the change: `whitehat charter -env C:\envs\home -accept`
 2. Set the address, and a name if you want one:
 
-   `whitehat notify -env D:\envs\home -to https://ntfy.example/your-topic -label desk`
-3. Send a test: `whitehat notify -env D:\envs\home -test`
+   `whitehat notify -env C:\envs\home -to https://ntfy.example/your-topic -label desk`
+3. Send a test: `whitehat notify -env C:\envs\home -test`
 
 The address is kept in the environment folder (`agent/notify-to.json`). Treat
 it like a password: anyone who knows a topic can read it and post to it.
 
-`whitehat notify -env D:\envs\home` says how things stand and how the last
+`whitehat notify -env C:\envs\home` says how things stand and how the last
 message went. `-off` forgets the address.
 
 Either switch alone sends nothing. If the rule is on and no address is set,

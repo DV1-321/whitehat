@@ -16,11 +16,11 @@ import (
 // no host and nothing on the internet.
 func cmdSBOM(args []string) error {
 	fs := flag.NewFlagSet("sbom", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	host := fs.String("host", "", "only this host of the charter")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("sbom needs -env")
+		return fmt.Errorf("sbom needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

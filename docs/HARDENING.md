@@ -205,12 +205,14 @@ The agent checks the items marked ✓ on every run. The rest are for you.
 
 The charter, snapshots and reports are only as trustworthy as the folder they
 live in: anyone who can edit `CHARTER.md` can add an "expected" port and hide a
-finding, and anyone who can edit a snapshot can hide a package. On Windows, new
-folders on a data drive such as D: often let every signed-in user modify them.
-Check with:
+finding, and anyone who can edit a snapshot can hide a package. The folder
+whitehat makes when you name none, `whitehat` in your own user folder, can be
+changed only by you, administrators and the system. A folder you make
+yourself at the top of a drive (`C:\envs\home`, or anything on a data drive)
+often lets every signed-in user modify it. Check with:
 
 ```powershell
-icacls D:\whitehat\environments
+icacls C:\envs\home
 ```
 
 If `Authenticated Users` or `Users` have `(M)` or `(F)`, remove that access

@@ -46,7 +46,7 @@ checks that a session leaves every file in the folder unchanged.
 1. Add the row to the Rules table in CHARTER.md, then:
 
    ```
-   whitehat charter -env D:\envs\home -accept
+   whitehat charter -env C:\envs\home -accept
    ```
 
 2. Tell your client to start whitehat. Most take an entry like this:
@@ -56,7 +56,7 @@ checks that a session leaves every file in the folder unchanged.
      "mcpServers": {
        "whitehat": {
          "command": "C:\\Program Files\\whitehat\\whitehat.exe",
-         "args": ["mcp", "-env", "D:\\envs\\home"]
+         "args": ["mcp", "-env", "C:\\envs\\home"]
        }
      }
    }

@@ -80,7 +80,7 @@ func cmdPool(args []string) error {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("pool "+sub, flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	name := fs.String("name", "", "init: your name in the group; trust: the member's name (lowercase letters, digits, dashes)")
 	key := fs.String("key", "", "trust: the member's whole key, as their \"whitehat pool status\" prints it (instead of -code)")
 	code := fs.String("code", "", "trust: the member's code, which they read to you from their \"whitehat pool status\"")

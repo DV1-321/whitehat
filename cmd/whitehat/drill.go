@@ -48,7 +48,7 @@ func cmdDrill(args []string) error {
 // cmdPCI prints the open findings under the PCI DSS requirements they touch.
 func cmdPCI(args []string) error {
 	fs := flag.NewFlagSet("pci", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("usage: whitehat pci -env <folder>")

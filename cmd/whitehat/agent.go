@@ -153,7 +153,7 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 // owner. It reaches no host and changes none.
 func cmdAgent(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model for the briefing and for drafting checks (empty: neither)")
 	second := fs.String("second", "", "a second local model for the briefing, asked separately")
@@ -166,7 +166,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	every := fs.Duration("every", 0, "with -news: keep running and ask again this often (5m; not below 1m). Without it, -news asks once")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("agent needs -env")
+		return fmt.Errorf("agent needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {
@@ -400,11 +400,11 @@ func cmdAgent(ctx context.Context, args []string) error {
 // round to round (internal/inquiry). It only reads.
 func cmdInquiries(_ context.Context, args []string) error {
 	fs := flag.NewFlagSet("inquiries", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	show := fs.String("show", "", "print one line of inquiry in full, by its id")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("inquiries needs -env")
+		return fmt.Errorf("inquiries needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	lines := inquiry.Load(*env)
 	if *show != "" {

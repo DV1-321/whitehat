@@ -27,7 +27,7 @@ ollama create llama-foundation-sec -f training/Modelfile.foundation-sec
 ## 2. Score before you train
 
 ```
-whitehat eval -env D:\envs\home -models llama-foundation-sec,gemma4:12b
+whitehat eval -env C:\envs\home -models llama-foundation-sec,gemma4:12b
 ```
 
 It replays your recorded decisions and counts how often each model gives your
@@ -49,15 +49,15 @@ step, 40 GB of free disk, and a clone of llama.cpp for the conversion.
 ```
 python -m venv .venv
 .venv\Scripts\pip install -r training\requirements.txt
-git clone --depth 1 https://github.com/ggml-org/llama.cpp D:\llama.cpp
+git clone --depth 1 https://github.com/ggml-org/llama.cpp C:\llama.cpp
 
-whitehat decisions -env D:\envs\home -export train.jsonl -part train
+whitehat decisions -env C:\envs\home -export train.jsonl -part train
 .venv\Scripts\python training\tune.py train  --data train.jsonl --out run1
 .venv\Scripts\python training\tune.py merge  --out run1
-.venv\Scripts\python training\tune.py gguf   --out run1 --llama-cpp D:\llama.cpp
+.venv\Scripts\python training\tune.py gguf   --out run1 --llama-cpp C:\llama.cpp
 .venv\Scripts\python training\tune.py ollama --out run1 --modelfile training\Modelfile.foundation-sec
 
-whitehat eval -env D:\envs\home -models llama-whitehat-tuned,llama-foundation-sec -part test
+whitehat eval -env C:\envs\home -models llama-whitehat-tuned,llama-foundation-sec -part test
 ```
 
 - `-part train` leaves out about one finding in five. `-part test` scores on

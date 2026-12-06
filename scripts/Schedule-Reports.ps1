@@ -6,7 +6,7 @@
 # its reports folder. They do not collect from hosts: collection stays a step
 # you start yourself, so a report is as fresh as the newest snapshot.
 #
-# Run from PowerShell:   .\scripts\Schedule-Reports.ps1 -EnvDir D:\envs\home
+# Run from PowerShell:   .\scripts\Schedule-Reports.ps1 -EnvDir C:\envs\home
 # Remove the tasks:      .\scripts\Schedule-Reports.ps1 -Remove
 param(
   [string]$EnvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab'),

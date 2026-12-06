@@ -90,7 +90,7 @@ func investigateOne(ctx context.Context, env, key, local string, opt llm.Options
 // Investigate button.
 func cmdInvestigate(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("investigate", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	key := fs.String("key", "", "the finding to look into, by its key (see: whitehat fix -list)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
 	second := fs.String("second", "", "a second local model that looks into the same finding separately, for a second opinion")
@@ -110,7 +110,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	}
 	switch {
 	case *env == "":
-		return fmt.Errorf("investigate needs -env")
+		return fmt.Errorf("investigate needs -env <folder>: no environment was found. To make yours: whitehat init")
 	case *key == "":
 		return fmt.Errorf("say which finding with -key (whitehat fix -env %s -list shows the keys)", *env)
 	case *model == "":

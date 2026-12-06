@@ -38,7 +38,7 @@ func questionsText(env string) (string, error) {
 // otherwise it lists them.
 func cmdDecisions(args []string) error {
 	fs := flag.NewFlagSet("decisions", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	key := fs.String("key", "", "the finding you are answering about, by its key (see: whitehat fix -list)")
 	verdict := fs.String("verdict", "", "your answer: expected or unexpected")
 	note := fs.String("note", "", "why, in your own words (optional, one line)")
@@ -48,7 +48,7 @@ func cmdDecisions(args []string) error {
 	questions := fs.Bool("questions", false, "show what whitehat asks you about findings a briefing left unsettled")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("decisions needs -env")
+		return fmt.Errorf("decisions needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

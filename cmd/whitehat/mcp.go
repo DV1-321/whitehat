@@ -16,7 +16,7 @@ import (
 // it can be asked, which is all reading.
 func cmdMCP(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	list := fs.Bool("list", false, "print every tool a client can call and exit")
 	fs.Parse(args)

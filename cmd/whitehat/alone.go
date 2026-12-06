@@ -19,12 +19,12 @@ import (
 // keyboard and seals the changed charter with it. It reaches nothing.
 func cmdAlone(args []string) error {
 	fs := flag.NewFlagSet("alone", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	allow := fs.String("allow", "", "names to add, separated by commas")
 	deny := fs.String("deny", "", "names to take away, separated by commas; \"all\" takes every one away")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("alone needs -env")
+		return fmt.Errorf("alone needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 // and nothing else; it reaches no host.
 func cmdCase(args []string) error {
 	fs := flag.NewFlagSet("case", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	show := fs.String("show", "", "print one case: the signs, the steps, and whether the evidence files are unchanged")
 	done := fs.String("done", "", "mark a step of this case as done; needs -step")
 	step := fs.String("step", "", "the step's name, as -show prints it in brackets")
@@ -25,7 +25,7 @@ func cmdCase(args []string) error {
 	fs.Bool("list", false, "list the cases (the default)")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("case needs -env")
+		return fmt.Errorf("case needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

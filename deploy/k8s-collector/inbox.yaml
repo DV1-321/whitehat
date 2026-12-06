@@ -4,7 +4,7 @@
 # cluster your charter names; anything else is refused.
 #
 # SET THIS: the path. On Docker Desktop for Windows, the folder
-# D:\envs\home\k8s-inbox is /run/desktop/mnt/host/d/envs/home/k8s-inbox.
+# C:\envs\home\k8s-inbox is /run/desktop/mnt/host/c/envs/home/k8s-inbox.
 # Create the folder first; the volume does not.
 apiVersion: v1
 kind: PersistentVolume
@@ -17,7 +17,7 @@ spec:
   storageClassName: whitehat-k8s-inbox
   claimRef: {namespace: whitehat-collector, name: inbox}
   hostPath:
-    path: /run/desktop/mnt/host/d/envs/home/k8s-inbox
+    path: /run/desktop/mnt/host/c/envs/home/k8s-inbox
     type: Directory
 ---
 apiVersion: v1

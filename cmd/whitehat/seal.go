@@ -22,12 +22,12 @@ import (
 // keyboard and nowhere else, stores it nowhere, and reaches nothing.
 func cmdSeal(args []string) error {
 	fs := flag.NewFlagSet("seal", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	status := fs.Bool("status", false, "say whether the charter is sealed and whether the seal holds; asks for nothing")
 	remove := fs.Bool("remove", false, "take the seal off (needs the passphrase)")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("seal needs -env")
+		return fmt.Errorf("seal needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

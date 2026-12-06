@@ -182,10 +182,11 @@ The first time, it makes your environment folder ("whitehat" in your own
 folder) with a CHARTER.md already filled in for this computer. You do not
 need to make a folder or a file yourself.
 
-Or from an ordinary PowerShell, with a folder of your choice:
-  & '%[1]s' init -env D:\envs\home        make a new environment; its CHARTER.md is filled in for this computer
-  & '%[1]s' doctor -env D:\envs\home      check the setup
-  & '%[1]s' ui -env D:\envs\home          open the button page
+Or from an ordinary PowerShell:
+  & '%[1]s' doctor      check the setup
+  & '%[1]s' ui          open the button page
+A folder of your own choice is optional, on any drive: add -env <folder> to
+"init" once, then to every other command.
 To remove: Settings > Apps > Installed apps > Tenkai whitehat.
 `, exe)
 	return nil

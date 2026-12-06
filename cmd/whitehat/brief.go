@@ -56,7 +56,7 @@ func briefNow(ctx context.Context, env string, opt llm.Options, second string, m
 // cmdBrief is "whitehat brief": the briefing, started by hand.
 func cmdBrief(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("brief", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
 	second := fs.String("second", "", "a second local model that looks into each finding separately")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
@@ -65,7 +65,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 	show := fs.Bool("show", false, "print the newest briefing again and exit; asks no model")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("brief needs -env")
+		return fmt.Errorf("brief needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

@@ -13,8 +13,8 @@
 #
 # New here? scripts\Join-Pool.ps1 does every step, this one included.
 #
-# Register the daily task:   .\scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool
-# Run it once, now:          .\scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool -RunOnce
+# Register the daily task:   .\scripts\Schedule-Pool.ps1 -EnvDir C:\envs\home -Repo C:\pool
+# Run it once, now:          .\scripts\Schedule-Pool.ps1 -EnvDir C:\envs\home -Repo C:\pool -RunOnce
 # Remove the task:           .\scripts\Schedule-Pool.ps1 -Remove
 param(
   [string]$EnvDir = '',

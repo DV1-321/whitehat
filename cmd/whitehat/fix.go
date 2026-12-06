@@ -23,7 +23,7 @@ import (
 // local model drafted and a person approved. See internal/fix for the rules.
 func cmdFix(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("fix", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required): its charter decides what is allowed, and the log is kept there")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder): its charter decides what is allowed, and the log is kept there")
 	key := fs.String("key", "", "the finding to fix, by its key (see -list)")
 	list := fs.Bool("list", false, "list the open findings and what whitehat could do about each")
 	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding; with -proposal: reverse a built-in fix a model chose")

@@ -12,11 +12,11 @@ import (
 // one is done on the page, under Settings, where the browser is.
 func cmdSignin(args []string) error {
 	fs := flag.NewFlagSet("signin", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	reset := fs.Bool("reset", false, "remove the passphrase and the passkeys; the page then asks you to choose again")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("signin needs -env")
+		return fmt.Errorf("signin needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

@@ -18,7 +18,7 @@ import (
 // local models, and writes a card of counts. It changes nothing else.
 func cmdEval(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("eval", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	models := fs.String("models", envOr("WHITEHAT_MODEL", ""), "the local models to score, comma-separated")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local models answer")
 	max := fs.Int("max", 100, "score on at most this many decisions, the newest")

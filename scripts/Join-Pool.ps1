@@ -15,7 +15,7 @@
 #
 # It needs no administrator rights.
 #
-#   .\scripts\Join-Pool.ps1 -EnvDir D:\envs\home -Name ann -RepoUrl <the group's repository>
+#   .\scripts\Join-Pool.ps1 -EnvDir C:\envs\home -Name ann -RepoUrl <the group's repository>
 #
 # Leave:  .\scripts\Schedule-Pool.ps1 -Remove   and set the rule to "off".
 param(

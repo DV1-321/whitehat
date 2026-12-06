@@ -24,7 +24,7 @@ import (
 // no other: there is no flag for the address. See internal/view.
 func cmdView(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("view", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder")
+	env := fs.String("env", pickEnv("."), "environment folder")
 	port := fs.Int("port", 47700, "port on this computer's Tailscale address")
 	fresh := fs.Bool("new-link", false, "make a new link; the old one stops working")
 	off := fs.Bool("off", false, "end the link and serve nothing")

@@ -29,7 +29,7 @@ page can change is `notifications`, the switch for messages to your phone
 The same from a terminal. On Windows:
 
 ```
-scripts\Join-Pool.ps1 -EnvDir D:\envs\home -Name ann -RepoUrl <the group's repository>
+scripts\Join-Pool.ps1 -EnvDir C:\envs\home -Name ann -RepoUrl <the group's repository>
 ```
 
 It clones the repository, gives you a name and a key, and prints the list of
@@ -74,7 +74,7 @@ all. A name whitehat does not know would stay in a title, so read the list
 before you switch sharing on, and hold back what you do not want read:
 
 ```
-whitehat pool hold -env D:\envs\home -kind events/service-path
+whitehat pool hold -env C:\envs\home -kind events/service-path
 ```
 
 `-release` shares that kind again. The commits the scripts make carry no name
@@ -104,7 +104,7 @@ yours). You ask the person for their code, in a call or a message you know is
 theirs, and enter it:
 
 ```
-whitehat pool trust -env D:\envs\home -name bob -code 3f9a-22c1-77e0-b4d2-9a10
+whitehat pool trust -env C:\envs\home -name bob -code 3f9a-22c1-77e0-b4d2-9a10
 ```
 
 whitehat trusts the key in the shared folder only if it matches that code.
@@ -135,11 +135,11 @@ well-formed kinds, the two answers, short titles and counts are kept.
 `Join-Pool.ps1` runs these for you; they also work one at a time.
 
 ```
-git clone <the group's private repository> D:\pool
-whitehat pool join -env D:\envs\home -repo D:\pool -name ann
-whitehat pool trust -env D:\envs\home -name bob -code <the code bob tells you>
-scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool -RunOnce
-scripts\Schedule-Pool.ps1 -EnvDir D:\envs\home -Repo D:\pool
+git clone <the group's private repository> C:\pool
+whitehat pool join -env C:\envs\home -repo C:\pool -name ann
+whitehat pool trust -env C:\envs\home -name bob -code <the code bob tells you>
+scripts\Schedule-Pool.ps1 -EnvDir C:\envs\home -Repo C:\pool -RunOnce
+scripts\Schedule-Pool.ps1 -EnvDir C:\envs\home -Repo C:\pool
 ```
 
 `join` remembers the shared folder, so later commands need no `-repo`.

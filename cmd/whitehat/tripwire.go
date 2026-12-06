@@ -55,11 +55,11 @@ func watchEvidence(a watch.Alert) map[string]string {
 // message on the owner's phone is still in it. It reads and changes nothing.
 func cmdEvidence(args []string) error {
 	fs := flag.NewFlagSet("evidence", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	anchor := fs.String("anchor", "", "the 16 characters after \"Evidence anchor:\" in a message whitehat sent you: say whether the record still holds the entry it names")
 	fs.Parse(args)
 	if *env == "" {
-		return errors.New("evidence needs -env")
+		return errors.New("evidence needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	h, problem := locker.Verify(*env)
 	file := filepath.Join(*env, locker.Dir, locker.ChainName)
@@ -105,7 +105,7 @@ func neverBlock(c *charter.Charter) []netip.Prefix {
 // by itself. See internal/contain for what it refuses.
 func cmdContain(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("contain", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (holds CHARTER.md; the record is kept here)")
+	env := fs.String("env", pickEnv(""), "environment folder (holds CHARTER.md; the record is kept here)")
 	block := fs.String("block", "", "block this IPv4 address at this computer's firewall, in both directions")
 	keep := fs.Duration("for", 0, "with -block: how long the block is meant to last, for example 24h (it is taken off by `whitehat contain -expire`); 0: until undone")
 	undo := fs.String("undo", "", "take the block off this address")
@@ -116,7 +116,7 @@ func cmdContain(ctx context.Context, args []string) error {
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	fs.Parse(args)
 	if *env == "" {
-		return errors.New("contain needs -env")
+		return errors.New("contain needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	now := time.Now().UTC()
 	show := func(st contain.State) {
@@ -238,13 +238,13 @@ func cmdContain(ctx context.Context, args []string) error {
 // See internal/decoyport for what it never does.
 func cmdDecoyPort(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("decoyport", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (holds CHARTER.md; the trips and the heartbeat are kept here)")
+	env := fs.String("env", pickEnv(""), "environment folder (holds CHARTER.md; the trips and the heartbeat are kept here)")
 	ports := fs.String("ports", "", "the ports to listen on, at most 3, separated by commas, from: "+portWords(decoyport.Ports()))
 	pop := fs.Bool("popup", false, "show a Windows message box when somebody connects")
 	status := fs.Bool("status", false, "say whether a decoy port is running here and list its recent trips, then exit")
 	fs.Parse(args)
 	if *env == "" {
-		return errors.New("decoyport needs -env")
+		return errors.New("decoyport needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	if *status {
 		st, err := decoyport.LoadStatus(*env)

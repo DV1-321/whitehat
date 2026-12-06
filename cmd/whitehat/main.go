@@ -385,7 +385,7 @@ func cmdFeeds(ctx context.Context, args []string) error {
 
 func cmdAssess(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("assess", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds CHARTER.md and inventory/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md and inventory/)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	model := fs.String("model", "", "Ollama model for the plain-English summary (empty: deterministic summary only)")
 	host := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "Ollama address")
@@ -517,7 +517,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 // internal/trim for exactly what it may remove and what an incident holds back.
 func cmdTrim(args []string) error {
 	fs := flag.NewFlagSet("trim", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder")
+	env := fs.String("env", pickEnv("."), "environment folder")
 	dry := fs.Bool("dry-run", false, "list what would be removed and remove nothing")
 	fs.Parse(args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
@@ -543,7 +543,7 @@ func cmdTrim(args []string) error {
 // server is started and no port is opened.
 func cmdDashboard(args []string) error {
 	fs := flag.NewFlagSet("dashboard", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds reports/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds reports/)")
 	open := fs.Bool("open", false, "open the page in the default browser")
 	now := fs.String("now", "", "time the page is written for, RFC3339 (default: now)")
 	fs.Parse(args)
@@ -591,7 +591,7 @@ func openInBrowser(target string) error {
 // allows it, and only on the computer it runs on. See internal/isolate.
 func cmdIsolate(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("isolate", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds CHARTER.md; the record is kept here)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md; the record is kept here)")
 	undo := fs.Bool("undo", false, "reconnect: enable the adapters the last isolation disabled")
 	dry := fs.Bool("dry-run", false, "say what would be disabled and change nothing")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
@@ -780,7 +780,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 // to signs of an attack. See internal/watch for the rule and its limits.
 func cmdWatch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("watch", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds CHARTER.md; the heartbeat and the alerts are kept here)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md; the heartbeat and the alerts are kept here)")
 	host := fs.String("host", "", "this computer's name in the charter (default: its own name, lowercased)")
 	interval := fs.Duration("interval", time.Minute, "time between checks (at least 15s)")
 	once := fs.Bool("once", false, "check once and exit")
@@ -906,7 +906,7 @@ func messageBox(title, text string) {
 // each problem. It changes nothing.
 func cmdDoctor(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds CHARTER.md, inventory/ and reports/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md, inventory/ and reports/)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	fs.Parse(args)
 	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: *data, Version: Version, Now: time.Now().UTC()}))
@@ -1037,7 +1037,7 @@ func cmdUI(ctx context.Context, args []string) error {
 // environment. It collects and assesses nothing itself.
 func cmdReport(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds reports/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds reports/)")
 	period := fs.String("period", "weekly", "daily, weekly or monthly")
 	withPDF := fs.Bool("pdf", false, "also write the digest as a PDF file")
 	now := fs.String("now", "", "end of the period, RFC3339 (default: now)")
@@ -1060,7 +1060,7 @@ func cmdReport(args []string) error {
 // the charter and the newest snapshots; none can be given on the command line.
 func cmdScan(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds CHARTER.md and inventory/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md and inventory/)")
 	nmap := fs.String("nmap", "", "path to nmap (default: its standard install folder)")
 	host := fs.String("host", "", "scan only this charter host")
 	dry := fs.Bool("dry-run", false, "print what would be scanned and exit")
@@ -1118,7 +1118,7 @@ func cmdScan(ctx context.Context, args []string) error {
 // differs between each snapshot and the one before it.
 func cmdChanges(args []string) error {
 	fs := flag.NewFlagSet("changes", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds inventory/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds inventory/)")
 	host := fs.String("host", "", "show only this host")
 	last := fs.Int("last", 0, "show only the newest N comparisons per host (0: all)")
 	fs.Parse(args)
@@ -1323,7 +1323,7 @@ func watchAlerts(env string) []hunt.Alert {
 // up within a week. It reads only; "whitehat assess" raises the finding.
 func cmdHunt(args []string) error {
 	fs := flag.NewFlagSet("hunt", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder (holds inventory/)")
+	env := fs.String("env", pickEnv("."), "environment folder (holds inventory/)")
 	host := fs.String("host", "", "show only this host")
 	fs.Parse(args)
 	now := time.Now().UTC()
@@ -1376,7 +1376,7 @@ func cmdHunt(args []string) error {
 
 func cmdCharter(args []string) error {
 	fs := flag.NewFlagSet("charter", flag.ExitOnError)
-	env := fs.String("env", ".", "environment folder")
+	env := fs.String("env", pickEnv("."), "environment folder")
 	accept := fs.Bool("accept", false, "record the rules as they are now as the ones you mean, so the agent stops saying that they changed")
 	fs.Parse(args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
@@ -1414,10 +1414,14 @@ func cmdCharter(args []string) error {
 
 func cmdInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ExitOnError)
-	env := fs.String("env", "", "new environment folder")
+	env := fs.String("env", "", "new environment folder (without it: \"whitehat\" in your home folder)")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("usage: whitehat init -env <folder>")
+		home, err := homeEnv()
+		if err != nil {
+			return err
+		}
+		*env = home
 	}
 	p := filepath.Join(*env, "CHARTER.md")
 	// A charter that is there is the owner's and is left alone. An empty file
@@ -1468,6 +1472,19 @@ func homeEnv() (string, error) {
 		return "", fmt.Errorf("your home folder was not found (%v); pass -env <folder>", err)
 	}
 	return filepath.Join(home, "whitehat"), nil
+}
+
+// pickEnv is the environment folder of a command that was given none: the
+// current folder if it holds a charter, else the person's own environment if
+// it has been made, else fallback. Nothing is made here.
+func pickEnv(fallback string) string {
+	if !blankCharter(".") {
+		return "."
+	}
+	if home, err := homeEnv(); err == nil && !blankCharter(home) {
+		return home
+	}
+	return fallback
 }
 
 var starterHostRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)

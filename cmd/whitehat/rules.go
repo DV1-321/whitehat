@@ -132,7 +132,7 @@ func draftRule(ctx context.Context, env string, opt llm.Options, host, about, fr
 // (see internal/rules).
 func cmdRules(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rules", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (required)")
+	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	list := fs.Bool("list", false, "list the checks you approved and the drafts that wait for you")
 	show := fs.String("show", "", "show one check or draft in full: what it compares, the finding it would raise, and what it would raise on the inventories collected so far")
 	approve := fs.String("approve", "", "turn this draft into a check; needs -sha with the hash -show printed")
@@ -147,7 +147,7 @@ func cmdRules(ctx context.Context, args []string) error {
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
 	fs.Parse(args)
 	if *env == "" {
-		return fmt.Errorf("rules needs -env")
+		return fmt.Errorf("rules needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {
