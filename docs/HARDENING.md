@@ -983,13 +983,14 @@ When they apply:
 
 osquery has no table for `sshd_config`, UFW's defaults or apt's settings
 except `augeas`, which can read any file and stays off the allowlist. On Linux
-the collector reads four fixed places itself, for reading only:
+the collector reads five fixed places itself, for reading only:
 
 ```
 /etc/ssh/sshd_config
 /etc/ssh/sshd_config.d/*.conf
 /etc/default/ufw
 /etc/apt/apt.conf.d/*
+/sys/block/dm-N/dm/uuid
 ```
 
 - The paths are compiled in. An `Include` in `sshd_config` that points
@@ -1006,6 +1007,12 @@ the collector reads four fixed places itself, for reading only:
   days, OpenSSH's own method names). Anything else becomes `other`. No line of
   a file reaches the inventory. The conditions of a `Match` block are not kept
   either, only that there is one.
+- The last of the five is one line the kernel writes about a device-mapper
+  volume, and holds no secret. It is read for one volume only, the one the
+  list of mounts names for the root file system (`/dev/dm-N`, of which only
+  the number is used), and kept as one word: `lvm` when the line starts with
+  `LVM-`, `other` when not. D2 needs it to tell an LVM logical volume from
+  another kind of device-mapper volume.
 - A file of `sshd_config` that starts with a byte order mark is not read, and
   the SSH checks then say "not checked": sshd takes the mark as part of a
   keyword it does not know and refuses the configuration, so what the file
@@ -1066,10 +1073,13 @@ What these checks do not prove:
   password.
 - D2 answers only where it is sure. osquery does not say which volume sits on
   which. LVM on LUKS, as the Ubuntu and Debian installers make it, passes when
-  every LVM physical volume of the host is an open encrypted volume, and the
-  check then says that it takes the root volume to be an LVM volume. LVM with
-  a physical volume that is not encrypted, RAID on LUKS, ZFS and a disk that
-  encrypts itself read as "not checked".
+  the kernel says the root volume is an LVM logical volume and every LVM
+  physical volume of the host is an open encrypted volume. A root on another
+  kind of device-mapper volume (dm-verity, for one), LVM with a physical
+  volume that is not encrypted, RAID on LUKS, ZFS and a disk that encrypts
+  itself read as "not checked". An inventory taken by whitehat 0.3.28 or older
+  does not say what kind of volume the root is on; D2 then says "not checked,
+  collect again" for a root on a device-mapper volume.
 - U3 reads when the log of unattended-upgrades was last written, not what the
   run did. On RPM systems it reads only that a dnf-automatic timer runs.
 - U2 reads the policy only. It is a different question from the control

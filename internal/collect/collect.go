@@ -198,6 +198,13 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		for name, t := range tables {
 			s.Tables[name] = t
 		}
+		// Whether the volume the system is on is an LVM logical volume: one
+		// line of the kernel's, of which one word is kept.
+		if _, ok := s.Tables["root_mount"]; ok {
+			t := rootVolumeTable(&configReader{}, rootDevices(s))
+			fmt.Fprintf(opt.Stderr, "  %-20s %d rows\n", "root volume", len(t.Rows))
+			s.Tables["root_volume"] = t
+		}
 	}
 	if opt.Platform == linux && opt.AptSimulation {
 		if _, err := os.Stat("/usr/bin/apt-get"); err == nil {

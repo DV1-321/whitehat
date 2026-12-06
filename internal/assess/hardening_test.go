@@ -629,6 +629,14 @@ func TestLinuxRootEncryption(t *testing.T) {
 	plainEnc := []map[string]string{{"name": "/dev/sda", "encrypted": "0"}, {"name": "/dev/sda2", "encrypted": "0"}}
 	luks := []map[string]string{{"name": "/dev/sda"}, {"name": "/dev/sda2", "parent": "/dev/sda", "type": "ext4"}, {"name": "/dev/sda3", "parent": "/dev/sda", "type": "crypto_LUKS"}, {"name": "/dev/dm-0"}, {"name": "/dev/dm-1"}}
 	lvmOnLuks := []map[string]string{{"name": "/dev/sda"}, {"name": "/dev/sda2", "parent": "/dev/sda", "type": "ext4"}, {"name": "/dev/sda3", "parent": "/dev/sda", "type": "crypto_LUKS"}, {"name": "/dev/dm-0", "type": "LVM2_member"}, {"name": "/dev/dm-1", "type": "ext4"}}
+	// kind adds what the collector read from the kernel about the root volume.
+	kind := func(rows []map[string]string, f func(s *snapshot.Snapshot)) func(s *snapshot.Snapshot) {
+		return func(s *snapshot.Snapshot) {
+			f(s)
+			setRows(s, "root_volume", rows)
+		}
+	}
+	lv := func(dev, k string) []map[string]string { return []map[string]string{{"device": dev, "kind": k}} }
 	luksEnc := []map[string]string{{"name": "/dev/sda3", "encrypted": "0"}, {"name": "/dev/dm-0", "encrypted": "1", "type": "aes-xts-plain64"}, {"name": "/dev/dm-1", "encrypted": "0"}}
 	for name, tc := range map[string]struct {
 		role   string // "" leaves the lab's Proxmox hypervisor as it is
@@ -636,15 +644,21 @@ func TestLinuxRootEncryption(t *testing.T) {
 		want   string
 		sev    string
 	}{
-		"root is an open LUKS volume":            {"workstation", layout("/dev/mapper/cryptroot", "/dev/dm-0", "ext4", luks, luksEnc), "pass", ""},
-		"plain partition, no LUKS anywhere":      {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "medium"},
-		"plain partition, on a server":           {"file server", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "low"},
-		"plain partition, on a laptop":           {"travel laptop", layout("/dev/sda2", "", "xfs", plain, plainEnc), "fail", "medium"},
-		"plain partition, on the hypervisor":     {"", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "low"},
-		"plain partition, LUKS holds other data": {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", luks, luksEnc), "fail", "medium"},
-		"LVM with no LUKS anywhere":              {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-0", "ext4", append([]map[string]string{{"name": "/dev/dm-0"}}, plain...), plainEnc), "fail", "medium"},
-		"LVM, and a LUKS volume somewhere":       {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-1", "ext4", luks, luksEnc), "skip", ""},
-		"LVM on LUKS, as Ubuntu installs it":     {"workstation", layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc), "pass", ""},
+		"root is an open LUKS volume":                                         {"workstation", layout("/dev/mapper/cryptroot", "/dev/dm-0", "ext4", luks, luksEnc), "pass", ""},
+		"plain partition, no LUKS anywhere":                                   {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "medium"},
+		"plain partition, on a server":                                        {"file server", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "low"},
+		"plain partition, on a laptop":                                        {"travel laptop", layout("/dev/sda2", "", "xfs", plain, plainEnc), "fail", "medium"},
+		"plain partition, on the hypervisor":                                  {"", layout("/dev/sda2", "/dev/sda2", "ext4", plain, plainEnc), "fail", "low"},
+		"plain partition, LUKS holds other data":                              {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", luks, luksEnc), "fail", "medium"},
+		"LVM with no LUKS anywhere":                                           {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-0", "ext4", append([]map[string]string{{"name": "/dev/dm-0"}}, plain...), plainEnc), "fail", "medium"},
+		"LVM, and a LUKS volume somewhere":                                    {"workstation", layout("/dev/mapper/vg-root", "/dev/dm-1", "ext4", luks, luksEnc), "skip", ""},
+		"LVM on LUKS, as Ubuntu installs it":                                  {"workstation", kind(lv("/dev/dm-1", "lvm"), layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc)), "pass", ""},
+		"LVM on LUKS, from a collector that does not read the kind of volume": {"workstation", layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc), "skip", ""},
+		"root on dm-verity, LVM on LUKS holds other data": {"workstation", kind(lv("/dev/dm-2", "other"), layout("/dev/mapper/root", "/dev/dm-2", "ext4",
+			append([]map[string]string{{"name": "/dev/dm-2", "type": "ext4"}}, lvmOnLuks...), luksEnc)), "skip", ""},
+		"LVM on LUKS, the kind of volume could not be read": {"workstation", kind(lv("/dev/dm-1", "unreadable"), layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc)), "skip", ""},
+		"LVM on LUKS, the kind is of another volume":        {"workstation", kind(lv("/dev/dm-5", "lvm"), layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc)), "skip", ""},
+		"LVM on LUKS, no kind was written":                  {"workstation", kind(nil, layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4", lvmOnLuks, luksEnc)), "skip", ""},
 		"LVM on LUKS, and a second physical volume that is not encrypted": {"workstation", layout("/dev/mapper/ubuntu--vg-ubuntu--lv", "/dev/dm-1", "ext4",
 			append([]map[string]string{{"name": "/dev/sdb1", "parent": "/dev/sdb", "type": "LVM2_member"}}, lvmOnLuks...), luksEnc), "skip", ""},
 		"plain partition, LVM on LUKS holds other data": {"workstation", layout("/dev/sda2", "/dev/sda2", "ext4", lvmOnLuks, luksEnc), "fail", "medium"},

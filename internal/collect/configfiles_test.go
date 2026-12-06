@@ -54,7 +54,7 @@ func same(t *testing.T, what string, got, want []string) {
 
 // The gate lets through the four fixed places and nothing else.
 func TestConfigGate(t *testing.T) {
-	for _, p := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/50-cloud-init.conf", "/etc/default/ufw", "/etc/apt/apt.conf.d", "/etc/apt/apt.conf.d/20auto-upgrades"} {
+	for _, p := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/50-cloud-init.conf", "/etc/default/ufw", "/etc/apt/apt.conf.d", "/etc/apt/apt.conf.d/20auto-upgrades", "/sys/block/dm-0/dm/uuid", "/sys/block/dm-12345/dm/uuid"} {
 		if !configAllowed(p) {
 			t.Errorf("%s is refused", p)
 		}
@@ -62,7 +62,8 @@ func TestConfigGate(t *testing.T) {
 	for _, p := range []string{"", "/", "/etc/shadow", "/etc/ssh", "/etc/ssh/ssh_host_ed25519_key", "/etc/ssh/sshd_config.d/x", "/etc/ssh/sshd_config.d/../ssh_host_rsa_key",
 		"/etc/ssh/sshd_config.d/sub/x.conf", "/etc/ssh/sshd_config.d/.hidden.conf", "/etc/ssh/sshd_config.d/..conf/../../shadow", "/etc/apt/apt.conf.d/../../shadow",
 		"/etc/apt/apt.conf.d/sub/x", "/etc/apt/apt.conf", "/etc/apt/auth.conf", "/etc/apt/apt.conf.d/", "/etc/default/ufw/x", "/etc/default/grub", "/etc/ssh/sshd_config/x",
-		`/etc/apt/apt.conf.d/a\b`, "etc/ssh/sshd_config", "/root/.ssh/id_ed25519"} {
+		`/etc/apt/apt.conf.d/a\b`, "etc/ssh/sshd_config", "/root/.ssh/id_ed25519",
+		"/sys/block/dm-/dm/uuid", "/sys/block/dm-123456/dm/uuid", "/sys/block/dm-1/dm/name", "/sys/block/dm-1/dm", "/sys/block/sda/dm/uuid", "/sys/block/dm-1a/dm/uuid", "/sys/block/dm-1/../sda/dm/uuid", "/sys/block/dm--1/dm/uuid", "/sys/block/dm-1/dm/uuid/"} {
 		if configAllowed(p) {
 			t.Errorf("%s is let through", p)
 		}
@@ -94,7 +95,9 @@ func TestConfigReadsOnlyFixedPaths(t *testing.T) {
 		"/etc/ssh/sshd_config.d/sub/x.conf": canary,
 	})
 	tables := configTables(c)
-	fixed := []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/*.conf", "/etc/default/ufw", "/etc/apt/apt.conf.d", "/etc/apt/apt.conf.d/*"}
+	// A device name is used for its number only: no other name reaches the disk.
+	tables["root_volume"] = rootVolumeTable(c, []string{"/dev/mapper/" + canary, "/dev/dm-1/../../etc/shadow", "/dev/sda1", "", "/dev/dm-7"})
+	fixed := []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/*.conf", "/etc/default/ufw", "/etc/apt/apt.conf.d", "/etc/apt/apt.conf.d/*", "/sys/block/dm-7/dm/uuid"}
 	if len(c.seen) < 6 {
 		t.Fatalf("the reader looked at too little to prove anything: %v", c.seen)
 	}
@@ -137,7 +140,8 @@ func TestConfigCodeNamesOnlyFixedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixed := map[string]bool{"/etc/ssh/sshd_config": true, "/etc/ssh/sshd_config.d": true, "/etc/default/ufw": true, "/etc/apt/apt.conf.d": true, "/etc/ssh/": true}
+	fixed := map[string]bool{"/etc/ssh/sshd_config": true, "/etc/ssh/sshd_config.d": true, "/etc/default/ufw": true, "/etc/apt/apt.conf.d": true, "/etc/ssh/": true,
+		"/sys/block/dm-": true, "/dm/uuid": true, "/dev/dm-": true}
 	pathLike := regexp.MustCompile(`^/[A-Za-z]`)
 	opens := map[string]bool{"Open": true, "OpenFile": true, "ReadFile": true, "ReadDir": true, "Lstat": true, "Stat": true, "Readlink": true, "Glob": true, "Walk": true, "WalkDir": true, "EvalSymlinks": true, "DirFS": true}
 	for _, decl := range f.Decls {
@@ -172,7 +176,7 @@ func TestConfigCodeNamesOnlyFixedPaths(t *testing.T) {
 	if n := strings.Count(string(src), "c.real(p)"); n != 2 {
 		t.Errorf("the reader has 2 methods that touch the disk and each asks the gate once; found %d", n)
 	}
-	want := map[string]bool{"/etc/ssh/sshd_config": true, "/etc/ssh/sshd_config.d/*.conf": true, "/etc/default/ufw": true, "/etc/apt/apt.conf.d/*": true}
+	want := map[string]bool{"/etc/ssh/sshd_config": true, "/etc/ssh/sshd_config.d/*.conf": true, "/etc/default/ufw": true, "/etc/apt/apt.conf.d/*": true, "/sys/block/dm-*/dm/uuid": true}
 	if len(ConfigPaths) != len(want) {
 		t.Errorf("ConfigPaths = %v", ConfigPaths)
 	}
@@ -350,6 +354,42 @@ func TestHardeningQueriesAreFixed(t *testing.T) {
 			if a == "augeas" || a == "plist" || (p != linux && (a == "mounts" || a == "block_devices")) {
 				t.Errorf("%s: the allowlist contains %s", p, a)
 			}
+		}
+	}
+}
+
+// Of the kernel's line about the root volume one word is kept.
+func TestRootVolume(t *testing.T) {
+	const canary = "CANARY-9c1e"
+	c := tree(t, map[string]string{
+		"/sys/block/dm-0/dm/uuid": "CRYPT-LUKS2-" + canary + "-dm_crypt-0\n",
+		"/sys/block/dm-1/dm/uuid": "LVM-" + canary + "\n",
+		"/sys/block/dm-2/dm/uuid": "\n",
+		"/sys/block/dm-3/dm/name": "x",
+	})
+	for name, tc := range map[string]struct {
+		devices []string
+		want    string
+	}{
+		"a logical volume":                {[]string{"/dev/dm-1", "/dev/mapper/vg-root"}, "/dev/dm-1=lvm"},
+		"an encrypted volume":             {[]string{"/dev/dm-0", "/dev/mapper/cryptroot"}, "/dev/dm-0=other"},
+		"a volume with no id":             {[]string{"/dev/dm-2"}, "/dev/dm-2=other"},
+		"no such volume":                  {[]string{"/dev/dm-3"}, "/dev/dm-3=missing"},
+		"a partition":                     {[]string{"/dev/sda2", "/dev/sda2"}, ""},
+		"a mapper name with no number":    {[]string{"", "/dev/mapper/vg-root"}, ""},
+		"a name that is not a number":     {[]string{"/dev/dm-1/../dm-0", "/dev/dm-x"}, ""},
+		"the first name that is a volume": {[]string{"/dev/mapper/root", "/dev/dm-1", "/dev/dm-0"}, "/dev/dm-1=lvm"},
+	} {
+		tb := rootVolumeTable(c, tc.devices)
+		got := ""
+		for _, r := range tb.Rows {
+			got += r["device"] + "=" + r["kind"]
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+		if b, _ := json.Marshal(tb); strings.Contains(string(b), canary) || tb.Source != configSource || tb.Rows == nil {
+			t.Errorf("%s: %s", name, b)
 		}
 	}
 }

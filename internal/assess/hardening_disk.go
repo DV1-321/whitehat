@@ -143,8 +143,11 @@ func (r *run) windowsSystemDrive(h charter.Host, s *snapshot.Snapshot) {
 //   - "/" is itself an open LUKS volume: pass;
 //   - "/" is a plain partition with a file system on it, or the host has no
 //     LUKS volume at all: fail;
-//   - "/" is a device-mapper volume and every LVM physical volume of the host
-//     is an open LUKS volume (LVM on LUKS, what the installers make): pass;
+//   - "/" is an LVM logical volume (the collector reads that from the kernel,
+//     table root_volume) and every LVM physical volume of the host is an open
+//     LUKS volume (LVM on LUKS, what the installers make): pass. A
+//     device-mapper volume of another kind (dm-verity, say) is not judged by
+//     the physical volumes: it is not on one;
 //   - "/" is a device-mapper volume otherwise and the host has a LUKS volume
 //     somewhere: not checked, because whether one sits on the other cannot be
 //     read. ZFS, a network file system and other layouts likewise.
@@ -247,8 +250,33 @@ func (r *run) linuxRootEncryption(h charter.Host, s *snapshot.Snapshot) {
 		r.check(h.Name, name, "skip", "not checked: the host reported no disks")
 		return
 	case mapped && len(pvs) > 0 && len(plainPVs) == 0:
-		r.check(h.Name, name, "pass", "the root file system is on the volume "+dev+", and every LVM physical volume of "+h.Name+" ("+listLimit(pvs, 3)+") is an open encrypted volume, so its logical volumes are on encrypted storage (LVM on LUKS). "+
-			"This takes "+dev+" to be an LVM volume: osquery does not say which volume sits on which; `lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT` shows it")
+		// Every logical volume is on encrypted storage. Whether the root volume
+		// is a logical volume, and not a device-mapper volume of another kind
+		// that sits on a plain partition, is what the collector reads from the
+		// kernel.
+		const look = "; check with: lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT"
+		if _, ok := s.Tables["root_volume"]; !ok {
+			r.check(h.Name, name, "skip", "not checked: the root file system is on the volume "+dev+", and this inventory is from a collector that does not read whether that is an LVM volume; collect again")
+			return
+		}
+		if !s.Has("root_volume") {
+			r.check(h.Name, name, "skip", "not checked: the table root_volume was not collected")
+			return
+		}
+		kind := ""
+		for _, v := range s.Rows("root_volume") {
+			if v["device"] != "" && (v["device"] == dev || v["device"] == alias) {
+				kind = v["kind"]
+			}
+		}
+		switch kind {
+		case "lvm":
+			r.check(h.Name, name, "pass", "the root file system is on the LVM logical volume "+dev+", and every LVM physical volume of "+h.Name+" ("+listLimit(pvs, 3)+") is an open encrypted volume, so its logical volumes are on encrypted storage (LVM on LUKS)")
+		case "other":
+			r.check(h.Name, name, "skip", "not checked: the root file system is on "+dev+", a device-mapper volume that is not an LVM logical volume (dm-verity and RAID look like this). The LVM volumes of "+h.Name+" are on encrypted storage, but what "+dev+" sits on cannot be read from osquery"+look)
+		default:
+			r.check(h.Name, name, "skip", "not checked: the root file system is on the volume "+dev+", and whether that is an LVM logical volume could not be read from the kernel"+look)
+		}
 		return
 	case !luks:
 		why = "no disk or partition of " + h.Name + " holds a LUKS volume, and none is open"

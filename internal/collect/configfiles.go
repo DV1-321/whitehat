@@ -20,7 +20,7 @@ import (
 // stays off the allowlist). The collector reads these files itself, the way
 // built.go reads program files:
 //
-//   - the paths are the four below, fixed here; nothing at run time, and
+//   - the paths are the four below and the one of rootVolumeTable, fixed here; nothing at run time, and
 //     nothing a file says, can add one. An Include in sshd_config that points
 //     anywhere else is noted and never followed;
 //   - a path that is not a regular file (a link, a device) is refused, and so
@@ -38,6 +38,11 @@ const (
 	sshdDropDir = "/etc/ssh/sshd_config.d"
 	ufwDefaults = "/etc/default/ufw"
 	aptConfDir  = "/etc/apt/apt.conf.d"
+	// The kernel's own name for a device-mapper volume, /sys/block/dm-N/dm/uuid
+	// with N a number: one line, no secret in it.
+	dmBefore = "/sys/block/dm-"
+	dmAfter  = "/dm/uuid"
+	dmDevice = "/dev/dm-"
 
 	// configBytes bounds one file, configFiles the files of one folder.
 	configBytes = 256 << 10
@@ -45,12 +50,13 @@ const (
 
 	configSource = "config-files"
 	// ConfigAbout says, for "whitehat collect -list", what this step reads.
-	ConfigAbout = "sshd_config, ufw_defaults, apt_periodic: a few settings that only a text file holds\n  whitehat reads these files itself, for reading only: /etc/ssh/sshd_config, /etc/ssh/sshd_config.d/*.conf, /etc/default/ufw, /etc/apt/apt.conf.d/*.\n  It keeps the values of PasswordAuthentication, KbdInteractiveAuthentication (or ChallengeResponseAuthentication), UsePAM, AuthenticationMethods,\n  PermitRootLogin, PermitEmptyPasswords, PermitUserEnvironment, DEFAULT_INPUT_POLICY and APT::Periodic::Unattended-Upgrade, each only as words\n  from a fixed list, and no other text of a file. Linux."
+	ConfigAbout = "sshd_config, ufw_defaults, apt_periodic: a few settings that only a text file holds\n  whitehat reads these files itself, for reading only: /etc/ssh/sshd_config, /etc/ssh/sshd_config.d/*.conf, /etc/default/ufw, /etc/apt/apt.conf.d/*.\n  It keeps the values of PasswordAuthentication, KbdInteractiveAuthentication (or ChallengeResponseAuthentication), UsePAM, AuthenticationMethods,\n  PermitRootLogin, PermitEmptyPasswords, PermitUserEnvironment, DEFAULT_INPUT_POLICY and APT::Periodic::Unattended-Upgrade, each only as words\n  from a fixed list, and no other text of a file. Linux.\n  root_volume: for a system on a device-mapper volume, whether that volume is an LVM logical volume, read from /sys/block/dm-N/dm/uuid\n  for that one volume and kept as the word \"lvm\" or \"other\". Linux."
 
 	// The assessment reads from this text whether the collector kept UsePAM
 	// and the keywords that go with it; a test holds the word in place.
 	sshdQuery = "the values of PasswordAuthentication, KbdInteractiveAuthentication (or its old name ChallengeResponseAuthentication), UsePAM, AuthenticationMethods, PermitRootLogin, PermitEmptyPasswords and PermitUserEnvironment in " + sshdMain + " and " + sshdDropDir + "/*.conf, in the order sshd reads them; no other text of a file"
 	ufwQuery  = "the value of DEFAULT_INPUT_POLICY in " + ufwDefaults + "; no other text of the file"
+	dmQuery   = "whether " + dmBefore + "N" + dmAfter + ", for the volume the root file system is on, starts with LVM-; nothing else of it"
 	aptQuery  = "the values of APT::Periodic::Unattended-Upgrade in " + aptConfDir + "/*, in the order apt reads them; no other text of a file"
 
 	// The keyword of a row that says a file or folder could not be used; its
@@ -58,10 +64,11 @@ const (
 	configProblem = "problem"
 )
 
-// ConfigPaths is every place this step may look at: two files, and the files
-// directly inside two folders. A test fails the build when the code below
+// ConfigPaths is every place this step may look at: two files, the files
+// directly inside two folders, and one line the kernel writes about the volume
+// the system is on. A test fails the build when the code below
 // names or reads anything else.
-var ConfigPaths = []string{sshdMain, sshdDropDir + "/*.conf", ufwDefaults, aptConfDir + "/*"}
+var ConfigPaths = []string{sshdMain, sshdDropDir + "/*.conf", ufwDefaults, aptConfDir + "/*", dmBefore + "*" + dmAfter}
 
 // sshdKeywords are the settings of sshd_config whose values are kept, and
 // sshdValues the values that are kept as they are.
@@ -133,7 +140,25 @@ func configAllowed(p string) bool {
 	case aptConfDir + "/":
 		return plainName(name)
 	}
+	if n, ok := strings.CutPrefix(p, dmBefore); ok {
+		n, ok = strings.CutSuffix(n, dmAfter)
+		return ok && dmNumber(n)
+	}
 	return false
+}
+
+// dmNumber says whether n is the number of a device-mapper volume: one to
+// five digits and nothing else.
+func dmNumber(n string) bool {
+	if n == "" || len(n) > 5 {
+		return false
+	}
+	for _, r := range n {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // configReader is the only thing in this file that touches the disk.
@@ -529,6 +554,46 @@ func aptTable(c *configReader) snapshot.Table {
 		}, func(word string) { emit(p, "directive", word) })
 	}
 	return configTable(aptQuery, start, rows)
+}
+
+// rootVolumeTable says what kind of device-mapper volume the root file system
+// is on. osquery names the volume (/dev/dm-N) and not what made it; the
+// kernel does, in one line: "LVM-" and two ids for a logical volume of LVM,
+// "CRYPT-" for an encrypted volume, and so on. devices are the names the list
+// of mounts gives for the root file system. Only a name of the form /dev/dm-N
+// is used, and of it only the number.
+//
+// Rows: none when the root file system is not on such a volume; else one, with
+// device and kind: "lvm", "other", or why the line was not read ("missing",
+// "unreadable", "not-regular", "too-big").
+func rootVolumeTable(c *configReader, devices []string) snapshot.Table {
+	start := time.Now()
+	for _, dev := range devices {
+		n, ok := strings.CutPrefix(dev, dmDevice)
+		if !ok || !dmNumber(n) {
+			continue
+		}
+		kind := "other"
+		if body, problem := c.file(dmBefore + n + dmAfter); problem != "" {
+			kind = problem
+		} else if strings.HasPrefix(string(body), "LVM-") {
+			kind = "lvm"
+		}
+		return configTable(dmQuery, start, []map[string]string{{"device": dmDevice + n, "kind": kind}})
+	}
+	return configTable(dmQuery, start, nil)
+}
+
+// rootDevices are the names the collected list of mounts gives for the root
+// file system.
+func rootDevices(s *snapshot.Snapshot) []string {
+	var out []string
+	for _, m := range s.Tables["root_mount"].Rows {
+		if m["path"] == "/" {
+			out = append(out, m["device_alias"], m["device"])
+		}
+	}
+	return out
 }
 
 // configTables reads all of it. The names are the snapshot's table names.
