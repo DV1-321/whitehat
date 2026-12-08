@@ -112,6 +112,8 @@ owner knows. From then on:
   fixed form, not what whitehat may change on it. The Settings page and
   `whitehat notify -setup` write them without the passphrase, and a charter
   that differs from the sealed one only in those two rows is still intact.
+  "Only" is exact: every other byte of the file, its wording and layout
+  included, is under the seal.
   The cost: somebody who can write the charter can switch your phone messages
   off, or sharing on, without breaking the seal. The message about a broken
   seal is not affected; its permission is read from the seal.
@@ -121,6 +123,10 @@ owner knows. From then on:
   and off again sends it again. Sealing with them off sends nothing. Somebody
   who also deletes the stored address first, or writes the note that the
   message went, can still stop it.
+- **Switching sharing on is told once too.** When the charter was sealed
+  with messages on and without sharing, and whitehat finds `share_decisions`
+  set to `pool`, it sends one message saying so, in the same way and with
+  the same limits.
 - **Every other row needs the passphrase.** The row `auto_actions_also` is
   written only when the owner types the passphrase of the seal, and the
   charter is then sealed again with it. whitehat writes no other row.
@@ -488,11 +494,14 @@ Windows.
 - **Which updates.** Security updates only, as the distribution marks them.
   On Debian and Ubuntu that is whatever `unattended-upgrades` is configured
   to allow, which is security updates unless you changed it. When that
-  package is not installed the fix fails and says so.
+  package is not installed whitehat has no updater to run: the answer is
+  "stuck", with that reason.
 - **No restart**, and **no undo**, as for `windows-updates`.
 - **Once a day**, with "fixed" and "stuck" as for `program-updates`.
 - **The check uses no network.** It reads the package lists already on the
-  computer, so it is as fresh as their last refresh.
+  computer. On Debian and Ubuntu, when there are no lists, or no
+  `apt-get update` has refreshed them in 7 days, the answer is "could not
+  be checked" and never "ok"; nothing is installed until they are fresh.
 - **It needs root and a schedule of your own.** whitehat registers no task
   on Linux. A line for root's crontab:
   `17 * * * * /usr/local/bin/whitehat remediate -apply -auto -env /srv/whitehat-env`

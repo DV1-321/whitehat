@@ -219,7 +219,11 @@ var Controls = []Control{
 	},
 	{
 		// Linux. The check reads the package manager's own local lists and
-		// uses no network. The fix is the distribution's own tool for
+		// uses no network. Lists that are missing, or that no "apt-get update"
+		// has confirmed in 7 days, say nothing about what is offered now, so
+		// the answer is then "could not be checked" and never "ok". (apt sets
+		// the change time of each Release file at every update that reached
+		// its server, also when nothing was new.) The fix is the distribution's own tool for
 		// installing security updates without a person: unattended-upgrade on
 		// Debian and Ubuntu, "dnf upgrade --security" on Fedora and its
 		// relatives. It fetches from the sources this computer is set to use,
@@ -228,12 +232,15 @@ var Controls = []Control{
 		ID: "linux-updates", Title: "The security updates this Linux system was offered are installed",
 		Why: "A weakness that already has an update is the one attackers use most: the update itself tells them where to look.",
 		Ref: "CIS Controls v8 7.3 (automated operating system patch management)",
-		Check: `if command -v apt-get >/dev/null 2>&1; then n=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep -ci '^Inst .*security'); ` +
+		Check: `if command -v apt-get >/dev/null 2>&1; then L=/var/lib/apt/lists; ` +
+			`[ -n "$(find $L -maxdepth 1 -type f -name '*Release' 2>/dev/null | head -n 1)" ] || { echo 'this computer has no package lists, so the updates it is offered are not known; "apt-get update" fetches them' >&2; exit 1; }; ` +
+			`[ -n "$(find $L -maxdepth 1 -type f -name '*Release' -ctime -7 2>/dev/null | head -n 1)" ] || { echo 'the package lists were last refreshed more than 7 days ago, so the updates offered now are not known; "apt-get update" refreshes them' >&2; exit 1; }; ` +
+			`n=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | grep -ci '^Inst .*security'); ` +
 			`elif command -v dnf >/dev/null 2>&1; then out=$(dnf -q -C updateinfo list --security 2>/dev/null) || { echo 'skip:dnf has no list of updates yet; it makes one at its next run'; exit 0; }; n=$(printf '%s\n' "$out" | grep -c '[^[:space:]]'); ` +
 			`else echo 'skip:this system uses neither apt nor dnf'; exit 0; fi; ` +
 			`if [ "$n" -gt 0 ]; then echo "bad:$n security updates are offered and not installed"; else echo ok; fi`,
 		Fix: `set -e; if command -v apt-get >/dev/null 2>&1; then ` +
-			`command -v unattended-upgrade >/dev/null 2>&1 || { echo 'the package unattended-upgrades is not installed; install it, or update by hand' >&2; exit 1; }; ` +
+			`command -v unattended-upgrade >/dev/null 2>&1 || { echo 'stuck:the package unattended-upgrades is not installed, so whitehat has no updater to run; install it, or update by hand'; exit 0; }; ` +
 			`apt-get update -qq; DEBIAN_FRONTEND=noninteractive unattended-upgrade; ` +
 			`else dnf -y -q upgrade --security; fi`,
 		OS:      "linux",
@@ -323,12 +330,7 @@ func check(ctx context.Context, run Runner, c Control, target string) Result {
 		r.State, r.Detail = "error", "could not be checked: "+oneLine(err.Error())
 		return r
 	}
-	last := ""
-	for _, l := range strings.Split(out, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			last = l
-		}
-	}
+	last := lastLine(out)
 	state, detail, _ := strings.Cut(last, ":")
 	switch state {
 	case "ok", "bad", "skip":
@@ -337,6 +339,17 @@ func check(ctx context.Context, run Runner, c Control, target string) Result {
 		r.State, r.Detail = "error", "unexpected answer: "+oneLine(last)
 	}
 	return r
+}
+
+// lastLine is the last line of an answer that is not empty.
+func lastLine(out string) string {
+	last := ""
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			last = l
+		}
+	}
+	return last
 }
 
 func oneLine(s string) string {
@@ -416,8 +429,11 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		}
 		// A fix that waits for a restart may answer "skip" afterwards: what
 		// it installed is there, and the check has nothing to say until then.
-		if _, err := run(fctx, c.Fix, opt.Target); err != nil {
+		if said, err := run(fctx, c.Fix, opt.Target); err != nil {
 			r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
+		} else if why, cannot := strings.CutPrefix(lastLine(said), "stuck:"); cannot && c.Partial {
+			// The fix says itself that it has nothing to work with.
+			r.State, r.Detail = "stuck", was+"; "+oneLine(why)
 		} else if again := check(ctx, run, c, opt.Target); again.State == "ok" || (c.Reboot && again.State == "skip") {
 			r.State, r.Detail = "fixed", "was: "+was
 			if c.Reboot {

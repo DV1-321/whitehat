@@ -122,6 +122,10 @@ func printAlone(dir string, c *charter.Charter) {
 	for _, id := range c.Rules.AutoAlso {
 		on[id] = true
 	}
+	if c.Seal.Tripped() {
+		fmt.Println("SEAL BROKEN: " + c.Seal.Why() + ".")
+		fmt.Println("What is listed here is what whitehat keeps to until you seal again, not what the changed charter says. Nothing can be changed here before that: whitehat seal -env " + dir)
+	}
 	fmt.Printf("auto_actions: %s\n", c.Rules.AutoActions)
 	if c.Rules.AutoActions != "safe" {
 		fmt.Println("whitehat does nothing alone, and a name can be added only when that row says safe. It is yours to set.")

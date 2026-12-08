@@ -128,7 +128,7 @@ func printSeal(dir string, st seal.Status) {
 		fmt.Println("Note: the key's name beside the program is not safe from a person without administrator rights: " + st.PinProblem)
 	}
 	if st.Switched {
-		fmt.Println("Note: sharing or phone messages were switched since the seal was made. Those two switches are not under the seal.")
+		fmt.Println("Note: the row share_decisions or notifications was changed since the seal was made. Those two switches are not under the seal; everything else in the charter is as you sealed it.")
 	}
 	if st.ProgramChanged {
 		fmt.Println("Note: whitehat itself is another file than when the seal was made. After an update of yours that is expected.")
@@ -151,6 +151,7 @@ func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
 	}
 	if !st.Tripped() {
 		offWatch(ctx, dir, st)
+		shareWatch(ctx, dir, st)
 		return st
 	}
 	fmt.Fprintln(os.Stderr, "whitehat: THE SEAL IS BROKEN ("+st.Why()+"). The changed charter is ignored until the owner seals again: whitehat seal -env "+dir)
@@ -195,6 +196,37 @@ func offWatch(ctx context.Context, dir string, st seal.Status) {
 		return
 	}
 	if err := seal.OffTold(dir, now); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note that the message went, so it will go again:", err)
+	}
+}
+
+// shareWatch tells the owner once when sharing of decisions was switched on
+// after the charter was sealed without it. Like the switch for phone
+// messages, it is not under the seal, and it decides what leaves this
+// computer; this one message keeps a press by somebody else from going
+// unnoticed. It goes on the word of the seal: when the seal was made with
+// phone messages on, whatever the charter says about them now.
+func shareWatch(ctx context.Context, dir string, st seal.Status) {
+	on := false
+	if st.Intact() && st.Notify {
+		if raw, ok := seal.SealedCharter(dir); ok {
+			was, err1 := charter.Parse(string(raw))
+			c, err2 := charter.Load(filepath.Join(dir, "CHARTER.md"))
+			on = err1 == nil && err2 == nil && was.Rules.ShareDecisions != "pool" && c.Rules.ShareDecisions == "pool"
+		}
+	}
+	if !seal.ShareNews(dir, on) {
+		return
+	}
+	if _, ok := notify.Load(dir); !ok {
+		return
+	}
+	now := time.Now()
+	if err := notify.Send(ctx, dir, notify.Shared, 1, now.UTC(), nil); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: the message that sharing was switched on was not sent:", err)
+		return
+	}
+	if err := seal.ShareTold(dir, now); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: could not note that the message went, so it will go again:", err)
 	}
 }

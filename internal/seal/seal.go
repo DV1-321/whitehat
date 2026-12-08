@@ -466,9 +466,26 @@ const OffMark = "notify-off-told"
 // with them on. It is true once for each time they are switched off: while
 // they stay off the note keeps it quiet, and switching them on again, or
 // sealing again, removes the note. Call OffTold after the message went.
-func OffNews(env string, off bool) bool {
-	p := filepath.Join(env, agentDir, OffMark)
-	if !off {
+func OffNews(env string, off bool) bool { return news(env, OffMark, off) }
+
+// OffTold notes that the message about switched-off phone messages went.
+func OffTold(env string, now time.Time) error { return told(env, OffMark, now) }
+
+// ShareMark is the note that the owner was told sharing was switched on
+// since the seal was made.
+const ShareMark = "share-on-told"
+
+// ShareNews is OffNews for the other switch that is not under the seal: on
+// is whether share_decisions says pool now while the sealed charter, still
+// intact, did not. Call ShareTold after the message went.
+func ShareNews(env string, on bool) bool { return news(env, ShareMark, on) }
+
+// ShareTold notes that the message about switched-on sharing went.
+func ShareTold(env string, now time.Time) error { return told(env, ShareMark, now) }
+
+func news(env, mark string, is bool) bool {
+	p := filepath.Join(env, agentDir, mark)
+	if !is {
 		os.Remove(p)
 		return false
 	}
@@ -476,12 +493,11 @@ func OffNews(env string, off bool) bool {
 	return os.IsNotExist(err)
 }
 
-// OffTold notes that the message about switched-off phone messages went.
-func OffTold(env string, now time.Time) error {
+func told(env, mark string, now time.Time) error {
 	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
 		return err
 	}
-	return safefile.Write(filepath.Join(env, agentDir, OffMark), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o640)
+	return safefile.Write(filepath.Join(env, agentDir, mark), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o640)
 }
 
 // Trip is one line of the record.

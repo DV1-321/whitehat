@@ -1,6 +1,7 @@
 package charter
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -246,9 +247,16 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 }
 
 // The two opt-in switches are not under the seal: a charter that differs from
-// the sealed one in nothing else is still the owner's.
+// the sealed one in nothing else is still the owner's. "Nothing else" is
+// every byte outside the rows of those two switches, so the wording and the
+// layout stay under the seal. The parsed charters are compared as well, so
+// that a row of another table that merely begins like one of the two (a host
+// by that name) is not let through.
 func init() {
 	seal.SameButSwitches = func(sealed, now []byte) bool {
+		if !bytes.Equal(withoutSwitchRows(sealed), withoutSwitchRows(now)) {
+			return false
+		}
 		a, err1 := Parse(string(sealed))
 		b, err2 := Parse(string(now))
 		if err1 != nil || err2 != nil {
@@ -260,6 +268,18 @@ func init() {
 		}
 		return reflect.DeepEqual(a, b)
 	}
+}
+
+// withoutSwitchRows is a charter's text without the lines of the two opt-in
+// switches.
+func withoutSwitchRows(text []byte) []byte {
+	var out [][]byte
+	for _, l := range bytes.Split(text, []byte("\n")) {
+		if !shareRowRe.Match(l) && !notifyRowRe.Match(l) {
+			out = append(out, l)
+		}
+	}
+	return bytes.Join(out, []byte("\n"))
 }
 
 func without(m map[string]string, key string) map[string]string {

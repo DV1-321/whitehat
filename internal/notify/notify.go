@@ -52,6 +52,7 @@ const (
 	Test   = "test"   // the owner asked for a test
 	Seal   = "seal"   // the charter was changed without the owner's passphrase
 	Off    = "off"    // phone messages were switched off after the charter was sealed with them on
+	Shared = "shared" // sharing of decisions was switched on after the charter was sealed without it
 )
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
@@ -215,6 +216,8 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: its rules were changed", "The charter of whitehat on " + on + " was changed without your passphrase. whitehat ignores the change and keeps to the charter you sealed. If that was not you, somebody on that computer tried to change what whitehat may do.", true
 	case Off:
 		return "whitehat: phone messages switched off", "Phone messages from whitehat on " + on + " were switched off after you sealed its charter. Until they are switched on again, the only message it still sends is the one about a broken seal. If that was not you, somebody on that computer can write whitehat's charter.", true
+	case Shared:
+		return "whitehat: sharing switched on", "Sharing of your decisions with the pool was switched on for whitehat on " + on + " after you sealed its charter without it. If that was not you, somebody on that computer can write whitehat's charter; set share_decisions back to off there.", true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	}
