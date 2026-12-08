@@ -2,7 +2,8 @@
 #   ghcr.io/<owner>/whitehat:<version>, for amd64 and arm64.
 #
 # It can also be started by hand for a version (Actions, "image", Run
-# workflow); it then builds the branch it is started from.
+# workflow), from the main branch only: started from any other branch, the
+# job is skipped and nothing is published.
 #
 # The build is deploy/docker/Dockerfile, so the tests run inside it and no
 # image is published if they fail. No tag "latest" is published: name the
@@ -28,6 +29,8 @@ permissions:
 jobs:
   publish:
     name: build and publish
+    # Only main and release tags publish.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
