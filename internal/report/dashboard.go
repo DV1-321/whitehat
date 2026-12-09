@@ -69,6 +69,11 @@ type Live struct {
 	Actions []Action
 	Result  *ActionResult
 	Notice  string // a standing message, e.g. that this computer is isolated
+	// Self is what is wrong with whitehat's own scheduled tasks on this
+	// computer, one line each, read by the page itself; SelfFix is what puts
+	// them right. What should run by itself here does not while this stands.
+	Self    []string
+	SelfFix string
 	// Checked says that whitehat is reading this computer again, or what that
 	// found (internal/recheck). Reload: load the overview again after this
 	// many seconds, while such a check runs and no result is being read.

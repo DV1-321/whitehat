@@ -162,6 +162,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
 {{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
+{{if .Self}}<div class="card signs"><b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.
+<ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul>
+<p class="muted">To put it right: {{.SelfFix}}. Run doctor shows the same list.</p></div>{{end}}
 {{if .Checked}}<div class="card notice">{{.Checked}}</div>{{end}}
 {{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
 {{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}

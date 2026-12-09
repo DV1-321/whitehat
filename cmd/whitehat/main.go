@@ -1103,6 +1103,17 @@ func cmdUI(ctx context.Context, args []string) error {
 			takeInK8s(envAbs, c, time.Now().UTC())
 		}
 	}
+	// The page looks at whitehat's own scheduled tasks too: on a computer
+	// whose tasks all fail, the round that would say so does not run.
+	s.Self = func(ctx context.Context) []string {
+		tasks, problems, err := selfTasks(ctx)
+		if err != nil {
+			return nil
+		}
+		now := time.Now().UTC()
+		return append(health.Local(envAbs, Version, problems, now), health.Silent(envAbs, tasks, now)...)
+	}
+	go s.SelfWatch(ctx)
 	go s.AutoFeeds(ctx)
 	go s.AutoAssess(ctx)
 	go s.AutoPool(ctx)

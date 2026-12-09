@@ -54,6 +54,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
+	"whitehat/internal/health"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
 	"whitehat/internal/pool"
@@ -120,6 +121,14 @@ type Server struct {
 	poolMu   sync.Mutex // guards the two fields below (see settings.go)
 	poolAt   time.Time  // when the page last shared
 	poolNote string
+
+	// Self reads whitehat's own scheduled tasks on this computer and returns
+	// what is wrong with them, one line each (see selfcheck.go). Nil: the
+	// page does not look.
+	Self func(ctx context.Context) []string
+
+	selfMu    sync.Mutex // guards selfLines
+	selfLines []string
 
 	feedEvery atomic.Int64 // the last interval set or read (see feedsEvery)
 
@@ -406,6 +415,7 @@ func (s *Server) now() time.Time {
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
 	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
+	live.Self, live.SelfFix = s.selfView(), health.Fix
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {

@@ -286,6 +286,29 @@ func Remote(rows []map[string]string, asOf time.Time) []string {
 	return lines
 }
 
+// Silent says that the agent's round has a task on this computer and has not
+// run for more than a day, or never. The task list alone does not show that:
+// a task that starts and ends at once with code 0 looks well.
+func Silent(env string, tasks []Task, now time.Time) []string {
+	has := false
+	for _, t := range tasks {
+		if t.Name == RoundTask && t.Exe() != "" && !strings.EqualFold(t.State, "Disabled") {
+			has = true
+		}
+	}
+	if !has {
+		return nil
+	}
+	r, ok := agent.Last(env)
+	switch {
+	case !ok:
+		return []string{"the agent's round has a task here, but no round is recorded in this folder"}
+	case now.Sub(r.At) > RoundQuiet:
+		return []string{"the agent's round has a task here, but its last round was at " + r.At.UTC().Format("2006-01-02 15:04 UTC") + ", more than a day ago"}
+	}
+	return nil
+}
+
 // Local is the same for this computer, from the task list read just now:
 // each problem in words, and a live watch that still runs an older whitehat.
 func Local(env, version string, problems []Problem, now time.Time) []string {

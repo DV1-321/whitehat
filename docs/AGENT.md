@@ -116,6 +116,13 @@ So the tasks are now read from outside them:
   administrator rights could replace that copy, whether one is disabled, and
   whether its last run ended with an error. `whitehat tasks` prints the same,
   and `whitehat doctor` checks it.
+- The round is itself one of those tasks. On a computer whose tasks all fail
+  and that no other computer reads, no round is left to say so. So the page
+  of `whitehat ui` reads the same list when it starts and every half hour
+  while it is open, and says what is wrong at the top of the overview,
+  together with a round that has a task and has not run for more than a day.
+  A computer where nobody opens the page and whose tasks cannot start at all
+  still tells nobody: nothing of whitehat runs there.
 - A collection with `-env` puts that, the version, and the time of the last
   round and the last check of the live watch into the inventory (table
   `whitehat_self`). The round on another computer of yours reads it and says
