@@ -552,6 +552,28 @@ runs from a folder any user can write to.
 - A finding that comes from the event log (a service installed last week) can
   outlive the thing it reports. The fix then says the service is gone and
   changes nothing; the finding clears when the event is older than the window.
+  A service that is still there and disabled is no longer raised: the
+  assessment notes it and does not count it.
+
+**After a fix on this computer, whitehat reads it again.** A finding is
+written from the last collection, so one you just fixed would stay on the list
+for up to a day. `whitehat fix` and `whitehat remediate -apply` therefore end
+with `whitehat recheck`: the same read-only collection you start by hand, of
+the computer the command ran on, then an assessment. It says which findings
+are gone, which are new and which are still there, and the page says the same.
+
+- It is the one collection that a button starts ("Check this computer again",
+  after Windows' own administrator prompt), and it reads only the computer the
+  page runs on. Every other host is collected by you, as before.
+- It needs administrator rights and refuses without them: a collection
+  without them cannot run several checks, and a finding could seem gone when
+  it was only not looked at.
+- A finding leaves the list because the new inventory no longer shows the
+  problem, not because whitehat ran a fix. One that is still there stays.
+- Acting alone (`remediate -apply -auto`) does this only after it changed
+  something, and only where the charter already says
+  `scheduled_collection: daily`.
+- `-no-recheck` on either command leaves it out.
 
 **Other hosts (`remote_fixes | ssh`).** This is a real widening: whoever
 controls whitehat on this computer, as you, can then change those hosts.

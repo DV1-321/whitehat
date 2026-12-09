@@ -100,6 +100,42 @@ host's own record of acting alone, and from it the list says:
 The first two are urgent. All of it is that host's own word, as of its
 newest inventory, and is read for two days.
 
+### whitehat's own tasks
+
+Everything a round tells you comes from a scheduled task. If that task starts
+an old copy of whitehat, or ends with an error, the round says nothing at
+all, and neither does anything else on that computer. This happened: tasks
+kept starting an old folder after an upgrade, the old program could not read
+the newer charter, and the round, acting alone and the live watch were down
+for five days without a word.
+
+So the tasks are now read from outside them:
+
+- A round reads whitehat's own scheduled tasks on its computer (the names
+  that begin `whitehat `): which copy each starts, whether a person without
+  administrator rights could replace that copy, whether one is disabled, and
+  whether its last run ended with an error. `whitehat tasks` prints the same,
+  and `whitehat doctor` checks it.
+- A collection with `-env` puts that, the version, and the time of the last
+  round and the last check of the live watch into the inventory (table
+  `whitehat_self`). The round on another computer of yours reads it and says
+  when tasks there start another copy or fail, or when a round or a watch
+  that has a task there went quiet (a day for the round, two hours for the
+  watch, counted back from that inventory).
+
+Both are urgent: a message box with `-popup`, and a phone message where the
+charter allows one. The table holds task names, a short code for what is
+wrong, a file path and times; nothing else from the computer.
+
+What this still cannot see: a computer whose inventories stop arriving shows
+only as an old inventory, after `max_snapshot_age_days`. And one computer
+alone, with every task failing, is noticed only when you run `whitehat
+doctor`, open the page, or install an upgrade.
+
+A command started with `-popup` that cannot run at all (it cannot read the
+charter, for example) now shows a message box saying so, at most once in
+twelve hours for each command.
+
 whitehat does not send unattended changes from one computer to another. That
 would take a stored way in to the other computer, and whitehat stores none.
 A cluster is only read: nothing on the list of what whitehat does alone
