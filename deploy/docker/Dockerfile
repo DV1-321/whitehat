@@ -3,7 +3,7 @@
 # Each release publishes this image as ghcr.io/dv1-321/whitehat:<version>, for
 # amd64 and arm64 (.github/workflows/image.yml). To build your own, from the
 # repository root:
-#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.36 .
+#   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.37 .
 #
 # The image runs "feeds update", "assess" and "collect-k8s" (the read of the
 # cluster it runs in; see docs/K8S.md). The collector for a computer runs on
@@ -18,7 +18,7 @@ ARG GO_VERSION=1.27
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
 WORKDIR /src
 COPY . .
-ARG VERSION=0.3.36
+ARG VERSION=0.3.37
 ARG TARGETOS=linux
 ARG TARGETARCH
 # The tests run inside the build: an image is only produced if they pass.
