@@ -830,8 +830,17 @@ func TestAllowedIsNotAskedPerConnection(t *testing.T) {
 	s := &Server{Allowed: func() bool { asked.Add(1); return true }}
 	r := start(t, s)
 	for i := 0; i < 40; i++ {
-		c := r.dial(t, 2222)
-		c.Close()
+		// Forty at once pass the limit for one source. On Linux a refusal can
+		// reach the caller as a reset before its dial returns; the server
+		// has counted that connection all the same.
+		c, err := net.DialTimeout("tcp4", r.at[2222], 3*time.Second)
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Fatalf("dial: %v", err)
+		}
+		if err == nil {
+			c.Close()
+		}
 	}
 	until(t, "the connections", func() bool { return r.s.Status().Connections == 40 })
 	if n := asked.Load(); n > 8 {
