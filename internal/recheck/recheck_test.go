@@ -42,7 +42,7 @@ func TestStatus(t *testing.T) {
 	}
 
 	s.Gone, s.Still, s.New = nil, nil, []string{"c (medium)"}
-	if text := s.Text(); !strings.Contains(text, "No finding went away.") || !strings.Contains(text, "1 finding is new: c (medium).") || !strings.Contains(text, "Nothing is left open on pc1.") {
+	if text := s.Text(); !strings.Contains(text, "No finding went away.") || !strings.Contains(text, "1 finding is new: c (medium).") || !strings.Contains(text, "Nothing from before is still there.") || strings.Contains(text, "Nothing is left open") {
 		t.Errorf("nothing gone: %s", text)
 	}
 	s.Error = "the collection did not finish: osquery was not found."

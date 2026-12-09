@@ -113,6 +113,9 @@ func (s Status) Text() string {
 	}
 	if len(s.Still) > 0 {
 		b.WriteString(count(len(s.Still), "finding is", "findings are") + " still there.")
+	} else if len(s.New) > 0 {
+		// A new finding is open, so "nothing is left open" would be false.
+		b.WriteString("Nothing from before is still there.")
 	} else {
 		b.WriteString("Nothing is left open on " + s.Host + ".")
 	}
