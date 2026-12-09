@@ -74,6 +74,9 @@ type Finding struct {
 	// (see internal/remediate). Naming one here changes nothing by itself,
 	// and the fix checks the computer again before it acts.
 	Fixes []Fix `json:"fixes,omitempty"`
+	// FixesPartial: the fixes cover only part of what the finding is about, so
+	// all of them done does not make the finding fixed.
+	FixesPartial bool `json:"fixes_partial,omitempty"`
 	// Risk is the finding's place in the order "fix this first" (risk.go); nil
 	// for a finding that is not ranked.
 	Risk *Risk `json:"risk,omitempty"`

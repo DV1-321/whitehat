@@ -27,6 +27,11 @@ func TestAutostartFromTemp(t *testing.T) {
 	if !strings.Contains(f.Title, "2 programs") || len(f.Evidence) != 2 {
 		t.Errorf("title %q evidence %v", f.Title, f.Evidence)
 	}
+	// The task has a built-in fix; the startup item, read without the place it
+	// is registered in, has none. So the fix does not make the finding fixed.
+	if len(f.Fixes) != 1 || !f.FixesPartial {
+		t.Errorf("fixes %v, partial %v: want one fix that covers part", f.Fixes, f.FixesPartial)
+	}
 	absent(t, r, "autostart/pvebox/temp")
 	if c := checkOf(t, r, "pvebox", "autostart"); c.Status != "pass" {
 		t.Errorf("pvebox check = %s (%s)", c.Status, c.Note)

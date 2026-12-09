@@ -103,6 +103,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		expected := report.Expected(dir, findings)
+		fixed := report.Fixed(dir, findings)
 		for _, f := range findings {
 			p, err := fix.For(dir, f.Key, local)
 			if err != nil {
@@ -111,6 +112,13 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			fmt.Printf("%s\n  %s (%s, %s)\n", f.Key, f.Title, f.Host, f.Severity)
 			if d, ok := expected[f.Key]; ok {
 				fmt.Printf("  you said you expect this (%s): not counted as open\n", d.At.UTC().Format("2006-01-02"))
+			}
+			if at, ok := fixed[f.Key]; ok {
+				fmt.Printf("  fixed by whitehat %s: not counted as open; the next collection from %s confirms it\n", at.UTC().Format("2006-01-02 15:04 UTC"), f.Host)
+				continue
+			}
+			if f.FixesPartial {
+				fmt.Println("  the built-in fix covers part of this finding; the rest is by hand")
 			}
 			switch {
 			case p.NoFix:

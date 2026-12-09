@@ -87,6 +87,7 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
 	}
+	settle(env, &runs[len(runs)-1])
 	decided, _ := decide.Load(env)
 	quiet(&runs[len(runs)-1], decided)
 	text := digestMarkdown(runs, unread, period, days, now)
@@ -148,6 +149,21 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		}
 	}
 	sortFindings(expected)
+	// What whitehat fixed since the host was last read is not open either, and
+	// not yet resolved: the next collection says so. It has its own list too.
+	var fixed []assess.Finding
+	for k, f := range nowOpen {
+		if _, ok := latest.settled[k]; ok {
+			fixed = append(fixed, f)
+			delete(nowOpen, k)
+		}
+	}
+	sortFindings(fixed)
+	set := func(k string) bool {
+		_, exp := latest.expected[k]
+		_, done := latest.settled[k]
+		return exp || done
+	}
 	// Seen at any time in the period, so a finding that came and went still shows as resolved.
 	seen := keys(baseline)
 	for i := range inPeriod {
@@ -164,8 +180,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		}
 	}
 	for k, f := range seen {
-		_, exp := latest.expected[k]
-		if _, ok := nowOpen[k]; !ok && !exp {
+		if _, ok := nowOpen[k]; !ok && !set(k) {
 			resolved = append(resolved, f)
 		}
 	}
@@ -209,7 +224,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 
 	var ranked []assess.Finding
 	for _, f := range latest.Findings {
-		if _, exp := latest.expected[f.Key]; !exp && f.Risk != nil && f.Risk.Order > 0 {
+		if !set(f.Key) && f.Risk != nil && f.Risk.Order > 0 {
 			ranked = append(ranked, f)
 		}
 	}
@@ -231,7 +246,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	}
 	var urgent []assess.Finding
 	for _, f := range latest.Findings {
-		if _, exp := latest.expected[f.Key]; !exp && (f.Severity == "critical" || f.Severity == "high") {
+		if !set(f.Key) && (f.Severity == "critical" || f.Severity == "high") {
 			urgent = append(urgent, f)
 		}
 	}
@@ -271,6 +286,13 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	table("New in this period", "Nothing new.", added, false)
 	table("Resolved in this period", "Nothing was resolved.", resolved, false)
 	table("Still open", "Nothing carried over.", still, true)
+	if len(fixed) > 0 {
+		w("## Fixed by whitehat, to be confirmed\n\nNot counted as open above. The fix's own check confirmed each one; the next collection from the host confirms it for good, or brings the finding back.\n\n| Severity | Host | Finding | Fixed |\n|---|---|---|---|\n")
+		for _, f := range fixed {
+			w("| %s | %s | %s | %s |\n", f.Severity, cell(f.Host), cell(f.Title), latest.settled[f.Key].UTC().Format(stamp))
+		}
+		w("\n")
+	}
 	if len(expected) > 0 {
 		w("## You said you expect these\n\nNot counted as open above. One comes back as open when it is about something more than when you answered, or becomes more severe.\n\n| Severity | Host | Finding | Your answer |\n|---|---|---|---|\n")
 		for _, f := range expected {

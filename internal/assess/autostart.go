@@ -26,6 +26,7 @@ var autostartTables = []struct{ table, name, program, label string }{
 func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 	var odd, ev, seen []string
 	var fixes []Fix
+	partial := false // an entry here that no built-in fix speaks for
 	total := 0
 	for _, t := range autostartTables {
 		if !s.Has(t.table) {
@@ -44,10 +45,13 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 				hit = true
 				switch {
 				case s.Platform != "windows":
+					partial = true
 				case t.table == "scheduled_tasks":
 					fixes = append(fixes, Fix{"task-disable", row["path"]})
 				case t.table == "startup_items" && strings.HasSuffix(strings.ToLower(row["source"]), `\currentversion\run`):
 					fixes = append(fixes, Fix{"startup-disable", row["source"] + "|" + row["name"]})
+				default:
+					partial = true
 				}
 			}
 		}
@@ -74,6 +78,7 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 		Recommendation: "Check that you recognise each program. If you do not, disable the entry (Task Manager, Startup apps; Task Scheduler; or crontab), run a full antivirus scan, and collect again.",
 		Evidence:       ev,
 		Fixes:          fixes,
+		FixesPartial:   partial && len(fixes) > 0,
 		Substance:      odd,
 	})
 }

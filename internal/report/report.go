@@ -46,7 +46,7 @@ func Write(env string, res *assess.Result, sum *llm.Summary, opt Options) ([]str
 	skills := loadSkills(opt.SkillDirs)
 	var paths []string
 
-	text := reportMarkdown(res, sum, skills, initial)
+	text := reportMarkdown(res, sum, skills, initial, Fixed(env, res.Findings))
 	title := strings.TrimPrefix(strings.SplitN(text, "\n", 2)[0], "# ")
 	names := []string{stamp + "-report"}
 	if initial {
@@ -143,7 +143,10 @@ func loadSkills(dirs []string) map[string]skill {
 	return out
 }
 
-func reportMarkdown(res *assess.Result, sum *llm.Summary, skills map[string]skill, initial bool) string {
+// fixed: the findings whitehat fixed since their host was last collected, by
+// key (see settle). The assessment still lists them, because it read the
+// inventory from before the fix; the report says so at each one.
+func reportMarkdown(res *assess.Result, sum *llm.Summary, skills map[string]skill, initial bool, fixed map[string]time.Time) string {
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	c := res.Counts()
@@ -167,6 +170,9 @@ func reportMarkdown(res *assess.Result, sum *llm.Summary, skills map[string]skil
 		w("*The local model's summary (%s) was not used: %s.*\n\n", md(sum.Model), md(oneLine(sum.Reason, 300)))
 	}
 	w("| Critical | High | Medium | Low | Info |\n|---|---|---|---|---|\n| %d | %d | %d | %d | %d |\n\n", c["critical"], c["high"], c["medium"], c["low"], c["info"])
+	if len(fixed) > 0 {
+		w("%s counted above whitehat has fixed since the host was last read. The inventory this assessment read is from before the fix, so the finding is still listed; each is marked below, and the next collection from the host confirms it.\n\n", plural(len(fixed), "finding", "findings"))
+	}
 
 	w("## Hosts\n\n| Host | Role | Criticality | Inventory | Findings |\n|---|---|---|---|---|\n")
 	for _, h := range res.Charter.Hosts {
@@ -191,12 +197,19 @@ func reportMarkdown(res *assess.Result, sum *llm.Summary, skills map[string]skil
 	} else {
 		w("| ID | Severity | Host | Finding |\n|---|---|---|---|\n")
 		for _, f := range res.Findings {
-			w("| [%s](#%s) | %s | %s | %s |\n", f.ID, strings.ToLower(f.ID), f.Severity, f.Host, cell(f.Title))
+			title := cell(f.Title)
+			if _, ok := fixed[f.Key]; ok {
+				title += " (fixed by whitehat, to be confirmed)"
+			}
+			w("| [%s](#%s) | %s | %s | %s |\n", f.ID, strings.ToLower(f.ID), f.Severity, f.Host, title)
 		}
 		w("\n")
 		for _, f := range res.Findings {
 			w("### %s\n\n", f.ID)
 			w("**%s** · %s · %s\n\n", md(f.Title), f.Severity, f.Host)
+			if at, ok := fixed[f.Key]; ok {
+				w("**Fixed by whitehat %s.** The fix's own check confirmed it. This assessment read an inventory from before the fix; the next collection from %s confirms it for good, or brings the finding back.\n\n", at.UTC().Format("2006-01-02 15:04 UTC"), md(f.Host))
+			}
 			w("%s\n\n", mdBlock(f.Detail))
 			w("**What to do:** %s\n\n", mdBlock(f.Recommendation))
 			if f.Skill != "" {

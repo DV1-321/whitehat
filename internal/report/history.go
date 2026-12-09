@@ -104,8 +104,13 @@ func History(env string, now time.Time) *HistoryView {
 		v.Runs = v.Runs[:maxHistoryRuns]
 	}
 
-	latest := runs[len(runs)-1]
-	open := append([]assess.Finding(nil), latest.Findings...)
+	// Open means what the overview counts as open: not what whitehat fixed
+	// since the host was last read, and not what the owner said they expect.
+	latest := &runs[len(runs)-1]
+	settle(env, latest)
+	decided, _ := decide.Load(env)
+	quiet(latest, decided)
+	open := latest.stillOpen()
 	sort.SliceStable(open, func(i, j int) bool { return firstSeen[open[i].Key].Before(firstSeen[open[j].Key]) })
 	for i, f := range open {
 		if i == 15 {
@@ -206,7 +211,7 @@ td.n,th.n{text-align:right;white-space:nowrap}
 <div class="card"><table><tr><th>When</th><th class="n">Open</th><th class="n">New</th><th class="n">Resolved</th><th class="n">Critical</th><th class="n">High</th><th class="n">Medium</th><th class="n">Low</th><th class="n">Info</th><th>Report</th></tr>
 {{range .Runs}}<tr><td>{{.At}}</td><td class="n">{{.Open}}</td><td class="n{{if .New}} up{{end}}">{{if .First}}-{{else}}{{.New}}{{end}}</td><td class="n{{if .Resolved}} down{{end}}">{{if .First}}-{{else}}{{.Resolved}}{{end}}</td><td class="n">{{.Critical}}</td><td class="n">{{.High}}</td><td class="n">{{.Medium}}</td><td class="n">{{.Low}}</td><td class="n">{{.Info}}</td><td>{{if .Report}}<a href="/{{.Report}}">open</a>{{end}}</td></tr>
 {{end}}</table></div>
-<p class="muted">New and resolved compare each assessment with the one before it.</p>
+<p class="muted">New and resolved compare each assessment with the one before it. Each row is what that assessment found: a finding fixed since, or one you said you expect, is still in its counts.</p>
 {{end}}
 {{if .Unread}}<p class="muted">Not used, because they could not be read: {{range $i, $f := .Unread}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
 </main>

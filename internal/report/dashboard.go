@@ -350,10 +350,13 @@ var inventoryStamp = regexp.MustCompile(`-(\d{8}T\d{6}Z)\.json$`)
 // done and confirmed by the fix's own check afterwards, on that host, later
 // than the host's newest inventory. The next collection ends this: from then
 // on the assessment says by itself whether the problem is gone.
+//
+// A finding whose fixes cover only part of what it is about is never marked:
+// the rest is still there, and the owner has to see it.
 func settle(env string, run *pastRun) {
 	collected := collectedAt(env)
 	for _, f := range run.Findings {
-		if len(f.Fixes) == 0 {
+		if len(f.Fixes) == 0 || f.FixesPartial {
 			continue
 		}
 		var last time.Time
@@ -375,6 +378,15 @@ func settle(env string, run *pastRun) {
 			run.settled[f.Key] = last
 		}
 	}
+}
+
+// Fixed returns, by key, when whitehat fixed each of these findings since its
+// host was last collected (see settle). The findings are taken as one
+// assessment's.
+func Fixed(env string, findings []assess.Finding) map[string]time.Time {
+	run := pastRun{Findings: findings}
+	settle(env, &run)
+	return run.settled
 }
 
 type dashFinding struct {

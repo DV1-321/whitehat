@@ -299,6 +299,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 		}
 		var bad []string
 		var fixes []Fix
+		partial := false // a problem here that no built-in fix speaks for
 		sev := ""
 		for _, it := range items {
 			val := row[it.col]
@@ -329,6 +330,8 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 					fixes = append(fixes, Fix{"control", "firewall-on"})
 				case "antivirus":
 					fixes = append(fixes, Fix{"control", "defender-realtime"})
+				default:
+					partial = true
 				}
 			}
 		}
@@ -343,6 +346,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 				Recommendation: "Open Windows Security on " + h.Name + " and turn the affected protections back on. If another product replaced Microsoft Defender, make sure it is running and registered with Windows Security.",
 				Evidence:       []string{r.snapEv(s, "security_center")},
 				Fixes:          fixes,
+				FixesPartial:   partial && len(fixes) > 0,
 			})
 		}
 	}
