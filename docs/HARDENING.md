@@ -565,6 +565,17 @@ are gone, which are new and which are still there, and the page says the same.
 - It is the one collection that a button starts ("Check this computer again",
   after Windows' own administrator prompt), and it reads only the computer the
   page runs on. Every other host is collected by you, as before.
+- Another Windows host is read again by a command you run:
+  `whitehat recheck -host <name>`. It goes over your own SSH access to that
+  host (the `ssh` column of the charter; whitehat keeps no credential and
+  never asks for a password), the whitehat installed there does the same
+  read-only collection and sends the inventory back, and nothing is written
+  on that host. It refuses when the sign-in there has no administrator
+  rights, and it keeps what arrives only when it is that host's inventory. A
+  fix made on another host over SSH ends with it.
+- A host that was last read more than a day ago is marked on the overview:
+  its findings are how it stood then, and what you fixed or updated there
+  since is not known until it is read again. The note names the command.
 - It needs administrator rights and refuses without them: a collection
   without them cannot run several checks, and a finding could seem gone when
   it was only not looked at.

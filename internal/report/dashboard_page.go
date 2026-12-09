@@ -270,8 +270,8 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}<p class="muted">Open a finding under <a href="#findings">Findings</a> to see it in full, to answer it yourself{{if $.Live}} with &ldquo;I expect this&rdquo; or &ldquo;I do not expect this&rdquo;{{end}}, or to fix it.</p></div>
 {{end}}{{if .First}}<h2>What to do first</h2>
 {{range .First}}<details class="card first"><summary><b>{{.Title}}</b>
-<span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
-<div class="body"><p class="text">{{.Todo}}</p></div></details>
+<span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .ReadAgo}} · as {{.Host}} stood {{.ReadAgo}}{{end}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
+<div class="body">{{if .AsOf}}<p class="muted">{{.AsOf}}</p>{{end}}<p class="text">{{.Todo}}</p></div></details>
 {{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under <a href="#findings">Findings</a>.</p>{{end}}{{end}}
 </section>
 
@@ -281,6 +281,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
 <p><span class="pill {{.Class}}">{{.Status}}</span></p>
 <p class="muted">{{.Urgent}} urgent · {{.Plan}} to plan · {{.Minor}} minor<br>Checks: {{.Passed}} passed, {{.Failed}} failed, {{.Skips}} not possible</p>
+{{if .AsOf}}<p class="muted"><b>Not read today.</b> {{.AsOf}}</p>{{end}}
 {{range .Findings}}<details><summary><span class="pill {{.Class}}">{{.Severity}}</span> {{.Title}}</summary>
 <div class="body"><p class="text">{{.Detail}}</p>
 <p><b>What to do</b></p><p class="text">{{.Todo}}</p>

@@ -58,3 +58,25 @@ func TestTextNamesExpected(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+func TestInventory(t *testing.T) {
+	ok := "noise before\r\nwhitehat-remote: begin\r\neyJh\r\nIjoxfQ==\r\nwhitehat-remote: end\r\n"
+	if b, err := Inventory("pc2", ok); err != nil || string(b) != `{"a":1}` {
+		t.Fatalf("got %q, %v", b, err)
+	}
+	for answer, want := range map[string]string{
+		"whitehat-remote: not-elevated\n":                    "no administrator rights",
+		"whitehat-remote: not-installed\n":                   "not installed on pc2",
+		"whitehat-remote: failed\nosquery was\n not found\n": "did not finish: osquery was not found",
+		"Access denied": "did not send an inventory. It answered: Access denied",
+		"whitehat-remote: begin\n!!!\nwhitehat-remote: end": "arrived damaged",
+		"whitehat-remote: begin\neyJh\n":                    "did not send an inventory",
+	} {
+		if _, err := Inventory("pc2", answer); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", answer, err, want)
+		}
+	}
+	if !strings.Contains(RemoteScript, "collect -host ' + $env:WHITEHAT_TARGET + ' -o -") || strings.Contains(RemoteScript, "\n") {
+		t.Error("the script on the other host is not the one read-only collection")
+	}
+}

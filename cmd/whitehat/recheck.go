@@ -16,16 +16,20 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
 	"whitehat/internal/recheck"
+	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/snapshot"
 )
 
-// cmdRecheck reads this computer again and assesses, so that a problem that
-// was just fixed stops showing as open. See internal/recheck.
+// cmdRecheck reads this computer again (or, with -host, another Windows host
+// of the charter) and assesses, so that a problem that was just fixed stops
+// showing as open. See internal/recheck.
 func cmdRecheck(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("recheck", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
+	other := fs.String("host", "", "read another Windows host of the charter again instead of this computer, over your own SSH access to it (the ssh column of the charter); read-only, and the whitehat installed there does the reading")
 	fs.Parse(args)
 	if *pause {
 		defer func() {
@@ -44,7 +48,7 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return recheckNow(ctx, dir, *data, "you asked")
+	return recheckNow(ctx, dir, *data, "you asked", strings.ToLower(strings.TrimSpace(*other)))
 }
 
 // recheckHost names the charter host this computer is, if whitehat can
@@ -87,23 +91,89 @@ func titles(m map[string]assess.Finding) []string {
 	return out
 }
 
-// recheckNow collects this computer into the environment's inventory and
-// assesses. It is only ever started by a person: by "whitehat recheck", by
-// the page's button, or as the last step of a fix they asked for. (A run
-// alone may call it too, and then only when the charter allows unattended
-// collection; see cmdRemediate.) It reads; it changes nothing on the computer.
-func recheckNow(ctx context.Context, dir, data, why string) error {
+// recheckOther names the charter host to read again over SSH, and how to
+// reach it. Only a Windows host with collector osquery and an ssh value can
+// be read this way.
+func recheckOther(c *charter.Charter, name string) (charter.Host, error) {
+	h, ok := c.Host(name)
+	switch {
+	case !ok:
+		return h, fmt.Errorf("%q is not one of the hosts in the charter", name)
+	case h.Collector != "osquery" || h.OS != "windows":
+		return h, fmt.Errorf("whitehat can read another host again only when it is a Windows computer with collector osquery, and %s is not. Collect from it as you usually do, then assess", h.Name)
+	case h.SSH == "":
+		return h, fmt.Errorf("the charter does not say how to reach %s. Add an ssh column to the Hosts table of CHARTER.md with user@address in the row of %s (only you edit the charter), or collect on %s itself", h.Name, h.Name, h.Name)
+	case !remediate.ValidDest(h.SSH):
+		return h, fmt.Errorf("the charter's ssh value for %s is not of the form user@host", h.Name)
+	}
+	return h, nil
+}
+
+// collectOther has the whitehat installed on another host collect it, over
+// the SSH access of the person who started this, and puts the inventory it
+// sends into the environment's inventory folder. run is that SSH access.
+func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv string) error {
+	answer, err := run(ctx, recheck.RemoteScript, h.Name)
+	if err != nil {
+		return fmt.Errorf("%s could not be reached over SSH as %s without a password: %w", h.Name, h.SSH, err)
+	}
+	b, err := recheck.Inventory(h.Name, answer)
+	if err != nil {
+		return err
+	}
+	// What arrived is checked as a file under a name the assessment does not
+	// read, and gets its real name only when it is that host's inventory.
+	part := filepath.Join(inv, h.Name+"-arriving.part")
+	if err := os.WriteFile(part, b, 0o640); err != nil {
+		return err
+	}
+	defer os.Remove(part)
+	s, err := snapshot.Load(part)
+	if err != nil {
+		return fmt.Errorf("what %s sent is not an inventory: %w", h.Name, err)
+	}
+	if s.Host != h.Name {
+		return fmt.Errorf("the inventory that arrived says it is of %q, not of %s", s.Host, h.Name)
+	}
+	out := filepath.Join(inv, fmt.Sprintf("%s-%s.json", h.Name, s.CollectedAt.UTC().Format("20060102T150405Z")))
+	if err := os.Rename(part, out); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "wrote %s (host %s, %d tables, osquery %s)\n", out, s.Host, len(s.Tables), s.Osquery.Version)
+	return nil
+}
+
+// recheckNow collects a host into the environment's inventory and assesses:
+// this computer, or with other set another Windows host of the charter, read
+// over the SSH access of the person at the keyboard. It is only ever started
+// by a person: by "whitehat recheck", by the page's button, or as the last
+// step of a fix they asked for. (A run alone may call it too, for this
+// computer only and only when the charter allows unattended collection; see
+// cmdRemediate.) It reads; it changes nothing on the host.
+func recheckNow(ctx context.Context, dir, data, why, other string) error {
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
-	host, err := recheckHost(dir, c, now)
-	if err != nil {
-		return err
-	}
-	if !collect.Elevated() {
-		return fmt.Errorf("reading this computer again needs administrator rights (root on Linux): without them several checks cannot look, and a finding could seem gone when it is not. Run this from an elevated prompt")
+	var far charter.Host
+	remote := other != "" && other != fix.LocalHost(dir, c, now)
+	var host string
+	if remote {
+		if far, err = recheckOther(c, other); err != nil {
+			return err
+		}
+		host = far.Name
+	} else {
+		if host, err = recheckHost(dir, c, now); err != nil {
+			return err
+		}
+		if other != "" && other != host {
+			return fmt.Errorf("%q is not this computer's name in the charter (%s) and not another host whitehat knows here", other, host)
+		}
+		if !collect.Elevated() {
+			return fmt.Errorf("reading this computer again needs administrator rights (root on Linux): without them several checks cannot look, and a finding could seem gone when it is not. Run this from an elevated prompt")
+		}
 	}
 	before := hostFindings(dir, host)
 	st := recheck.Status{Started: now, Host: host, Why: why}
@@ -123,13 +193,20 @@ func recheckNow(ctx context.Context, dir, data, why string) error {
 	if err := os.MkdirAll(inv, 0o750); err != nil {
 		return fail(err)
 	}
-	out := filepath.Join(inv, fmt.Sprintf("%s-%s.json", host, now.Format("20060102T150405Z")))
-	cargs := []string{"-env", dir, "-host", host, "-o", out}
-	if c.Rules.MinOsquery != "" {
-		cargs = append(cargs, "-min-osquery", c.Rules.MinOsquery)
-	}
-	if err := cmdCollect(ctx, cargs); err != nil {
-		return fail(fmt.Errorf("the collection did not finish: %w", err))
+	if remote {
+		fmt.Fprintf(os.Stderr, "Over your SSH access to %s; the whitehat installed there does the reading.\n", far.SSH)
+		if err := collectOther(ctx, remoteRun(far.SSH), far, inv); err != nil {
+			return fail(err)
+		}
+	} else {
+		out := filepath.Join(inv, fmt.Sprintf("%s-%s.json", host, now.Format("20060102T150405Z")))
+		cargs := []string{"-env", dir, "-host", host, "-o", out}
+		if c.Rules.MinOsquery != "" {
+			cargs = append(cargs, "-min-osquery", c.Rules.MinOsquery)
+		}
+		if err := cmdCollect(ctx, cargs); err != nil {
+			return fail(fmt.Errorf("the collection did not finish: %w", err))
+		}
 	}
 	if err := cmdAssess(ctx, []string{"-env", dir, "-data", data, "-pdf"}); err != nil {
 		return fail(fmt.Errorf("the assessment did not finish: %w", err))
@@ -182,11 +259,23 @@ func recheckNow(ctx context.Context, dir, data, why string) error {
 	return nil
 }
 
+// remoteRun is the SSH access a host is read over; a test puts its own here.
+var remoteRun = func(dest string) remediate.Runner { return remediate.SSHFor(dest, recheck.RemoteLimit) }
+
 // recheckAfter is the last step of a fix on this computer. A check that
 // cannot run is said and is not an error of the fix.
 func recheckAfter(ctx context.Context, dir, data string) {
-	if err := recheckNow(ctx, dir, data, "after a fix"); err != nil {
+	if err := recheckNow(ctx, dir, data, "after a fix", ""); err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read this computer again by itself:", err)
 		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+"  (elevated)")
+	}
+}
+
+// recheckOtherAfter is the last step of a fix made on another host over SSH:
+// the same access reads that host again.
+func recheckOtherAfter(ctx context.Context, dir, data, host string) {
+	if err := recheckNow(ctx, dir, data, "after a fix", host); err != nil {
+		fmt.Fprintln(os.Stderr, "\nwhitehat could not read "+host+" again by itself:", err)
+		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+" -host "+host)
 	}
 }

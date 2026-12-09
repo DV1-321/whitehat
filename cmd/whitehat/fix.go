@@ -35,7 +35,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows a fix on this computer")
-	noCheck := fs.Bool("no-recheck", false, "after a fix on this computer, do not read it again and assess; the finding then stays as it was until the next collection")
+	noCheck := fs.Bool("no-recheck", false, "after a fix, do not read the host again and assess; the finding then stays as it was until the next collection")
 	fs.Parse(args)
 	if *pause {
 		defer func() {
@@ -83,13 +83,17 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 	// after is the last step of a fix: on this computer whitehat reads it
 	// again and assesses, so the finding shows at once how it stands now.
-	// Another host is collected by its owner, as always.
+	// A fix made on another host over SSH is followed by reading that host
+	// again over the same access.
 	after := func(p *fix.Plan) {
-		if p.Local && !*noCheck {
+		switch {
+		case *noCheck:
+			fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
+		case p.Local:
 			recheckAfter(ctx, dir, *data)
-			return
+		default:
+			recheckOtherAfter(ctx, dir, *data, p.Host.Name)
 		}
-		fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
 	}
 
 	switch {

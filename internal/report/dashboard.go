@@ -177,6 +177,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		decided, _ := decide.Load(env)
 		quiet(&runs[len(runs)-1], decided)
 		v = dashboardView(runs, unread, now, decided)
+		v.markAsOf(hostsAsOf(env, now))
 		v.Brief = briefView(env, runs[len(runs)-1].At)
 		latest := runs[len(runs)-1]
 		open := latest.stillOpen()
@@ -394,6 +395,9 @@ type dashFinding struct {
 	// Peers is what people the owner shares decisions with answered about
 	// this kind of finding on their own networks, in words; "" when nobody did.
 	Peers string
+	// ReadAgo and AsOf are set when the finding's host was last read more than
+	// a day ago: "4 days ago", and the full note (see asof.go).
+	ReadAgo, AsOf string
 }
 
 type dashHost struct {
@@ -401,6 +405,8 @@ type dashHost struct {
 	Urgent, Plan, Minor   int
 	Passed, Failed, Skips int
 	Findings              []dashFinding
+	// AsOf is set when the host was last read more than a day ago (asof.go).
+	AsOf string
 }
 
 type dashTile struct {

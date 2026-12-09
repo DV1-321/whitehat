@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -27,12 +28,21 @@ func ValidDest(s string) bool { return destRe.MatchString(s) }
 // The command travels as PowerShell's -EncodedCommand, so no shell on either
 // side interprets it. The target name is set inside that script from its own
 // base64 text, so it cannot end a string or add a command.
-func SSH(dest string) Runner {
+func SSH(dest string) Runner { return SSHFor(dest, 0) }
+
+// SSHFor is SSH with its own time limit for one command, for work that is
+// known to take longer than a fix: a read-only collection (see
+// internal/recheck). 0 keeps the limit of a fix.
+func SSHFor(dest string, most time.Duration) Runner {
 	return func(ctx context.Context, command, target string) (string, error) {
 		if !ValidDest(dest) {
 			return "", fmt.Errorf("%q is not an SSH destination of the form user@host", dest)
 		}
-		ctx, cancel := context.WithTimeout(ctx, limit(ctx))
+		d := most
+		if d <= 0 {
+			d = limit(ctx)
+		}
+		ctx, cancel := context.WithTimeout(ctx, d)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", dest,
 			"powershell.exe -NoProfile -NonInteractive -EncodedCommand "+encodeScript(command, target))
