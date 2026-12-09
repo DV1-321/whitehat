@@ -1,6 +1,7 @@
 package report
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -40,6 +41,12 @@ type Followup struct {
 // collectedAt is when each host's newest inventory was collected, by the time
 // in its file name. A file dated later than now is not counted: the assessor
 // refuses it too, and it would make every fix look confirmed.
+//
+// A file named <host>.json, with no time in its name, counts by when it was
+// last written. Without that, a fix made before such an inventory would stay
+// "fixed" for good, whatever the inventory found. The time a file was written
+// is never earlier than its collection, so the error is on the safe side: a
+// fix can look older than it is and the finding is shown as open.
 func collectedAt(env string) map[string]time.Time {
 	collected := map[string]time.Time{}
 	latest := time.Now().UTC().Add(10 * time.Minute)
@@ -47,6 +54,10 @@ func collectedAt(env string) map[string]time.Time {
 	for _, f := range files {
 		m := inventoryStamp.FindStringSubmatch(filepath.Base(f))
 		if m == nil {
+			host := strings.TrimSuffix(filepath.Base(f), ".json")
+			if st, err := os.Stat(f); err == nil && st.ModTime().After(collected[host]) && st.ModTime().Before(latest) {
+				collected[host] = st.ModTime().UTC()
+			}
 			continue
 		}
 		host := strings.TrimSuffix(filepath.Base(f), m[0])

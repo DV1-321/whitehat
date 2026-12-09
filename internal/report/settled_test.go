@@ -114,4 +114,15 @@ func TestSettledFindings(t *testing.T) {
 	if p := page(); !open(p) {
 		t.Error("a fix older than the newest inventory still hides the finding")
 	}
+	// An inventory with no time in its name counts by when it was written.
+	os.Remove(filepath.Join(env, "inventory", "h1-20261202T114500Z.json"))
+	if p := page(); !fixed(p) {
+		t.Error("with the newer inventory gone the fix must count again")
+	}
+	plain := filepath.Join(env, "inventory", "h1.json")
+	os.WriteFile(plain, []byte("{}"), 0o640)
+	os.Chtimes(plain, now.Add(-15*time.Minute), now.Add(-15*time.Minute))
+	if p := page(); !open(p) {
+		t.Error("a fix older than an inventory named h1.json still hides the finding")
+	}
 }

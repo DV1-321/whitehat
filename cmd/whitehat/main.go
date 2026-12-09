@@ -60,7 +60,7 @@ var Version = "0.3.41-dev"
 const usage = `whitehat %s - a defensive agent that acts only as far as your charter allows
 
 Usage:
-  whitehat collect  [-host name] [-o file] [-osquery path]   run on each host (as root / administrator)
+  whitehat collect  [-host name] [-env dir | -o file] [-osquery path]  run on each host (as root / administrator); -env writes into that folder's inventory
   whitehat collect  -list                                     show every query the collector can run
   whitehat collect-android [-env dir] [-host name] [-list]    read an Android phone on a USB cable (adb; you approve it on the phone)
   whitehat collect-k8s -host name [-list]                     read the Kubernetes cluster this runs in; the command of the pod that deploy/k8s-collector sets up (GET requests only)
@@ -283,7 +283,7 @@ func failedAloud(args []string, err error) {
 func cmdCollect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("collect", flag.ExitOnError)
 	host := fs.String("host", "", "host name as written in the charter (default: this computer's name, lowercased)")
-	out := fs.String("o", "", "output file (default: <host>-<UTC time>.json in the current folder; - for stdout)")
+	out := fs.String("o", "", "output file (default: <env>/inventory/<host>-<UTC time>.json, or the current folder without -env; - for stdout)")
 	osq := fs.String("osquery", "", "path to osqueryi, or osqueryd (default: next to this program, then standard install paths)")
 	timeout := fs.Duration("timeout", 90*time.Second, "time limit for each query")
 	apt := fs.Bool("apt", true, "on Debian/Ubuntu/Proxmox, list pending upgrades with 'apt-get -s' (simulation; changes nothing)")
@@ -414,7 +414,16 @@ func cmdCollect(ctx context.Context, args []string) error {
 	}
 	path := *out
 	if path == "" {
+		// The time in the name is how whitehat knows which inventory of a host
+		// is the newest, and whether a fix was made before or after it.
 		path = fmt.Sprintf("%s-%s.json", s.Host, s.CollectedAt.Format("20060102T150405Z"))
+		if *env != "" {
+			dir := filepath.Join(*env, "inventory")
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return err
+			}
+			path = filepath.Join(dir, path)
+		}
 	}
 	if err := s.Save(path); err != nil {
 		return err
@@ -1040,7 +1049,7 @@ func cmdUI(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "whitehat ui: this is the first start, so your environment folder was made: %s\n", envAbs)
 		if host != "" {
-			fmt.Fprintf(os.Stderr, "  Its CHARTER.md lists this computer as %q. Next, as administrator: whitehat collect -host %s -o %s\n", host, host, filepath.Join(envAbs, "inventory", host+".json"))
+			fmt.Fprintf(os.Stderr, "  Its CHARTER.md lists this computer as %q. Next, as administrator: whitehat collect -host %s -env %s\n", host, host, envAbs)
 		}
 	}
 	dataAbs, err := filepath.Abs(*data)
@@ -1525,7 +1534,7 @@ func cmdInit(args []string) error {
 	if host == "" {
 		fmt.Printf("It holds an example host, server1. Replace it with your own hosts.\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n", *env, inv)
 	} else {
-		fmt.Printf("It already lists this computer as %q, so it works as it is. Add a row for each other host when you want one.\nNext:\n  1. Check it: whitehat charter -env %s\n  2. As administrator (or root), collect this computer:\n       whitehat collect -host %s -o %s\n", host, *env, host, filepath.Join(inv, host+".json"))
+		fmt.Printf("It already lists this computer as %q, so it works as it is. Add a row for each other host when you want one.\nNext:\n  1. Check it: whitehat charter -env %s\n  2. As administrator (or root), collect this computer:\n       whitehat collect -host %s -env %s\n", host, *env, host, *env)
 	}
 	fmt.Printf("  3. Download the threat data: whitehat feeds update\n  4. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n", *env)
 	return nil

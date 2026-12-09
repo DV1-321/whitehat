@@ -187,14 +187,17 @@ All commands from the repository folder in PowerShell unless noted. The examples
    any drive: `init -env C:\envs\home`, then the same `-env` on the commands
    below. Without `-env`, a command uses the folder you are in if it holds a
    `CHARTER.md`, and otherwise the one in your user folder.
-4. **Collect** on each host, as administrator or root, and put the file it
-   writes into the environment's `inventory` folder, named `<host>.json` with
-   the host's name from the charter. You start every collection yourself;
-   whitehat holds no credentials for your hosts. `init` prints this command
-   with your computer's name in it.
+4. **Collect** on each host, as administrator or root. You start every
+   collection yourself; whitehat holds no credentials for your hosts. On the
+   computer that holds the environment, `-env` puts the file where it belongs
+   (`init` prints this command with your computer's name and folder in it):
    ```powershell
-   & 'C:\Program Files\whitehat\whitehat.exe' collect -host server1 -o server1.json
+   & 'C:\Program Files\whitehat\whitehat.exe' collect -host server1 -env C:\envs\home
    ```
+   On any other host, run `collect -host <name>` with the host's name from
+   the charter and copy the file it writes into the environment's
+   `inventory` folder. Keep the name it was given, `<host>-<time>.json`:
+   the time in it is how whitehat knows which inventory is the newest.
 5. **Download threat data:**
    ```powershell
    .\bin\whitehat-windows-amd64.exe feeds update
@@ -217,8 +220,8 @@ query the collector can run: `whitehat collect -list`.
 (`darwin-arm64`). A Mac can be collected from and assessed: its inventory and
 its firewall state. Install osquery with osquery's own installer from
 https://osquery.io/downloads, then run
-`sudo ./whitehat collect -host <name> -o <name>.json` and copy the file into
-the environment's `inventory` folder. Remediation, isolation, the live watch
+`sudo ./whitehat collect -host <name>` and copy the file it writes
+(`<name>-<time>.json`) into the environment's `inventory` folder. Remediation, isolation, the live watch
 and the setup program are Windows-only. The Mac builds are compiled and
 checked on every push but have not yet been run on a real Mac; reports of what
 works and what does not are welcome.

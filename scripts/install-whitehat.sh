@@ -22,4 +22,4 @@ install -o root -g root -m 0755 "$TMP/opt/osquery/bin/osqueryd" /opt/whitehat/os
 install -o root -g root -m 0755 "$BIN" /opt/whitehat/whitehat
 /opt/whitehat/whitehat version
 /opt/whitehat/osqueryd -S --version
-echo "installed; no service was created. Collect with: /opt/whitehat/whitehat collect -host <name-in-charter> -o /root/whitehat.json"
+echo "installed; no service was created. Collect with: cd /root && /opt/whitehat/whitehat collect -host <name-in-charter>   (it writes <name>-<time>.json; keep that name)"
