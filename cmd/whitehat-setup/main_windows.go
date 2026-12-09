@@ -34,7 +34,7 @@ import (
 )
 
 // Version is set at build time by build.ps1.
-var Version = "0.3.41-dev"
+var Version = "0.3.42-dev"
 
 //go:embed payload
 var payload embed.FS
