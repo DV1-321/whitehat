@@ -133,6 +133,13 @@ All commands from the repository folder in PowerShell unless noted. The examples
      code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
      `dist\SHA256SUMS.txt` first.
 
+     Over SSH, where there is no window, start it from an elevated shell
+     with `-quiet` and without a new window, so that its text is shown and it
+     does not wait for Enter:
+     ```powershell
+     Start-Process .\whitehat-setup-<version>-windows-amd64.exe -ArgumentList '-quiet' -Wait -NoNewWindow
+     ```
+
      **After an upgrade.** The setup program replaces the copy in
      `Program Files\whitehat`. Scheduled tasks start whatever program they
      were registered with, so tasks that were registered for a copy somewhere

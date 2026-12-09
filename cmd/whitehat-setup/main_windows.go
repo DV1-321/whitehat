@@ -70,7 +70,7 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat-setup: stopped:", err)
 	}
-	if !*quiet {
+	if !*quiet && hasDesktop() {
 		fmt.Print("\nPress Enter to close.")
 		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
@@ -404,6 +404,17 @@ func sys(tool string, args ...string) (string, error) {
 
 // isElevated: opening a physical drive for reading succeeds only with
 // administrator rights (same test as internal/collect).
+// hasDesktop reports whether a person can see this program's window. Started
+// over SSH or by a service it runs in session 0, where no one can press
+// Enter, and waiting there would leave the program open for good.
+func hasDesktop() bool {
+	k := syscall.NewLazyDLL("kernel32.dll")
+	pid, _, _ := k.NewProc("GetCurrentProcessId").Call()
+	var session uint32
+	r, _, _ := k.NewProc("ProcessIdToSessionId").Call(pid, uintptr(unsafe.Pointer(&session)))
+	return r == 0 || session != 0
+}
+
 func isElevated() bool {
 	f, err := os.Open(`\\.\PHYSICALDRIVE0`)
 	if err != nil {
