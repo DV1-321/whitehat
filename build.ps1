@@ -1,7 +1,7 @@
 # Builds whitehat for Windows, Linux and macOS into .\bin and writes SHA256SUMS.txt.
 # Run from the repository folder in PowerShell:  .\build.ps1
 $ErrorActionPreference = 'Stop'
-$version = '0.3.40'
+$version = '0.3.41'
 Set-Location $PSScriptRoot
 
 # Secret scan: stop before building if a password, key or token is in the tree

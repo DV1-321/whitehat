@@ -78,28 +78,28 @@ version with your own.
    `cronjob.yaml` already names it, so the cluster pulls it by itself:
 
    ```
-   ghcr.io/dv1-321/whitehat:0.3.40
+   ghcr.io/dv1-321/whitehat:0.3.41
    ```
 
    To pin exactly what runs, replace the version with the digest that
-   `docker buildx imagetools inspect ghcr.io/dv1-321/whitehat:0.3.40` prints
+   `docker buildx imagetools inspect ghcr.io/dv1-321/whitehat:0.3.41` prints
    (`ghcr.io/dv1-321/whitehat@sha256:...`).
 
    To build it yourself instead, from a release: copy the file `whitehat` out
-   of `whitehat-0.3.40-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
+   of `whitehat-0.3.41-linux-amd64.zip` (check the zip against SHA256SUMS.txt)
    into `deploy/k8s-collector`, then:
 
    ```
-   docker build -t whitehat:0.3.40 deploy/k8s-collector
+   docker build -t whitehat:0.3.41 deploy/k8s-collector
    ```
 
    Or from the source, with the tests run inside the build:
 
    ```
-   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.40 --build-arg VERSION=0.3.40 .
+   docker build -f deploy/docker/Dockerfile -t whitehat:0.3.41 --build-arg VERSION=0.3.41 .
    ```
 
-   Then set `image: whitehat:0.3.40` and `imagePullPolicy: Never` in
+   Then set `image: whitehat:0.3.41` and `imagePullPolicy: Never` in
    `cronjob.yaml`. On Docker Desktop the cluster uses the images Docker has,
    so nothing is pushed anywhere. On another cluster, load the image onto its
    nodes.

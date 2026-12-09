@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish, for example 0.3.40"
+        description: "Version to publish, for example 0.3.41"
         required: true
 
 permissions:
