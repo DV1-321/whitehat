@@ -130,6 +130,11 @@ owner knows. From then on:
 - **Every other row needs the passphrase.** The row `auto_actions_also` is
   written only when the owner types the passphrase of the seal, and the
   charter is then sealed again with it. whitehat writes no other row.
+- **A charter that is a symbolic link becomes a normal file.** When whitehat
+  writes a row it writes a new file and puts it in the charter's place; it
+  never writes through a link. If your CHARTER.md is a link to a file kept
+  elsewhere, the first written row ends that: the environment folder then
+  holds its own copy, and the file the link pointed at stays as it was.
 - **Only the passphrase seals again or takes the seal off.** It is stored
   nowhere. The seal holds the public half of a key made from it, so anyone
   can check a seal and only the passphrase can make one.
