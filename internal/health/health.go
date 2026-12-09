@@ -100,8 +100,10 @@ func (t Task) Exe() string {
 
 // fine are results of a last run that are not a failure: done, the scheduler's
 // own "ready", "running", "disabled", "has not run", "stopped by a person",
-// and ended by a sign-out or a shutdown.
-var fine = map[int64]bool{0: true, 267008: true, 267009: true, 267010: true, 267011: true, 267014: true, 3221225786: true, 1073807364: true}
+// ended by a sign-out or a shutdown, and "refused": what the scheduler
+// records when a repeating task was due while its last start still ran (the
+// threat news task does this every five minutes by design).
+var fine = map[int64]bool{0: true, 267008: true, 267009: true, 267010: true, 267011: true, 267014: true, 3221225786: true, 1073807364: true, 2147946720: true}
 
 // Problem is one thing wrong with a task.
 type Problem struct {

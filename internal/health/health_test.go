@@ -46,6 +46,7 @@ func TestJudge(t *testing.T) {
 		task("whitehat live watch", installed, "watch", 267009),     // running
 		task("whitehat weekly report", installed, "report", 267014), // stopped by a person
 		task("whitehat threat news", `C:\gone\whitehat.exe`, "agent -news", 2),
+		task("whitehat pool sync", installed, "pool sync", 2147946720), // due while its last start still ran
 		{Name: "whitehat auto remediation", State: "Disabled", Program: "powershell.exe", Arguments: `-Command "& '` + installed + `' remediate"`},
 		{Name: "whitehat of someone else", State: "Ready", Program: "notepad.exe", Result: 5, Last: "2026-12-09T15:00:00Z"},
 	}
