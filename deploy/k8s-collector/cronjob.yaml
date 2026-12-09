@@ -33,7 +33,7 @@ spec:
             - name: collect
               # The image of the release. To use one you built yourself
               # (docs/K8S.md), name it here and set imagePullPolicy to Never.
-              image: ghcr.io/dv1-321/whitehat:0.3.39
+              image: ghcr.io/dv1-321/whitehat:0.3.40
               imagePullPolicy: IfNotPresent
               # SET THIS: -host is the cluster's name in your charter.
               args: ["collect-k8s", "-host", "cluster1", "-inbox", "/inbox"]
