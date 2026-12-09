@@ -14,8 +14,9 @@ const dashboardPage = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action {{.FormAction}}">
 <meta name="referrer" content="{{if .Live}}same-origin{{else}}no-referrer{{end}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{{with .Live}}{{with .Result}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/#findings">
-{{end}}{{end}}{{end}}<title>Tenkai Security Overview</title>
+{{with .Live}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/">
+{{else}}{{with .Result}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/#findings">
+{{end}}{{end}}{{end}}{{end}}<title>Tenkai Security Overview</title>
 <style>
 :root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
 --bad:#ff7b6b;--bad-bg:#3a1d1a;--warn:#f2b84b;--warn-bg:#3a2d12;--note:#8fb4ff;--note-bg:#1a2a40;--good:#5fd08f;--good-bg:#15301f}
@@ -161,6 +162,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
 {{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
+{{if .Checked}}<div class="card notice">{{.Checked}}</div>{{end}}
 {{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
 {{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
 {{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</div>{{end}}

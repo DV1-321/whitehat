@@ -11,8 +11,11 @@
 //   - the search box only picks among those buttons (see find.go);
 //   - the threat data is downloaded by itself while the page runs, at one of
 //     a few fixed intervals the person picks (see feedsauto.go);
-//   - no button collects from a host or scans one. Those stay steps the
-//     person starts from a terminal;
+//   - no button collects from another host or scans one. Those stay steps
+//     the person starts from a terminal. One button, "Check this computer
+//     again", collects the computer the page runs on and assesses, after
+//     Windows' own administrator prompt (see recheck); a fix made from this
+//     page on this computer ends the same way;
 //   - one pair of buttons changes something: Emergency stop and Reconnect
 //     (see internal/isolate). They act on this computer only, need the
 //     charter's emergency_isolation rule, a second press, and Windows'
@@ -54,6 +57,7 @@ import (
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
 	"whitehat/internal/pool"
+	"whitehat/internal/recheck"
 	"whitehat/internal/report"
 	"whitehat/internal/watch"
 )
@@ -161,12 +165,14 @@ var actions = []action{
 		args: func(s *Server) []string { return []string{"trim", "-env", s.Env} }},
 	{Action: report.Action{ID: "collect-help", Label: "How to collect", Hint: "Show the commands. Collection is always started by you."},
 		text: func(s *Server) string {
-			return "Collection is the one step no button starts: it needs administrator rights on each host, and you decide when it runs.\n\n" +
+			return "Collection is started by you: it needs administrator rights on each host, and you decide when it runs.\n" +
+				"For the computer this page runs on, the button \"Check this computer again\" does it and assesses. For every other host:\n\n" +
 				"On each host, in an elevated prompt (root on Linux):\n    whitehat collect\n\n" +
 				"Copy the file it writes to:\n    " + filepath.Join(s.Env, "inventory") + "\n\n" +
 				"If this environment has a collection script (one that collects from all your hosts in one go), run that instead from an elevated PowerShell.\n\n" +
 				"Then press \"Re-assess now\"."
 		}},
+	{Action: report.Action{ID: "recheck", Label: "Check this computer again", Hint: "After you fixed something here: read this computer again and assess, so the findings show how it stands now. Read-only; Windows asks for administrator approval; takes a few minutes."}},
 	{Action: report.Action{ID: "protect-check", Label: "Check protections", Hint: "Check this computer's baseline protections (firewall, antivirus, UAC, SMBv1, Guest, this folder's permissions). Changes nothing."},
 		args: func(s *Server) []string { return []string{"remediate", "-env", s.Env} }},
 	{Action: report.Action{ID: "protect-fix", Label: "Fix protections", Hint: "Switch back on whatever that check found wrong. Asks you to confirm first. Needs the charter to allow it."}},
@@ -214,9 +220,41 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 			res.Output, res.Failed = err.Error(), true
 			return
 		}
-		res.Output = "Approve the Windows prompt. A window will show what was fixed; then press Check protections."
+		res.Output = "Approve the Windows prompt. A window will show what was fixed. whitehat then reads this computer again and assesses, which takes a few minutes;\n" +
+			"this page loads again by itself until that is done, and the findings then show how the computer stands now."
+		res.Reload = recheckReload
 	}
 }
+
+// recheck starts "whitehat recheck" elevated: this computer is collected
+// again and assessed. It is the one button that collects, and it reads only
+// the computer the page runs on; every other host is still collected by its
+// owner from a terminal.
+func (s *Server) recheck(res *report.ActionResult) {
+	host := s.localHost()
+	if host == "" {
+		res.Refused = true
+		res.Output = "This computer is not one of the hosts in the charter, so there is nothing of its own to read again.\n\n" +
+			"Collect from the host you fixed as you usually do, then press \"Re-assess now\"."
+		return
+	}
+	if st, ok := recheck.Load(s.Env); ok && st.Running(s.now()) {
+		res.Output = st.Text()
+		res.Reload = recheckReload
+		return
+	}
+	if err := s.elevate([]string{"recheck", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {
+		res.Output, res.Failed = err.Error(), true
+		return
+	}
+	res.Output = "Approve the Windows prompt. A window shows the reading of " + host + " and the assessment; that takes a few minutes.\n" +
+		"This page loads again by itself until it is done. A finding you fixed then leaves the list and the score; one that is still there stays."
+	res.Reload = recheckReload
+}
+
+// recheckReload is how often, in seconds, the page loads again while this
+// computer is being read again.
+const recheckReload = 15
 
 // Actions lists the buttons, in page order.
 func Actions() []report.Action {
@@ -373,6 +411,14 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
 		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
 	}
+	if st, ok := recheck.Load(s.Env); ok && (st.Running(s.now()) || st.Recent(s.now())) {
+		live.Checked = st.Text()
+		// A result on the page is being read, and may carry a second button:
+		// it is not replaced by a reload.
+		if st.Running(s.now()) && res == nil && search == nil {
+			live.Reload = recheckReload
+		}
+	}
 	b, err := report.DashboardHTML(s.Env, s.now(), live)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -453,6 +499,8 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	case id == "protect-fix" || id == "protect-fix-confirm":
 		s.protect(id, res)
+	case id == "recheck":
+		s.recheck(res)
 	case id == "emergency" || id == "emergency-confirm" || id == "reconnect":
 		s.emergency(id, res)
 	case a.args == nil:

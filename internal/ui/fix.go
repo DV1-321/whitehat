@@ -60,7 +60,8 @@ func (s *Server) start(ctx context.Context, local bool, host string, args []stri
 			return
 		}
 		res.Output = "Approve the Windows prompt. A window will show what was done.\n" +
-			"This page loads again by itself in 20 seconds. A finding whose fix worked then leaves the list and the score;\nif you needed longer at the prompt, reload the page yourself. The next collection from " + host + " confirms it."
+			"whitehat then reads " + host + " again and assesses, which takes a few minutes. This page loads again by itself until that is done.\n" +
+			"A finding whose fix worked leaves the list and the score; one that is still there stays, and the page says so."
 		res.Reload = 20
 		return
 	}

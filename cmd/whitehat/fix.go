@@ -34,6 +34,8 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows a fix on this computer")
+	noCheck := fs.Bool("no-recheck", false, "after a fix on this computer, do not read it again and assess; the finding then stays as it was until the next collection")
 	fs.Parse(args)
 	if *pause {
 		defer func() {
@@ -78,6 +80,16 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, dir))
 		}
 		return nil
+	}
+	// after is the last step of a fix: on this computer whitehat reads it
+	// again and assesses, so the finding shows at once how it stands now.
+	// Another host is collected by its owner, as always.
+	after := func(p *fix.Plan) {
+		if p.Local && !*noCheck {
+			recheckAfter(ctx, dir, *data)
+			return
+		}
+		fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
 	}
 
 	switch {
@@ -144,13 +156,15 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\nCollect from %s and assess again to see the finding clear.\n", *env, pr.ID, pr.Host)
+			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\n", *env, pr.ID)
+			after(p)
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("the command failed: %v", err)
 		}
-		fmt.Println("The command ran without an error. That alone does not show the finding is fixed: collect and assess again.")
+		fmt.Println("The command ran without an error. That alone does not show the finding is fixed: a new collection and assessment does.")
+		after(p)
 		return nil
 
 	case *key == "":
@@ -195,6 +209,6 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	fmt.Print(fix.Lines(results))
-	fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
+	after(p)
 	return nil
 }

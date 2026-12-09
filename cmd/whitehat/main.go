@@ -72,6 +72,7 @@ Usage:
   whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
   whitehat view     -env dir [-port n] [-new-link] [-off]     the overview without buttons, served on this computer's Tailscale address for your phone, behind a private link (charter: remote_view)
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
+  whitehat recheck  [-env dir] [-data dir]                    elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
   whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
@@ -141,6 +142,8 @@ func main() {
 		err = cmdUI(ctx, os.Args[2:])
 	case "doctor":
 		err = cmdDoctor(ctx, os.Args[2:])
+	case "recheck":
+		err = cmdRecheck(ctx, os.Args[2:])
 	case "isolate":
 		err = cmdIsolate(ctx, os.Args[2:])
 	case "remediate":
@@ -645,6 +648,8 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	auto := fs.Bool("auto", false, "run alone (scheduled task): needs -env and a charter that says auto_actions: safe; touches only the protections marked safe, on this computer")
 	list := fs.Bool("list", false, "print every control with its check and fix commands, and exit")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
+	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows -apply")
+	noCheck := fs.Bool("no-recheck", false, "after -apply, do not read this computer again and assess; the findings then stay as they were until the next collection")
 	fs.Parse(args)
 	if *pause {
 		defer func() {
@@ -681,6 +686,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		logDir = "/var/lib/whitehat"
 	}
 	var also []string
+	unattended := false // the charter lets whitehat collect this computer by itself
 	now := time.Now().UTC()
 	if *env != "" {
 		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
@@ -688,6 +694,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		mode, also = c.Rules.AutoActions, c.Rules.AutoAlso
+		unattended = c.Rules.ScheduledCollection == "daily"
 		if target, err = filepath.Abs(*env); err != nil {
 			return err
 		}
@@ -771,6 +778,14 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	switch {
 	case *apply:
 		fmt.Printf("Changes are logged in %s.\n", filepath.Join(logDir, remediate.LogName))
+		// The findings were written from the last collection, so they would go
+		// on naming what was just put right. When a person asked for this,
+		// whitehat reads the computer again and assesses. A run alone does so
+		// only after it changed something, and only where the charter already
+		// lets whitehat collect this computer by itself.
+		if target != "" && local != "" && !*noCheck && (!*auto || (unattended && n["fixed"] > 0)) {
+			recheckAfter(ctx, target, *data)
+		}
 	case n["bad"] > 0:
 		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (elevated)")
 	default:

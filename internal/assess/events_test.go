@@ -79,6 +79,18 @@ func TestWindowsEvents(t *testing.T) {
 	if d := got["events/winbox/service-path"].Detail; !contains(d, `"Odd"`) || contains(d, "Good") {
 		t.Errorf("service list: %s", d)
 	}
+	// The install event stays for 30 days. Once the service is disabled the
+	// finding is not raised again, whatever its name's case.
+	got = eventFindings(t, func(s *snapshot.Snapshot) {
+		quiet(s)
+		setRows(s, "new_services", []map[string]string{
+			{"data": `{"EventData":{"ServiceName":"Odd","ImagePath":"C:\\Users\\x\\AppData\\Local\\Temp\\odd.exe"}}`, "last": "2026-11-29T09:00:00Z"},
+		})
+		setRows(s, "services", []map[string]string{{"name": "odd", "start_type": "DISABLED"}})
+	})
+	if _, ok := got["events/winbox/service-path"]; ok {
+		t.Error("a service that is disabled now was raised again")
+	}
 	// At the limit, failed sign-ins are reported; another antivirus being on
 	// explains Defender turning itself off.
 	got = eventFindings(t, func(s *snapshot.Snapshot) {

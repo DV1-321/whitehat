@@ -202,7 +202,21 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 	var odd, what []string
 	var disable []Fix
 	seenSvc := map[string]bool{}
+	// The install event stays in the log for 30 days whatever happens to the
+	// service. One that is disabled now no longer starts, which is what the
+	// finding asks for, so it is noted and not raised again.
+	disabledNow := map[string]bool{}
+	for _, row := range s.Rows("services") {
+		if strings.EqualFold(row["start_type"], "DISABLED") {
+			disabledNow[strings.ToLower(row["name"])] = true
+		}
+	}
+	var off []string
 	for _, row := range s.Rows("new_services") {
+		if name, _, ok := UserFolderService(row["data"]); ok && disabledNow[strings.ToLower(name)] {
+			off = append(off, name)
+			continue
+		}
 		if name, path, ok := UserFolderService(row["data"]); ok {
 			if !seenSvc[name] {
 				seenSvc[name] = true
@@ -213,6 +227,9 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			what = append(what, fmt.Sprintf("%s runs %s", strconvQuote(name), path))
 			odd = append(odd, fmt.Sprintf("%s runs %s (installed %s)", strconvQuote(name), path, day(row["last"])))
 		}
+	}
+	if off = uniq(off); len(off) > 0 {
+		notes = append(notes, plural(len(off), "service", "services")+" installed from a folder any user can write to in 30 days, disabled now ("+strings.Join(off, ", ")+")")
 	}
 	if odd = uniq(odd); len(odd) > 0 {
 		sort.Strings(odd)

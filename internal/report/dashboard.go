@@ -69,6 +69,11 @@ type Live struct {
 	Actions []Action
 	Result  *ActionResult
 	Notice  string // a standing message, e.g. that this computer is isolated
+	// Checked says that whitehat is reading this computer again, or what that
+	// found (internal/recheck). Reload: load the overview again after this
+	// many seconds, while such a check runs and no result is being read.
+	Checked string
+	Reload  int
 	Search  *Search
 	Feeds   *FeedsAuto
 	// CanFix puts a Fix button on findings that name a built-in fix; CanDraft
@@ -96,7 +101,7 @@ var actionGroup = map[string]string{
 	"doctor": "Check and assess", "assess": "Check and assess", "feeds-status": "Check and assess", "changes": "Check and assess",
 	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess", "brief": "Check and assess",
 	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
-	"protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
+	"recheck": "This computer", "protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
 	"emergency": "Emergency", "reconnect": "Emergency",
 	"trim": "Housekeeping", "stop": "Housekeeping",
 }
