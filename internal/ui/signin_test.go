@@ -69,7 +69,7 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	if code, _, _ := ask(s, jar, "GET", "/settings", nil); code != http.StatusSeeOther {
 		t.Errorf("settings before the choice: %d", code)
 	}
-	if code, _, _ := ask(s, jar, "POST", "/run/doctor", nil); code != http.StatusForbidden || ran != 0 {
+	if code, _, hdr := ask(s, jar, "POST", "/run/doctor", nil); code != http.StatusSeeOther || hdr.Get("Location") != "/welcome" || ran != 0 {
 		t.Errorf("a button before the choice: %d, ran %d", code, ran)
 	}
 	code, page, hdr := ask(s, jar, "GET", "/welcome", nil)
@@ -102,9 +102,12 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 		t.Errorf("not signed in: %d", code)
 	}
 	for _, p := range []string{"/run/doctor", "/settings/signin/off", "/settings/share/on", "/welcome/skip", "/welcome/passphrase"} {
-		if code, _, _ := ask(s, other, "POST", p, url.Values{"sure": {"yes"}, "confirm": {"yes"}, "new": {"hijack1"}, "again": {"hijack1"}}); code != http.StatusForbidden {
-			t.Errorf("%s without sign-in: %d", p, code)
+		if code, _, hdr := ask(s, other, "POST", p, url.Values{"sure": {"yes"}, "confirm": {"yes"}, "new": {"hijack1"}, "again": {"hijack1"}}); code != http.StatusSeeOther || hdr.Get("Location") != "/signin" || ran != 0 {
+			t.Errorf("%s without sign-in: %d, ran %d", p, code, ran)
 		}
+	}
+	if _, page, _ := ask(s, other, "GET", "/signin", nil); !strings.Contains(page, "With your passphrase") {
+		t.Error("the sign-in page after a refused button")
 	}
 	if _, page, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"wrong"}}); !strings.Contains(page, "That did not match.") || other[sessionCookie] != "" {
 		t.Error("a wrong passphrase")
@@ -112,13 +115,18 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	if code, _, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}}); code != http.StatusSeeOther || other[sessionCookie] == "" {
 		t.Fatalf("the right passphrase: %d", code)
 	}
-	if code, _, _ := ask(s, other, "GET", "/", nil); code != 200 {
-		t.Errorf("signed in: %d", code)
+	// A signed-in page loads again by itself just after the idle time.
+	if code, _, hdr := ask(s, other, "GET", "/", nil); code != 200 || hdr.Get("Refresh") != "1805;url=/" {
+		t.Errorf("signed in: %d, Refresh %q", code, hdr.Get("Refresh"))
 	}
-	// Half an hour without a request ends the sign-in.
+	// Half an hour without a request ends the sign-in: that reload, and a
+	// button pressed on the old page, both lead to the sign-in page.
 	now = now.Add(31 * time.Minute)
-	if code, _, _ := ask(s, other, "GET", "/", nil); code != http.StatusSeeOther {
+	if code, _, hdr := ask(s, other, "GET", "/", nil); code != http.StatusSeeOther || hdr.Get("Location") != "/signin" {
 		t.Errorf("after the idle time: %d", code)
+	}
+	if code, _, hdr := ask(s, other, "POST", "/run/doctor", nil); code != http.StatusSeeOther || hdr.Get("Location") != "/signin" || ran != 0 {
+		t.Errorf("a button after the idle time: %d, ran %d", code, ran)
 	}
 	ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}})
 	if code, _, _ := ask(s, other, "POST", "/signout", nil); code != http.StatusSeeOther || other[sessionCookie] != "" {

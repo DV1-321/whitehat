@@ -31,6 +31,12 @@ your account's lock screen.
   nothing is sent over the network.
 - A sign-in lasts until the page stops, half an hour passes without a
   request, or twelve hours pass.
+- A page left open goes to the sign-in page by itself just after that half
+  hour, so what it showed does not stay on the screen. A button pressed on a
+  page whose sign-in has ended does nothing and leads to the sign-in page too.
+- The page is served by the `whitehat ui` window. If that window is closed,
+  the browser can reach nothing, the sign-in page included: start whitehat
+  again. The scheduled tasks do not need the window.
 - The page is addressed as `http://localhost:<port>`. A passkey is bound to
   that name, to the page's own address and to a fresh random value each
   time, so an answer cannot be used twice or by another page.

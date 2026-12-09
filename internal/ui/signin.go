@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -201,12 +202,11 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 	}
+	// A button pressed after the sign-in ended does nothing and leads to the
+	// sign-in page, like any other request: a bare refusal would be a dead
+	// end. 303 makes the browser fetch that page with GET.
 	closed := func(to string) bool {
-		if post {
-			http.Error(w, "sign in first", http.StatusForbidden)
-		} else {
-			http.Redirect(w, r, to, http.StatusSeeOther)
-		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 		return true
 	}
 	switch {
@@ -278,6 +278,12 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 			return done(auth.Verify(s.Env, s.origin(), c, unb64(r.PostFormValue("pk_id")), unb64(r.PostFormValue("pk_client")), unb64(r.PostFormValue("pk_auth")), unb64(r.PostFormValue("pk_sig"))))
 		}
 		return closed("/signin")
+	}
+	if st.Required() {
+		// A page left open goes to the sign-in page by itself once the sign-in
+		// has ended, so what it showed does not stay on the screen. The
+		// overview has no script; browsers follow this header without one.
+		w.Header().Set("Refresh", strconv.Itoa(int(sessionIdle/time.Second)+5)+";url=/")
 	}
 	switch {
 	case !post && (path == "/welcome" || path == "/signin"):
