@@ -35,6 +35,7 @@ import (
 	"whitehat/internal/drift"
 	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
+	"whitehat/internal/health"
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
@@ -72,7 +73,8 @@ Usage:
   whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
   whitehat view     -env dir [-port n] [-new-link] [-off]     the overview without buttons, served on this computer's Tailscale address for your phone, behind a private link (charter: remote_view)
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
-  whitehat recheck  [-env dir] [-data dir]                    elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one
+  whitehat tasks                                              Windows: the scheduled tasks that start whitehat on this computer, which copy each starts and how its last run ended; reads only
+  whitehat recheck  [-env dir] [-data dir]                  elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
   whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
@@ -142,6 +144,8 @@ func main() {
 		err = cmdUI(ctx, os.Args[2:])
 	case "doctor":
 		err = cmdDoctor(ctx, os.Args[2:])
+	case "tasks":
+		err = cmdTasks(ctx, os.Args[2:])
 	case "recheck":
 		err = cmdRecheck(ctx, os.Args[2:])
 	case "isolate":
@@ -219,8 +223,61 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat:", err)
+		if hint := olderHint(err); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
+		failedAloud(os.Args[1:], err)
 		os.Exit(1)
 	}
+}
+
+// olderHint adds what an error about the charter usually means when this
+// program is not the newest one on the computer: a rule it does not know is
+// one a newer whitehat added, and something still starts the old copy.
+func olderHint(err error) string {
+	if !strings.Contains(err.Error(), "unknown rule") {
+		return ""
+	}
+	self, _ := os.Executable()
+	return "This is whitehat " + Version + " at " + self + ". A rule it does not know is usually one a newer whitehat added to the charter:\n" +
+		"if a newer one is installed, the task or shortcut that started this copy still points at the old one. To see which copy each task starts: whitehat tasks"
+}
+
+// failedAloud shows a message box when a command that runs by itself could
+// not run at all. Such a command is started by a scheduled task in a hidden
+// window, so what it prints is seen by nobody; before this, a task could fail
+// every hour for days in silence. Only commands started with -popup do this
+// (the owner asked for boxes there), and at most once in twelve hours for
+// each command, so a task that fails every few minutes does not fill the
+// screen. The words are fixed; the error's own text stays in the terminal.
+func failedAloud(args []string, err error) {
+	popup := false
+	for _, a := range args {
+		if a == "-popup" || a == "--popup" {
+			popup = true
+		}
+	}
+	if !popup || len(args) == 0 || runtime.GOOS != "windows" {
+		return
+	}
+	name := args[0]
+	if !regexp.MustCompile(`^[a-z-]{1,20}$`).MatchString(name) {
+		return
+	}
+	stampFile := filepath.Join(os.TempDir(), "whitehat-failed-"+name+".stamp")
+	if st, serr := os.Stat(stampFile); serr == nil && time.Since(st.ModTime()) < 12*time.Hour {
+		return
+	}
+	os.WriteFile(stampFile, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	why := "It ended with an error before it did anything."
+	switch {
+	case strings.Contains(err.Error(), "unknown rule"):
+		why = "It cannot read CHARTER.md: the charter has a rule this copy of whitehat does not know, so this copy is probably older than the installed one."
+	case strings.Contains(err.Error(), "CHARTER.md") || strings.Contains(err.Error(), "charter"):
+		why = "It cannot read CHARTER.md."
+	}
+	messageBox("whitehat could not run", "A scheduled whitehat command (whitehat "+name+", version "+Version+") could not run. "+why+
+		" Until this is put right it does nothing, each time it is started. Open a PowerShell window and run: whitehat doctor   and: whitehat tasks")
 }
 
 func cmdCollect(ctx context.Context, args []string) error {
@@ -342,6 +399,18 @@ func cmdCollect(ctx context.Context, args []string) error {
 			s.Tables[locker.Table] = snapshot.Table{Source: "evidence-record", Query: "the number of entries and the hashes of the last ones in evidence/chain.jsonl of the environment folder; no fact and no file name", Rows: chain}
 			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", locker.Table, len(chain))
 		}
+		// And how whitehat itself stands here: its version, whether its own
+		// scheduled tasks start the installed copy and ended well, and when
+		// the round and the live watch of that folder last ran. A computer
+		// whose tasks fail cannot say so itself; another one of the owner's,
+		// reading this, can (internal/health).
+		tasks, problems, err := selfTasks(ctx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat's own scheduled tasks could not be read:", err)
+		}
+		self := health.Rows(*env, Version, tasks, problems)
+		s.Tables[health.Table] = snapshot.Table{Source: "whitehat-self", Query: "whitehat's version, its own scheduled tasks on this computer (name, and what is wrong with one), and when the agent's round and the live watch of the environment folder last ran", Rows: self}
+		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", health.Table, len(self))
 	}
 	path := *out
 	if path == "" {

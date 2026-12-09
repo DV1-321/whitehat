@@ -189,6 +189,13 @@ A folder of your own choice is optional, on any drive: add -env <folder> to
 "init" once, then to every other command.
 To remove: Settings > Apps > Installed apps > Tenkai whitehat.
 `, exe)
+	// Scheduled tasks from an earlier setup may still start another copy of
+	// whitehat, which this install does not reach. The installed program
+	// reads the task list (it changes nothing) and says so here, where the
+	// person is looking; it prints nothing when all is well.
+	if out, err := exec.Command(exe, "tasks", "-quiet").CombinedOutput(); err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		fmt.Printf("\nPLEASE READ:\n%s", out)
+	}
 	return nil
 }
 

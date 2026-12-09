@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"whitehat/internal/health"
 	"whitehat/internal/testutil"
 )
 
@@ -17,7 +18,8 @@ func TestDoctor(t *testing.T) {
 	opt := Options{Env: env, Data: t.TempDir(), Version: "9.9.9", Now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
 		Osquery: func(context.Context) (string, string, error) { return "/opt/osq", "5.0.0", nil },
 		Nmap:    func() (string, error) { return "", errors.New("absent") },
-		Problem: func(string) string { return "" }}
+		Problem: func(string) string { return "" },
+		Tasks:   func(context.Context) ([]health.Task, error) { return nil, nil }}
 	byName := func(items []Item) map[string]Item {
 		m := map[string]Item{}
 		for _, it := range items {
@@ -47,6 +49,42 @@ func TestDoctor(t *testing.T) {
 	opt.Problem = func(string) string { return "anyone can replace it" }
 	if it := byName(Run(context.Background(), opt))["osquery (this computer)"]; it.Status != "fail" || !strings.Contains(it.Note, "anyone can replace it") {
 		t.Errorf("unsafe osquery: %+v", it)
+	}
+
+	// The fixture has no round, no watch and no task: nothing runs by itself.
+	if it := got["scheduled tasks"]; it.Status != "info" {
+		t.Errorf("no tasks: %+v", it)
+	}
+	if _, ok := got["agent round"]; ok {
+		t.Error("an agent round was judged where none ever ran and no task exists")
+	}
+	// Tasks that start an old copy and end with an error are a failure, with
+	// what to do about it.
+	const installed = `C:\Program Files\whitehat\whitehat.exe`
+	args := func(exe, rest string) string {
+		return `-NoProfile -NonInteractive -WindowStyle Hidden -Command "& '` + exe + `' ` + rest + `"`
+	}
+	opt.Want, opt.exists = installed, func(string) bool { return true }
+	opt.Problem = func(string) string { return "" }
+	opt.Tasks = func(context.Context) ([]health.Task, error) {
+		return []health.Task{
+			{Name: "whitehat agent round", State: "Ready", Program: "powershell.exe", Arguments: args(`C:\old\whitehat.exe`, "agent -popup -env 'C:\\e'"), Result: 1, Last: "2026-11-30T11:20:00Z"},
+			{Name: "whitehat weekly report", State: "Ready", Program: "powershell.exe", Arguments: args(installed, "report -period weekly"), Result: 0, Last: "2026-11-29T11:00:00Z"},
+		}, nil
+	}
+	got = byName(Run(context.Background(), opt))
+	if it := got["scheduled tasks"]; it.Status != "fail" || !strings.Contains(it.Note, `"whitehat agent round" starts another copy`) ||
+		!strings.Contains(it.Note, "ended with code 1") || strings.Contains(it.Note, "weekly") || !strings.Contains(it.Fix, "Schedule-Reports.ps1") {
+		t.Errorf("stale tasks: %+v", it)
+	}
+	if it := got["agent round"]; it.Status != "warn" || !strings.Contains(it.Note, "no round is recorded") {
+		t.Errorf("a registered round that never ran: %+v", it)
+	}
+	opt.Tasks = func(context.Context) ([]health.Task, error) {
+		return []health.Task{{Name: "whitehat weekly report", State: "Ready", Program: "powershell.exe", Arguments: args(installed, "report -period weekly"), Last: "2026-11-29T11:00:00Z"}}, nil
+	}
+	if it := byName(Run(context.Background(), opt))["scheduled tasks"]; it.Status != "ok" || !strings.Contains(it.Note, "weekly report") {
+		t.Errorf("good tasks: %+v", it)
 	}
 
 	var b bytes.Buffer

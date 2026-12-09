@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/drill"
 	"whitehat/internal/feeds"
+	"whitehat/internal/health"
 	"whitehat/internal/inquiry"
 	"whitehat/internal/investigate"
 	"whitehat/internal/llm"
@@ -208,8 +209,17 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && !*dry {
 		takeInK8s(dir, c, now)
 	}
+	// whitehat's own scheduled tasks on this computer, read once a round: one
+	// that starts another copy or ended with an error is said in the list.
+	var self []agent.SelfNote
+	if _, problems, err := selfTasks(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat agent: its own scheduled tasks could not be read:", err)
+	} else if lines := health.Local(dir, Version, problems, now); len(lines) > 0 {
+		self = []agent.SelfNote{{Lines: lines}}
+	}
 	look := func() (agent.State, error) {
 		st, err := report.AgentState(dir, time.Now().UTC())
+		st.Self = append(self, st.Self...)
 		st.Env, st.FeedsAt, st.FeedsNew = *env, feedsAge(*data), feeds.NewStore(*data).Changed()
 		return st, err
 	}

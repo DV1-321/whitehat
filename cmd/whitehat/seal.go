@@ -34,6 +34,11 @@ func cmdSeal(args []string) error {
 		return err
 	}
 	if *status {
+		// A folder without a charter has nothing to seal. Saying "not sealed"
+		// there would read as an answer about a charter that is somewhere else.
+		if _, err := os.Stat(filepath.Join(dir, "CHARTER.md")); err != nil {
+			return fmt.Errorf("there is no CHARTER.md in %s, so there is nothing sealed or unsealed here. Is -env the right folder?", dir)
+		}
 		st := seal.Check(dir)
 		seal.Record(dir, st, whoRuns(), time.Now()) // whoever notices a broken seal writes it down
 		printSeal(dir, st)

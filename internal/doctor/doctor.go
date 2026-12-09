@@ -8,15 +8,19 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
+	"whitehat/internal/health"
+	"whitehat/internal/remediate"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/watch"
@@ -44,6 +48,13 @@ type Options struct {
 	Osquery   func(context.Context) (path, version string, err error)
 	Nmap      func() (string, error)
 	Problem   func(path string) string // why a binary's location is unsafe, or ""
+	// Tasks lists whitehat's own scheduled tasks on this computer; nil: the
+	// real list (internal/health). Want is the whitehat they should start;
+	// "": the installed copy, or else the one that is running.
+	Tasks func(context.Context) ([]health.Task, error)
+	Want  string
+
+	exists func(string) bool // whether a program file is there; nil: look (tests)
 }
 
 // Run performs every check and returns the results in a fixed order.
@@ -223,10 +234,71 @@ func Run(ctx context.Context, opt Options) []Item {
 		add("warn", "live watch", fmt.Sprintf("stopped: the last check on %s was at %s", st.Host, st.At.UTC().Format("2006-01-02 15:04 UTC")), "start it again, "+startWatch+"; if you did not stop it, find out what did")
 	case st.Error != "":
 		add("warn", "live watch", fmt.Sprintf("running on %s, but its last check failed: %s", st.Host, st.Error), "run: whitehat watch -once -dry-run -env "+opt.Env+" -host "+st.Host)
+	case st.Level == 0 && st.Version != "" && st.Version != opt.Version:
+		add("warn", "live watch", fmt.Sprintf("running on %s, but it is whitehat %s and this is %s: it was not started again after the upgrade", st.Host, st.Version, opt.Version), "stop and start the task \"whitehat live watch\", or run scripts/Schedule-Reports.ps1 -Watch again from an elevated PowerShell")
 	case st.Level > 0:
 		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+opt.Env)
 	default:
 		add("ok", "live watch", fmt.Sprintf("running on %s, every %d seconds; last check quiet; emergency_isolation: %s", st.Host, st.Interval, st.Isolation), "")
+	}
+
+	// whitehat's own scheduled tasks. A task that starts another copy, or ends
+	// with an error, fails in a hidden window: this is where it is said.
+	if opt.Tasks == nil {
+		opt.Tasks = health.ReadTasks
+	}
+	if opt.Want == "" {
+		self, _ := os.Executable()
+		opt.Want = health.Want(self)
+	}
+	tasks, err := opt.Tasks(ctx)
+	var named []string
+	for _, t := range tasks {
+		if t.Exe() != "" {
+			named = append(named, strings.TrimPrefix(t.Name, "whitehat "))
+		}
+	}
+	problems := health.Judge(tasks, opt.Want, opt.Problem, opt.exists)
+	switch {
+	case err != nil:
+		add("warn", "scheduled tasks", "the task list could not be read: "+err.Error(), "run: whitehat tasks")
+	case len(named) == 0:
+		add("info", "scheduled tasks", "none registered on this computer, so nothing runs by itself here", "")
+	case len(problems) > 0:
+		var lines []string
+		for _, p := range problems {
+			lines = append(lines, p.Text())
+		}
+		add("fail", "scheduled tasks", strings.Join(lines, "; "), health.Fix)
+	default:
+		add("ok", "scheduled tasks", fmt.Sprintf("%d (%s): each starts the installed whitehat, and none ended with an error", len(named), strings.Join(named, ", ")), "")
+	}
+	// The agent's round and acting alone leave a file each time they run. One
+	// that went quiet while its task is registered did not run, whatever the
+	// task list says.
+	has := func(name string) bool {
+		for _, t := range tasks {
+			if t.Name == name && t.Exe() != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if r, ok := agent.Last(opt.Env); ok && opt.Now.Sub(r.At) > health.RoundQuiet {
+		add("warn", "agent round", "the last round was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat agent -env "+opt.Env+"   and read what it answers; then: whitehat tasks")
+	} else if ok {
+		add("ok", "agent round", "last round "+r.At.UTC().Format("2006-01-02 15:04 UTC"), "")
+	} else if has(health.RoundTask) {
+		add("warn", "agent round", "a task for it is registered, but no round is recorded in this folder", "run: whitehat agent -env "+opt.Env+"   and read what it answers")
+	}
+	if c != nil && c.Rules.AutoActions == "safe" {
+		if r, ok := remediate.LastRun(opt.Env); !ok {
+			add("warn", "acting alone", "the charter allows it (auto_actions: safe), but no run is recorded", "scripts/Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
+		} else if opt.Now.Sub(r.At) > health.RoundQuiet {
+			add("warn", "acting alone", "the charter allows it, but the last run was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat tasks   and, elevated: whitehat remediate -apply -auto -env "+opt.Env)
+		} else {
+			add("ok", "acting alone", "last run "+r.At.UTC().Format("2006-01-02 15:04 UTC"), "")
+		}
 	}
 
 	add("info", "not checked", "whether a newer release of whitehat, osquery or nmap exists: doctor does not use the network. It compares against the charter's minimum osquery version and against this whitehat.", "")

@@ -1,0 +1,112 @@
+package health
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+const installed = `C:\Program Files\whitehat\whitehat.exe`
+
+func task(name, exe, rest string, result int64) Task {
+	return Task{Name: name, State: "Ready", Program: "powershell.exe", Result: result, Last: "2026-12-09T15:00:00Z",
+		Arguments: `-NoProfile -NonInteractive -WindowStyle Hidden -Command "& '` + exe + `' ` + rest + `"`}
+}
+
+func TestParseAndExe(t *testing.T) {
+	tasks, err := parseTasks("noise\n" + `[{"name":"whitehat monthly report","state":"Ready","program":"powershell.exe","arguments":"-Command \"if ((Get-Date).Day -eq 1) { & 'C:\\Program Files\\whitehat\\whitehat.exe' report -period monthly -env 'D:\\e' }\"","result":0,"last":""},{"name":"whitehat live watch","state":"Running","program":"\"C:\\w\\whitehat.exe\"","arguments":"watch","result":267009,"last":"2026-12-09T14:58:32Z"}]` + "\n")
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("%v %v", tasks, err)
+	}
+	if tasks[0].Name != "whitehat live watch" || tasks[0].Exe() != `C:\w\whitehat.exe` || tasks[1].Exe() != installed {
+		t.Errorf("programs: %q %q", tasks[0].Exe(), tasks[1].Exe())
+	}
+	if got, err := parseTasks("[]\n"); err != nil || len(got) != 0 {
+		t.Errorf("an empty list: %v %v", got, err)
+	}
+	if _, err := parseTasks("Get-ScheduledTask : no"); err == nil {
+		t.Error("an answer that is no list was taken")
+	}
+	if (Task{Program: "powershell.exe", Arguments: "-Command something else"}).Exe() != "" {
+		t.Error("a task that starts no whitehat was read as one")
+	}
+}
+
+func TestJudge(t *testing.T) {
+	exists := func(p string) bool { return !strings.Contains(p, "gone") }
+	unsafe := func(p string) string {
+		if strings.HasPrefix(p, `C:\Program Files`) {
+			return ""
+		}
+		return "a person without administrator rights can replace it"
+	}
+	tasks := []Task{
+		task("whitehat agent round", `C:\whitehat-0.3.23\whitehat.exe`, "agent -popup", 1),
+		task("whitehat daily report", installed, "assess", 0),
+		task("whitehat live watch", installed, "watch", 267009),     // running
+		task("whitehat weekly report", installed, "report", 267014), // stopped by a person
+		task("whitehat threat news", `C:\gone\whitehat.exe`, "agent -news", 2),
+		{Name: "whitehat auto remediation", State: "Disabled", Program: "powershell.exe", Arguments: `-Command "& '` + installed + `' remediate"`},
+		{Name: "whitehat of someone else", State: "Ready", Program: "notepad.exe", Result: 5, Last: "2026-12-09T15:00:00Z"},
+	}
+	got := map[string]string{}
+	for _, p := range Judge(tasks, installed, unsafe, exists) {
+		got[p.Task+"/"+p.Code] = p.Text()
+	}
+	for _, want := range []string{"whitehat agent round/other-copy", "whitehat agent round/failed", "whitehat threat news/missing", "whitehat auto remediation/disabled"} {
+		if got[want] == "" {
+			t.Errorf("missing %s; have %v", want, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("too much was judged: %v", got)
+	}
+	if s := got["whitehat agent round/other-copy"]; !strings.Contains(s, `C:\whitehat-0.3.23\whitehat.exe`) || !strings.Contains(s, "An upgrade does not reach that copy") {
+		t.Errorf("other copy: %s", s)
+	}
+	if s := got["whitehat agent round/failed"]; !strings.Contains(s, "ended with code 1") {
+		t.Errorf("failed: %s", s)
+	}
+	// With no installed copy, the asking program is what tasks should start,
+	// and a place anyone can write is said.
+	ps := Judge([]Task{task("whitehat agent round", `D:\tools\whitehat.exe`, "agent", 0)}, `D:\tools\WHITEHAT.exe`, unsafe, exists)
+	if len(ps) != 1 || ps[0].Code != "unsafe" {
+		t.Errorf("unsafe place: %v", ps)
+	}
+}
+
+func TestRemote(t *testing.T) {
+	asOf := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return asOf.Add(-d).Format(time.RFC3339) }
+	well := []map[string]string{
+		{"kind": "version", "value": "0.3.36"},
+		{"kind": "task", "task": RoundTask}, {"kind": "task", "task": WatchTask},
+		{"kind": "round", "at": at(40 * time.Minute)}, {"kind": "watch", "at": at(time.Minute)},
+	}
+	if lines := Remote(well, asOf); len(lines) != 0 {
+		t.Errorf("a healthy computer was reported: %v", lines)
+	}
+	// The failure this package was written for: tasks on an old copy, the
+	// round silent for days, the watch gone since a restart.
+	sick := []map[string]string{
+		{"kind": "task", "task": RoundTask}, {"kind": "task", "task": WatchTask},
+		{"kind": "problem", "task": RoundTask, "code": "other-copy", "detail": `C:\old\whitehat.exe (installed: ` + installed + `)`},
+		{"kind": "problem", "task": RoundTask, "code": "failed", "detail": "its last run ended with code 1"},
+		{"kind": "round", "at": at(5 * 24 * time.Hour)}, {"kind": "watch", "at": at(9 * time.Hour)},
+	}
+	text := strings.Join(Remote(sick, asOf), "\n")
+	for _, want := range []string{"starts another copy of whitehat", "ended with an error", "its last round was at 2026-12-04 15:00 UTC", "the live watch has a task there, but its last check was at 2026-12-09 06:00 UTC"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	// A computer with no tasks is not expected to run anything, and words
+	// from another computer are shown as plain text.
+	if lines := Remote([]map[string]string{{"kind": "version", "value": "0.3.36"}}, asOf); len(lines) != 0 {
+		t.Errorf("no tasks: %v", lines)
+	}
+	odd := Remote([]map[string]string{{"kind": "problem", "task": "x\x1b[31m\ny", "code": "failed", "detail": strings.Repeat("z", 500)}}, asOf)
+	if len(odd) != 1 || strings.ContainsAny(odd[0], "\x1b\n") || len(odd[0]) > 320 {
+		t.Errorf("unclean: %q", odd)
+	}
+}

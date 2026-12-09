@@ -11,6 +11,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
+	"whitehat/internal/health"
 	"whitehat/internal/isolate"
 	"whitehat/internal/notify"
 	"whitehat/internal/remediate"
@@ -47,6 +48,18 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		s.AloneRun = r.At
 	}
 	s.Alone = aloneNotes(env, c, local, snaps, now)
+	// What each other host's own whitehat wrote about itself into its
+	// inventory. This computer's is read by the caller, which can look at the
+	// task list; an inventory older than two days says nothing about now.
+	for _, h := range c.Hosts {
+		sn := snaps[h.Name]
+		if h.Name == local || sn == nil || !sn.Has(health.Table) || now.Sub(sn.CollectedAt) > aloneWatched {
+			continue
+		}
+		if lines := health.Remote(sn.Rows(health.Table), sn.CollectedAt); len(lines) > 0 {
+			s.Self = append(s.Self, agent.SelfNote{Host: h.Name, Lines: lines, AsOf: sn.CollectedAt})
+		}
+	}
 	s.NotifyOn = c.Rules.Notifications == "urgent"
 	_, s.NotifySet = notify.Load(env)
 	if l, ok := notify.LastSent(env); ok && !l.OK {

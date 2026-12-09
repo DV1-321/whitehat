@@ -152,6 +152,17 @@ type State struct {
 	// Inquiries are the lines of inquiry a round follows, and those that
 	// ended lately with the opinion "suspicious" (internal/inquiry).
 	Inquiries []InquiryNote
+	// Self is what is wrong with whitehat itself, per computer: scheduled
+	// tasks that start another copy or end with an error, a round or a live
+	// watch that went silent (internal/health).
+	Self []SelfNote
+}
+
+// SelfNote is what is wrong with whitehat's own tasks on one computer.
+type SelfNote struct {
+	Host  string    // "": this computer
+	Lines []string  // each thing, in whitehat's words
+	AsOf  time.Time // the inventory this was read from; zero: read just now, here
 }
 
 // InquiryNote is one line of inquiry, as the list shows it.
@@ -257,7 +268,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -294,6 +305,19 @@ func Needs(s State, model bool) []Need {
 		add(1, "charter", "", "CHARTER.md is not as whitehat knew it on "+s.CharterSince.UTC().Format(stamp)+": "+strings.Join(s.Charter, "; ")+
 			". The charter binds whitehat as it is written now. If you made this change, say so. If you did not, something else changed your rules: put them back.",
 			"Read it with: whitehat charter -env "+env+"   then accept it with: whitehat charter -env "+env+" -accept")
+	}
+	for _, n := range s.Self {
+		if len(n.Lines) == 0 {
+			continue
+		}
+		const fix = "scripts\\Schedule-Reports.ps1 again with the switches you used before, from an elevated PowerShell (it is in the zip of the release); then: whitehat doctor"
+		if n.Host == "" {
+			add(3, "whitehat", "", "whitehat's own scheduled tasks on this computer are not as they should be: "+strings.Join(n.Lines, "; ")+
+				". Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.", fix)
+			continue
+		}
+		add(3, "whitehat", n.Host, "On "+n.Host+" (as of its inventory of "+n.AsOf.UTC().Format(stamp)+"), whitehat's own scheduled tasks are not as they should be: "+strings.Join(n.Lines, "; ")+
+			". Until that is put right, part of what whitehat does by itself there does not happen, and that computer cannot tell you.", "On "+n.Host+": "+fix)
 	}
 	for _, w := range s.Warned {
 		if hasCase[w.Host] {

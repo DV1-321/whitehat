@@ -1,0 +1,298 @@
+// Package health looks at whitehat itself: do the scheduled tasks that start
+// it run the installed copy, and did they end well?
+//
+// It exists because of a quiet failure. A computer's tasks kept pointing at an
+// old folder after an upgrade. The old program could not read the newer
+// charter, so the agent's round, acting alone and, after a restart, the live
+// watch all ended with an error in a hidden window, for days, and nothing
+// said so. Everything whitehat tells its owner came from those very tasks.
+//
+// So the tasks are read from outside them: by doctor, by the setup program
+// after an install, by the agent's round, and (through a table in the
+// inventory) by the whitehat of another computer of the same owner.
+//
+// It reads the task list of this computer and files in the environment
+// folder. It changes nothing and starts nothing.
+package health
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"whitehat/internal/agent"
+	"whitehat/internal/feeds"
+	"whitehat/internal/remediate"
+	"whitehat/internal/watch"
+)
+
+// Task is one of whitehat's scheduled tasks, as Windows lists it.
+type Task struct {
+	Name      string `json:"name"`
+	State     string `json:"state"` // Ready, Running, Disabled, Queued
+	Program   string `json:"program"`
+	Arguments string `json:"arguments"`
+	Result    int64  `json:"result"` // of the last run
+	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
+}
+
+// The tasks are named by scripts/Schedule-*.ps1, all beginning "whitehat ".
+const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
+	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
+	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; ` +
+	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
+	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
+	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
+
+// ReadTasks lists whitehat's scheduled tasks on this computer. Only Windows
+// has them; elsewhere the list is empty.
+func ReadTasks(ctx context.Context) ([]Task, error) {
+	if runtime.GOOS != "windows" {
+		return nil, nil
+	}
+	out, err := remediate.Local(ctx, readTasks, "")
+	if err != nil {
+		return nil, err
+	}
+	return parseTasks(out)
+}
+
+func parseTasks(out string) ([]Task, error) {
+	last := ""
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			last = l
+		}
+	}
+	var tasks []Task
+	if last == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(last), &tasks); err != nil {
+		return nil, fmt.Errorf("the task list could not be read: %v", err)
+	}
+	sort.Slice(tasks, func(i, j int) bool { return tasks[i].Name < tasks[j].Name })
+	return tasks, nil
+}
+
+var exeIn = regexp.MustCompile(`(?i)&\s*'([^']*whitehat[^'\\/]*\.exe)'`)
+
+// Exe is the whitehat program the task starts, or "" when it names none.
+func (t Task) Exe() string {
+	if m := exeIn.FindStringSubmatch(t.Arguments); m != nil {
+		return m[1]
+	}
+	// A Windows path, read on any platform: the name after the last separator.
+	program := strings.Trim(t.Program, `"`)
+	if strings.EqualFold(program[strings.LastIndexAny(program, `\/`)+1:], "whitehat.exe") {
+		return program
+	}
+	return ""
+}
+
+// fine are results of a last run that are not a failure: done, the scheduler's
+// own "ready", "running", "disabled", "has not run", "stopped by a person",
+// and ended by a sign-out or a shutdown.
+var fine = map[int64]bool{0: true, 267008: true, 267009: true, 267010: true, 267011: true, 267014: true, 3221225786: true, 1073807364: true}
+
+// Problem is one thing wrong with a task.
+type Problem struct {
+	Task string
+	// Code: other-copy (starts another whitehat than the installed one),
+	// missing (the program it names is not there), unsafe (a person without
+	// administrator rights could replace the program), disabled, failed.
+	Code   string
+	Detail string
+}
+
+// Text says it in words.
+func (p Problem) Text() string {
+	task := "\"" + clean(p.Task, 60) + "\""
+	d := clean(p.Detail, 200)
+	switch p.Code {
+	case "other-copy":
+		return task + " starts another copy of whitehat than the installed one: " + d
+	case "missing":
+		return task + " starts a program that is not there: " + d
+	case "unsafe":
+		return task + " starts whitehat from a place that is not safe: " + d
+	case "disabled":
+		return task + " is disabled, so it never runs"
+	case "failed":
+		return task + " ended with an error: " + d
+	}
+	return task + ": " + d
+}
+
+func clean(s string, max int) string {
+	s = strings.Join(strings.Fields(feeds.Clean(s)), " ")
+	if len(s) > max {
+		s = s[:max] + "..."
+	}
+	return s
+}
+
+// Fix is what puts the tasks right.
+const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before (it is in the zip of the release): it registers every task again for the installed whitehat"
+
+// Installed is where the setup program puts whitehat on Windows.
+func Installed() string {
+	root := os.Getenv("ProgramW6432")
+	if root == "" {
+		root = os.Getenv("ProgramFiles")
+	}
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "whitehat", "whitehat.exe")
+}
+
+// Want is the program the tasks should start: the installed copy when there
+// is one, else the copy that is asking (self).
+func Want(self string) string {
+	if p := Installed(); p != "" {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return self
+}
+
+func samePath(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// Judge says what is wrong with the tasks. want is the program they should
+// start; unsafe says why a program's place is not safe, or "" (nil: not
+// asked); exists says whether a file is there (nil: os.Stat).
+func Judge(tasks []Task, want string, unsafe func(string) string, exists func(string) bool) []Problem {
+	if exists == nil {
+		exists = func(p string) bool { _, err := os.Stat(p); return err == nil }
+	}
+	var out []Problem
+	for _, t := range tasks {
+		exe := t.Exe()
+		if exe == "" {
+			continue // not a task that starts whitehat in a way this can read
+		}
+		switch {
+		case strings.EqualFold(t.State, "Disabled"):
+			out = append(out, Problem{t.Name, "disabled", ""})
+			continue
+		case !exists(exe):
+			out = append(out, Problem{t.Name, "missing", exe})
+			continue
+		case want != "" && !samePath(exe, want):
+			out = append(out, Problem{t.Name, "other-copy", exe + " (installed: " + want + "). An upgrade does not reach that copy"})
+		case unsafe != nil && unsafe(exe) != "":
+			out = append(out, Problem{t.Name, "unsafe", exe + ": " + unsafe(exe)})
+		}
+		if !fine[t.Result] && t.Last != "" {
+			out = append(out, Problem{t.Name, "failed", "its last run, at " + t.Last + ", ended with code " + strconv.FormatInt(t.Result, 10)})
+		}
+	}
+	return out
+}
+
+// Table is the inventory table that carries this computer's own state of
+// whitehat to the owner's other computers, like the record of acting alone.
+const Table = "whitehat_self"
+
+const stamp = time.RFC3339
+
+// Rows builds that table: the version, each task with its problems, and when
+// the agent's round and the live watch of this environment folder last ran.
+// tasks may be nil (not Windows, or the list could not be read).
+func Rows(env, version string, tasks []Task, problems []Problem) []map[string]string {
+	rows := []map[string]string{{"kind": "version", "value": version}}
+	for _, t := range tasks {
+		if t.Exe() != "" {
+			rows = append(rows, map[string]string{"kind": "task", "task": t.Name})
+		}
+	}
+	for _, p := range problems {
+		rows = append(rows, map[string]string{"kind": "problem", "task": p.Task, "code": p.Code, "detail": clean(p.Detail, 200)})
+	}
+	if r, ok := agent.Last(env); ok {
+		rows = append(rows, map[string]string{"kind": "round", "at": r.At.UTC().Format(stamp)})
+	}
+	if st, ok := watch.LoadStatus(env); ok && !st.Once {
+		rows = append(rows, map[string]string{"kind": "watch", "at": st.At.UTC().Format(stamp), "version": st.Version})
+	}
+	return rows
+}
+
+// Names of the tasks whose silence is told apart (scripts/Schedule-Reports.ps1).
+const (
+	RoundTask = "whitehat agent round"
+	WatchTask = "whitehat live watch"
+)
+
+// Limits for a silence. The round runs every hour and the watch every minute;
+// a computer that sleeps runs neither, so these are generous.
+const (
+	RoundQuiet = 26 * time.Hour
+	WatchQuiet = 2 * time.Hour
+)
+
+// Remote is what another computer's table says, read at asOf (the time its
+// inventory was collected, when its whitehat wrote the table).
+func Remote(rows []map[string]string, asOf time.Time) []string {
+	var lines []string
+	has := map[string]bool{}
+	var round, watched time.Time
+	sawRound, sawWatch := false, false
+	for _, r := range rows {
+		switch r["kind"] {
+		case "task":
+			has[r["task"]] = true
+		case "problem":
+			lines = append(lines, Problem{Task: r["task"], Code: r["code"], Detail: r["detail"]}.Text())
+		case "round":
+			round, _ = time.Parse(stamp, r["at"])
+			sawRound = true
+		case "watch":
+			watched, _ = time.Parse(stamp, r["at"])
+			sawWatch = true
+		}
+	}
+	if has[RoundTask] && (!sawRound || asOf.Sub(round) > RoundQuiet) {
+		if sawRound && !round.IsZero() {
+			lines = append(lines, "the agent's round has a task there, but its last round was at "+round.UTC().Format("2006-01-02 15:04 UTC")+", more than a day before")
+		} else {
+			lines = append(lines, "the agent's round has a task there, but no round is recorded")
+		}
+	}
+	if has[WatchTask] && (!sawWatch || asOf.Sub(watched) > WatchQuiet) {
+		if sawWatch && !watched.IsZero() {
+			lines = append(lines, "the live watch has a task there, but its last check was at "+watched.UTC().Format("2006-01-02 15:04 UTC"))
+		} else {
+			lines = append(lines, "the live watch has a task there, but no check is recorded")
+		}
+	}
+	if len(lines) > 12 {
+		lines = append(lines[:12], fmt.Sprintf("and %d more", len(lines)-12))
+	}
+	return lines
+}
+
+// Local is the same for this computer, from the task list read just now:
+// each problem in words, and a live watch that still runs an older whitehat.
+func Local(env, version string, problems []Problem, now time.Time) []string {
+	var lines []string
+	for _, p := range problems {
+		lines = append(lines, p.Text())
+	}
+	if st, ok := watch.LoadStatus(env); ok && !st.Once && st.Running(now) && st.Version != "" && version != "" && st.Version != version {
+		lines = append(lines, "the live watch that is running is whitehat "+clean(st.Version, 20)+", and this is "+version+": it was not started again after the upgrade")
+	}
+	return lines
+}
