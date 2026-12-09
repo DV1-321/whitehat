@@ -43,6 +43,9 @@ type Status struct {
 	Gone  []string `json:"gone,omitempty"`
 	Still []string `json:"still,omitempty"`
 	New   []string `json:"new,omitempty"`
+	// Expected are findings still seen that the owner said they expect. They
+	// are not counted as open, so they are not in Still or New.
+	Expected []string `json:"expected,omitempty"`
 }
 
 // Save writes the note.
@@ -112,6 +115,9 @@ func (s Status) Text() string {
 		b.WriteString(count(len(s.Still), "finding is", "findings are") + " still there.")
 	} else {
 		b.WriteString("Nothing is left open on " + s.Host + ".")
+	}
+	if len(s.Expected) > 0 {
+		b.WriteString(" " + count(len(s.Expected), "more is one", "more are ones") + " you said you expect, and not counted as open.")
 	}
 	return strings.TrimSpace(b.String())
 }

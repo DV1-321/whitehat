@@ -50,3 +50,11 @@ func TestStatus(t *testing.T) {
 		t.Errorf("failed: %s", text)
 	}
 }
+
+func TestTextNamesExpected(t *testing.T) {
+	s := Status{Started: time.Unix(1, 0), Ended: time.Unix(2, 0), Host: "pc", Expected: []string{"a (high)", "b (low)"}}
+	got := s.Text()
+	if !strings.Contains(got, "Nothing is left open on pc.") || !strings.Contains(got, "2 more are ones you said you expect") {
+		t.Fatalf("text = %q", got)
+	}
+}

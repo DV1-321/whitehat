@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
 	"whitehat/internal/recheck"
+	"whitehat/internal/report"
 )
 
 // cmdRecheck reads this computer again and assesses, so that a problem that
@@ -140,7 +141,19 @@ func recheckNow(ctx context.Context, dir, data, why string) error {
 			gone[k] = f
 		}
 	}
+	// A finding the owner said they expect is still seen, and is not open.
+	expected := map[string]assess.Finding{}
+	if all, err := fix.Latest(dir); err == nil {
+		for k := range report.Expected(dir, all) {
+			if f, ok := after[k]; ok {
+				expected[k] = f
+			}
+		}
+	}
 	for k, f := range after {
+		if _, ok := expected[k]; ok {
+			continue
+		}
 		if _, ok := before[k]; ok {
 			still[k] = f
 		} else {
@@ -148,6 +161,7 @@ func recheckNow(ctx context.Context, dir, data, why string) error {
 		}
 	}
 	st.Ended, st.Gone, st.Still, st.New = time.Now().UTC(), titles(gone), titles(still), titles(added)
+	st.Expected = titles(expected)
 	if err := recheck.Save(dir, st); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: could not note the check:", err)
 	}
@@ -161,6 +175,9 @@ func recheckNow(ctx context.Context, dir, data, why string) error {
 	}
 	for _, t := range st.Still {
 		fmt.Println("  still: " + t)
+	}
+	for _, t := range st.Expected {
+		fmt.Println("  you expect this: " + t)
 	}
 	return nil
 }
