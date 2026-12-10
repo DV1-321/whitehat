@@ -1,0 +1,215 @@
+package hunt
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// kindsOf lists each signal as "kind: detail".
+func kindsOf(rep *HostReport) string {
+	var out []string
+	for _, s := range rep.Signals {
+		out = append(out, s.Kind+": "+s.Detail)
+	}
+	return strings.Join(out, "\n")
+}
+
+const svchost = `C:\Windows\System32\svchost.exe`
+
+func port7680(path string) map[string]string {
+	return map[string]string{"port": "7680", "protocol": "6", "address": "0.0.0.0", "process": "svchost.exe", "process_path": path}
+}
+
+// A port that was established before and comes back is not new; one first
+// seen in the last week, or held by another program, still is.
+func TestSeenBeforeIsNotNew(t *testing.T) {
+	open := with(func(t map[string]rows) { t["listening_ports"] = append(t["listening_ports"], port7680(svchost)) })
+	closed := base()
+	// Open on days 0 and 1, closed on 2, open again on 9.
+	rep := analyze(day0.AddDate(0, 0, 10), nil, snap(0, open), snap(1, open), snap(2, closed), snap(9, open))
+	if got := kindsOf(rep); strings.Contains(got, "new-listener") {
+		t.Errorf("an established port that came back counted:\n%s", got)
+	}
+	// First seen on day 5: back on day 9 is within its first week.
+	rep = analyze(day0.AddDate(0, 0, 10), nil, snap(0, closed), snap(5, open), snap(6, open), snap(7, closed), snap(9, open))
+	if got := kindsOf(rep); strings.Count(got, "new-listener") != 2 {
+		t.Errorf("a port first seen this week counted %d times, want 2:\n%s", strings.Count(got, "new-listener"), got)
+	}
+	// Established, then back with another program: from Temp it is a
+	// temp-listener, elsewhere a new listener.
+	other := func(path string) map[string]rows {
+		return with(func(t map[string]rows) { t["listening_ports"] = append(t["listening_ports"], port7680(path)) })
+	}
+	rep = analyze(day0.AddDate(0, 0, 10), nil, snap(0, open), snap(1, open), snap(2, closed), snap(9, other(`C:\Users\x\AppData\Local\Temp\svchost.exe`)))
+	if got := kindsOf(rep); !strings.Contains(got, "temp-listener") {
+		t.Errorf("a port back with a program from Temp:\n%s", got)
+	}
+	rep = analyze(day0.AddDate(0, 0, 10), nil, snap(0, open), snap(1, open), snap(2, closed), snap(9, other(`C:\ProgramData\x\svchost.exe`)))
+	if got := kindsOf(rep); !strings.Contains(got, "new-listener") {
+		t.Errorf("a port back with another program:\n%s", got)
+	}
+}
+
+// A known port that another program now holds counts, unless the program
+// only moved within Program Files or System32.
+func TestListenerProgramChange(t *testing.T) {
+	ssh := func(path string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["listening_ports"] = append(t["listening_ports"], map[string]string{"port": "22", "protocol": "6", "address": "0.0.0.0", "process": "sshd.exe", "process_path": path})
+		})
+	}
+	rep := analyze(day0.AddDate(0, 0, 2), nil, snap(0, ssh(`C:\Windows\System32\OpenSSH\sshd.exe`)), snap(1, ssh(`C:\Program Files\OpenSSH\sshd.exe`)))
+	if got := kindsOf(rep); got != "" {
+		t.Errorf("an update of the SSH server counted:\n%s", got)
+	}
+	rep = analyze(day0.AddDate(0, 0, 2), nil, snap(0, ssh(`C:\Program Files\OpenSSH\sshd.exe`)), snap(1, ssh(`C:\Windows\System32\Tasks\sshd.exe`)))
+	if got := kindsOf(rep); !strings.Contains(got, "new-listener") || !strings.Contains(got, `now held by C:\Windows\System32\Tasks\sshd.exe`) {
+		t.Errorf("another program behind port 22:\n%s", got)
+	}
+	rep = analyze(day0.AddDate(0, 0, 2), nil, snap(0, ssh(`C:\Program Files\OpenSSH\sshd.exe`)), snap(1, ssh(`C:\Users\x\AppData\Local\Temp\sshd.exe`)))
+	if got := kindsOf(rep); !strings.Contains(got, "temp-listener") {
+		t.Errorf("a program from Temp behind port 22:\n%s", got)
+	}
+}
+
+func mbInstall(t map[string]rows) {
+	t["security_products"] = rows{
+		{"type": "Antivirus", "name": "Microsoft Defender Antivirus", "state": "Off", "signatures_up_to_date": "1"},
+		{"type": "Antivirus", "name": "Malwarebytes", "state": "On", "signatures_up_to_date": "1"},
+	}
+	t["programs"] = rows{{"name": "Malwarebytes version 5.8.2.430", "version": "5.8.2.430", "publisher": "Malwarebytes"}}
+	t["services"] = append(t["services"], map[string]string{"name": "MBAMService", "start_type": "AUTO_START"})
+}
+
+func defenderOn(t map[string]rows) {
+	t["security_products"] = rows{{"type": "Antivirus", "name": "Microsoft Defender Antivirus", "state": "On", "signatures_up_to_date": "1"}}
+	t["programs"] = rows{}
+}
+
+// Defender switching off counts less when the same comparison shows another
+// antivirus installed; it counts in full whenever any part is missing.
+func TestAntivirusHandover(t *testing.T) {
+	before := with(defenderOn)
+	rep := analyze(day0.AddDate(0, 0, 2), nil, snap(0, before), snap(1, with(mbInstall)))
+	if got := kindsOf(rep); !strings.Contains(got, "av-handover") || strings.Contains(got, "protection") || !strings.Contains(got, "new-service") {
+		t.Errorf("a real install:\n%s", got)
+	}
+	for name, spoil := range map[string]func(t map[string]rows){
+		"no program installed":   func(t map[string]rows) { t["programs"] = rows{} },
+		"no service added":       func(t map[string]rows) { t["services"] = base()["services"] },
+		"signatures out of date": func(t map[string]rows) { t["security_products"][1]["signatures_up_to_date"] = "0" },
+		"a name only like it": func(t map[string]rows) {
+			t["security_products"][1]["name"] = "Malware"
+		},
+		"a Microsoft name": func(t map[string]rows) {
+			t["security_products"][1]["name"] = "Microsoft Shield"
+			t["programs"] = rows{{"name": "Microsoft Shield", "version": "1.0"}}
+		},
+	} {
+		after := with(func(t map[string]rows) { mbInstall(t); spoil(t) })
+		rep := analyze(day0.AddDate(0, 0, 2), nil, snap(0, before), snap(1, after))
+		if got := kindsOf(rep); strings.Contains(got, "av-handover") || !strings.Contains(got, "protection") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+	// The other antivirus already registered: nothing shows its install.
+	was := with(func(t map[string]rows) {
+		defenderOn(t)
+		t["security_products"] = append(t["security_products"], map[string]string{"type": "Antivirus", "name": "Malwarebytes", "state": "On", "signatures_up_to_date": "1"})
+	})
+	rep = analyze(day0.AddDate(0, 0, 2), nil, snap(0, was), snap(1, with(mbInstall)))
+	if got := kindsOf(rep); strings.Contains(got, "av-handover") {
+		t.Errorf("an antivirus already there:\n%s", got)
+	}
+}
+
+// What launches nothing, what an update leaves behind, and Windows' own
+// tasks switched on and off are not programs set to start.
+func TestAutostartNoise(t *testing.T) {
+	note := with(func(t map[string]rows) {
+		t["startup_items"] = rows{{"name": "StartupTNotiApp", "source": `HKEY_USERS\S-1-5-21-1\SOFTWARE\Microsoft\Windows\CurrentVersion\RunNotification`, "path": "1", "status": "enabled"}}
+	})
+	empty := with(func(t map[string]rows) { t["startup_items"] = rows{} })
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, empty), snap(1, note))); got != "" {
+		t.Errorf("a RunNotification value counted:\n%s", got)
+	}
+	// An Edge update leaves a RunOnce entry in its new version's folder.
+	edge := func(v string, runOnce bool) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["programs"] = rows{{"name": "Microsoft Edge", "version": v}}
+			t["startup_items"] = rows{}
+			if runOnce {
+				t["startup_items"] = rows{{"name": "msedge_cleanup_{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}", "source": `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce`,
+					"path": `C:\Program Files (x86)\Microsoft\Edge\Application\` + v + `\Installer\setup.exe`, "status": "enabled"}}
+			}
+		})
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, edge("158.0.4370.45", false)), snap(1, edge("158.0.4370.61", true)))); got != "" {
+		t.Errorf("an updater's RunOnce entry counted:\n%s", got)
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, edge("158.0.4370.61", false)), snap(1, edge("158.0.4370.61", true)))); !strings.Contains(got, "new-autostart") {
+		t.Errorf("a RunOnce entry with no update counted nothing:\n%s", got)
+	}
+	// Windows Update switches its own task on.
+	task := func(enabled string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["scheduled_tasks"] = rows{{"path": `\Microsoft\Windows\UpdateOrchestrator\Schedule Work`, "action": `%systemroot%\system32\usoclient.exe`, "enabled": enabled, "hidden": "1"}}
+		})
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, task("0")), snap(1, task("0")), snap(2, task("1")))); got != "" {
+		t.Errorf("Windows' own task switched on counted:\n%s", got)
+	}
+	// A task that was not there at the start and is switched on later counts.
+	noTasks := with(func(t map[string]rows) { t["scheduled_tasks"] = rows{} })
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, noTasks), snap(1, task("0")), snap(2, task("1")))); !strings.Contains(got, "new-autostart") {
+		t.Errorf("a task planted switched off, then switched on:\n%s", got)
+	}
+	// A task whose action the inventory does not name says so.
+	com := with(func(t map[string]rows) {
+		t["scheduled_tasks"] = rows{{"path": `\Planted`, "action": "", "enabled": "1", "hidden": "1"}}
+	})
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, noTasks), snap(1, com))); !strings.Contains(got, "does not name") {
+		t.Errorf("an empty action:\n%s", got)
+	}
+}
+
+// A Store app's rule that came with its update is not new; the rule of a
+// newly installed app is.
+func TestStoreRuleWithUpdate(t *testing.T) {
+	rule := func(v string) map[string]string {
+		return map[string]string{"name": "@{Microsoft.ZuneMusic_" + v + "_x64__8wekyb3d8bbwe?ms-resource://Microsoft.ZuneMusic/Resources/AppStoreName}", "protocol": "Any", "remote_addresses": "*", "action": "Allow"}
+	}
+	state := func(installed string, rules ...map[string]string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["programs"] = rows{}
+			if installed != "" {
+				t["programs"] = rows{{"name": "Microsoft.ZuneMusic", "version": installed}}
+			}
+			t["firewall_rules"] = rules
+		})
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, state("11.2609.11.0")), snap(1, state("11.2610.5.0", rule("11.2610.5.0"))))); got != "" {
+		t.Errorf("the rule of an updated app counted:\n%s", got)
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, state("")), snap(1, state("11.2610.5.0", rule("11.2610.5.0"))))); !strings.Contains(got, "firewall-allow") {
+		t.Errorf("the rule of a new app counted nothing:\n%s", got)
+	}
+}
+
+// The same live-watch warning twice on one day is one line; on two days, two.
+func TestWatchWarningsOncePerDay(t *testing.T) {
+	warn := func(h int) Alert {
+		return Alert{At: day0.Add(time.Duration(h) * time.Hour), Host: "pc", Level: 2, Signs: []Sign{{Key: "service-path", What: "a service was installed from a temporary folder", Detail: "X runs C:\\Temp\\x.exe"}}}
+	}
+	rep := analyze(day0.AddDate(0, 0, 3), []Alert{warn(10), warn(2), warn(30)}, snap(0, base()))
+	if len(rep.Signals) != 2 {
+		t.Fatalf("signals:\n%s", kindsOf(rep))
+	}
+	if l := rep.Signals[0].Line(); !strings.Contains(l, "2 times that day, first at 10:00, last at 18:00 UTC") {
+		t.Errorf("line = %q", l)
+	}
+	if rep.Signals[1].Times != 1 {
+		t.Errorf("the next day's warning: %+v", rep.Signals[1])
+	}
+}

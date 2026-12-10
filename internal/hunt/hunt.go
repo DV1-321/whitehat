@@ -59,6 +59,7 @@ var weights = map[string]struct {
 	"decoy-signin":   {3, "a sign-in attempt on the decoy account, or the account enabled or changed"},
 	"new-autostart":  {1, "a new program set to start by itself"},
 	"protection":     {2, "a protection setting changed or went away"},
+	"av-handover":    {1, "another antivirus was installed and took over from Microsoft Defender"},
 	"watch":          {2, "a warning from the live watch"},
 	"new-account":    {1, "a new local account"},
 	"new-listener":   {1, "a new port open to other machines"},
@@ -104,6 +105,13 @@ type Signal struct {
 	// Since is the snapshot before the one that shows the sign: the change
 	// happened between Since and At. Zero for a live-watch alert.
 	Since time.Time `json:"since,omitempty"`
+	// Items are the things the sign is about, in full (Detail shows the first
+	// few).
+	Items []string `json:"items,omitempty"`
+	// Times counts the same live-watch warning given again on the same day;
+	// Last is when it was given last.
+	Times int       `json:"times,omitempty"`
+	Last  time.Time `json:"last,omitempty"`
 	// Source is the snapshot that shows the sign; nil for a live-watch alert.
 	Source *snapshot.Snapshot `json:"-"`
 }
@@ -156,6 +164,16 @@ func Analyze(history map[string][]*snapshot.Snapshot, alerts []Alert, opt Option
 		rep.Signals = fromSnapshots(list, opt)
 		out[host] = rep
 	}
+	// The same warning given again on the same day is one sign, given so many
+	// times. The live watch looks again every few minutes, and one event can
+	// be seen twice.
+	type place struct {
+		rep *HostReport
+		i   int
+	}
+	again := map[string]place{}
+	alerts = append([]Alert(nil), alerts...)
+	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].At.Before(alerts[j].At) })
 	for _, a := range alerts {
 		rep := out[a.Host]
 		if rep == nil {
@@ -167,9 +185,17 @@ func Analyze(history map[string][]*snapshot.Snapshot, alerts []Alert, opt Option
 			if sg.Detail != "" {
 				detail += " (" + sg.Detail + ")"
 			}
+			k := a.Host + "\x00" + sg.Key + "\x00" + detail + "\x00" + a.At.UTC().Format("2006-01-02")
+			if p, ok := again[k]; ok {
+				s := &p.rep.Signals[p.i]
+				s.Times++
+				s.Last = a.At
+				continue
+			}
 			// Each kind of watch sign is its own kind here: two different
 			// warnings days apart are two different signs.
-			rep.Signals = append(rep.Signals, Signal{At: a.At, Kind: "watch:" + sg.Key, Weight: weights["watch"].w, What: weights["watch"].what, Detail: detail})
+			rep.Signals = append(rep.Signals, Signal{At: a.At, Kind: "watch:" + sg.Key, Weight: weights["watch"].w, What: weights["watch"].what, Detail: detail, Items: []string{detail}, Times: 1})
+			again[k] = place{rep, len(rep.Signals) - 1}
 		}
 	}
 	for _, rep := range out {
@@ -201,26 +227,45 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 	// not read as new. Each snapshot is therefore compared with the newest
 	// earlier one taken with the same rights.
 	last := map[bool]*snapshot.Snapshot{}
+	// What each earlier snapshot of the same rights, from the same computer,
+	// held, so that a listener, a rule or a program set to start by itself
+	// that was there before and comes back is not counted as new again
+	// (Sightings.Before).
+	type chain struct {
+		elevated bool
+		uuid     string
+	}
+	sights := map[chain]*Sightings{}
+	sightsOf := func(s *snapshot.Snapshot) *Sightings {
+		k := chain{s.Elevated(), s.First("system_info")["uuid"]}
+		if sights[k] == nil {
+			sights[k] = NewSightings()
+		}
+		return sights[k]
+	}
 	for _, cur := range list {
-		prev := last[elevated(cur)]
+		group := cur.Elevated()
+		prev := last[group]
 		if prev == nil {
-			last[elevated(cur)] = cur
+			last[group] = cur
+			sightsOf(cur).Add(cur)
 			continue
 		}
 		if !cur.CollectedAt.After(prev.CollectedAt) || cur.SHA256 != "" && cur.SHA256 == prev.SHA256 {
 			continue // a second copy of the same snapshot
 		}
-		last[elevated(cur)] = cur
+		last[group] = cur
 		add := func(kind string, details []string) {
-			if len(details) == 0 {
+			if details = uniqSorted(details); len(details) == 0 {
 				return
 			}
-			sort.Strings(details)
 			w := weights[kind]
-			out = append(out, Signal{At: cur.CollectedAt, Since: prev.CollectedAt, Kind: kind, Weight: w.w, What: w.what, Detail: limit(details), Source: cur})
+			out = append(out, Signal{At: cur.CollectedAt, Since: prev.CollectedAt, Kind: kind, Weight: w.w, What: w.what, Detail: limit(details), Items: details, Source: cur})
 		}
 		changes, _ := drift.Compare(prev, cur)
-		by := map[string][]string{}
+		p := &pass{prev: prev, cur: cur, opt: opt, seen: sightsOf(cur), by: map[string][]string{},
+			handover: handover(changes)}
+		by := p.by
 		// The decoy account (whitehat decoy account) is the owner's own and
 		// is not counted as a new account.
 		decoyAccount := decoy.AccountIn(cur.Rows("decoys"))
@@ -244,36 +289,16 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 				}
 			case c.Table == "ssh_server_files" && c.Kind != "removed" && strings.HasSuffix(strings.ToLower(c.Subject), "administrators_authorized_keys"):
 				by["new-ssh-key"] = append(by["new-ssh-key"], c.Subject+" ("+c.Kind+")")
-			case c.Table == "listening_ports" && c.Kind == "added":
-				a := c.Row["address"]
-				if strings.HasPrefix(a, "127.") || a == "::1" {
-					continue
-				}
-				if opt.Temp != nil && opt.Temp(c.Row["process_path"]) {
-					by["temp-listener"] = append(by["temp-listener"], c.Row["process_path"]+" on port "+c.Row["port"])
-				} else {
-					by["new-listener"] = append(by["new-listener"], c.Subject)
-				}
+			case c.Table == "listening_ports" && c.Kind != "removed":
+				p.listener(c)
 			case autostartProgram[c.Table] != "" && c.Kind != "removed":
-				prog := c.Row[autostartProgram[c.Table]]
-				if c.Table == "scheduled_tasks" && c.Row["enabled"] == "0" {
-					continue
-				}
-				kind := "new-autostart"
-				if opt.Temp != nil && opt.Temp(prog) {
-					kind = "temp-autostart"
-				}
-				by[kind] = append(by[kind], c.Subject+" runs "+prog)
+				p.autostart(c)
 			case c.Table == "services" && c.Kind == "added":
 				by["new-service"] = append(by["new-service"], c.Subject)
-			case c.Table == "firewall_rules" && c.Kind == "added" && strings.EqualFold(c.Row["action"], "allow"):
-				name := c.Row["name"]
-				if c.Row["app_name"] != "" {
-					name += " for " + c.Row["app_name"]
-				}
-				by["firewall-allow"] = append(by["firewall-allow"], name)
+			case c.Table == "firewall_rules" && c.Kind != "removed":
+				p.firewall(c)
 			case protectionTables[c.Table] && c.Kind != "added":
-				by["protection"] = append(by["protection"], c.Line())
+				p.protection(c)
 			}
 		}
 		// Decoys that were as planted in the previous snapshot and are not now.
@@ -335,6 +360,7 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 		for _, k := range kinds {
 			add(k, by[k])
 		}
+		sightsOf(cur).Add(cur)
 	}
 	return out
 }
@@ -348,15 +374,16 @@ func eventID(row map[string]string) string {
 	return strings.Join([]string{row["datetime"], row["eventid"], row["path"], row["program"], row["pid"], row["source"]}, "\x00")
 }
 
-// elevated reports whether the collector had administrator or root rights
-// when it took the snapshot.
-func elevated(s *snapshot.Snapshot) bool {
-	for _, w := range s.Warnings {
-		if strings.HasPrefix(w, "not-elevated") {
-			return false
+// uniqSorted sorts a list and drops repeats.
+func uniqSorted(items []string) []string {
+	sort.Strings(items)
+	out := items[:0]
+	for i, s := range items {
+		if i == 0 || s != items[i-1] {
+			out = append(out, s)
 		}
 	}
-	return true
+	return out
 }
 
 // score adds up a set of signals: each kind counts once, at its weight.
@@ -413,6 +440,9 @@ func (s Signal) Line() string {
 	line := fmt.Sprintf("%s: %s (counts %d)", when, s.What, s.Weight)
 	if s.Detail != "" {
 		line += ": " + s.Detail
+	}
+	if s.Times > 1 {
+		line += fmt.Sprintf(" (%d times that day, first at %s, last at %s UTC)", s.Times, s.At.UTC().Format("15:04"), s.Last.UTC().Format("15:04"))
 	}
 	return line
 }
