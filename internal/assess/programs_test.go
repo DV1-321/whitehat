@@ -10,7 +10,7 @@ import (
 
 func productRecords(t *testing.T, lines ...string) *feeds.Products {
 	t.Helper()
-	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":1}\n" + strings.Join(lines, "\n") + "\n"))
+	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":2}\n" + strings.Join(lines, "\n") + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +123,60 @@ func TestInstalledProgramAdviceByLine(t *testing.T) {
 		`{"cve":"CVE-2026-40021","product":"python","ranges":[{"from":"3.12.0","lt":"3.12.16"}]}`,
 		`{"cve":"CVE-2026-40022","product":"python","ranges":[{"lt":"3.16.0"}]}`)
 	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
-		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "24.19.0"}, {"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}})
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "24.19.0"}, {"name": "Python 3.13.2 (64-bit)", "version": "3.13.2150.0"}})
 	})
 	f := find(t, r, "programs/winbox/versions")
 	for _, want := range []string{"Node.js 24.19.0: 1 record names this version, the newest CVE-2026-40020 (update to 24.22.3 or later)",
-		"Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (update to 3.12.16 or later; 1 record names only a newer line of releases as fixed, up to 3.16.0)"} {
+		"Python 3.13.2: 1 record names this version, the newest CVE-2026-40022 (the records name only a newer line of releases as fixed, up to 3.16.0)"} {
 		if !strings.Contains(f.Detail, want) {
 			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 		}
+	}
+	if strings.Contains(f.Recommendation, "No update can clear") {
+		t.Errorf("a line that still has installers was called stuck: %s", f.Recommendation)
+	}
+}
+
+// A fix that exists only as source code is no advice to update: python.org
+// published no Windows installer of 3.12 after 3.12.10, so the advice is a
+// newer line, and the recommendation says winget cannot clear it.
+func TestInstalledProgramWithoutInstaller(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40021","product":"python","ranges":[{"from":"3.12.0","lt":"3.12.16"}]}`,
+		`{"cve":"CVE-2026-40022","product":"python","ranges":[{"lt":"3.16.0"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	want := "Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (fixed in 3.12.16 or later, but its maker published no Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases; 1 record names only a newer line of releases as fixed, up to 3.16.0)"
+	if !strings.Contains(f.Detail, want) {
+		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+	}
+	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.10: its maker published no Windows installer of the 3.12 line after 3.12.10, so install a newer line of Python, then remove Python 3.12 once nothing needs it.") {
+		t.Errorf("recommendation: %s", f.Recommendation)
+	}
+}
+
+// Node.js records name the last affected release of each line, or a whole line
+// that gets no more fixes.
+func TestInstalledNodeLines(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40030","product":"node.js","severity":"high","ranges":[{"from":"22","le":"22.23.3"},{"from":"24","le":"24.22.0"}]}`,
+		`{"cve":"CVE-2026-40031","product":"node.js","ranges":[{"all":"18"},{"from":"20.0","le":"20.19.1"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "24.19.0"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	if want := "Node.js 24.19.0: 1 record names this version, the newest CVE-2026-40030 (update to a release later than 24.22.0)"; !strings.Contains(f.Detail, want) {
+		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+	}
+	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "18.20.8"}})
+	})
+	f = find(t, r, "programs/winbox/versions")
+	if want := "Node.js 18.20.8: 1 record names this version, the newest CVE-2026-40031 (1 record names no release of the 18.x line as fixed: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
+		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
 }

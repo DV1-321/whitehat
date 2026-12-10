@@ -43,6 +43,31 @@ purpose:
   another way is left out, never guessed. Microsoft Office is not compared:
   Microsoft's records give a web address where the fixed version should be.
 
+How a record is read, so a finding names only what the record says:
+
+- **The maker's entries come first.** CISA adds its own entries to many
+  records; where they differ from the maker's, CISA's range is often the wider
+  one and would name releases the maker says are fixed. So CISA's entries are
+  read for a program only when the maker's say nothing readable about it.
+- **Other operating systems.** An entry whose platforms are only macOS, Linux
+  or the like is about no Windows program and is left out. One record that
+  names no platform but says in its own words that it is about FreeBSD only is
+  left out by a stated list (`NotHere` in `products.go`), not by reading text.
+- **Prereleases.** "From 3.14.0a1" and "before 3.14.5rc1" are read as "from
+  3.14.0" and "before 3.14.5": for the final releases installed on a computer
+  they say the same.
+- **Last affected release.** Oracle (Java) and, since 2026, Node.js name the
+  last affected release of each line ("24.22.0 up to and including 24.22.0");
+  every earlier release of that line is affected too, and the advice is a
+  release later than it. Oracle lists GraalVM in the same records with numbers
+  that look like Java's ("21.3.8"); those are not Java's and are left out.
+- **Whole lines.** "18.0 up to 18.*" is every release of the 18 line, and no
+  release of it is fixed: the advice is a newer line.
+- **Fixes with no Windows installer.** python.org publishes Windows installers
+  for a line only for its first two years or so; later fixes of it (3.12.11 on)
+  are source code only. For such a line the advice is a newer line of Python,
+  and the finding says no update can clear it.
+
 From a record whitehat keeps the CVE number, its title (cut to 200
 characters, shown as text), its severity word and the versions. A finding
 says the installed version is one a record names; it does not say the

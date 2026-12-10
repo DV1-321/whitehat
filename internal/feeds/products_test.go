@@ -53,28 +53,23 @@ func TestCompareVersions(t *testing.T) {
 func affected(vendor, product string, versions ...[4]string) cveAffected {
 	a := cveAffected{Vendor: vendor, Product: product}
 	for _, v := range versions {
-		a.Versions = append(a.Versions, struct {
-			Version         string `json:"version"`
-			Status          string `json:"status"`
-			LessThan        string `json:"lessThan"`
-			LessThanOrEqual string `json:"lessThanOrEqual"`
-		}{v[0], v[1], v[2], v[3]})
+		a.Versions = append(a.Versions, cveVersion{Version: v[0], Status: v[1], LessThan: v[2], LessThanOrEqual: v[3]})
 	}
 	return a
 }
 
 // Only the ways of writing versions that can be compared are read.
 func TestProductRanges(t *testing.T) {
-	id, r := productRanges(affected("RARLAB", "WinRAR", [4]string{"0", "affected", "7.23", ""}))
+	id, r, _ := productRanges(affected("RARLAB", "WinRAR", [4]string{"0", "affected", "7.23", ""}))
 	if id != "winrar" || len(r) != 1 || r[0] != (Range{Lt: "7.23"}) {
 		t.Errorf("winrar: %q %+v", id, r)
 	}
-	_, r = productRanges(affected("Wireshark Foundation", "Wireshark", [4]string{">=4.0.0, <4.0.6", "affected", "", ""}, [4]string{"<= 3.6.14", "affected", "", ""}, [4]string{"4.2.0", "unaffected", "", ""}))
+	_, r, _ = productRanges(affected("Wireshark Foundation", "Wireshark", [4]string{">=4.0.0, <4.0.6", "affected", "", ""}, [4]string{"<= 3.6.14", "affected", "", ""}, [4]string{"4.2.0", "unaffected", "", ""}))
 	if len(r) != 2 || r[0] != (Range{From: "4.0.0", Lt: "4.0.6"}) || r[1] != (Range{Le: "3.6.14"}) {
 		t.Errorf("wireshark: %+v", r)
 	}
 	// Ends that are no version, a start with no end, words: left out.
-	_, r = productRanges(affected("Google", "Chrome",
+	_, r, _ = productRanges(affected("Google", "Chrome",
 		[4]string{"16.0.1", "affected", "https://example.invalid/releases", ""},
 		[4]string{"0", "affected", "*", ""},
 		[4]string{">= 5.0", "affected", "", ""},
@@ -84,13 +79,13 @@ func TestProductRanges(t *testing.T) {
 	if len(r) != 1 || r[0] != (Range{Eq: "1.2.3"}) {
 		t.Errorf("unreadable entries were kept: %+v", r)
 	}
-	if id, r := productRanges(affected("bx33661", "Wireshark-MCP", [4]string{"<= 1.1.5", "affected", "", ""})); id != "" || r != nil {
+	if id, r, _ := productRanges(affected("bx33661", "Wireshark-MCP", [4]string{"<= 1.1.5", "affected", "", ""})); id != "" || r != nil {
 		t.Errorf("a product that only shares a word was taken: %q %+v", id, r)
 	}
-	if id, _ := productRanges(affected("mozilla", "firefox_esr", [4]string{"0", "affected", "140.1", ""})); id != "firefox-esr" {
+	if id, _, _ := productRanges(affected("mozilla", "firefox_esr", [4]string{"0", "affected", "140.1", ""})); id != "firefox-esr" {
 		t.Errorf("firefox_esr: %q", id)
 	}
-	_, r = productRanges(affected("Oracle Corporation", "Oracle Java SE", [4]string{"Oracle Java SE: 8u511", "affected", "", ""}, [4]string{"8u511-perf", "affected", "", ""}, [4]string{"17.0.21", "affected", "", ""}))
+	_, r, _ = productRanges(affected("Oracle Corporation", "Oracle Java SE", [4]string{"Oracle Java SE: 8u511", "affected", "", ""}, [4]string{"8u511-perf", "affected", "", ""}, [4]string{"17.0.21", "affected", "", ""}))
 	if got := uniqRanges(r); len(got) != 2 || got[0] != (Range{Eq: "8.0.511"}) || got[1] != (Range{Eq: "17.0.21"}) {
 		t.Errorf("java: %+v", got)
 	}
@@ -142,7 +137,7 @@ func TestAffects(t *testing.T) {
 	mixed := ProductCVE{Ranges: []Range{{Lt: "3.10.22"}, {From: "3.12.0", Lt: "3.12.15"}, {From: "3.13.0", Le: "3.13.16"}, {Eq: "3.15.0"}}}
 	yes(mixed, "3.12.10", "3.12.15", two)
 	no(mixed, "3.12.15", two)
-	yes(mixed, "3.13.16", "", two)
+	yes(mixed, "3.13.16", "a release later than 3.13.16", two)
 	no(mixed, "3.11.9", two)
 	yes(mixed, "3.9.1", "3.10.22", two)
 	yes(mixed, "3.15", "", two)
@@ -154,6 +149,143 @@ func TestAffects(t *testing.T) {
 	no(java, "17.0.22", jv)
 	no(java, "21.0.5", jv) // a line the record does not name
 	no(java, "", jv)
+
+	// Node.js: the last affected release of a line, and a whole line that
+	// gets no more fixes.
+	node := ProductCVE{Ranges: []Range{{From: "22", Le: "22.23.3"}, {From: "24", Le: "24.22.0"}, {All: "18"}}}
+	yes(node, "24.19.0", "a release later than 24.22.0", major)
+	yes(node, "24.0.0", "a release later than 24.22.0", major)
+	no(node, "24.22.1", major)
+	yes(node, "22.1.0", "a release later than 22.23.3", major)
+	no(node, "20.19.0", major)
+	yes(node, "18.20.8", NoFixInLine, major)
+	no(node, "180.1.0", major)
+}
+
+// What the vendor's entries say about platforms, prereleases, last affected
+// releases, whole lines and "affected unless" is read as it is meant; what
+// cannot be read exactly is left out.
+func TestProductRangesShapes(t *testing.T) {
+	read := func(a cveAffected) []Range {
+		t.Helper()
+		_, r, _ := productRanges(a)
+		return r
+	}
+	// Platforms that name only other systems: nothing is read, and the entry
+	// counts as said (see programRanges). Windows, or no system named, is read.
+	docker := cveAffected{Vendor: "Docker", Product: "Docker Desktop", Versions: []cveVersion{{Version: "4.62.0", Status: "affected", LessThan: "4.68.0"}}}
+	for _, pl := range [][]string{{"MacOS"}, {"MacOS", "Linux"}, {"POSIX"}} {
+		docker.Platforms = pl
+		if id, r, said := productRanges(docker); id != "docker-desktop" || r != nil || !said {
+			t.Errorf("%v: %q %+v %v", pl, id, r, said)
+		}
+	}
+	for _, pl := range [][]string{nil, {"Windows"}, {"Windows (Hyper-V)"}, {"MacOS", "Windows"}, {"Unknown"}, {"x86"}} {
+		docker.Platforms = pl
+		if r := read(docker); len(r) != 1 || r[0] != (Range{From: "4.62.0", Lt: "4.68.0"}) {
+			t.Errorf("%v: %+v", pl, r)
+		}
+	}
+	// Every version is affected except from 4.98.0 on.
+	unless := cveAffected{Vendor: "Docker", Product: "Docker Desktop", DefaultStatus: "affected", Platforms: []string{"Windows"},
+		Versions: []cveVersion{{Version: "4.98.0", Status: "unaffected", LessThan: "*", VersionType: "semver"}}}
+	if r := read(unless); len(r) != 1 || r[0] != (Range{Lt: "4.98.0"}) {
+		t.Errorf("affected unless: %+v", r)
+	}
+	unless.Versions = append(unless.Versions, cveVersion{Version: "4.90.0", Status: "unaffected"})
+	if r := read(unless); r != nil {
+		t.Errorf("a longer affected-unless entry was read: %+v", r)
+	}
+
+	// Prereleases: Python's own way only with its versionType, the hyphen way
+	// for any.
+	py := cveAffected{Vendor: "Python Software Foundation", Product: "CPython", Versions: []cveVersion{
+		{Version: "3.14.0a1", Status: "affected", LessThan: "3.14.5rc1", VersionType: "python"},
+		{Version: "0", Status: "affected", LessThan: "3.15.0a6", VersionType: "python"},
+		{Version: "3.13.0a1", Status: "affected", LessThan: "3.13.0a3", VersionType: "python"}, // no release at all
+		{Version: "3.16.0a1", Status: "affected", LessThan: "3.16.0", VersionType: "python"},   // no release at all
+		{Version: "3.12.0", Status: "affected", LessThanOrEqual: "3.12.4rc1", VersionType: "python"},
+		{Version: "3.11.0b1", Status: "affected", LessThan: "3.11.2", VersionType: "custom"}, // not Python's own way here: open start
+	}}
+	want := []Range{{From: "3.14.0", Lt: "3.14.5"}, {Lt: "3.15.0"}, {From: "3.12.0", Lt: "3.12.4"}, {Lt: "3.11.2"}}
+	if r := read(py); fmt.Sprint(r) != fmt.Sprint(want) {
+		t.Errorf("python: %+v, want %+v", r, want)
+	}
+	git := cveAffected{Vendor: "Git", Product: "Git", Versions: []cveVersion{{Version: "2.50.0-rc0", Status: "affected", LessThan: "2.50.2", VersionType: "semver"}}}
+	if r := read(git); len(r) != 1 || r[0] != (Range{From: "2.50.0", Lt: "2.50.2"}) {
+		t.Errorf("git: %+v", r)
+	}
+
+	// Node.js: "24.22.0 up to and including 24.22.0" is the last affected
+	// release of the 24 line; "18.0" up to "18.*" is all of the 18 line.
+	node := cveAffected{Vendor: "nodejs", Product: "node", Versions: []cveVersion{
+		{Version: "24.22.0", Status: "affected", LessThanOrEqual: "24.22.0", VersionType: "semver"},
+		{Version: "20.0", Status: "affected", LessThanOrEqual: "20.19.1", VersionType: "semver"},
+		{Version: "18.0", Status: "affected", LessThan: "18.*", VersionType: "semver"},
+		{Version: "18.4", Status: "affected", LessThan: "18.*", VersionType: "semver"}, // not the start of the line
+	}}
+	want = []Range{{From: "24", Le: "24.22.0"}, {From: "20.0", Le: "20.19.1"}, {All: "18"}}
+	if r := read(node); fmt.Sprint(r) != fmt.Sprint(want) {
+		t.Errorf("node.js: %+v, want %+v", r, want)
+	}
+	// Elsewhere one release up to and including itself is that release only.
+	if r := read(affected("Git", "Git", [4]string{"2.45.0", "affected", "", "2.45.0"})); len(r) != 1 || r[0] != (Range{From: "2.45.0", Le: "2.45.0"}) {
+		t.Errorf("git: %+v", r)
+	}
+
+	// A list of versions is not a range.
+	if r := read(affected("nodejs", "node.js", [4]string{"20.12.0, 21.7.2, 18.20.0", "affected", "", ""})); r != nil {
+		t.Errorf("a list was read: %+v", r)
+	}
+
+	// Java: GraalVM's releases in the same records are not Java's.
+	java := read(affected("Oracle Corporation", "Java SE JDK and JRE",
+		[4]string{"Oracle GraalVM Enterprise Edition:21.3.0", "affected", "", ""},
+		[4]string{"Oracle GraalVM for JDK:21", "affected", "", ""},
+		[4]string{"Oracle Java SE:17.0.1", "affected", "", ""},
+		[4]string{"21.3.8", "affected", "", ""},
+		[4]string{"Java SE Embedded:8u281", "affected", "", ""}))
+	if want := []Range{{Eq: "17.0.1"}, {Eq: "8.0.281"}}; fmt.Sprint(java) != fmt.Sprint(want) {
+		t.Errorf("java: %+v, want %+v", java, want)
+	}
+}
+
+// The vendor's entries come first: CISA's added entries are read for a program
+// only when the vendor's say nothing readable about it, and never when the
+// vendor's are about other systems. Records a program's NotHere lists are
+// left out.
+func TestProgramRanges(t *testing.T) {
+	cna := []cveAffected{affected("Python Software Foundation", "CPython", [4]string{"3.13.0a1", "affected", "3.13.0rc2", ""})}
+	cna[0].Versions[0].VersionType = "python"
+	adp := []cveAffected{affected("python_software_foundation", "cpython", [4]string{"0", "affected", "", "3.13.0"})}
+	if by := programRanges("CVE-2024-8088", cna, adp); len(by) != 0 {
+		t.Errorf("ADP read over the vendor's: %+v", by)
+	}
+	if by := programRanges("CVE-2024-8088", nil, adp); len(by["python"]) != 1 || by["python"][0] != (Range{Le: "3.13.0"}) {
+		t.Errorf("ADP alone: %+v", by)
+	}
+	mac := []cveAffected{affected("Python Software Foundation", "CPython", [4]string{"0", "affected", "3.12.9", ""})}
+	mac[0].Platforms = []string{"MacOS", "Linux"}
+	if by := programRanges("CVE-2024-12254", mac, adp); len(by) != 0 {
+		t.Errorf("ADP brought back an entry about other systems: %+v", by)
+	}
+	ts := []cveAffected{affected("tailscale", "tailscale", [4]string{">= 1.34.0, < 1.38.2", "affected", "", ""})}
+	if by := programRanges("CVE-2023-28436", ts, nil); len(by) != 0 {
+		t.Errorf("a FreeBSD-only record was kept: %+v", by)
+	}
+	if by := programRanges("CVE-2022-41924", ts, nil); len(by["tailscale"]) != 1 {
+		t.Errorf("another Tailscale record was dropped: %+v", by)
+	}
+	x, err := ParseProductIndex(strings.NewReader(`{"catalog":` + fmt.Sprint(productCatalog) + `}
+{"cve":"CVE-2023-28436","product":"tailscale","ranges":[{"from":"1.34.0","lt":"1.38.2"}]}
+{"cve":"CVE-2026-0004","product":"node.js","ranges":[{"all":"18"},{"all":"18.1"},{"all":"x"}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Len() != 1 || len(x.For("node.js")) != 1 || len(x.For("node.js")[0].Ranges) != 1 {
+		t.Errorf("index: %d records, node.js %+v", x.Len(), x.For("node.js"))
+	}
 }
 
 // The index is made from the archive in the same pass as the decision

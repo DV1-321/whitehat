@@ -35,7 +35,7 @@ import (
 
 // productCatalog is raised whenever Catalog or the reading of versions
 // changes, so the index is made again from the archive already downloaded.
-const productCatalog = 1
+const productCatalog = 2
 
 const productIndex = "ssvc/products.jsonl"
 
@@ -60,6 +60,22 @@ type Product struct {
 	//   1: lines are the first number (Node.js 22.x and 24.x);
 	//  -1: there are no lines, only the newest release is kept up (7-Zip).
 	Line int
+	// LastAffected: the maker's records name the last affected release of
+	// each line as "24.22.0 up to and including 24.22.0", and every earlier
+	// release of that line is affected too (Node.js since 2026: "This
+	// vulnerability affects all supported release lines").
+	LastAffected bool
+	// NotHere lists records about this program whose own words limit them to
+	// another operating system, with those words. whitehat compares only
+	// programs installed on Windows, so these records are left out. Such a
+	// record names no platform in a form that can be read, so this is a
+	// stated list, never a guess from the text.
+	NotHere map[string]string
+	// InstallerUntil gives, per line of releases, the last release the maker
+	// published a Windows installer of. A fix after it exists only as source
+	// code, so no update of that line can bring it: the advice is a newer
+	// line. Kept by hand with the catalog.
+	InstallerUntil map[string]string
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
@@ -78,11 +94,15 @@ var Catalog = []Product{
 	{ID: "virtualbox", Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`)},
 	{ID: "docker-desktop", Line: -1, Name: "Docker Desktop", Names: [][2]string{{"docker", "docker desktop"}, {"docker inc.", "docker desktop"}}, Installed: regexp.MustCompile(`^Docker Desktop$`)},
 	{ID: "vscode", Line: -1, Name: "Visual Studio Code", Names: [][2]string{{"microsoft", "visual studio code"}}, Installed: regexp.MustCompile(`^Microsoft Visual Studio Code( \(|$)`)},
-	{ID: "python", Name: "Python", Names: [][2]string{{"python software foundation", "cpython"}}, Installed: regexp.MustCompile(`^Python (\d+\.\d+\.\d+) \(\d+-bit\)$`), FromName: true},
-	{ID: "node.js", Line: 1, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
+	{ID: "python", Name: "Python", Names: [][2]string{{"python software foundation", "cpython"}}, Installed: regexp.MustCompile(`^Python (\d+\.\d+\.\d+) \((\d+-bit|ARM64)\)$`), FromName: true,
+		// python.org's own download folders: the next release of each line
+		// has no Windows installer (3.12.11, 3.13.18 and so on).
+		InstallerUntil: map[string]string{"3.8": "3.8.10", "3.9": "3.9.13", "3.10": "3.10.11", "3.11": "3.11.9", "3.12": "3.12.10", "3.13": "3.13.17"}},
+	{ID: "node.js", Line: 1, LastAffected: true, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
 	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}}, Installed: regexp.MustCompile(`^Git$`)},
 	{ID: "libreoffice", Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d`)},
-	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`)},
+	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`),
+		NotHere: map[string]string{"CVE-2023-28436": `FreeBSD only: "the destination node was a FreeBSD device with Tailscale SSH enabled"`}},
 	{ID: "java", Name: "Java", Java: true,
 		Names:     [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"}},
 		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
@@ -190,12 +210,25 @@ func CompareVersions(a, b string) int {
 
 // Range is one statement of a record about versions. From is where it starts
 // ("" for "every version before"); Lt and Le end it; Eq names one version.
+// All names a whole line of releases by its first number: every release of
+// it is affected, and none of it is fixed ("18.0" up to "18.*").
 type Range struct {
 	From string `json:"from,omitempty"`
 	Lt   string `json:"lt,omitempty"`
 	Le   string `json:"le,omitempty"`
 	Eq   string `json:"eq,omitempty"`
+	All  string `json:"all,omitempty"`
 }
+
+// What Affects gives instead of a fixed version:
+const (
+	// LaterThan starts it when the record names the last affected release,
+	// not the first fixed one: "a release later than 24.22.0".
+	LaterThan = "a release later than "
+	// NoFixInLine: the record says every release of the installed version's
+	// line is affected, so no update of that line fixes it.
+	NoFixInLine = "no release of this line"
+)
 
 // ProductCVE is one CVE record about one program of the catalog.
 type ProductCVE struct {
@@ -242,7 +275,9 @@ func (p Product) SameLine(a, b string) bool {
 }
 
 // Affects says whether the record names this installed version, and the
-// version it says the weakness ends at ("" when it gives none).
+// version it says the weakness ends at: "" when it gives none, LaterThan and
+// a version when it names the last affected release, NoFixInLine when no
+// release of the line is fixed.
 //
 // A record often says "before 5.0.38" and "before 5.1.20" for two lines of
 // releases without saying where each line starts. Read one by one, 5.0.40
@@ -258,7 +293,7 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 		major := strings.SplitN(v, ".", 2)[0]
 		for _, r := range c.Ranges {
 			if r.Eq != "" && strings.SplitN(r.Eq, ".", 2)[0] == major && CompareVersions(v, r.Eq) <= 0 {
-				return true, "a release later than " + r.Eq
+				return true, LaterThan + r.Eq
 			}
 		}
 		return false, ""
@@ -266,6 +301,10 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 	var open []Range
 	for _, r := range c.Ranges {
 		switch {
+		case r.All != "":
+			if strings.SplitN(v, ".", 2)[0] == r.All {
+				return true, NoFixInLine
+			}
 		case r.Eq != "":
 			if CompareVersions(v, r.Eq) == 0 {
 				return true, ""
@@ -273,11 +312,11 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 		case r.From == "":
 			open = append(open, r)
 		case CompareVersions(v, r.From) >= 0 && r.below(v):
-			return true, r.Lt
+			return true, r.fix()
 		}
 	}
 	if len(open) == 1 && open[0].below(v) {
-		return true, open[0].Lt
+		return true, open[0].fix()
 	}
 	if len(open) > 1 {
 		lowest, hit := open[0], Range{}
@@ -292,13 +331,24 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 			}
 		}
 		if hit != (Range{}) {
-			return true, hit.Lt
+			return true, hit.fix()
 		}
 		if lowest.below(v) {
-			return true, lowest.Lt
+			return true, lowest.fix()
 		}
 	}
 	return false, ""
+}
+
+// fix is what the range says about the version that ends the weakness.
+func (r Range) fix() string {
+	switch {
+	case r.Lt != "":
+		return r.Lt
+	case r.Le != "":
+		return LaterThan + r.Le
+	}
+	return ""
 }
 
 func (r Range) end() string {
@@ -321,14 +371,20 @@ func (r Range) below(v string) bool {
 
 // cveAffected is the part of a CVE record that names products and versions.
 type cveAffected struct {
-	Vendor   string `json:"vendor"`
-	Product  string `json:"product"`
-	Versions []struct {
-		Version         string `json:"version"`
-		Status          string `json:"status"`
-		LessThan        string `json:"lessThan"`
-		LessThanOrEqual string `json:"lessThanOrEqual"`
-	} `json:"versions"`
+	Vendor        string       `json:"vendor"`
+	Product       string       `json:"product"`
+	DefaultStatus string       `json:"defaultStatus"`
+	Platforms     []string     `json:"platforms"`
+	Versions      []cveVersion `json:"versions"`
+}
+
+// cveVersion is one statement of an "affected" entry about versions.
+type cveVersion struct {
+	Version         string `json:"version"`
+	Status          string `json:"status"`
+	LessThan        string `json:"lessThan"`
+	LessThanOrEqual string `json:"lessThanOrEqual"`
+	VersionType     string `json:"versionType"`
 }
 
 var (
@@ -361,66 +417,215 @@ func whole(s string) string {
 
 // productRanges reads what one "affected" entry says about a program of the
 // catalog: the program's id and the version statements that could be read.
-func productRanges(a cveAffected) (string, []Range) {
+// said is whether the entry says anything readable about the program, even
+// that no release is affected ("3.13.0a1 before 3.13.0rc2") or that it is about
+// other operating systems than Windows only, of which nothing is read.
+func productRanges(a cveAffected) (id string, out []Range, said bool) {
 	id, ok := productOf[[2]string{recordName(a.Vendor), recordName(a.Product)}]
 	if !ok {
-		return "", nil
+		return "", nil, false
+	}
+	if otherOSOnly(a.Platforms) {
+		return id, nil, true
+	}
+	if r, ok := affectedUnless(a); ok {
+		return id, []Range{r}, true
 	}
 	p, _ := ProductByID(id)
-	var out []Range
 	for _, v := range a.Versions {
 		if !strings.EqualFold(strings.TrimSpace(v.Status), "affected") {
 			continue
 		}
 		if p.Java {
-			if j := javaVersion(v.Version); j != "" && v.LessThan == "" && v.LessThanOrEqual == "" {
+			if j := javaRelease(v.Version); j != "" && v.LessThan == "" && v.LessThanOrEqual == "" {
 				out = append(out, Range{Eq: j})
+				said = true
 			}
 			continue
 		}
-		from := whole(v.Version)
-		if from != "" && CompareVersions(from, "0") == 0 {
-			from = ""
-		}
-		switch lt, le := whole(v.LessThan), whole(v.LessThanOrEqual); {
-		case lt != "":
-			out = append(out, Range{From: from, Lt: lt})
-		case le != "":
-			out = append(out, Range{From: from, Le: le})
-		case strings.TrimSpace(v.LessThan) != "" || strings.TrimSpace(v.LessThanOrEqual) != "":
-			// An end that is not a version ("*", a web address): not read.
-		case from != "":
-			out = append(out, Range{Eq: from})
-		default:
-			// ">= 4.0.0, < 4.0.6", "< 2.39.4", "<= 1.1.5"
-			var r Range
-			good := strings.TrimSpace(v.Version) != ""
-			for _, part := range strings.Split(v.Version, ",") {
-				m := exprRe.FindStringSubmatch(strings.TrimSpace(part))
-				if m == nil || whole(m[2]) == "" {
-					good = false
-					break
-				}
-				switch n := whole(m[2]); m[1] {
-				case "<":
-					r.Lt = n
-				case "<=":
-					r.Le = n
-				case ">=":
-					r.From = n
-				default:
-					r.Eq = n
-				}
-			}
-			if good && (r.Eq != "") != (r.Lt != "" || r.Le != "") && !(r.Eq != "" && r.From != "") {
-				if r.From != "" && CompareVersions(r.From, "0") == 0 {
-					r.From = ""
-				}
+		if r, ok := versionRange(v, p); ok {
+			said = true
+			if r != (Range{}) {
 				out = append(out, r)
 			}
 		}
 	}
-	return id, out
+	return id, out, said
+}
+
+// otherOS are words in the platforms of an entry that name an operating
+// system other than Windows.
+var otherOS = []string{"macos", "mac os", "os x", "linux", "posix", "unix", "ios", "ipados", "android", "freebsd", "chromeos", "chrome os"}
+
+// otherOSOnly reports whether an entry's platforms name only other operating
+// systems than Windows: ["MacOS"], ["MacOS", "Linux"], ["POSIX"]. Platforms
+// that name no operating system ("x86", "Unknown") say nothing, and an entry
+// that names Windows ("Windows (Hyper-V)") is read.
+func otherOSOnly(platforms []string) bool {
+	other := false
+	for _, p := range platforms {
+		p = strings.ToLower(p)
+		if strings.Contains(p, "windows") {
+			return false
+		}
+		for _, w := range otherOS {
+			other = other || strings.Contains(p, w)
+		}
+	}
+	return other
+}
+
+// affectedUnless reads an entry that says every version is affected except
+// from one release on: defaultStatus "affected" and the one statement
+// "unaffected from 4.98.0" up to "*". Every other shape of such an entry is
+// left unread.
+func affectedUnless(a cveAffected) (Range, bool) {
+	if !strings.EqualFold(strings.TrimSpace(a.DefaultStatus), "affected") || len(a.Versions) != 1 {
+		return Range{}, false
+	}
+	v := a.Versions[0]
+	from := whole(v.Version)
+	lt, le := strings.TrimSpace(v.LessThan), strings.TrimSpace(v.LessThanOrEqual)
+	if !strings.EqualFold(strings.TrimSpace(v.Status), "unaffected") || from == "" || CompareVersions(from, "0") == 0 ||
+		!(lt == "*" && le == "" || lt == "" && le == "*") {
+		return Range{}, false
+	}
+	return Range{Lt: from}, true
+}
+
+// javaRelease reads a version of an entry about Java SE, or "" for one that is
+// not of Java SE. Oracle lists GraalVM in the same records ("Oracle GraalVM
+// Enterprise Edition:21.3.8") with numbers of its own that look like Java's,
+// and Java SE 9 and later number releases feature.0.update, so 21.3.8 cannot
+// be one.
+func javaRelease(s string) string {
+	if i := strings.LastIndex(s, ":"); i >= 0 && strings.Contains(strings.ToLower(s[:i]), "graalvm") {
+		return ""
+	}
+	j := javaVersion(s)
+	if f := strings.Split(j, "."); len(f) == 3 && f[1] != "0" {
+		if major, _ := strconv.Atoi(f[0]); major >= 9 {
+			return ""
+		}
+	}
+	return j
+}
+
+var (
+	pythonPre = regexp.MustCompile(`^(\d{1,9}\.\d{1,9}\.\d{1,9})(?:a|b|rc)\d{1,9}$`)
+	semverPre = regexp.MustCompile(`^v?(\d{1,9}(?:\.\d{1,9}){1,3})-(?:rc|alpha|beta)\.?\d{0,9}$`)
+	lineEnd   = regexp.MustCompile(`^(\d{1,9})\.\*$`)
+)
+
+// release reads a version of a statement as dotted numbers. A prerelease
+// ("3.14.0a1", "2.50.0-rc0") is read as the release it comes before: for the
+// final releases installed on a computer, "from 3.14.0a1" is "from 3.14.0"
+// and "before 3.14.5rc1" is "before 3.14.5". pre says it was one.
+func release(s, versionType string) (v string, pre bool) {
+	if w := whole(s); w != "" {
+		return w, false
+	}
+	s = strings.TrimSpace(s)
+	if strings.EqualFold(strings.TrimSpace(versionType), "python") {
+		if m := pythonPre.FindStringSubmatch(s); m != nil {
+			return m[1], true
+		}
+	}
+	if m := semverPre.FindStringSubmatch(s); m != nil {
+		return m[1], true
+	}
+	return "", false
+}
+
+// versionRange reads one "affected" statement of an entry. A statement that
+// names no release at all is read as the zero Range.
+func versionRange(v cveVersion, p Product) (Range, bool) {
+	from, _ := release(v.Version, v.VersionType)
+	if from != "" && CompareVersions(from, "0") == 0 {
+		from = ""
+	}
+	lt, _ := release(v.LessThan, v.VersionType)
+	le, lePre := release(v.LessThanOrEqual, v.VersionType)
+	if lePre {
+		// "up to and including 3.14.5rc1" is "before 3.14.5" for releases.
+		if lt == "" {
+			lt = le
+		}
+		le = ""
+	}
+	switch {
+	case lt != "":
+		if from != "" && CompareVersions(from, lt) >= 0 {
+			return Range{}, true // "3.13.0a1 before 3.13.0a3": no release at all
+		}
+		return Range{From: from, Lt: lt}, true
+	case le != "":
+		if p.LastAffected && from != "" && CompareVersions(from, le) == 0 {
+			// "24.22.0 up to and including 24.22.0": the last affected
+			// release of the line, which is affected from its start.
+			return Range{From: strings.SplitN(le, ".", 2)[0], Le: le}, true
+		}
+		if from != "" && CompareVersions(from, le) > 0 {
+			return Range{}, true
+		}
+		return Range{From: from, Le: le}, true
+	case wholeLine(v) != "":
+		return Range{All: wholeLine(v)}, true
+	case strings.TrimSpace(v.LessThan) != "" || strings.TrimSpace(v.LessThanOrEqual) != "":
+		return Range{}, false // an end that is not a version ("*", a web address)
+	case from != "":
+		return Range{Eq: from}, true
+	}
+	return versionExpr(v.Version)
+}
+
+// wholeLine reads "18.0" up to "18.*", which the CVE format defines as the
+// whole 18.x line of releases, as its first number; "" for anything else.
+func wholeLine(v cveVersion) string {
+	m := lineEnd.FindStringSubmatch(strings.TrimSpace(v.LessThan))
+	if m == nil || strings.TrimSpace(v.LessThanOrEqual) != "" {
+		return ""
+	}
+	if from := whole(v.Version); from == "" || CompareVersions(from, m[1]) != 0 {
+		return ""
+	}
+	return m[1]
+}
+
+// versionExpr reads a statement written as an expression in the version:
+// ">= 4.0.0, < 4.0.6", "< 2.39.4", "<= 1.1.5". A part given twice is a list
+// ("20.12.0, 21.7.2, 18.20.0"), not a range, and is not read.
+func versionExpr(s string) (Range, bool) {
+	if strings.TrimSpace(s) == "" {
+		return Range{}, false
+	}
+	var r Range
+	for _, part := range strings.Split(s, ",") {
+		m := exprRe.FindStringSubmatch(strings.TrimSpace(part))
+		if m == nil || whole(m[2]) == "" {
+			return Range{}, false
+		}
+		f := &r.Eq
+		switch m[1] {
+		case "<":
+			f = &r.Lt
+		case "<=":
+			f = &r.Le
+		case ">=":
+			f = &r.From
+		}
+		if *f != "" {
+			return Range{}, false
+		}
+		*f = whole(m[2])
+	}
+	if (r.Eq != "") == (r.Lt != "" || r.Le != "") || (r.Eq != "" && r.From != "") {
+		return Range{}, false
+	}
+	if r.From != "" && CompareVersions(r.From, "0") == 0 {
+		r.From = ""
+	}
+	return r, true
 }
 
 func uniqRanges(in []Range) []Range {
@@ -478,13 +683,13 @@ func ParseProductIndex(r io.Reader) (*Products, error) {
 		if json.Unmarshal(sc.Bytes(), &c) != nil || !ssvcNameRe.MatchString(c.CVE) {
 			continue
 		}
-		if _, ok := ProductByID(c.Product); !ok {
+		if p, ok := ProductByID(c.Product); !ok || p.NotHere[c.CVE] != "" {
 			continue
 		}
 		var keep []Range
 		for _, g := range c.Ranges {
-			ok := g != (Range{})
-			for _, v := range []string{g.From, g.Lt, g.Le, g.Eq} {
+			ok := g != (Range{}) && !strings.Contains(g.All, ".")
+			for _, v := range []string{g.From, g.Lt, g.Le, g.Eq, g.All} {
 				ok = ok && (v == "" || whole(v) == v)
 			}
 			if ok {

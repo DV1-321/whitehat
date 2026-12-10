@@ -230,16 +230,11 @@ func readArchive(p string) (*archive, error) {
 		if strings.EqualFold(rec.Meta.State, "REJECTED") {
 			continue
 		}
-		affected := rec.Containers.CNA.Affected
+		var added []cveAffected
 		for _, a := range rec.Containers.ADP {
-			affected = append(affected, a.Affected...)
+			added = append(added, a.Affected...)
 		}
-		by := map[string][]Range{}
-		for _, a := range affected {
-			if pid, ranges := productRanges(a); len(ranges) > 0 {
-				by[pid] = append(by[pid], ranges...)
-			}
-		}
+		by := programRanges(id, rec.Containers.CNA.Affected, added)
 		if len(by) == 0 {
 			continue
 		}
@@ -273,6 +268,40 @@ func readArchive(p string) (*archive, error) {
 		return nil, fmt.Errorf("SSVC: only %d records with decision points; expected far more", len(out.m))
 	}
 	return &archive{ssvc: out, products: products}, nil
+}
+
+// programRanges reads what one record says about the programs of the catalog.
+//
+// The vendor's own entries (CNA) first. CISA's added entries (ADP) are read for
+// a program only when the vendor's say nothing readable about it: where the two
+// differ, the ADP range is often the wider one, and it would name releases the
+// vendor says are fixed. A vendor's entry that names no release, or that is
+// about other operating systems only, counts as said, so ADP does not bring
+// those releases back.
+func programRanges(id string, cna, adp []cveAffected) map[string][]Range {
+	by := map[string][]Range{}
+	named := map[string]bool{}
+	for _, a := range cna {
+		if pid, ranges, said := productRanges(a); said {
+			named[pid] = true
+			by[pid] = append(by[pid], ranges...)
+		}
+	}
+	added := map[string][]Range{}
+	for _, a := range adp {
+		if pid, ranges, _ := productRanges(a); len(ranges) > 0 && !named[pid] {
+			added[pid] = append(added[pid], ranges...)
+		}
+	}
+	for pid, ranges := range added {
+		by[pid] = ranges
+	}
+	for pid, ranges := range by {
+		if p, _ := ProductByID(pid); len(ranges) == 0 || p.NotHere[id] != "" {
+			delete(by, pid)
+		}
+	}
+	return by
 }
 
 // writeSSVCIndex writes the small index an assessment reads.
