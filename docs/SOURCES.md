@@ -15,13 +15,39 @@ report lists them.
 | OSV.dev, Go | The Go vulnerability database and GitHub advisories for Go modules, in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Go/all.zip | CC-BY 4.0 | Go modules and Go standard libraries found inside programs (docs/AGENT.md, "How programs were built") |
 | Microsoft MSRC | Monthly security releases in CVRF form, including fixed build numbers | https://api.msrc.microsoft.com/cvrf/v3.0/updates and `/cvrf/v3.0/cvrf/<yyyy-Mmm>` | Microsoft terms of use; public API, no key needed. Local use only. | Windows build vs. fixed build; exploited flags |
 
-| CISA Vulnrichment (SSVC) | CISA's own decision points for each CVE it has looked at: is it being exploited, does a public proof of concept exist, can an attack be automated, how much does an attacker gain | https://codeload.github.com/cisagov/vulnrichment/tar.gz/refs/heads/develop (the whole repository as one archive, about 115 MB) | CC0 1.0 per CISA's vulnrichment repository | The order to fix in: "a public exploit exists" and "an attack can be automated"; knowledge notes |
+| CISA Vulnrichment (SSVC) | CISA's own decision points for each CVE it has looked at: is it being exploited, does a public proof of concept exist, can an attack be automated, how much does an attacker gain | https://codeload.github.com/cisagov/vulnrichment/tar.gz/refs/heads/develop (the whole repository as one archive, about 115 MB) | CC0 1.0 per CISA's vulnrichment repository | The order to fix in: "a public exploit exists" and "an attack can be automated"; knowledge notes; installed Windows programs against the versions a record names |
 
 The SSVC archive is every record of the repository, so the download says
-nothing about which CVEs your hosts have. whitehat reads it once and keeps a
-7 MB index (`ssvc/index.csv`) of three words per CVE. Only the words SSVC
-defines are kept; no other text of a record is read into a report or shown
-to a model. Leave it out with `-sources kev,epss,osv,msrc,release`.
+nothing about which CVEs your hosts have. whitehat reads it once and keeps
+two indexes: 7 MB of three words per CVE (`ssvc/index.csv`; only the words
+SSVC defines are kept), and the records about the programs in the list below
+(`ssvc/products.jsonl`, about 2 MB). Leave it out with
+`-sources kev,epss,osv,msrc,release`.
+
+## Installed programs
+
+The same records say which product and which versions a weakness is in.
+whitehat compares them with the programs installed on a Windows host, on
+your machine; the list of programs is sent nowhere. Two limits are kept on
+purpose:
+
+- **Only programs whitehat knows by name**: 7-Zip, Docker Desktop, Git,
+  Google Chrome, Java, LibreOffice, Mozilla Firefox, Firefox ESR and
+  Thunderbird, Node.js, Notepad++, Oracle VirtualBox, PuTTY, Python,
+  Tailscale, Visual Studio Code, VLC media player, WinRAR and Wireshark
+  (`internal/feeds/products.go`). A record says "RARLAB WinRAR" and Windows
+  says "WinRAR 7.01 (64-bit)"; guessing which record means which program
+  would raise findings about the wrong one. Every other program is not
+  compared, and the report says so.
+- **Only versions written in a way that can be compared.** An entry written
+  another way is left out, never guessed. Microsoft Office is not compared:
+  Microsoft's records give a web address where the fixed version should be.
+
+From a record whitehat keeps the CVE number, its title (cut to 200
+characters, shown as text), its severity word and the versions. A finding
+says the installed version is one a record names; it does not say the
+weakness can be reached on that computer. The index is made again from the
+archive already downloaded when a new whitehat knows more programs.
 
 ## How often
 

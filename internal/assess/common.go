@@ -142,7 +142,6 @@ func (r *run) coverage() {
 			r.cover(fmt.Sprintf("Snapshots for %s report the same hardware UUID %s; one may be mislabeled.", strings.Join(names, " and "), u))
 		}
 	}
-	r.cover("Installed applications on Windows (the programs list) are inventoried but not yet matched against advisories; only the Windows build is matched.")
 	r.cover("Container images are inventoried but not scanned for vulnerabilities in this version.")
 }
 

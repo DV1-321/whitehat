@@ -313,6 +313,7 @@ type Data struct {
 	KEV      *KEV
 	EPSS     *EPSS
 	SSVC     *SSVC      // nil when CISA's decision points are not downloaded
+	Products *Products  // the CVE records about installed programs; nil when not indexed
 	MSRC     []*MSRCDoc // newest first
 	OSVZips  map[string]string
 	Metas    map[string]Meta
@@ -356,11 +357,27 @@ func (s *Store) Load(opt LoadOptions) *Data {
 	} else {
 		d.Problems = append(d.Problems, "EPSS scores not downloaded")
 	}
+	// The records about installed programs come from the same archive as the
+	// SSVC decision points. An index made by an older whitehat, or none, is
+	// made now from the archive already here: no download.
+	if !s.productIndexCurrent() {
+		if err := s.syncSSVCIndex(nil); err != nil {
+			d.Problems = append(d.Problems, "CVE records about installed programs: "+err.Error())
+		}
+	}
 	// CISA's SSVC decision points only add to the order findings are listed
 	// in, so a folder without them is not a problem worth a line.
 	if f, err := os.Open(s.path(ssvcIndex)); err == nil {
 		if x, err := ParseSSVCIndex(f); err == nil {
 			d.SSVC = x
+		} else {
+			d.Problems = append(d.Problems, err.Error())
+		}
+		f.Close()
+	}
+	if f, err := os.Open(s.path(productIndex)); err == nil {
+		if x, err := ParseProductIndex(f); err == nil {
+			d.Products = x
 		} else {
 			d.Problems = append(d.Problems, err.Error())
 		}

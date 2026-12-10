@@ -343,6 +343,7 @@ func Run(in Input) *Result {
 		r.builtModules(h, s)
 		switch s.Platform {
 		case "windows":
+			r.installedPrograms(h, s)
 			r.windowsUpdates(h, s, v)
 			r.windowsProtection(h, s, v)
 			r.windowsFirewall(h, s)

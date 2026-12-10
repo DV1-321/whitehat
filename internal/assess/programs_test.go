@@ -1,0 +1,109 @@
+package assess
+
+import (
+	"strings"
+	"testing"
+
+	"whitehat/internal/feeds"
+	"whitehat/internal/snapshot"
+)
+
+func productRecords(t *testing.T, lines ...string) *feeds.Products {
+	t.Helper()
+	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":1}\n" + strings.Join(lines, "\n") + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func programCheck(t *testing.T, r *Result) Check {
+	t.Helper()
+	for _, c := range r.Checks {
+		if c.Host == "winbox" && c.Name == "installed programs" {
+			return c
+		}
+	}
+	t.Fatal("no check of installed programs on winbox")
+	return Check{}
+}
+
+// The fixture's winbox has Tailscale 1.90.0. A record that names that version
+// makes a finding; the advice names the fixed version of the installed line.
+func TestInstalledProgramWithRecord(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40001","product":"tailscale","title":"Local users can read the node key","severity":"high","ranges":[{"lt":"1.90.4"}]}`,
+		`{"cve":"CVE-2026-40002","product":"tailscale","title":"Only the next line is named as fixed","ranges":[{"lt":"1.92.1"}]}`,
+		`{"cve":"CVE-2025-30001","product":"tailscale","title":"Fixed long ago","ranges":[{"lt":"1.80.0"}]}`,
+		`{"cve":"CVE-2026-40003","product":"git","title":"Another program","severity":"critical","ranges":[{"lt":"99.0"}]}`)
+	r := runWith(t, fd, nil)
+
+	f := find(t, r, "programs/winbox/versions")
+	if f.Category != "package-vulns" || len(f.KEV) != 0 {
+		t.Errorf("category %q, KEV %v", f.Category, f.KEV)
+	}
+	if got := strings.Join(f.CVEs, " "); got != "CVE-2026-40002 CVE-2026-40001" {
+		t.Errorf("CVEs named: %s", got)
+	}
+	for _, want := range []string{"Tailscale 1.90.0: 2 records name this version", "update to 1.90.4 or later; 1 record names only a newer line of releases as fixed, up to 1.92.1", "does not say the weakness can be reached"} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+		}
+	}
+	if f.Facts["program_tailscale_1.90.0"] != "1.90.4" {
+		t.Errorf("facts: %v", f.Facts)
+	}
+	if c := programCheck(t, r); c.Status != "fail" || !strings.Contains(c.Note, "Tailscale 1.90.0") {
+		t.Errorf("check: %+v", c)
+	}
+}
+
+// Updated, the same records no longer name the version: the finding is gone
+// with the next collection.
+func TestInstalledProgramUpdated(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40001","product":"tailscale","severity":"high","ranges":[{"lt":"1.90.4"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Tailscale", "version": "1.90.4"}, {"name": "Some Other Program", "version": "1.0"}})
+	})
+	absent(t, r, "programs/winbox/versions")
+	if c := programCheck(t, r); c.Status != "pass" || !strings.Contains(c.Note, "1 program compared") {
+		t.Errorf("check: %+v", c)
+	}
+}
+
+// Without the records the check is skipped and the report says so, never
+// "nothing found".
+func TestInstalledProgramsWithoutRecords(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = nil
+	r := runWith(t, fd, nil)
+	absent(t, r, "programs/winbox/versions")
+	if c := programCheck(t, r); c.Status != "skip" {
+		t.Errorf("check: %+v", c)
+	}
+	cov := strings.Join(r.Coverage, "\n")
+	for _, want := range []string{"not compared with the public CVE records, because they are not downloaded", "neither is Microsoft Office"} {
+		if !strings.Contains(cov, want) {
+			t.Errorf("coverage lacks %q", want)
+		}
+	}
+}
+
+// A Java of the line a record names, at or before the release it names, is
+// counted; the advice is a later release.
+func TestInstalledJava(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40010","product":"java","severity":"critical","ranges":[{"eq":"8.0.511"},{"eq":"17.0.21"},{"eq":"21.0.9"}]}`,
+		`{"cve":"CVE-2026-40011","product":"java","ranges":[{"eq":"17.0.9"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Microsoft Build of OpenJDK 17.0.21+9 (x64)", "version": "17.0.21.9"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	if !strings.Contains(f.Detail, "Java 17.0.21: 1 record names this version") || !strings.Contains(f.Detail, "update to a release later than 17.0.21") || !strings.Contains(f.Detail, "Oracle's") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+}

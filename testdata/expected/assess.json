@@ -466,6 +466,12 @@
   },
   {
    "host": "winbox",
+   "name": "installed programs",
+   "status": "skip",
+   "note": "the public CVE records are not downloaded"
+  },
+  {
+   "host": "winbox",
    "name": "inventory",
    "status": "pass",
    "note": "collected 2026-11-30 10:00 UTC"
@@ -516,8 +522,9 @@
  "coverage": [
   "Inventory file not used: broken.json",
   "A snapshot names host \"stranger\", which is not in the charter; it was ignored (stranger-20261129T000000Z.json).",
-  "Installed applications on Windows (the programs list) are inventoried but not yet matched against advisories; only the Windows build is matched.",
   "Container images are inventoried but not scanned for vulnerabilities in this version.",
+  "Installed programs are compared with the public CVE records only for the programs whitehat knows by name (7-Zip, Docker Desktop, Git, Google Chrome, Java, LibreOffice, Mozilla Firefox, Mozilla Firefox ESR, Mozilla Thunderbird, Node.js, Notepad++, Oracle VirtualBox, PuTTY, Python, Tailscale, VLC media player, Visual Studio Code, WinRAR, Wireshark). Other programs are not compared, and neither is Microsoft Office: Microsoft's records give no version to compare with. Keep those up to date with their own updaters.",
+  "1 program on winbox was not compared with the public CVE records, because they are not downloaded (Tailscale 1.90.0): run `whitehat feeds update`.",
   "Proxmox VE's own packages, including its kernel, are not in the Debian advisory data. On pvebox they are covered by the pending-updates check."
  ],
  "threat_brief": [

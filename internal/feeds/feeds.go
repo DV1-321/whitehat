@@ -292,10 +292,10 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 		case "ssvc":
 			// Validation reads the whole archive; keep what it read, so the
 			// index is not made from a second pass.
-			var read *SSVC
+			var read *archive
 			src := SSVCSource()
 			src.Validate = func(p string) error {
-				x, err := readSSVCArchive(p)
+				x, err := readArchive(p)
 				if err == nil {
 					read = x
 				}

@@ -120,6 +120,25 @@ func (l *limited) Read(p []byte) (int, error) {
 // readSSVCArchive reads every CVE record of the archive and keeps its SSVC
 // decision points. Nothing is written to disk: the archive is only read.
 func readSSVCArchive(p string) (*SSVC, error) {
+	a, err := readArchive(p)
+	if err != nil {
+		return nil, err
+	}
+	return a.ssvc, nil
+}
+
+// archive is what one pass over the archive keeps.
+type archive struct {
+	ssvc     *SSVC
+	products []ProductCVE // the records about programs of the catalog (products.go)
+}
+
+// cvss is the one value read from a record's score.
+type cvss struct {
+	BaseSeverity string `json:"baseSeverity"`
+}
+
+func readArchive(p string) (*archive, error) {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil, err
@@ -132,6 +151,7 @@ func readSSVCArchive(p string) (*SSVC, error) {
 	defer zr.Close()
 	tr := tar.NewReader(&limited{r: zr, left: maxSSVC})
 	out := &SSVC{m: map[string]SSVCEntry{}}
+	var products []ProductCVE
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -148,9 +168,28 @@ func readSSVCArchive(p string) (*SSVC, error) {
 			continue
 		}
 		var rec struct {
+			Meta struct {
+				State string `json:"state"`
+			} `json:"cveMetadata"`
 			Containers struct {
+				CNA struct {
+					Title        string `json:"title"`
+					Descriptions []struct {
+						Value string `json:"value"`
+					} `json:"descriptions"`
+					Affected []cveAffected `json:"affected"`
+					Metrics  []struct {
+						V40 *cvss `json:"cvssV4_0"`
+						V31 *cvss `json:"cvssV3_1"`
+						V30 *cvss `json:"cvssV3_0"`
+					} `json:"metrics"`
+				} `json:"cna"`
 				ADP []struct {
-					Metrics []struct {
+					Affected []cveAffected `json:"affected"`
+					Metrics  []struct {
+						V40   *cvss `json:"cvssV4_0"`
+						V31   *cvss `json:"cvssV3_1"`
+						V30   *cvss `json:"cvssV3_0"`
 						Other struct {
 							Type    string `json:"type"`
 							Content struct {
@@ -187,11 +226,53 @@ func readSSVCArchive(p string) (*SSVC, error) {
 		if e != (SSVCEntry{}) {
 			out.m[id] = e
 		}
+		// What the record says about a program of the catalog (products.go).
+		if strings.EqualFold(rec.Meta.State, "REJECTED") {
+			continue
+		}
+		affected := rec.Containers.CNA.Affected
+		for _, a := range rec.Containers.ADP {
+			affected = append(affected, a.Affected...)
+		}
+		by := map[string][]Range{}
+		for _, a := range affected {
+			if pid, ranges := productRanges(a); len(ranges) > 0 {
+				by[pid] = append(by[pid], ranges...)
+			}
+		}
+		if len(by) == 0 {
+			continue
+		}
+		sev := ""
+		word := func(c *cvss) {
+			if c != nil && sev == "" && severityW[strings.ToLower(c.BaseSeverity)] {
+				sev = strings.ToLower(c.BaseSeverity)
+			}
+		}
+		for _, m := range rec.Containers.CNA.Metrics {
+			word(m.V40)
+			word(m.V31)
+			word(m.V30)
+		}
+		for _, a := range rec.Containers.ADP {
+			for _, m := range a.Metrics {
+				word(m.V40)
+				word(m.V31)
+				word(m.V30)
+			}
+		}
+		title := rec.Containers.CNA.Title
+		if title == "" && len(rec.Containers.CNA.Descriptions) > 0 {
+			title = rec.Containers.CNA.Descriptions[0].Value
+		}
+		for pid, ranges := range by {
+			products = append(products, ProductCVE{CVE: id, Product: pid, Title: firstRunes(Clean(title), 200), Severity: sev, Ranges: uniqRanges(ranges)})
+		}
 	}
 	if len(out.m) < 1000 {
 		return nil, fmt.Errorf("SSVC: only %d records with decision points; expected far more", len(out.m))
 	}
-	return out, nil
+	return &archive{ssvc: out, products: products}, nil
 }
 
 // writeSSVCIndex writes the small index an assessment reads.
@@ -247,22 +328,44 @@ func ParseSSVCIndex(r io.Reader) (*SSVC, error) {
 	return out, nil
 }
 
-// syncSSVCIndex makes the index when the archive is newer than it, or when
-// there is none. x is what the download's validation already read, if any.
-func (s *Store) syncSSVCIndex(x *SSVC) error {
+// syncSSVCIndex makes the two indexes (the decision points, and the records
+// about programs of the catalog) when the archive is newer than either, when
+// one is missing, or when the list of programs has changed since the second
+// was made. x is what the download's validation already read, if any.
+func (s *Store) syncSSVCIndex(x *archive) error {
 	a, err := os.Stat(s.path(ssvcFile))
 	if err != nil {
 		return nil // no archive, nothing to index
 	}
-	if i, err := os.Stat(s.path(ssvcIndex)); err == nil && x == nil && !i.ModTime().Before(a.ModTime()) {
+	fresh := func(rel string) bool {
+		i, err := os.Stat(s.path(rel))
+		return err == nil && !i.ModTime().Before(a.ModTime())
+	}
+	if x == nil && fresh(ssvcIndex) && fresh(productIndex) && s.productIndexCurrent() {
 		return nil
 	}
 	if x == nil {
-		if x, err = readSSVCArchive(s.path(ssvcFile)); err != nil {
+		if x, err = readArchive(s.path(ssvcFile)); err != nil {
 			return err
 		}
 	}
-	return s.writeSSVCIndex(x)
+	if err := s.writeSSVCIndex(x.ssvc); err != nil {
+		return err
+	}
+	return safefile.Write(s.path(productIndex), encodeProducts(x.products), 0o640)
+}
+
+// productIndexCurrent reports whether the index of programs was made for the
+// list of programs this whitehat has.
+func (s *Store) productIndexCurrent() bool {
+	f, err := os.Open(s.path(productIndex))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	line, _ := bufio.NewReader(io.LimitReader(f, 4096)).ReadString('\n')
+	var h productHeader
+	return json.Unmarshal([]byte(line), &h) == nil && h.Catalog == productCatalog
 }
 
 func pathDir(p string) string {
