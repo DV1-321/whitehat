@@ -32,7 +32,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: feeds
-              image: ghcr.io/dv1-321/whitehat:0.3.46
+              image: ghcr.io/dv1-321/whitehat:0.3.47
               imagePullPolicy: IfNotPresent
               args: ["feeds", "update", "-data", "/data"]
               securityContext:
