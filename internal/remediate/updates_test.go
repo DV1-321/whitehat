@@ -108,3 +108,43 @@ func TestOtherSystem(t *testing.T) {
 		t.Error("count")
 	}
 }
+
+// Started over SSH, the updater leaves alone what that connection runs on,
+// and the result says so. Updating OpenSSH from an SSH session cut the
+// connection in the middle of the work on the first host it was used on.
+func TestProgramUpdatesOverSSH(t *testing.T) {
+	var c Control
+	for _, k := range Controls {
+		if k.ID == "program-updates" {
+			c = k
+		}
+	}
+	for _, want := range []string{"$env:SSH_CONNECTION", `Microsoft\.OpenSSH|Tailscale\.`, "upgrade --id $id --exact", "'left:'"} {
+		if !strings.Contains(c.Fix, want) {
+			t.Errorf("the fix lacks %q", want)
+		}
+	}
+	if strings.Contains(c.Fix, "--all") {
+		t.Error("the fix updates everything at once, the carrier of an SSH session included")
+	}
+	if !c.here() {
+		t.Skip("the catalogue of this system has no program-updates")
+	}
+	left := 8
+	run := func(_ context.Context, command, _ string) (string, error) {
+		switch command {
+		case c.Check:
+			return "bad:" + string(rune('0'+left)) + " programs have a newer version: A; B", nil
+		case c.Fix:
+			left = 2
+			return "left:Microsoft.OpenSSH.Preview, Tailscale.Tailscale (this connection runs on it)\n", nil
+		}
+		return "ok", nil
+	}
+	opt := Options{LogDir: t.TempDir(), Mode: "asked", Now: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC), Only: []string{"program-updates"}}
+	for _, r := range Apply(context.Background(), run, opt) {
+		if r.ID == "program-updates" && (r.State != "fixed" || !strings.Contains(r.Detail, "left alone: Microsoft.OpenSSH.Preview, Tailscale.Tailscale")) {
+			t.Errorf("result: %+v", r)
+		}
+	}
+}

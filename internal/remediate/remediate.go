@@ -210,7 +210,18 @@ var Controls = []Control{
 		Ref: "CIS Controls v8 7.4 (automated application patch management)",
 		Check: winget + wingetRows +
 			`if ($rows.Count) { 'bad:' + $rows.Count + ' programs have a newer version: ' + ((@($rows | ForEach-Object { ($_ -split '\s{2,}')[0] }) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
-		Fix:     winget + `else { & $w upgrade --all --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null; $global:LASTEXITCODE = 0 }`,
+		// The programs are updated one by one, by the identifier winget's own
+		// listing gives, so that two can be left out when the fix was started
+		// over SSH: OpenSSH and Tailscale are what that connection runs on,
+		// and updating either cuts it in the middle of the work (it did, on
+		// the first host this was used on from another). They are updated
+		// when whitehat runs on that computer itself.
+		Fix: winget + wingetRows +
+			`$away = [bool]$env:SSH_CONNECTION; $left = @(); ` +
+			`foreach ($r in $rows) { $id = ($r -split '\s{2,}')[1]; if ($id -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{1,120}$') { continue }; ` +
+			`if ($away -and $id -match '^(Microsoft\.OpenSSH|Tailscale\.)') { $left += $id; continue }; ` +
+			`& $w upgrade --id $id --exact --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null }; ` +
+			`$global:LASTEXITCODE = 0; if ($left.Count) { 'left:' + ($left -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
 		Also:    true,
 		Minutes: 50,
 		Repeats: true,
@@ -429,7 +440,13 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		}
 		// A fix that waits for a restart may answer "skip" afterwards: what
 		// it installed is there, and the check has nothing to say until then.
-		if said, err := run(fctx, c.Fix, opt.Target); err != nil {
+		said, err := run(fctx, c.Fix, opt.Target)
+		// A fix may say what it left alone on purpose; that goes with the result.
+		left, _ := strings.CutPrefix(lastLine(said), "left:")
+		if left == lastLine(said) {
+			left = ""
+		}
+		if err != nil {
 			r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
 		} else if why, cannot := strings.CutPrefix(lastLine(said), "stuck:"); cannot && c.Partial {
 			// The fix says itself that it has nothing to work with.
@@ -445,6 +462,9 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
 		} else {
 			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
+		}
+		if left != "" && err == nil {
+			r.Detail += "; left alone: " + oneLine(left)
 		}
 		if opt.Alone && r.State == "fixed" && !c.Repeats {
 			if before := lastAlone(opt.LogDir, c.ID, opt.Now.Add(-againWithin)); !before.IsZero() {
