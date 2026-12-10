@@ -53,29 +53,36 @@ type Product struct {
 	// Java: records name the last affected release of each line (17.0.12,
 	// 8u421); every earlier release of that line is affected too.
 	Java bool
+	// Line says how the maker keeps older releases alive, which decides how
+	// "before 22.14.1" and "before 24.22.3" in one record are read and which
+	// fixed version is the one to advise:
+	//   0: lines are the first two numbers (Python 3.12.x and 3.13.x);
+	//   1: lines are the first number (Node.js 22.x and 24.x);
+	//  -1: there are no lines, only the newest release is kept up (7-Zip).
+	Line int
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
 // can be compared, and whose installed name cannot be mistaken.
 var Catalog = []Product{
-	{ID: "7-zip", Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
-	{ID: "chrome", Name: "Google Chrome", Names: [][2]string{{"google", "chrome"}}, Installed: regexp.MustCompile(`^Google Chrome$`)},
-	{ID: "firefox", Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`)},
-	{ID: "firefox-esr", Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`)},
-	{ID: "thunderbird", Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`)},
-	{ID: "vlc", Name: "VLC media player", Names: [][2]string{{"videolan", "vlc media player"}, {"videolan", "vlc"}}, Installed: regexp.MustCompile(`^VLC media player( |$)`)},
-	{ID: "winrar", Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`)},
-	{ID: "notepad++", Name: "Notepad++", Names: [][2]string{{"notepad-plus-plus", "notepad-plus-plus"}, {"notepad++", "notepad++"}}, Installed: regexp.MustCompile(`^Notepad\+\+( |$)`)},
-	{ID: "putty", Name: "PuTTY", Names: [][2]string{{"putty", "putty"}}, Installed: regexp.MustCompile(`^PuTTY release `)},
+	{ID: "7-zip", Line: -1, Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
+	{ID: "chrome", Line: -1, Name: "Google Chrome", Names: [][2]string{{"google", "chrome"}}, Installed: regexp.MustCompile(`^Google Chrome$`)},
+	{ID: "firefox", Line: 1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`)},
+	{ID: "firefox-esr", Line: 1, Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`)},
+	{ID: "thunderbird", Line: 1, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`)},
+	{ID: "vlc", Line: -1, Name: "VLC media player", Names: [][2]string{{"videolan", "vlc media player"}, {"videolan", "vlc"}}, Installed: regexp.MustCompile(`^VLC media player( |$)`)},
+	{ID: "winrar", Line: -1, Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`)},
+	{ID: "notepad++", Line: -1, Name: "Notepad++", Names: [][2]string{{"notepad-plus-plus", "notepad-plus-plus"}, {"notepad++", "notepad++"}}, Installed: regexp.MustCompile(`^Notepad\+\+( |$)`)},
+	{ID: "putty", Line: -1, Name: "PuTTY", Names: [][2]string{{"putty", "putty"}}, Installed: regexp.MustCompile(`^PuTTY release `)},
 	{ID: "wireshark", Name: "Wireshark", Names: [][2]string{{"wireshark foundation", "wireshark"}, {"wireshark", "wireshark"}}, Installed: regexp.MustCompile(`^Wireshark \d`)},
 	{ID: "virtualbox", Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`)},
-	{ID: "docker-desktop", Name: "Docker Desktop", Names: [][2]string{{"docker", "docker desktop"}, {"docker inc.", "docker desktop"}}, Installed: regexp.MustCompile(`^Docker Desktop$`)},
-	{ID: "vscode", Name: "Visual Studio Code", Names: [][2]string{{"microsoft", "visual studio code"}}, Installed: regexp.MustCompile(`^Microsoft Visual Studio Code( \(|$)`)},
+	{ID: "docker-desktop", Line: -1, Name: "Docker Desktop", Names: [][2]string{{"docker", "docker desktop"}, {"docker inc.", "docker desktop"}}, Installed: regexp.MustCompile(`^Docker Desktop$`)},
+	{ID: "vscode", Line: -1, Name: "Visual Studio Code", Names: [][2]string{{"microsoft", "visual studio code"}}, Installed: regexp.MustCompile(`^Microsoft Visual Studio Code( \(|$)`)},
 	{ID: "python", Name: "Python", Names: [][2]string{{"python software foundation", "cpython"}}, Installed: regexp.MustCompile(`^Python (\d+\.\d+\.\d+) \(\d+-bit\)$`), FromName: true},
-	{ID: "node.js", Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
+	{ID: "node.js", Line: 1, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
 	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}}, Installed: regexp.MustCompile(`^Git$`)},
 	{ID: "libreoffice", Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d`)},
-	{ID: "tailscale", Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`)},
+	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`)},
 	{ID: "java", Name: "Java", Java: true,
 		Names:     [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"}},
 		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
@@ -221,11 +228,14 @@ func (p *Products) Len() int {
 	return p.n
 }
 
-// SameLine reports whether two versions are of one line of releases: the
-// first two numbers are the same.
-func SameLine(a, b string) bool {
+// SameLine reports whether two versions are of one line of releases of this
+// program (see Line). A program without lines has only one.
+func (p Product) SameLine(a, b string) bool {
+	if p.Line < 0 {
+		return true
+	}
 	x, y := strings.Split(a, "."), strings.Split(b, ".")
-	if len(x) < 2 || len(y) < 2 {
+	if p.Line == 1 || len(x) < 2 || len(y) < 2 {
 		return x[0] == y[0]
 	}
 	return x[0] == y[0] && x[1] == y[1]
@@ -238,12 +248,13 @@ func SameLine(a, b string) bool {
 // releases without saying where each line starts. Read one by one, 5.0.40
 // would be "before 5.1.20" and wrongly affected. So with several such
 // statements, a version counts only against the statement of its own line
-// (the first two numbers), or when it is older than all of them.
-func (c ProductCVE) Affects(v string, java bool) (bool, string) {
+// (see Product.Line), or when it is older than all of them. For a program
+// without lines the statements are one: before the highest of them.
+func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 	if v == "" {
 		return false, ""
 	}
-	if java {
+	if p.Java {
 		major := strings.SplitN(v, ".", 2)[0]
 		for _, r := range c.Ranges {
 			if r.Eq != "" && strings.SplitN(r.Eq, ".", 2)[0] == major && CompareVersions(v, r.Eq) <= 0 {
@@ -269,14 +280,19 @@ func (c ProductCVE) Affects(v string, java bool) (bool, string) {
 		return true, open[0].Lt
 	}
 	if len(open) > 1 {
-		lowest := open[0]
+		lowest, hit := open[0], Range{}
 		for _, r := range open {
-			if r.below(v) && SameLine(v, r.end()) {
-				return true, r.Lt
+			// Of several statements about the version's own line, the highest
+			// end is where the weakness ends.
+			if r.below(v) && p.SameLine(v, r.end()) && (hit == (Range{}) || CompareVersions(r.end(), hit.end()) > 0) {
+				hit = r
 			}
 			if CompareVersions(r.end(), lowest.end()) < 0 {
 				lowest = r
 			}
+		}
+		if hit != (Range{}) {
+			return true, hit.Lt
 		}
 		if lowest.below(v) {
 			return true, lowest.Lt

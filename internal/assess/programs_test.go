@@ -29,7 +29,8 @@ func programCheck(t *testing.T, r *Result) Check {
 }
 
 // The fixture's winbox has Tailscale 1.90.0. A record that names that version
-// makes a finding; the advice names the fixed version of the installed line.
+// makes a finding; Tailscale keeps
+// only its newest release up, so the advice is the highest fixed version.
 func TestInstalledProgramWithRecord(t *testing.T) {
 	fd := fixtureFeeds(t)
 	fd.Products = productRecords(t,
@@ -46,7 +47,7 @@ func TestInstalledProgramWithRecord(t *testing.T) {
 	if got := strings.Join(f.CVEs, " "); got != "CVE-2026-40002 CVE-2026-40001" {
 		t.Errorf("CVEs named: %s", got)
 	}
-	for _, want := range []string{"Tailscale 1.90.0: 2 records name this version", "update to 1.90.4 or later; 1 record names only a newer line of releases as fixed, up to 1.92.1", "does not say the weakness can be reached"} {
+	for _, want := range []string{"Tailscale 1.90.0: 2 records name this version", "update to 1.92.1 or later)", "does not say the weakness can be reached"} {
 		if !strings.Contains(f.Detail, want) {
 			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 		}
@@ -56,7 +57,7 @@ func TestInstalledProgramWithRecord(t *testing.T) {
 	if len(f.Fixes) != 1 || f.Fixes[0] != (Fix{"control", "program-updates"}) || !f.FixesPartial || !strings.Contains(f.Recommendation, "whitehat fix -key programs/winbox/versions") {
 		t.Errorf("fixes %+v partial %v: %s", f.Fixes, f.FixesPartial, f.Recommendation)
 	}
-	if f.Facts["program_tailscale_1.90.0"] != "1.90.4" {
+	if f.Facts["program_tailscale_1.90.0"] != "1.92.1" {
 		t.Errorf("facts: %v", f.Facts)
 	}
 	if c := programCheck(t, r); c.Status != "fail" || !strings.Contains(c.Note, "Tailscale 1.90.0") {
@@ -110,5 +111,25 @@ func TestInstalledJava(t *testing.T) {
 	f := find(t, r, "programs/winbox/versions")
 	if !strings.Contains(f.Detail, "Java 17.0.21: 1 record names this version") || !strings.Contains(f.Detail, "update to a release later than 17.0.21") || !strings.Contains(f.Detail, "Oracle's") {
 		t.Errorf("detail:\n%s", f.Detail)
+	}
+}
+
+// The advice goes by how each maker keeps older releases alive: Node.js by
+// the first number, Python by the first two.
+func TestInstalledProgramAdviceByLine(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40020","product":"node.js","ranges":[{"lt":"22.14.1"},{"lt":"24.22.3"}]}`,
+		`{"cve":"CVE-2026-40021","product":"python","ranges":[{"from":"3.12.0","lt":"3.12.16"}]}`,
+		`{"cve":"CVE-2026-40022","product":"python","ranges":[{"lt":"3.16.0"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "24.19.0"}, {"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	for _, want := range []string{"Node.js 24.19.0: 1 record names this version, the newest CVE-2026-40020 (update to 24.22.3 or later)",
+		"Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (update to 3.12.16 or later; 1 record names only a newer line of releases as fixed, up to 3.16.0)"} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+		}
 	}
 }

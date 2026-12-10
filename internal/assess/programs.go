@@ -75,7 +75,7 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	for _, f := range found {
 		x := hit{inst: f}
 		for _, c := range r.in.Feeds.Products.For(f.p.ID) {
-			ok, fixed := c.Affects(f.v, f.p.Java)
+			ok, fixed := c.Affects(f.v, f.p)
 			if !ok {
 				continue
 			}
@@ -92,7 +92,7 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 					x.fixed = last
 				}
 			case fixed == "":
-			case feeds.SameLine(f.v, fixed):
+			case f.p.SameLine(f.v, fixed):
 				if x.fixed == "" || feeds.CompareVersions(fixed, x.fixed) > 0 {
 					x.fixed = fixed
 				}

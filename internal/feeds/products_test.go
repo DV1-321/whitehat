@@ -97,48 +97,63 @@ func TestProductRanges(t *testing.T) {
 }
 
 func TestAffects(t *testing.T) {
-	yes := func(c ProductCVE, v, fixed string, java bool) {
+	two, _ := ProductByID("python")
+	major, _ := ProductByID("node.js")
+	none, _ := ProductByID("7-zip")
+	jv, _ := ProductByID("java")
+	yes := func(c ProductCVE, v, fixed string, p Product) {
 		t.Helper()
-		if ok, f := c.Affects(v, java); !ok || f != fixed {
+		if ok, f := c.Affects(v, p); !ok || f != fixed {
 			t.Errorf("%s: got %v %q, want affected, fixed %q", v, ok, f, fixed)
 		}
 	}
-	no := func(c ProductCVE, v string, java bool) {
+	no := func(c ProductCVE, v string, p Product) {
 		t.Helper()
-		if ok, _ := c.Affects(v, java); ok {
+		if ok, _ := c.Affects(v, p); ok {
 			t.Errorf("%s was counted as affected", v)
 		}
 	}
 	one := ProductCVE{Ranges: []Range{{Lt: "26.03"}}}
-	yes(one, "26.02", "26.03", false)
-	no(one, "26.03", false)
-	no(one, "26.06", false)
+	yes(one, "26.02", "26.03", two)
+	no(one, "26.03", two)
+	no(one, "26.06", two)
 
 	// Two lines of releases, each "before": a version counts against its own
 	// line, or when it is older than both.
 	lines := ProductCVE{Ranges: []Range{{Lt: "5.0.38"}, {Lt: "5.1.20"}}}
-	yes(lines, "5.0.30", "5.0.38", false)
-	no(lines, "5.0.40", false)
-	yes(lines, "5.1.10", "5.1.20", false)
-	no(lines, "5.1.20", false)
-	yes(lines, "4.3.12", "5.0.38", false)
-	no(lines, "6.0.0", false)
+	lines2 := ProductCVE{Ranges: []Range{{Lt: "22.14.1"}, {Lt: "24.22.3"}}}
+	yes(lines, "5.0.30", "5.0.38", two)
+	no(lines, "5.0.40", two)
+	yes(lines, "5.1.10", "5.1.20", two)
+	no(lines, "5.1.20", two)
+	yes(lines, "4.3.12", "5.0.38", two)
+	no(lines, "6.0.0", two)
+
+	// Node.js keeps whole major versions alive: 24.19 is of the 24 line.
+	yes(lines2, "24.19.0", "24.22.3", major)
+	no(lines2, "24.19.0", two) // read as Python's lines it would be missed, which is why Line exists
+	no(lines2, "22.15.0", major)
+	no(lines2, "23.1.0", major) // a line the record does not name
+	yes(lines2, "20.9.0", "22.14.1", major)
+	// A program without lines: before the highest statement.
+	yes(lines, "5.0.40", "5.1.20", none)
+	no(lines, "5.1.20", none)
 
 	mixed := ProductCVE{Ranges: []Range{{Lt: "3.10.22"}, {From: "3.12.0", Lt: "3.12.15"}, {From: "3.13.0", Le: "3.13.16"}, {Eq: "3.15.0"}}}
-	yes(mixed, "3.12.10", "3.12.15", false)
-	no(mixed, "3.12.15", false)
-	yes(mixed, "3.13.16", "", false)
-	no(mixed, "3.11.9", false)
-	yes(mixed, "3.9.1", "3.10.22", false)
-	yes(mixed, "3.15", "", false)
+	yes(mixed, "3.12.10", "3.12.15", two)
+	no(mixed, "3.12.15", two)
+	yes(mixed, "3.13.16", "", two)
+	no(mixed, "3.11.9", two)
+	yes(mixed, "3.9.1", "3.10.22", two)
+	yes(mixed, "3.15", "", two)
 
 	java := ProductCVE{Ranges: []Range{{Eq: "8.0.511"}, {Eq: "17.0.21"}}}
-	yes(java, "17.0.21", "a release later than 17.0.21", true)
-	yes(java, "17.0.9", "a release later than 17.0.21", true)
-	yes(java, "8.0.431", "a release later than 8.0.511", true)
-	no(java, "17.0.22", true)
-	no(java, "21.0.5", true) // a line the record does not name
-	no(java, "", true)
+	yes(java, "17.0.21", "a release later than 17.0.21", jv)
+	yes(java, "17.0.9", "a release later than 17.0.21", jv)
+	yes(java, "8.0.431", "a release later than 8.0.511", jv)
+	no(java, "17.0.22", jv)
+	no(java, "21.0.5", jv) // a line the record does not name
+	no(java, "", jv)
 }
 
 // The index is made from the archive in the same pass as the decision
