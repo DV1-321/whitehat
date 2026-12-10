@@ -51,6 +51,11 @@ func TestInstalledProgramWithRecord(t *testing.T) {
 			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 		}
 	}
+	// whitehat's own updater is offered, so the page shows "Fix this" and no
+	// model is asked; the fix is partial, so only a new collection clears it.
+	if len(f.Fixes) != 1 || f.Fixes[0] != (Fix{"control", "program-updates"}) || !f.FixesPartial || !strings.Contains(f.Recommendation, "whitehat fix -key programs/winbox/versions") {
+		t.Errorf("fixes %+v partial %v: %s", f.Fixes, f.FixesPartial, f.Recommendation)
+	}
 	if f.Facts["program_tailscale_1.90.0"] != "1.90.4" {
 		t.Errorf("facts: %v", f.Facts)
 	}

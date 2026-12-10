@@ -46,7 +46,19 @@ purpose:
 From a record whitehat keeps the CVE number, its title (cut to 200
 characters, shown as text), its severity word and the versions. A finding
 says the installed version is one a record names; it does not say the
-weakness can be reached on that computer. The index is made again from the
+weakness can be reached on that computer.
+
+The finding carries whitehat's own fix: "Fix this" on the page, or
+`whitehat fix -key programs/<host>/versions`, has winget (the package manager
+that comes with Windows) update every program it has a newer version of,
+then reads the host again. winget checks each installer against the hash its
+source records; whitehat downloads and runs nothing itself, and no model is
+asked. A program that is open, or that winget has no newer version of, stays
+in the finding. With "Windows: update installed programs through winget"
+ticked under Settings, whitehat does the same once a day by itself, so a
+program is usually updated before a record names it.
+
+The index is made again from the
 archive already downloaded when a new whitehat knows more programs.
 
 ## How often

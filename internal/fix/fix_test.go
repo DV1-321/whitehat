@@ -170,6 +170,16 @@ func TestProposal(t *testing.T) {
 		strings.Contains(err.Error(), "Remove-Item") || !strings.Contains(err.Error(), "not shown") {
 		t.Errorf("a deleting draft: %v", err)
 	}
+	// An installed program a CVE record names carries whitehat's own updater:
+	// a plan with one step that is given the time an installation needs.
+	named := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}}, FixesPartial: true}
+	envNamed := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", named)
+	if pl, err := For(envNamed, "programs/here/versions", "here"); err != nil || pl.NoFix || pl.Blocked != "" || len(pl.Steps) != 1 || pl.Minutes() != 50 {
+		t.Errorf("plan for an old program: %v %+v", err, pl)
+	}
+	if _, _, err := Draft(ctx, envNamed, "programs/here/versions", "here", "m", ask(good), now); err == nil || !strings.Contains(err.Error(), "built-in fix") {
+		t.Errorf("a draft for a finding with whitehat's own updater: %v", err)
+	}
 	// A finding that needs a newer version of a program: no model is asked.
 	old := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Recommendation: "Update Git from its own updater."}
 	envOld := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", old)

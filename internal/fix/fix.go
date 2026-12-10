@@ -201,6 +201,24 @@ func (p *Plan) runner(opt Options) remediate.Runner {
 	return remediate.SSH(p.Dest)
 }
 
+// Minutes is how long the plan's steps may take together: three minutes each,
+// or what the catalogue allows a fix that installs updates.
+func (p *Plan) Minutes() int {
+	n := 0
+	for _, s := range p.Steps {
+		m := 3
+		if s.Kind == "control" {
+			for _, c := range remediate.Controls {
+				if c.ID == s.Target && c.Minutes > m {
+					m = c.Minutes
+				}
+			}
+		}
+		n += m
+	}
+	return n
+}
+
 // Apply carries out the plan's steps and reports on each.
 func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, error) {
 	if p.Blocked != "" {

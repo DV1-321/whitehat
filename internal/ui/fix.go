@@ -53,7 +53,7 @@ func (s *Server) elevate(args []string) error {
 
 // start runs "whitehat fix" with args: elevated in its own window when it
 // changes this computer, here when it reaches another host over SSH.
-func (s *Server) start(ctx context.Context, local bool, host string, args []string, res *report.ActionResult) {
+func (s *Server) start(ctx context.Context, local bool, host string, minutes int, args []string, res *report.ActionResult) {
 	if local {
 		if err := s.elevate(append(args, "-pause")); err != nil {
 			res.Output, res.Failed = err.Error(), true
@@ -70,7 +70,15 @@ func (s *Server) start(ctx context.Context, local bool, host string, args []stri
 		return
 	}
 	defer s.busy.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	// Ten minutes, or what the fix itself is allowed and the reading of the
+	// host afterwards. A fix that installs updates is not cut off because the
+	// page was closed: half an installation is worse than a late answer.
+	limit := 10 * time.Minute
+	if minutes > 7 {
+		limit = time.Duration(minutes+10) * time.Minute
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, err := s.exec(ctx, args)
 	res.Output = out
@@ -106,7 +114,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output = p.Describe() + "\nNothing has been done yet."
 			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
 		default:
-			s.start(ctx, p.Local, p.Host.Name, []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
+			s.start(ctx, p.Local, p.Host.Name, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
 		}
 		return true
 
@@ -197,7 +205,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output, res.Failed = err.Error(), true
 			return true
 		}
-		s.start(ctx, p.Local, p.Host.Name, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
+		s.start(ctx, p.Local, p.Host.Name, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
 		return true
 	}
 	return false
@@ -252,5 +260,9 @@ func howItRuns(p *fix.Plan) string {
 	if p.Local {
 		return "Windows will ask for administrator approval. Every change is logged in this environment folder."
 	}
-	return "This runs on " + p.Host.Name + " over your SSH access to " + p.Dest + "; no Windows prompt appears there. Every change is logged in this environment folder."
+	long := ""
+	if m := p.Minutes(); m > 7 {
+		long = fmt.Sprintf(" It installs updates, which can take up to %d minutes; this page waits for it, and closing the page does not stop it.", m)
+	}
+	return "This runs on " + p.Host.Name + " over your SSH access to " + p.Dest + "; no Windows prompt appears there." + long + " Every change is logged in this environment folder."
 }

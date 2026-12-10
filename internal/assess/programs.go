@@ -179,13 +179,20 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		Key: "programs/" + h.Name + "/versions", Host: h.Name, Category: "package-vulns", Severity: bump(sev, h.Criticality, "high"),
 		Title:  fmt.Sprintf("%s on %s %s a version with published weaknesses", plural(len(names), "program", "programs"), h.Name, map[bool]string{true: "is", false: "are"}[len(names) == 1]),
 		Detail: detail,
-		Recommendation: "Update " + listLimit(names, 6) + " from the program's own updater or its maker's site, then collect again. " +
+		Recommendation: "Update " + listLimit(names, 6) + ". whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key programs/" + h.Name + "/versions`. " +
+			"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program that is open, or that winget has no newer version of, is left and stays in this finding: update that one from its maker's site. " +
+			"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings. " +
 			"A program you no longer use is better removed than updated.",
-		Evidence:  ev,
-		CVEs:      uniq(cves),
-		KEV:       uniq(kev),
-		Facts:     facts,
-		Substance: uniq(substance),
+		// whitehat's own fix (internal/remediate, program-updates): winget,
+		// which checks each installer against the hash its source records. It
+		// is partial by nature, so only the next collection clears the finding.
+		Fixes:        []Fix{{"control", "program-updates"}},
+		FixesPartial: true,
+		Evidence:     ev,
+		CVEs:         uniq(cves),
+		KEV:          uniq(kev),
+		Facts:        facts,
+		Substance:    uniq(substance),
 	})
 }
 
