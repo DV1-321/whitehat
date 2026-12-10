@@ -135,10 +135,21 @@ const defender = `$s = Get-MpComputerStatus -ErrorAction Stop; if (-not $s.Antiv
 const winget = `$w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'; if (-not (Test-Path -LiteralPath $w)) { 'skip:winget, the package manager of Windows, is not there for the account whitehat runs as' } `
 
 // wingetRows runs winget's own listing of programs that have an update in
-// its community source and keeps the rows of the first table: lines after
-// the rule of dashes that are set in columns.
-const wingetRows = `else { $rows = @(); $in = $false; foreach ($l in @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null)) { ` +
-	`if (-not $in) { if ($l -match '^-{10,}') { $in = $true }; continue }; if ($l -match '\S\s{2,}\S') { $rows += $l } else { break } }; `
+// its community source and keeps the rows of the first table, the lines after
+// the rule of dashes, as $pk: each with its name (n) and winget's identifier
+// (i). A row is read from the right: the version available, the version
+// installed (which may be written "< 1.2"), then the identifier; the rest is
+// the name. Columns are not split on runs of spaces, because winget leaves
+// only one space after a column that is full ("Android SDK Platform-Tools
+// Google.PlatformTools 37.0.3"). A row whose identifier does not look like one
+// keeps an empty i: it is counted, and never passed to winget. The table ends
+// at the first line whose last word is not a version.
+const wingetRows = `else { $pk = @(); $in = $false; foreach ($l in @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null)) { ` +
+	`if (-not $in) { if ($l -match '^-{10,}') { $in = $true }; continue }; ` +
+	`$t = @("$l".Trim() -split '\s+'); if ($t.Count -ge 2 -and $t[-1] -eq 'winget') { $t = @($t[0..($t.Count - 2)]) }; ` +
+	`if ($t.Count -lt 4 -or $t[-1] -notmatch '^\d') { break }; $k = $t.Count - 3; if ($t[$k] -match '^[<>]=?$') { $k-- }; ` +
+	`if ($k -lt 1) { break }; $i = $t[$k]; if ($i -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{1,120}$' -or $i -notmatch '\.') { $i = '' }; ` +
+	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; `
 
 // Controls is the whole catalogue (see Supported and Control.OS).
 var Controls = []Control{
@@ -209,7 +220,7 @@ var Controls = []Control{
 		Why: "Browsers, readers and remote-access programs are attacked through weaknesses that their newer versions have closed.",
 		Ref: "CIS Controls v8 7.4 (automated application patch management)",
 		Check: winget + wingetRows +
-			`if ($rows.Count) { 'bad:' + $rows.Count + ' programs have a newer version: ' + ((@($rows | ForEach-Object { ($_ -split '\s{2,}')[0] }) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
+			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version: ' + ((@($pk | ForEach-Object { $_.n }) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
 		// The programs are updated one by one, by the identifier winget's own
 		// listing gives, so that two can be left out when the fix was started
 		// over SSH: OpenSSH and Tailscale are what that connection runs on,
@@ -218,7 +229,7 @@ var Controls = []Control{
 		// when whitehat runs on that computer itself.
 		Fix: winget + wingetRows +
 			`$away = [bool]$env:SSH_CONNECTION; $left = @(); ` +
-			`foreach ($r in $rows) { $id = ($r -split '\s{2,}')[1]; if ($id -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{1,120}$') { continue }; ` +
+			`foreach ($r in $pk) { $id = $r.i; if ($id -eq '') { continue }; ` +
 			`if ($away -and $id -match '^(Microsoft\.OpenSSH|Tailscale\.)') { $left += $id; continue }; ` +
 			`& $w upgrade --id $id --exact --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null }; ` +
 			`$global:LASTEXITCODE = 0; if ($left.Count) { 'left:' + ($left -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
