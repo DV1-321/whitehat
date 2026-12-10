@@ -134,10 +134,24 @@ func LoadLatest(dir string, now time.Time) (map[string]*Snapshot, []string, erro
 	return latest, problems, nil
 }
 
+// Elevated reports whether the collector had administrator or root rights
+// when it took the snapshot.
+func (s *Snapshot) Elevated() bool {
+	for _, w := range s.Warnings {
+		if strings.HasPrefix(w, "not-elevated") {
+			return false
+		}
+	}
+	return true
+}
+
 // Newest returns, per host, the newest snapshot of a history and the one
-// before it. The earlier one is the newest snapshot that is strictly older
-// and is not a second copy of the same file; hosts with only one snapshot
-// have no entry in previous.
+// before it. The earlier one is the newest snapshot that is strictly older,
+// is not a second copy of the same file and was taken with the same rights:
+// a snapshot taken without administrator rights sees less, and compared with
+// one taken with them everything it could not read would look changed. When
+// no earlier snapshot has the same rights, the newest earlier one is used.
+// Hosts with only one snapshot have no entry in previous.
 func Newest(hist map[string][]*Snapshot) (latest, previous map[string]*Snapshot) {
 	latest, previous = map[string]*Snapshot{}, map[string]*Snapshot{}
 	for host, list := range hist {
@@ -146,11 +160,21 @@ func Newest(hist map[string][]*Snapshot) (latest, previous map[string]*Snapshot)
 		}
 		cur := list[len(list)-1]
 		latest[host] = cur
+		var any *Snapshot
 		for i := len(list) - 2; i >= 0; i-- {
-			if list[i].CollectedAt.Before(cur.CollectedAt) && list[i].SHA256 != cur.SHA256 {
+			if !list[i].CollectedAt.Before(cur.CollectedAt) || list[i].SHA256 == cur.SHA256 {
+				continue
+			}
+			if any == nil {
+				any = list[i]
+			}
+			if list[i].Elevated() == cur.Elevated() {
 				previous[host] = list[i]
 				break
 			}
+		}
+		if previous[host] == nil && any != nil {
+			previous[host] = any
 		}
 	}
 	return latest, previous
