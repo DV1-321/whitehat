@@ -32,11 +32,11 @@ func (s *Server) casePress(rest, note string, res *report.ActionResult) bool {
 			return true
 		}
 		if err := c.Mark(step, "you", note, now); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		if err := c.Save(s.Env); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		d, t := c.Progress()
@@ -50,11 +50,11 @@ func (s *Server) casePress(rest, note string, res *report.ActionResult) bool {
 	default:
 		res.Title = "Close case " + c.ID
 		if err := c.Close(note, now); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		if err := c.Save(s.Env); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		d, t := c.Progress()

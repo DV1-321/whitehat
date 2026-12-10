@@ -116,8 +116,13 @@ func Followups(env, local string, now time.Time) []Followup {
 				}
 				for _, fx := range fd.Fixes {
 					if fx.Kind == m.Kind && fx.Target == m.Target {
+						// The finding offers this very fix again: the same
+						// item is back, not something else beside it.
 						f.State, f.Key = "back", fd.Key
-						f.Text = "Did not hold: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + ", after the fix, still has the finding \"" + fd.Title + "\". Either something undid the fix, or the finding is about more than this fix changes."
+						f.Text = "Did not hold: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + ", after the fix, shows the same item again, in the finding \"" + fd.Title + "\". Something undid the fix."
+						if m.Kind == "startup-disable" || m.Kind == "task-disable" {
+							f.Text += " A program often turns its own startup entry or task back on when it starts or updates; removing that program keeps it off."
+						}
 					}
 				}
 			}

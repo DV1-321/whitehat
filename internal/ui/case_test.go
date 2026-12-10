@@ -59,7 +59,7 @@ func TestCaseOnThePage(t *testing.T) {
 	// A step that is not on the list, a case that is not there, a path.
 	for _, bad := range []string{"/run/case/done/" + c.ID + "/reboot", "/run/case/done/20261202T1300Z-nowhere/accounts", "/run/case/close/" + c.ID + "/x", "/run/case/open/" + c.ID, "/run/case/done/..%2f..%2fx/accounts"} {
 		code, page, _ := do(t, s, "POST", bad, note("x"))
-		if code == 200 && !strings.Contains(page, "there is no step") {
+		if code == 200 && !strings.Contains(page, "There is no step") {
 			t.Errorf("%s was accepted", bad)
 		}
 	}

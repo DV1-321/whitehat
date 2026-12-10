@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
@@ -56,7 +58,7 @@ func (s *Server) elevate(args []string) error {
 func (s *Server) start(ctx context.Context, local bool, host string, minutes int, args []string, res *report.ActionResult) {
 	if local {
 		if err := s.elevate(append(args, "-pause")); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
 		res.Output = "Approve the Windows prompt. A window will show what was done.\n" +
@@ -100,7 +102,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		res.Title = "Fix a finding"
 		p, err := fix.For(s.Env, rest, s.localHost())
 		if err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		res.Title = "Fix: " + p.Finding.Title
@@ -139,7 +141,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Title = "Draft a fix: " + p.Finding.Title
 		}
 		if err != nil {
-			res.Output, res.Refused = err.Error(), true
+			res.Output, res.Refused = sentence(err.Error()), true
 			return true
 		}
 		s.propMu.Lock()
@@ -173,7 +175,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Title = "Investigate: " + p.Finding.Title
 		}
 		if err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		res.Output = text
@@ -202,7 +204,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		}
 		p, err := fix.For(s.Env, pr.Key, s.localHost())
 		if err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
 		s.start(ctx, p.Local, p.Host.Name, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
@@ -233,7 +235,7 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 	}
 	d, err := investigate.Decide(s.Env, key, verdict, note, asked, s.now())
 	if err != nil {
-		res.Output, res.Failed = err.Error(), true
+		res.Output, res.Failed = sentence(err.Error()), true
 		return true
 	}
 	answer := "you expect this"
@@ -254,6 +256,17 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 	}
 	res.Output += "To take it back: whitehat decisions -env " + s.Env + " -forget " + d.ID
 	return true
+}
+
+// sentence starts a message with a capital letter. Go's errors begin in lower
+// case so they can be joined into other messages; on the page an error that
+// stands alone is a sentence.
+func sentence(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if n == 0 || r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 func howItRuns(p *fix.Plan) string {

@@ -209,7 +209,7 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
 	switch {
 	case err != nil:
-		res.Output, res.Failed = err.Error(), true
+		res.Output, res.Failed = sentence(err.Error()), true
 	case c.Rules.AutoActions == "none":
 		res.Failed = true
 		res.Output = "The charter says auto_actions: none, so whitehat only reports and nothing was changed.\n\n" +
@@ -226,7 +226,7 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 			elevate = func(args []string) error { return isolate.Elevate(s.Exe, args) }
 		}
 		if err := elevate([]string{"remediate", "-apply", "-yes", "-env", s.Env, "-pause"}); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
 		res.Output = "Approve the Windows prompt. A window will show what was fixed. whitehat then reads this computer again and assesses, which takes a few minutes;\n" +
@@ -253,7 +253,7 @@ func (s *Server) recheck(res *report.ActionResult) {
 		return
 	}
 	if err := s.elevate([]string{"recheck", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {
-		res.Output, res.Failed = err.Error(), true
+		res.Output, res.Failed = sentence(err.Error()), true
 		return
 	}
 	res.Output = "Approve the Windows prompt. A window shows the reading of " + host + " and the assessment; that takes a few minutes.\n" +
@@ -291,7 +291,7 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 			return
 		}
 		if err := elevate([]string{"isolate", "-undo", "-env", s.Env, "-pause"}); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
 		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
@@ -300,7 +300,7 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
 	switch {
 	case err != nil:
-		res.Output, res.Failed = err.Error(), true
+		res.Output, res.Failed = sentence(err.Error()), true
 	case !c.Rules.IsolationAllowed():
 		res.Failed = true
 		res.Output = "Emergency stop is switched off for this environment, so nothing was done.\n\n" +
@@ -315,7 +315,7 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 		res.Confirm = &confirmStop
 	default: // emergency-confirm
 		if err := elevate([]string{"isolate", "-yes", "-env", s.Env, "-pause"}); err != nil {
-			res.Output, res.Failed = err.Error(), true
+			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
 		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
