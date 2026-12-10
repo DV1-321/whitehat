@@ -607,6 +607,12 @@ and should be read as a convenience for an experienced owner, not a safeguard.
   and nothing that deletes, downloads, starts another program, creates an
   account or weakens a protection. The screen is a list of known bad shapes.
   It cannot prove a command safe, and it also refuses many harmless ones.
+- A refused draft is named by its reason only; the command is not shown, so
+  that nobody takes it for advice and runs it by hand.
+- No model is asked about a finding that is fixed by a newer version of some
+  software (missing updates, an installed program a CVE record names). The
+  program's own updater is the fix, and a model asked anyway invents a
+  download or edits the version Windows shows.
 - You are shown the exact command and the model's reason. What runs is that
   text: it is stored with its SHA-256 and the run names the hash, so a file
   changed in between is refused. A draft is good for one run within a day.

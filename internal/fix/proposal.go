@@ -185,6 +185,7 @@ var refused = compile([]struct{ re, why string }{
 	{`(?i)\b(wevtutil|auditpol|fsutil|manage-bde|disable-bitlocker|suspend-bitlocker|disable-computerrestore|limit-eventlog)\b|\breg(\.exe)?\s+(add|delete|import|load|unload|restore|copy)\b`, "it clears logs, turns off encryption or edits the registry with a tool whitehat does not screen"},
 	{`(?i)\b(windefend|mpssvc|bfe|wscsvc|securityhealthservice|sense|eventlog|wuauserv|osqueryd|mbamservice)\b`, "it changes a service that protects or records"},
 	{`(?i)defaultinboundaction\s+allow|\b(enable-psremoting|set-netfirewallrule|enable-netfirewallrule|winrm|enable-windowsoptionalfeature)\b|-action\s+allow`, "it opens the computer to others"},
+	{`(?i)displayversion|currentversion\\uninstall|\bversion\b.*-value\b`, "it changes the version Windows shows for a program instead of the program"},
 	{"[`>|&;]|\\$\\(", "it is more than one plain command"},
 })
 
@@ -225,6 +226,13 @@ func Screen(command string) error {
 	return nil
 }
 
+// updateOnly lists the categories of findings whose fix is a newer version of
+// some software. A model is not asked about those: the right answer is the
+// program's own updater, and a model that is asked anyway invents a download,
+// or edits the version Windows shows so that the finding goes away while the
+// weakness stays.
+var updateOnly = map[string]bool{"package-vulns": true, "pending-updates": true, "windows-updates": true, "updates": true, "lifecycle": true}
+
 // Asker asks a model for a draft.
 type Asker func(ctx context.Context, f assess.Finding) (llm.Draft, error)
 
@@ -241,6 +249,8 @@ func Draft(ctx context.Context, env, key, local, model string, ask Asker, now ti
 		return nil, p, fmt.Errorf("whitehat has a built-in fix for this finding; use that instead of a model's draft")
 	case p.Charter.Rules.ModelFixes != "approve":
 		return nil, p, fmt.Errorf("the charter does not allow fixes drafted by a model.\nTo allow drafts that you read and approve one by one, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | model_fixes | approve |")
+	case updateOnly[p.Finding.Category]:
+		return nil, p, fmt.Errorf("this finding is fixed by updating software, and no single command of a model can do that safely, so no model was asked. Follow the finding's own steps: %s", feeds.Clean(p.Finding.Recommendation))
 	case ask == nil:
 		return nil, p, fmt.Errorf("no local model is configured; start the page with -model <name>")
 	}
@@ -257,7 +267,10 @@ func Draft(ctx context.Context, env, key, local, model string, ask Asker, now ti
 		return nil, p, fmt.Errorf("the model offered no command for this finding. %s", why)
 	}
 	if err := Screen(cmd); err != nil {
-		return nil, p, fmt.Errorf("the model drafted a command that whitehat will not offer, because %v:\n    %s", err, feeds.Clean(cmd))
+		// The refused command is not shown. It was shown once, and a person
+		// took it for advice and ran it by hand: a download of a web page
+		// saved as a program, and a version number written into the registry.
+		return nil, p, fmt.Errorf("the model drafted a command that whitehat will not offer, because %v. The command is not shown, so that nobody runs it by hand. Follow the finding's own steps instead: %s", err, feeds.Clean(p.Finding.Recommendation))
 	}
 	undo := strings.TrimSpace(d.Undo)
 	if Screen(undo) != nil {

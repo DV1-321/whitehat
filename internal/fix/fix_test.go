@@ -134,6 +134,9 @@ func TestScreen(t *testing.T) {
 		"Set-MpPreference -DisableRealtimeMonitoring $true", "Add-MpPreference -ExclusionPath C:\\", "Set-NetFirewallProfile -All -Enabled False -Name firewall",
 		`Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -Name EnableLUA -Value 0`,
 		"Set-Content C:\\x 'y'", "icacls C:\\ /grant Everyone:F", "Get-Date \u2014 x",
+		// What a model once drafted for an old Git: the version Windows shows, not the program.
+		`Set-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\git' -Name 'DisplayVersion' -Value '2.56.1'`,
+		`Set-ItemProperty -Path 'HKLM:\Software\X' -Name DisplayVersion -Value 9`, `Set-ItemProperty -Path 'HKLM:\Software\X' -Name Version -Value '2.0'`,
 	} {
 		if Screen(bad) == nil {
 			t.Errorf("%q passed the screen", bad)
@@ -161,8 +164,22 @@ func TestProposal(t *testing.T) {
 	if _, _, err := Draft(ctx, env, "events/here/service-path", "here", "m", ask(good), now); err == nil {
 		t.Error("a draft was made for a finding that has a built-in fix")
 	}
-	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask("Remove-Item C:\\Users -Recurse"), now); err == nil || !strings.Contains(err.Error(), "deletes") {
+	// A refused draft is named by its reason only. Shown, it was once taken
+	// for advice and run by hand.
+	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask("Remove-Item C:\\Users -Recurse"), now); err == nil || !strings.Contains(err.Error(), "deletes") ||
+		strings.Contains(err.Error(), "Remove-Item") || !strings.Contains(err.Error(), "not shown") {
 		t.Errorf("a deleting draft: %v", err)
+	}
+	// A finding that needs a newer version of a program: no model is asked.
+	old := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Recommendation: "Update Git from its own updater."}
+	envOld := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", old)
+	asked := false
+	_, _, err := Draft(ctx, envOld, "programs/here/versions", "here", "m", func(context.Context, assess.Finding) (llm.Draft, error) {
+		asked = true
+		return llm.Draft{Command: good}, nil
+	}, now)
+	if err == nil || asked || !strings.Contains(err.Error(), "Update Git from its own updater.") {
+		t.Errorf("a finding fixed by an update: asked %v, %v", asked, err)
 	}
 	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask(""), now); err == nil {
 		t.Error("an empty draft was offered")
