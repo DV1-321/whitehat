@@ -76,12 +76,17 @@ func (r *run) patternFinding(h charter.Host, rep *hunt.HostReport) {
 	}
 	days := int(hunt.Window / (24 * time.Hour))
 	ev = append(ev, r.ruleEv("slow-pattern", fmt.Sprintf("within any %d days each kind of small sign counts once at a fixed weight; two or more kinds adding up to %d are reported, %d or more one step higher", days, hunt.Threshold, hunt.Strong), "whitehat"))
+	const day = "2006-01-02"
+	when := "between " + p.From.Format(day) + " and " + p.To.Format(day)
+	if p.From.Format(day) == p.To.Format(day) {
+		when = "on " + p.To.Format(day)
+	}
 	r.add(Finding{
 		Key: "pattern/" + h.Name + "/slow", Host: h.Name, Category: "pattern", Skill: "incident-response",
 		Severity: bump(sev, h.Criticality, "high"),
 		Title:    fmt.Sprintf("%s shows %d different small signs within %d days", h.Name, len(p.Kinds), days),
-		Detail: fmt.Sprintf("None of these is alarming alone, and each could be something you did. Together, between %s and %s, they match how an intruder who moves slowly settles in: one small step at a time. The signs, oldest first (score %d; %d or more is reported):\n- %s",
-			p.From.Format("2006-01-02"), p.To.Format("2006-01-02"), p.Score, hunt.Threshold, strings.Join(lines, "\n- ")),
+		Detail: fmt.Sprintf("None of these is alarming alone, and each could be something you did. Together, seen %s, they match how an intruder who moves slowly settles in: one small step at a time. The signs, oldest first (score %d; %d or more is reported):\n- %s",
+			when, p.Score, hunt.Threshold, strings.Join(lines, "\n- ")),
 		Recommendation: "Go through the list. If every item is something you did (installed a program, added an account, changed a setting), there is nothing to do: this finding goes away " +
 			fmt.Sprintf("%d days after the newest sign. ", int(hunt.Recent/(24*time.Hour))) +
 			"If any item is not yours, treat " + h.Name + " as possibly compromised: collect a fresh inventory now, check that account's or program's activity, and consider the emergency stop while you look.",
