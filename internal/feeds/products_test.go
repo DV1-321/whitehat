@@ -227,6 +227,46 @@ func TestProductRangesShapes(t *testing.T) {
 	if r := read(git); len(r) != 1 || r[0] != (Range{From: "2.50.0", Lt: "2.50.2"}) {
 		t.Errorf("git: %+v", r)
 	}
+	// A prerelease named alone is that prerelease, not the release after it.
+	for _, a := range []cveAffected{
+		{Vendor: "Git", Product: "Git", Versions: []cveVersion{{Version: "2.50.0-rc0", Status: "affected", VersionType: "semver"}}},
+		{Vendor: "Python Software Foundation", Product: "CPython", Versions: []cveVersion{{Version: "3.14.0b3", Status: "affected", VersionType: "python"}}},
+	} {
+		if id, r, said := productRanges(a); id == "" || r != nil || !said {
+			t.Errorf("%+v: %q %+v %v", a.Versions[0], id, r, said)
+		}
+	}
+	// ZDI's tested build, as Windows names it (CVE-2025-0411, CVE-2025-6218):
+	// that one release, like its plain "24.06". Anything more is not read.
+	zip, _ := ProductByID("7-zip")
+	r := read(affected("7-Zip", "7-Zip", [4]string{"24.08 (x64)", "affected", "", ""}))
+	if len(r) != 1 || r[0] != (Range{Eq: "24.08"}) {
+		t.Errorf("7-zip tested build: %+v", r)
+	}
+	for v, hit := range map[string]bool{"24.08": true, "24.09": false, "24.07": false} {
+		if ok, _ := (ProductCVE{Ranges: r}).Affects(v, zip); ok != hit {
+			t.Errorf("7-zip %s by a 24.08 record: %v", v, ok)
+		}
+	}
+	if r := read(affected("RARLAB", "WinRAR", [4]string{"7.11 (64-bit)", "affected", "", ""})); len(r) != 1 || r[0] != (Range{Eq: "7.11"}) {
+		t.Errorf("winrar tested build: %+v", r)
+	}
+	for _, v := range [][4]string{
+		{"7.00 beta 4 (64-bit)", "affected", "", ""}, // a beta: no release
+		{"24.08 (x86)", "affected", "", ""},
+		{"24.08 (X64)", "affected", "", ""},
+		{"24 (x64)", "affected", "", ""},
+		{"24.08 (x64)", "unaffected", "", ""},
+	} {
+		if r := read(affected("RARLAB", "WinRAR", v)); r != nil {
+			t.Errorf("%q was read: %+v", v, r)
+		}
+	}
+	for _, s := range []string{"2016 (64-bit edition)", "4.3 (32-bit)", "5.61 32 Bit", "1.7.0.26 x64", "1.7.0.12 (Win64)"} {
+		if r, ok := versionRange(cveVersion{Version: s, Status: "affected"}, zip); ok || r != (Range{}) {
+			t.Errorf("%q was read: %+v", s, r)
+		}
+	}
 
 	// Node.js: "24.22.0 up to and including 24.22.0" is the last affected
 	// release of the 24 line; "18.0" up to "18.*" is all of the 18 line.

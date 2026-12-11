@@ -1021,6 +1021,8 @@ var (
 	pythonPre = regexp.MustCompile(`^(\d{1,9}\.\d{1,9}\.\d{1,9})(?:a|b|rc)\d{1,9}$`)
 	semverPre = regexp.MustCompile(`^v?(\d{1,9}(?:\.\d{1,9}){1,3})-(?:rc|alpha|beta)\.?\d{0,9}$`)
 	lineEnd   = regexp.MustCompile(`^(\d{1,9})\.\*$`)
+	// testedBuild is ZDI's way of naming the one Windows build it tested.
+	testedBuild = regexp.MustCompile(`^(\d{1,9}(?:\.\d{1,9}){1,3}) \((?:x64|64-bit)\)$`)
 )
 
 // release reads a version of a statement as dotted numbers. A prerelease
@@ -1090,7 +1092,16 @@ func versionRange(v cveVersion, p Product) (Range, bool) {
 	case strings.TrimSpace(v.LessThan) != "" || strings.TrimSpace(v.LessThanOrEqual) != "":
 		return Range{}, false // an end that is not a version ("*", a web address)
 	case from != "":
+		if fromPre {
+			// "2.50.0-rc0" alone names that prerelease only, no release.
+			return Range{}, true
+		}
 		return Range{Eq: from}, true
+	}
+	// ZDI names the build it tested as Windows shows it: "24.08 (x64)",
+	// "7.11 (64-bit)". One release, as its plain "24.06" is.
+	if m := testedBuild.FindStringSubmatch(strings.TrimSpace(v.Version)); m != nil {
+		return Range{Eq: m[1]}, true
 	}
 	return versionExpr(v.Version)
 }
