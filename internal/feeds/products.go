@@ -78,10 +78,19 @@ type Product struct {
 	// stated list, never a guess from the text.
 	NotHere map[string]string
 	// InstallerUntil gives, per line of releases, the last release the maker
-	// published a Windows installer of. A fix after it exists only as source
-	// code, so no update of that line can bring it: the advice is a newer
-	// line. Kept by hand with the catalog.
+	// published a public Windows installer of. A fix after it exists only as
+	// source code, or only for paying customers, so no update of that line
+	// can bring it: the advice is a newer line. Kept by hand with the catalog.
 	InstallerUntil map[string]string
+	// Ended gives, per line of releases (the first number), the last release
+	// of a line its maker no longer updates, from EndedSource. The maker's
+	// records name only the lines it still updates (Oracle's name 24.0.1, never
+	// 24.0.2), so no record will name a release of an ended line again, and an
+	// install of one is a finding by itself. A release later than the one
+	// given is another maker's build, whose support is not known here, and is
+	// judged by the records alone. Kept by hand with the catalog.
+	Ended       map[string]string
+	EndedSource string
 	// Rolling: from this first number on, the maker also publishes a release
 	// every month, of which only the newest is kept up (Thunderbird since
 	// 129, beside its ESR lines 128, 140 and 153). The monthly releases are
@@ -181,6 +190,16 @@ var Catalog = []Product{
 			"CVE-2015-4902": {{Eq: "6.0.101"}, {Eq: "7.0.85"}, {Eq: "8.0.60"}}, // "Oracle Java SE 6u101, 7u85, and 8u60"
 			"CVE-2016-3427": {{Eq: "6.0.113"}, {Eq: "7.0.99"}, {Eq: "8.0.77"}}, // "Oracle Java SE 6u113, 7u99, and 8u77"
 		},
+		// Oracle's last public releases of Java 6 and 7; its later updates of
+		// them are for paying customers only.
+		InstallerUntil: map[string]string{"6.0": "6.0.45", "7.0": "7.0.80"},
+		// The lines between the long-term ones, each updated for six months.
+		// 18.0.2.1 (August 2022) and 26.0.2.1 (August 2026) were Oracle's own
+		// releases out of turn; the records of October 2026 name 25.0.5 and
+		// 27.0.1 and nothing of 26.
+		Ended: map[string]string{"9": "9.0.4", "10": "10.0.2", "12": "12.0.2", "13": "13.0.2", "14": "14.0.2", "15": "15.0.2", "16": "16.0.2",
+			"18": "18.0.2.1", "19": "19.0.2", "20": "20.0.2", "22": "22.0.2", "23": "23.0.2", "24": "24.0.2", "26": "26.0.2.1"},
+		EndedSource: "https://www.oracle.com/java/technologies/java-se-support-roadmap.html",
 		OpenJDK8: map[string]string{
 			"8.0.261": "8.0.262", "8.0.271": "8.0.272", "8.0.281": "8.0.282", "8.0.291": "8.0.292", "8.0.301": "8.0.302", "8.0.311": "8.0.312",
 			"8.0.321": "8.0.322", "8.0.341": "8.0.342", "8.0.351": "8.0.352", "8.0.361": "8.0.362", "8.0.371": "8.0.372",
@@ -360,11 +379,20 @@ var (
 	corretto8Re = regexp.MustCompile(`^1\.8\.0\.(\d{1,9})$`)
 	// openJDKBuild: a Java that is a build of OpenJDK (see Product.OpenJDK8).
 	openJDKBuild = regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto`)
+	// Oracle's own JDK gives its whole release in its name, a patch release
+	// too ("Java(TM) SE Development Kit 26.0.2.1 (64-bit)"), where the version
+	// column cannot tell a patch from a build.
+	oracleNameRe = regexp.MustCompile(`^Java(?:\(TM\))? SE (?:Development Kit|Runtime Environment) (\d{1,3}(?:\.\d{1,9}){0,4})(?:\s|$)`)
 )
 
 func javaInstalled(name, version string) string {
 	if m := javaUpdateRe.FindStringSubmatch(name); m != nil {
 		return m[1] + ".0." + m[2] // "Java 8 Update 431"
+	}
+	if m := oracleNameRe.FindStringSubmatch(name); m != nil {
+		if v := javaVersion(m[1]); v != "" {
+			return v
+		}
 	}
 	if m := zuluNameRe.FindStringSubmatch(name); m != nil {
 		return javaVersion(m[1])

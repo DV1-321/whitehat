@@ -793,6 +793,11 @@ func TestJavaInstalledBuilds(t *testing.T) {
 		{"Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "17.0.21.0.2"},
 		{"Java 8 Update 431 (64-bit)", "8.0.4310.10", "8.0.431"},
 		{"Java(TM) SE Development Kit 17.0.13 (64-bit)", "17.0.13.0", "17.0.13"},
+		// Oracle's own patch releases, whole from the name.
+		{"Java(TM) SE Development Kit 26.0.2.1 (64-bit)", "26.0.2.1", "26.0.2.1"},
+		{"Java(TM) SE Development Kit 17.0.21.0.2 (64-bit)", "17.0.21.0.2", "17.0.21.0.2"},
+		{"Java SE Development Kit 21.0.5 (64-bit)", "21.0.5.0", "21.0.5"},
+		{"Java(TM) SE Development Kit 26 (64-bit)", "26.0.0.0", "26.0.0"},
 	} {
 		p, v, ok := InstalledProduct(c.name, c.version)
 		if !ok || p.ID != "java" || v != c.v {
@@ -885,6 +890,29 @@ func TestStatedRecords(t *testing.T) {
 					t.Errorf("%s %s: %+v", p.ID, cve, r)
 				}
 			}
+		}
+	}
+}
+
+// The stated tables of releases are kept by hand: each value is a release as
+// the index keeps it, and each ended line's last release is of that line.
+func TestStatedReleaseTables(t *testing.T) {
+	for _, p := range Catalog {
+		for line, v := range p.InstallerUntil {
+			if whole(v) != v || !strings.HasPrefix(v, line+".") {
+				t.Errorf("%s InstallerUntil %s: %s", p.ID, line, v)
+			}
+		}
+		for line, v := range p.Ended {
+			if whole(v) != v || strings.SplitN(v, ".", 2)[0] != line || p.EndedSource == "" {
+				t.Errorf("%s Ended %s: %s", p.ID, line, v)
+			}
+		}
+	}
+	java, _ := ProductByID("java")
+	for _, line := range []string{"8", "11", "17", "21", "25"} {
+		if java.Ended[line] != "" {
+			t.Errorf("Java %s is updated still", line)
 		}
 	}
 }

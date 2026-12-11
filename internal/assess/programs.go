@@ -66,7 +66,13 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 				x.add(c, fixed, inKEV)
 			}
 		}
-		if len(x.cves) == 0 {
+		// A line its maker no longer updates counts even when no record names
+		// the release: none will again (feeds.Product.Ended).
+		first := strings.SplitN(f.v, ".", 2)[0]
+		if e := f.p.Ended[first]; e != "" && feeds.CompareVersions(f.v, e) <= 0 {
+			x.ended = e
+		}
+		if len(x.cves) == 0 && x.ended == "" {
 			continue
 		}
 		// The newest records first. The finding names at most 25 for each
@@ -85,7 +91,12 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 				ev = append(ev, id)
 			}
 		}
-		ev = append(ev, r.feedEv("ssvc", "cve:"+x.note, fmt.Sprintf("CVE record %s about %s: %s", x.note, f.p.Name, firstN(x.title, 160))))
+		if x.note != "" {
+			ev = append(ev, r.feedEv("ssvc", "cve:"+x.note, fmt.Sprintf("CVE record %s about %s: %s", x.note, f.p.Name, firstN(x.title, 160))))
+		}
+		if x.ended != "" {
+			ev = append(ev, r.ruleEv(f.p.ID+"-"+first+"-ended", fmt.Sprintf("%s %s is a line of releases its maker no longer updates; its last release is %s", f.p.Name, first, x.ended), f.p.EndedSource))
+		}
 		hits = append(hits, x)
 	}
 	checked := fmt.Sprintf("%s compared with the public CVE records (%s)", plural(len(found), "program", "programs"), listLimit(all, 8))
@@ -96,10 +107,14 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	var lines, names, stuck []string
 	facts := map[string]string{}
 	sev := "low"
-	java := false
+	java, ended := false, false
 	for _, x := range hits {
 		fix, cannot := x.advice()
 		line := fmt.Sprintf("%s %s: %s, the newest %s (%s)", x.p.Name, x.v, plural(len(x.cves), "record names", "records name")+" this version", x.note, fix)
+		if len(x.cves) == 0 {
+			line = fmt.Sprintf("%s %s: no record names this version (%s)", x.p.Name, x.v, fix)
+		}
+		ended = ended || x.ended != ""
 		if len(x.kev) > 0 {
 			line += "; CISA lists " + listLimit(x.kev, 3) + " as used in attacks"
 		}
@@ -127,7 +142,11 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		sev = "high"
 	}
 	names = uniq(names)
-	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %s installed in a version a record names as affected.", checked, listLimit(names, 6)))
+	what := "a version a record names as affected"
+	if ended {
+		what += ", or of a line of releases its maker no longer updates"
+	}
+	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %s installed in %s.", checked, listLimit(names, 6), what))
 	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(lines, "\n- ") +
 		"\nThis says the version installed is one a record names. It does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used."
 	if java {
@@ -181,6 +200,9 @@ type programHit struct {
 	// noFix is how many records say no release of the installed line is
 	// fixed.
 	noFix int
+	// ended is the last release of the installed line when its maker no
+	// longer updates it (feeds.Product.Ended).
+	ended string
 }
 
 // add counts one record that names the installed version.
@@ -233,11 +255,19 @@ func (x programHit) advice() (fix, stuck string) {
 	}
 	var parts []string
 	switch last, ok := x.p.InstallerUntil[line]; {
+	// An ended line: even its maker's last release is past help.
+	case x.ended != "":
+		s := fmt.Sprintf("its maker published no update of the %s line after %s", first, x.ended)
+		if len(x.cves) == 0 {
+			s += ", and the maker's records name only the lines still updated"
+		}
+		parts = append(parts, s+": move to a newer line of releases")
+		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no update of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, first, x.ended, x.p.Name, x.p.Name, first)
 	case x.fixed == "":
 	// A fix "later than" the last release with an installer is past it too.
 	case ok && (feeds.CompareVersions(x.fixed, last) > 0 || x.after && feeds.CompareVersions(x.fixed, last) == 0):
-		parts = append(parts, fmt.Sprintf("fixed in %s, but its maker published no Windows installer of the %s line after %s: move to a newer line of releases", fixed, line, last))
-		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no Windows installer of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, line, last, x.p.Name, x.p.Name, line)
+		parts = append(parts, fmt.Sprintf("fixed in %s, but its maker published no public Windows installer of the %s line after %s: move to a newer line of releases", fixed, line, last))
+		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no public Windows installer of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, line, last, x.p.Name, x.p.Name, line)
 	default:
 		parts = append(parts, "update to "+fixed)
 	}

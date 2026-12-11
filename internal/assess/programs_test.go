@@ -152,11 +152,11 @@ func TestInstalledProgramWithoutInstaller(t *testing.T) {
 		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}})
 	})
 	f := find(t, r, "programs/winbox/versions")
-	want := "Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (fixed in 3.12.16 or later, but its maker published no Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases; 1 record names only a newer line of releases as fixed, up to 3.16.0)"
+	want := "Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (fixed in 3.12.16 or later, but its maker published no public Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases; 1 record names only a newer line of releases as fixed, up to 3.16.0)"
 	if !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
-	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.10: its maker published no Windows installer of the 3.12 line after 3.12.10, so install a newer line of Python, then remove Python 3.12 once nothing needs it.") {
+	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.10: its maker published no public Windows installer of the 3.12 line after 3.12.10, so install a newer line of Python, then remove Python 3.12 once nothing needs it.") {
 		t.Errorf("recommendation: %s", f.Recommendation)
 	}
 	if got := f.Facts["program_python_3.12.10"]; got != "a newer line of releases" {
@@ -304,10 +304,10 @@ func TestInstalledProgramLastAffectedWithoutInstaller(t *testing.T) {
 		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.9 (64-bit)", "version": "3.12.9150.0"}})
 	})
 	f := find(t, r, "programs/winbox/versions")
-	if want := "Python 3.12.9: 1 record names this version, the newest CVE-2026-40023 (fixed in a release later than 3.12.10, but its maker published no Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
+	if want := "Python 3.12.9: 1 record names this version, the newest CVE-2026-40023 (fixed in a release later than 3.12.10, but its maker published no public Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
-	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.9: its maker published no Windows installer of the 3.12 line after 3.12.10") {
+	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.9: its maker published no public Windows installer of the 3.12 line after 3.12.10") {
 		t.Errorf("recommendation: %s", f.Recommendation)
 	}
 	// Last affected before the last installer: an update of the line still clears it.
@@ -345,6 +345,85 @@ func TestInstalledJavaKEV(t *testing.T) {
 	for _, f := range r.Findings {
 		if f.Key == "programs/winbox/versions" {
 			t.Errorf("Java 8u431 was named:\n%s", f.Detail)
+		}
+	}
+}
+
+// Oracle's records name only the Java lines it still updates; an install of a
+// line it ended is a finding with no record, and the advice is a newer line.
+// Java 7 Update 80 is the last public release of 7: a fix "later than 7.0.511"
+// is for paying customers only.
+func TestInstalledJavaEndedLine(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2025-53057","product":"java","severity":"high","ranges":[{"eq":"8.0.461"},{"eq":"11.0.28"},{"eq":"17.0.16"},{"eq":"21.0.8"},{"eq":"25.0.0"}]}`,
+		`{"cve":"CVE-2025-50059","product":"java","severity":"high","ranges":[{"eq":"21.0.7"},{"eq":"24.0.1"}]}`,
+		`{"cve":"CVE-2026-71054","product":"java","severity":"medium","ranges":[{"eq":"7.0.511"}]}`)
+	run := func(rows ...[2]string) *Result {
+		var rs []map[string]string
+		for _, r := range rows {
+			rs = append(rs, map[string]string{"name": r[0], "version": r[1]})
+		}
+		return runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) { setRows(snaps["winbox"], "programs", rs) })
+	}
+	r := run([2]string{"Java(TM) SE Development Kit 24.0.2 (64-bit)", "24.0.2.0"}, [2]string{"Java 7 Update 80", "7.0.800"},
+		[2]string{"Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)", "21.0.5.11"})
+	f := find(t, r, "programs/winbox/versions")
+	for _, want := range []string{
+		"Java 24.0.2: no record names this version (its maker published no update of the 24 line after 24.0.2, and the maker's records name only the lines still updated: move to a newer line of releases)",
+		"Java 21.0.5: 2 records name this version", "(update to a release later than 21.0.8)",
+		"Java 7.0.80: 1 record names this version, the newest CVE-2026-71054 (fixed in a release later than 7.0.511, but its maker published no public Windows installer of the 7.0 line after 7.0.80",
+	} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+		}
+	}
+	if strings.Contains(f.Detail, "update to a release later than 7.0.511") {
+		t.Errorf("Java 7 was told to update to a release for paying customers:\n%s", f.Detail)
+	}
+	for _, want := range []string{"No update can clear Java 24.0.2: its maker published no update of the 24 line after 24.0.2, so install a newer line of Java, then remove Java 24 once nothing needs it.", "No update can clear Java 7.0.80"} {
+		if !strings.Contains(f.Recommendation, want) {
+			t.Errorf("recommendation lacks %q:\n%s", want, f.Recommendation)
+		}
+	}
+	if !strings.Contains(strings.Join(f.Evidence, " "), "rule:java-24-ended") {
+		t.Errorf("no evidence for the ended line: %v", f.Evidence)
+	}
+	if f.Facts["program_java_24.0.2"] != "a newer line of releases" {
+		t.Errorf("facts: %v", f.Facts)
+	}
+	checks := 0
+	for _, c := range r.Checks {
+		if c.Host == "winbox" && strings.Contains(c.Note, "compared with the public CVE records") {
+			checks++
+			if c.Status != "fail" || !strings.Contains(c.Note, "or of a line of releases its maker no longer updates") {
+				t.Errorf("check: %+v", c)
+			}
+		}
+	}
+	if checks == 0 {
+		t.Error("no check of the installed programs")
+	}
+
+	// A release of the line that records name: still a newer line, not "a
+	// release later than 24.0.1".
+	f = find(t, run([2]string{"Java(TM) SE Development Kit 24.0.1 (64-bit)", "24.0.1.0"}), "programs/winbox/versions")
+	if !strings.Contains(f.Detail, "Java 24.0.1: 1 record names this version, the newest CVE-2025-50059 (its maker published no update of the 24 line after 24.0.2: move to a newer line of releases)") || strings.Contains(f.Detail, "later than 24.0.1") {
+		t.Errorf("24.0.1:\n%s", f.Detail)
+	}
+	// Oracle's own patch release of an ended line is read whole and is that
+	// line's last release.
+	f = find(t, run([2]string{"Java(TM) SE Development Kit 26.0.2.1 (64-bit)", "26.0.2.1"}), "programs/winbox/versions")
+	if !strings.Contains(f.Detail, "Java 26.0.2.1: no record names this version (its maker published no update of the 26 line after 26.0.2.1") {
+		t.Errorf("26.0.2.1:\n%s", f.Detail)
+	}
+	// A supported line, and another maker's build later than Oracle's last
+	// release of an ended line: the records alone decide.
+	for _, row := range [][2]string{{"Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)", "21.0.5.11"}, {"Azul Zulu JDK 15.46.17 (15.0.10), 64-bit", "15.46.17"}} {
+		for _, f := range run(row).Findings {
+			if f.Key == "programs/winbox/versions" && strings.Contains(f.Detail+f.Recommendation, "no update of the") {
+				t.Errorf("%s was called an ended line:\n%s", row[0], f.Detail)
+			}
 		}
 	}
 }

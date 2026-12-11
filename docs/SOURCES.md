@@ -89,8 +89,18 @@ How a record is read, so a finding names only what the record says:
   release of it is fixed: the advice is a newer line.
 - **Fixes with no Windows installer.** python.org publishes Windows installers
   for a line only for its first two years or so; later fixes of it (3.12.11 on)
-  are source code only. For such a line the advice is a newer line of Python,
-  and the finding says no update can clear it.
+  are source code only. Oracle's last public releases of Java 6 and 7 are 6u45
+  and 7u80; its later updates of them are for paying customers only. For such
+  a line the advice is a newer line, and the finding says no update can clear
+  it.
+- **Lines no longer updated.** Oracle's records name only the Java lines
+  Oracle still updates, so no record names a release of a line it has ended
+  (9, 10, 12 to 16, 18 to 20, 22 to 24, 26). An install of such a line, up to
+  its last release (24.0.2, 26.0.2.1), is a finding with no record, from
+  Oracle's Java SE support roadmap; the advice is a newer line. Another
+  maker's build later than Oracle's last release of the line is judged by the
+  records alone. Oracle's own JDK gives its whole release in its name
+  ("Java(TM) SE Development Kit 26.0.2.1"), which is read from there.
 
 From a record whitehat keeps the CVE number, its title (cut to 200
 characters, shown as text), its severity word and the versions. A finding
