@@ -112,6 +112,9 @@ func TestInstalledJava(t *testing.T) {
 	if !strings.Contains(f.Detail, "Java 17.0.21: 1 record names this version") || !strings.Contains(f.Detail, "update to a release later than 17.0.21") || !strings.Contains(f.Detail, "Oracle's") {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
+	if got := f.Facts["program_java_17.0.21"]; got != "a release later than 17.0.21" {
+		t.Errorf("fact: %q", got)
+	}
 }
 
 // The advice goes by how each maker keeps older releases alive: Node.js by
@@ -156,6 +159,9 @@ func TestInstalledProgramWithoutInstaller(t *testing.T) {
 	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.10: its maker published no Windows installer of the 3.12 line after 3.12.10, so install a newer line of Python, then remove Python 3.12 once nothing needs it.") {
 		t.Errorf("recommendation: %s", f.Recommendation)
 	}
+	if got := f.Facts["program_python_3.12.10"]; got != "a newer line of releases" {
+		t.Errorf("fact: %q", got)
+	}
 }
 
 // Node.js records name the last affected release of each line, or a whole line
@@ -172,12 +178,18 @@ func TestInstalledNodeLines(t *testing.T) {
 	if want := "Node.js 24.19.0: 1 record names this version, the newest CVE-2026-40030 (update to a release later than 24.22.0)"; !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
+	if got := f.Facts["program_node.js_24.19.0"]; got != "a release later than 24.22.0" {
+		t.Errorf("fact: %q", got)
+	}
 	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
 		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "18.20.8"}})
 	})
 	f = find(t, r, "programs/winbox/versions")
 	if want := "Node.js 18.20.8: 1 record names this version, the newest CVE-2026-40031 (1 record names no release of the 18.x line as fixed: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+	}
+	if got := f.Facts["program_node.js_18.20.8"]; got != "a newer line of releases" {
+		t.Errorf("fact: %q", got)
 	}
 }
 

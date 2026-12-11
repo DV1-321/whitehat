@@ -108,7 +108,16 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		if cannot != "" {
 			stuck = append(stuck, cannot)
 		}
-		facts["program_"+x.p.ID+"_"+x.v] = x.fixed
+		// The model's summary sees only the facts, so the fact says what the
+		// advice says: a release after the last affected one, or a newer line.
+		fact := x.fixed
+		switch {
+		case cannot != "" || x.noFix > 0:
+			fact = "a newer line of releases"
+		case x.after:
+			fact = feeds.LaterThan + x.fixed
+		}
+		facts["program_"+x.p.ID+"_"+x.v] = fact
 		if x.sev == "critical" || x.sev == "high" {
 			sev = maxSev(sev, "medium")
 		}
