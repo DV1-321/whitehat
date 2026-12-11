@@ -74,8 +74,19 @@ comparison for the whole history.
 Most differences are only recorded. A few become findings, because they are
 how an intruder keeps access: a new administrator, a new local account, a new
 SSH key, different hardware, and (on Windows, where unlisted ports are not
-otherwise reported) a new listening port. A change finding lasts until the next
-snapshot, which becomes the new baseline.
+otherwise reported) a new listening port. A port the same program had open on
+earlier days more than a week ago is not new when it opens again; a known port
+that another program now holds is, unless the program only moved within
+Program Files or System32. A change finding lasts until the next snapshot,
+which becomes the new baseline.
+
+Each snapshot is compared with the newest earlier one taken with the same
+rights: one taken without administrator rights reads less, and comparing it
+with one taken with them would show all it could not read as a change.
+Windows' own churn is matched by a stable form of each name: version numbers
+in Store package names and program folders when that version is the one
+installed, the per-install suffix of SoftLanding tasks, and a listener's
+address as the adapter it belongs to.
 
 Values that change by themselves are left out so they do not bury real
 changes: uptime, process IDs, service run states, the per-sign-in suffix of

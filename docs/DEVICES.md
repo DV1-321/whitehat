@@ -23,6 +23,28 @@ For each one, find out what it is; your router's device list names most of
 them. Add the ones that are yours to the Hosts table of the charter, with
 the address and `collector` set to `none`. The next assessment knows them.
 
+A Windows computer with WSL, Docker or Hyper-V also talks to its own virtual
+machines, over virtual switches Windows names "vEthernet (...)". These
+machines come back with a new address every time they start, so they are
+left out. One is treated as such a machine only when all of these hold:
+
+- both its hardware address and the computer's own end of the connection
+  start with 00:15:5d, the range Hyper-V uses;
+- its address is inside the network of one of the computer's vEthernet
+  adapters;
+- that network holds no address from the charter and no address of any
+  other adapter in any inventory, so a switch that carries your home
+  network is never one, whatever it is named.
+
+Only as many as the computer's earlier snapshots showed behind that switch
+are left out. One more, or one behind a switch that never had one, is listed
+as "a virtual machine on <host> behind <switch>". The check line for each
+computer says how many were left out.
+
+The finding lists its devices one per line. "I expect this" then covers it
+as long as no device is added and none moves to another address; one that
+goes away needs no new answer.
+
 What this cannot tell you:
 
 - A device that was quiet in the last minutes is not on the list. An empty
