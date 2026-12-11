@@ -55,7 +55,10 @@ How a record is read, so a finding names only what the record says:
   left out by a stated list (`NotHere` in `products.go`), not by reading text.
   Mozilla files its records about Firefox for Android under the desktop
   programs; those whose title ends "in Firefox for Android" are left out, and
-  those that say so in other words are on the stated list.
+  those that say so in other words ("This bug only affects Firefox on macOS.
+  Other operating systems are unaffected.") are on the stated list. An entry
+  whose every CPE name is of a build for another system (CISA writes Firefox
+  for iOS as "firefox" with target "iphone_os") is left out too.
 - **Google Chrome.** Chrome's own records write one statement "X before X",
   which names no release at all, and say what they mean in one fixed
   sentence: "in Google Chrome [on systems] prior to X". For that CNA only, the
@@ -64,7 +67,7 @@ How a record is read, so a finding names only what the record says:
   only (Android, Mac) is left out, and CISA's entry does not bring it back.
   Anything else is not read; "X before X" from any other maker names nothing.
 - **Mozilla since 2025.** Mozilla's records say only where each fix starts:
-  "128.6 up to 128.*" for an ESR line, "134 up to *" for the newest release.
+  `128.6 up to 128.*` for an ESR line, `134 up to *` for the newest release.
   An ESR line is judged only by its own statement, and a release by the
   newest fix. Firefox's entry speaks for Firefox ESR too: 134 and 146.0.1 are
   numbers of releases, 128.6 and 140.10.2 of ESR. A record that names no fix

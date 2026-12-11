@@ -532,3 +532,50 @@ func TestAffectsMonthly(t *testing.T) {
 		t.Error("Firefox has lines")
 	}
 }
+
+// CISA files Firefox for iOS records under Firefox, with CPEs for iOS only.
+func TestCPEOtherSystems(t *testing.T) {
+	ios := []cveAffected{affected("Mozilla", "Firefox for iOS", [4]string{"unspecified", "affected", "131.2", ""})}
+	ff := affected("mozilla", "firefox", [4]string{"0", "affected", "131.2", ""})
+	ff.CPEs = []string{"cpe:2.3:a:mozilla:firefox:*:*:*:*:*:iphone_os:*:*", "cpe:2.3:a:mozilla:firefox:*:*:*:*:*:ipad_os:*:*"}
+	if by := programRanges("CVE-2024-10004", ios, []cveAffected{ff}); len(by) != 0 {
+		t.Errorf("CISA's entry for Firefox for iOS was read as Firefox: %+v", by)
+	}
+	for _, cpes := range [][]string{nil,
+		{"cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*"},
+		{"cpe:2.3:a:mozilla:firefox:-:*:*:*:*:-:*:*"},
+		{"cpe:2.3:a:mozilla:firefox:*:*:*:*:*:iphone_os:*:*", "cpe:2.3:a:mozilla:firefox:*:*:*:*:*:windows:*:*"},
+		{`cpe:2.3:a:mozilla:fire\:fox:*:*:*:*:*:iphone_os:*:*`},
+		{"cpe:2.3:a:mozilla:firefox:*:*:*:*:*:iphone_os:*"}} {
+		ff.CPEs = cpes
+		if by := programRanges("CVE-2024-10004", ios, []cveAffected{ff}); len(by["firefox"]) != 1 {
+			t.Errorf("%v: an entry not only about other systems was dropped: %+v", cpes, by)
+		}
+	}
+}
+
+// Mozilla says in a record's own words when it is about another system only.
+func TestMozillaOtherSystems(t *testing.T) {
+	moz := func(product, lt string) cveAffected {
+		return affected("Mozilla", product, [4]string{"unspecified", "affected", lt, ""})
+	}
+	rec := []cveAffected{moz("Firefox", "133"), moz("Firefox ESR", "128.5"), moz("Thunderbird", "133")}
+	adp := []cveAffected{affected("mozilla", "firefox", [4]string{"0", "affected", "133", ""})}
+	if by := programRanges("CVE-2024-11698", rec, adp); len(by) != 0 {
+		t.Errorf("a macOS-only record was kept: %+v", by)
+	}
+	if by := programRanges("CVE-2024-11693", rec, adp); len(by) != 3 { // Windows only, same shape
+		t.Errorf("a Windows record was dropped: %+v", by)
+	}
+	for _, id := range []string{"firefox", "firefox-esr", "thunderbird"} {
+		p, _ := ProductByID(id)
+		if len(p.NotHere) == 0 {
+			t.Errorf("%s: no list", id)
+		}
+		for cve, words := range p.NotHere {
+			if !ssvcNameRe.MatchString(cve) || !strings.Contains(words, `: "`) || !strings.HasSuffix(words, `"`) {
+				t.Errorf("%s: %q %q", id, cve, words)
+			}
+		}
+	}
+}

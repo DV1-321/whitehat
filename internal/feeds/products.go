@@ -161,6 +161,52 @@ var mozillaNotHere = map[string]string{
 	"CVE-2025-11718":  `Android only: "When the address bar was hidden due to scrolling on Android"`,
 	"CVE-2025-11720":  `Android only: "The Firefox and Firefox Focus UI for the Android custom tab feature"`,
 	"CVE-2026-130020": `Android only: "in the Graphics: CanvasWebGL component on Android"`,
+	// Records before 2025, most with Mozilla's own note.
+	"CVE-2021-4128":  `macOS only: "This bug only affects Firefox on MacOS. Other operating systems are unaffected."`,
+	"CVE-2021-4221":  `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-22749": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-22758": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-22762": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-26386": `macOS and Linux only: "This bug only affects Firefox for macOS and Linux. Other operating systems are unaffected."`,
+	"CVE-2022-29910": `Android only: "This issue only affected Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-3155":  `macOS only: "When saving or opening an email attachment on macOS, Thunderbird did not set attribute com.apple.quarantine"`,
+	"CVE-2022-34469": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-34479": `Linux only: "This bug only affects Thunderbird for Linux. Other operating systems are unaffected."`,
+	"CVE-2022-36317": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-38474": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2022-40961": `Android only: "This issue only affects Firefox for Android. Other operating systems are not affected."`,
+	"CVE-2022-45412": `not Windows: "This bug only affects Thunderbird on Unix-based operated systems (Android, Linux, MacOS). Windows is unaffected."`,
+	"CVE-2022-45413": `Android only: "This issue only affects Firefox for Android. Other operating systems are not affected."`,
+	"CVE-2022-46872": `Linux only: "This bug only affects Thunderbird for Linux. Other operating systems are unaffected."`,
+	"CVE-2022-46875": `macOS only: "This issue only affected Mac OS operating systems. Other operating systems are unaffected."`,
+	"CVE-2023-23598": `Linux only: "Arbitrary file read from GTK drag and drop on Linux"`,
+	"CVE-2023-23600": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2023-25743": `Firefox Focus only, a browser for Android and iOS: "This bug only affects Firefox Focus. Other versions of Firefox are unaffected."`,
+	"CVE-2023-25748": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2023-25749": `Android only: "This bug only affects Firefox for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2023-28159": `Android only: "This bug only affects Firefox for Android. Other operating systems are unaffected."`,
+	"CVE-2023-29531": `macOS only: "This bug only affects Firefox and Thunderbird for macOS. Other operating systems are unaffected."`,
+	"CVE-2023-29541": `Linux only: "This bug only affects Firefox for Linux on certain Distributions. Other operating systems are unaffected"`,
+	"CVE-2023-4582":  `macOS only: "This bug only affects Firefox on macOS. Other operating systems are unaffected."`,
+	"CVE-2023-5726":  `macOS only: "This issue only affected macOS operating systems. Other operating systems are unaffected."`,
+	"CVE-2023-6872":  `Linux (GNOME) only: "Browser tab titles were being leaked by GNOME to system logs."`,
+	"CVE-2024-0746":  `Linux only: "A Linux user opening the print preview dialog could have caused the browser to crash."`,
+	"CVE-2024-0752":  `macOS only: "A use-after-free crash could have occurred on macOS if a Firefox update were being applied"`,
+	"CVE-2024-11691": `Apple hardware only: "This bug only affected the application on Apple M series hardware. Other platforms were unaffected."`,
+	"CVE-2024-11698": `macOS only: "This bug only affects the application when running on macOS. Other operating systems are unaffected."`,
+	"CVE-2024-11702": `Android only: "Copying sensitive information from Private Browsing tabs on Android"`,
+	"CVE-2024-11703": `Android only: "On Android, Firefox may have inadvertently allowed viewing saved passwords"`,
+	"CVE-2024-2607":  `32-bit ARM only, of which there is no Windows build: "This issue only affected Armv7-A systems. Other operating systems are unaffected."`,
+	"CVE-2024-4765":  `Android only: "This issue only affects Firefox for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2024-4766":  `Android only: "This bug only affects Firefox for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2024-5687":  `Android only: "This bug only affects Firefox for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2024-6600":  `macOS only: "when allocating more than 8192 ints in private shader memory on macOS"`,
+	"CVE-2024-6605":  `Android only: "Firefox Android allowed immediate interaction with permission prompts."`,
+	"CVE-2024-7523":  `Android only: "This issue only affects Android versions of Firefox."`,
+	"CVE-2024-8388":  `Android only: "This bug only affects Firefox on Android. Other operating systems are unaffected."`,
+	"CVE-2024-9391":  `Android only: "This bug only affects Firefox Focus for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2024-9395":  `Android only: "This bug only affects Firefox for Android. Other versions of Firefox are unaffected."`,
+	"CVE-2025-9186":  `Android only: "Spoofing issue in the Address Bar component of Firefox Focus for Android"`,
 }
 
 // ProductByID finds a program of the catalog.
@@ -497,6 +543,7 @@ type cveAffected struct {
 	Product       string       `json:"product"`
 	DefaultStatus string       `json:"defaultStatus"`
 	Platforms     []string     `json:"platforms"`
+	CPEs          []string     `json:"cpes"`
 	Versions      []cveVersion `json:"versions"`
 	// assigner and text are the record's CNA and its English description,
 	// set by readArchive on the CNA's own entries only (never decoded).
@@ -550,7 +597,7 @@ func productRanges(a cveAffected) (id string, out []Range, said bool) {
 	if !ok {
 		return "", nil, false
 	}
-	if otherOSOnly(a.Platforms) {
+	if otherOSOnly(a.Platforms) || cpeOtherOSOnly(a.CPEs) {
 		return id, nil, true
 	}
 	if r, ok := affectedUnless(a); ok {
@@ -591,6 +638,28 @@ var otherOS = []string{"macos", "mac os", "os x", "linux", "posix", "unix", "ios
 // systems than Windows: ["MacOS"], ["MacOS", "Linux"], ["POSIX"]. Platforms
 // that name no operating system ("x86", "Unknown") say nothing, and an entry
 // that names Windows ("Windows (Hyper-V)") is read.
+// otherOSTarget are target_sw values of a CPE 2.3 name that mean a build of
+// the product for another operating system than Windows: CISA names Firefox
+// for iOS "cpe:2.3:a:mozilla:firefox:*:*:*:*:*:iphone_os:*:*".
+var otherOSTarget = map[string]bool{"iphone_os": true, "ipad_os": true, "ipados": true, "android": true, "macos": true, "mac_os_x": true, "mac_os": true, "linux": true}
+
+// cpeOtherOSOnly reports whether an entry has CPEs and every one is a CPE 2.3
+// name of a build for another operating system. A CPE that cannot be read
+// exactly (escaped characters, not 13 fields) or whose target_sw is "*", "-",
+// "windows" or anything else makes it false, and the entry is read as before.
+func cpeOtherOSOnly(cpes []string) bool {
+	if len(cpes) == 0 {
+		return false
+	}
+	for _, c := range cpes {
+		f := strings.Split(c, ":")
+		if strings.Contains(c, `\`) || len(f) != 13 || f[0] != "cpe" || f[1] != "2.3" || !otherOSTarget[strings.ToLower(f[10])] {
+			return false
+		}
+	}
+	return true
+}
+
 func otherOSOnly(platforms []string) bool {
 	other := false
 	for _, p := range platforms {
