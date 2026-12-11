@@ -89,6 +89,11 @@ type Product struct {
 	// it is. All monthly releases are one line: "Thunderbird < 132" beside
 	// "Thunderbird < 128.4" is the fix of 131.0.1.
 	Rolling int
+	// Parts, when set, is how many numbers of the installed version name the
+	// release; the rest is the maker's build of it. LibreOffice 26.2.7.2 is
+	// release 26.2.7 built from its second release candidate, and records name
+	// releases ("up to and including 26.2.7").
+	Parts int
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
@@ -122,7 +127,11 @@ var Catalog = []Product{
 		InstallerUntil: map[string]string{"3.8": "3.8.10", "3.9": "3.9.13", "3.10": "3.10.11", "3.11": "3.11.9", "3.12": "3.12.10", "3.13": "3.13.17"}},
 	{ID: "node.js", Line: 1, LastAffected: true, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
 	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}}, Installed: regexp.MustCompile(`^Git$`)},
-	{ID: "libreoffice", Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d`),
+	// The program's own name carries its whole version ("LibreOffice
+	// 26.8.2.2"). The Help Pack ("LibreOffice 26.2 Help Pack (German)") and the
+	// SDK ("LibreOffice 25.2.3.1 SDK") are separate installs with versions of
+	// their own; they are not the office program and are not updated with it.
+	{ID: "libreoffice", Parts: 3, Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d[\d.]*$`),
 		// LibreOffice plays media with GStreamer only on Linux and other Unix
 		// systems; on Windows it uses its own player.
 		NotHere: map[string]string{
@@ -236,6 +245,9 @@ func InstalledProduct(name, version string) (p Product, v string, ok bool) {
 			v = dotted(m[1])
 		default:
 			v = dotted(version)
+		}
+		if f := strings.Split(v, "."); c.Parts > 0 && len(f) > c.Parts {
+			v = strings.Join(f[:c.Parts], ".")
 		}
 		return c, v, v != ""
 	}

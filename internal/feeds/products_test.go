@@ -20,6 +20,9 @@ func TestInstalledProduct(t *testing.T) {
 		{"Mozilla Firefox ESR (x64 en-US)", "140.3.0", "firefox-esr", "140.3.0"},
 		{"Python 3.12.10 (64-bit)", "3.12.10150.0", "python", "3.12.10"},
 		{"Git", "2.56.0.4", "git", "2.56.0.4"},
+		{"LibreOffice 26.2.7.2", "26.2.7.2", "libreoffice", "26.2.7"}, // the second build of release 26.2.7
+		{"LibreOffice 26.8.2.2", "26.8.2.2", "libreoffice", "26.8.2"},
+		{"LibreOffice 7.6.5.2", "7.6.5", "libreoffice", "7.6.5"},
 		{"Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "java", "17.0.21.0.2"},
 		{"Microsoft Build of OpenJDK  17.0.21.1+2 (x64)", "17.0.21.102", "java", "17.0.21.1"},
 		{"Eclipse Temurin JDK with Hotspot 17.0.8.1+1 (x64)", "17.0.8.101", "java", "17.0.8.1"},
@@ -33,7 +36,8 @@ func TestInstalledProduct(t *testing.T) {
 			t.Errorf("%q %q: got %q %q %v, want %q %q", c.name, c.version, p.ID, v, ok, c.id, c.v)
 		}
 	}
-	for _, name := range []string{"Python 3.12.10 Core Interpreter (64-bit)", "Python Launcher", "GitHub Desktop", "Git LFS", "JavaScript Tools", "Google Chrome Helper", "7-Zip", "Microsoft 365 - en-us"} {
+	for _, name := range []string{"Python 3.12.10 Core Interpreter (64-bit)", "Python Launcher", "GitHub Desktop", "Git LFS", "JavaScript Tools", "Google Chrome Helper", "7-Zip", "Microsoft 365 - en-us",
+		"LibreOffice 26.2 Help Pack (English (United Kingdom))", "LibreOffice 25.8 Help Pack (German)", "LibreOffice 25.2.3.1 SDK"} {
 		if p, _, ok := InstalledProduct(name, "1.2.3"); ok {
 			t.Errorf("%q was taken for %s", name, p.ID)
 		}
@@ -577,5 +581,25 @@ func TestMozillaOtherSystems(t *testing.T) {
 				t.Errorf("%s: %q %q", id, cve, words)
 			}
 		}
+	}
+}
+
+// LibreOffice shows its build as a fourth number (26.2.7.2 is the second
+// build of release 26.2.7); records name releases.
+func TestLibreOfficeBuild(t *testing.T) {
+	lo, v, ok := InstalledProduct("LibreOffice 26.2.7.2", "26.2.7.2")
+	if !ok || v != "26.2.7" {
+		t.Fatalf("got %q %v", v, ok)
+	}
+	// CVE-2026-104815: "26.2" up to and including "26.2.7"
+	if hit, f := (ProductCVE{Ranges: []Range{{From: "26.2", Le: "26.2.7"}}}).Affects(v, lo); !hit || f != LaterThan+"26.2.7" {
+		t.Errorf("le 26.2.7: %v %q", hit, f)
+	}
+	if hit, _ := (ProductCVE{Ranges: []Range{{From: "26.2", Lt: "26.2.7"}}}).Affects(v, lo); hit {
+		t.Error("before 26.2.7 named 26.2.7.2")
+	}
+	_, old, _ := InstalledProduct("LibreOffice 24.8.3.2", "24.8.3.2")
+	if hit, f := (ProductCVE{Ranges: []Range{{From: "24.8", Lt: "24.8.4"}}}).Affects(old, lo); !hit || f != "24.8.4" {
+		t.Errorf("before 24.8.4: %v %q", hit, f)
 	}
 }
