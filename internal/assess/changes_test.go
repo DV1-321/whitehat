@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/snapshot"
@@ -70,6 +71,95 @@ func TestChangesBetweenSnapshots(t *testing.T) {
 	}
 	if hc := r.Changes["pvebox"]; hc == nil || len(hc.Changes) == 0 {
 		t.Error("changes were not recorded for pvebox")
+	}
+}
+
+// cloneAt copies a snapshot to another time, with its own tables.
+func cloneAt(s *snapshot.Snapshot, at time.Time) *snapshot.Snapshot {
+	c := *s
+	c.CollectedAt, c.SHA256 = at, at.String()
+	c.Tables = map[string]snapshot.Table{}
+	for k, v := range s.Tables {
+		c.Tables[k] = v
+	}
+	return &c
+}
+
+// A port this computer had open on earlier days, more than a week ago, is not
+// new when the same program opens it again; another program on a known port
+// is, unless it only moved within Program Files or System32.
+func TestListenerSeenBefore(t *testing.T) {
+	root := testutil.Root()
+	c, err := charter.Load(filepath.Join(root, "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(rows func(day int) []map[string]string, days ...int) *Result {
+		snaps, _, err := snapshot.LoadLatest(filepath.Join(root, "testdata", "env", "inventory"), Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := snaps["winbox"]
+		base := s.Rows("listening_ports")
+		var hist []*snapshot.Snapshot
+		for _, d := range days {
+			e := cloneAt(s, s.CollectedAt.AddDate(0, 0, d))
+			setRows(e, "listening_ports", append(append([]map[string]string{}, base...), rows(d)...))
+			hist = append(hist, e)
+		}
+		cur, prev := hist[len(hist)-1], hist[len(hist)-2]
+		snaps["winbox"] = cur
+		return Run(Input{Charter: c, Snapshots: snaps, Previous: map[string]*snapshot.Snapshot{"winbox": prev},
+			History: map[string][]*snapshot.Snapshot{"winbox": hist}, Feeds: fixtureFeeds(t), Now: Now})
+	}
+	do := func(path string) map[string]string {
+		return map[string]string{"pid": "7", "port": "7680", "protocol": "6", "address": "0.0.0.0", "process": "svchost.exe", "process_path": path}
+	}
+	const svc = `C:\Windows\System32\svchost.exe`
+	open := func(days ...int) func(int) []map[string]string {
+		return func(d int) []map[string]string {
+			for _, x := range days {
+				if x == d {
+					return []map[string]string{do(svc)}
+				}
+			}
+			return nil
+		}
+	}
+	// Open 10 and 9 days ago, closed yesterday, open again now.
+	absent(t, run(open(-10, -9, 0), -10, -9, -1, 0), "change/winbox/listeners")
+	// First seen 3 days ago: still new when it comes back.
+	if f := find(t, run(open(-3, -2, 0), -3, -2, -1, 0), "change/winbox/listeners"); !strings.Contains(f.Detail, "7680/tcp") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+	// Back with a program from another folder.
+	other := func(d int) []map[string]string {
+		switch d {
+		case -10, -9:
+			return []map[string]string{do(svc)}
+		case 0:
+			return []map[string]string{do(`C:\Users\dana\AppData\Local\Temp\svchost.exe`)}
+		}
+		return nil
+	}
+	if f := find(t, run(other, -10, -9, -1, 0), "change/winbox/listeners"); !strings.Contains(f.Detail, `Temp\svchost.exe`) {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+	// Held by another program than in the previous snapshot.
+	ssh := func(path string) map[string]string {
+		return map[string]string{"pid": "8", "port": "22", "protocol": "6", "address": "0.0.0.0", "process": "sshd.exe", "process_path": path}
+	}
+	moved := func(to string) func(int) []map[string]string {
+		return func(d int) []map[string]string {
+			if d == 0 {
+				return []map[string]string{ssh(to)}
+			}
+			return []map[string]string{ssh(`C:\Windows\System32\OpenSSH\sshd.exe`)}
+		}
+	}
+	absent(t, run(moved(`C:\Program Files\OpenSSH\sshd.exe`), -1, 0), "change/winbox/listeners")
+	if f := find(t, run(moved(`C:\ProgramData\x\sshd.exe`), -1, 0), "change/winbox/listeners"); !strings.Contains(f.Detail, "another program held it") {
+		t.Errorf("detail:\n%s", f.Detail)
 	}
 }
 

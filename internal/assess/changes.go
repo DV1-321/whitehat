@@ -8,6 +8,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/drift"
+	"whitehat/internal/hunt"
 	"whitehat/internal/snapshot"
 )
 
@@ -22,6 +23,76 @@ type HostChanges struct {
 	Changes     []drift.Change `json:"changes"`
 	NotCompared []string       `json:"not_compared,omitempty"`
 	Review      []string       `json:"review,omitempty"` // the kinds of change that became findings
+}
+
+// sightings remembers what the earlier snapshots of a host held, those from
+// the same computer and taken with the same rights as s (hunt.Sightings). Nil
+// when the caller gave no history.
+func (r *run) sightings(host string, s *snapshot.Snapshot) *hunt.Sightings {
+	if r.in.History == nil {
+		return nil
+	}
+	seen := hunt.NewSightings()
+	uuid := s.First("system_info")["uuid"]
+	for _, e := range r.in.History[host] {
+		if !e.CollectedAt.Before(s.CollectedAt) || e.SHA256 != "" && e.SHA256 == s.SHA256 ||
+			e.Elevated() != s.Elevated() || e.First("system_info")["uuid"] != uuid {
+			continue
+		}
+		seen.Add(e)
+	}
+	return seen
+}
+
+// listenerLines lists, one line per address and port, a listener that is new
+// since the previous snapshot: open now and not then, unless the same
+// program had it open on earlier days more than a week ago; or held now by a
+// program that did not hold it then, unless the program only moved within
+// Program Files or System32 (an update).
+func (r *run) listenerLines(h charter.Host, c drift.Change, seen *hunt.Sightings, at time.Time) []string {
+	var fresh map[string]bool // the programs new to the listener; nil: all
+	if c.Kind == "changed" {
+		was := map[string]bool{}
+		for _, row := range c.WasRows {
+			was[strings.ToLower(row["process_path"])] = true
+		}
+		fresh = map[string]bool{}
+		for _, row := range c.Rows {
+			if v := strings.ToLower(row["process_path"]); v != "" && !was[v] && !hunt.SystemPath(v) {
+				fresh[v] = true
+			}
+		}
+		if len(fresh) == 0 {
+			return nil
+		}
+	} else if c.Row["process"] != "" && seen.Before(c.ID, at) {
+		return nil
+	}
+	var lines []string
+	for _, row := range c.Rows {
+		if fresh != nil && !fresh[strings.ToLower(row["process_path"])] {
+			continue
+		}
+		proto := map[string]string{"6": "tcp", "17": "udp"}[row["protocol"]]
+		port, _ := strconv.Atoi(row["port"])
+		scope := addrScope(row["address"])
+		if proto == "" || port <= 0 || scope == "loopback" {
+			continue
+		}
+		if exp, ok := r.in.Charter.Expected(h.Name, port, proto); ok && bindAllows(exp.Bind, scope) {
+			continue
+		}
+		line := fmt.Sprintf("%d/%s on %s (%s; process %s", port, proto, row["address"], scopeLabel[scope], orUnknown(row["process"]))
+		if row["process_path"] != "" {
+			line += ", " + row["process_path"]
+		}
+		line += ")"
+		if fresh != nil {
+			line += "; another program held it in the previous snapshot"
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 func (r *run) prevEv(p *snapshot.Snapshot, table string) string {
@@ -138,31 +209,20 @@ func (r *run) changes(h charter.Host, s *snapshot.Snapshot) {
 	// New listeners. On Linux every unlisted port is already a finding, so this
 	// adds something only on Windows, where unlisted system ports are not.
 	if s.Platform == "windows" {
+		seen := r.sightings(h.Name, s)
 		var lines []string
 		for _, c := range list {
-			if c.Table != "listening_ports" || c.Kind != "added" {
-				continue
+			if c.Table == "listening_ports" && c.Kind != "removed" {
+				lines = append(lines, r.listenerLines(h, c, seen, s.CollectedAt)...)
 			}
-			proto := map[string]string{"6": "tcp", "17": "udp"}[c.Row["protocol"]]
-			port, _ := strconv.Atoi(c.Row["port"])
-			scope := addrScope(c.Row["address"])
-			if proto == "" || port <= 0 || scope == "loopback" {
-				continue
-			}
-			if exp, ok := r.in.Charter.Expected(h.Name, port, proto); ok && bindAllows(exp.Bind, scope) {
-				continue
-			}
-			line := fmt.Sprintf("%d/%s on %s (%s; process %s", port, proto, c.Row["address"], scopeLabel[scope], orUnknown(c.Row["process"]))
-			if c.Row["process_path"] != "" {
-				line += ", " + c.Row["process_path"]
-			}
-			lines = append(lines, line+")")
 		}
 		if lines = uniq(lines); len(lines) > 0 {
 			raise("new listening port", Finding{
 				Key: "change/" + h.Name + "/listeners", Severity: bump("low", h.Criticality, "medium"),
-				Title:  fmt.Sprintf("%s has %s since the previous snapshot", h.Name, plural(len(lines), "new listening port", "new listening ports")),
-				Detail: "These ports are reachable from other machines now and were not open in the snapshot of " + since + ". Ports in the range Windows assigns by itself (49152 and up) are listed only when a program that was not listening there before opened one:\n- " + strings.Join(lines, "\n- "),
+				Title: fmt.Sprintf("%s has %s since the previous snapshot", h.Name, plural(len(lines), "new listening port", "new listening ports")),
+				Detail: "These ports are reachable from other machines now and were not open in the snapshot of " + since + ", or another program held them then. " +
+					"Ports in the range Windows assigns by itself (49152 and up) are listed only when a program that was not listening there before opened one, " +
+					"and a port this computer had open on earlier days, more than a week ago, is not listed when the same program opens it again:\n- " + strings.Join(lines, "\n- "),
 				Recommendation: "Check that you recognise each program. Add the ports you want to Expected listeners in the charter; close or investigate the rest. " +
 					"Without a charter entry this finding goes away with the next snapshot, which becomes the new baseline.",
 			}, "listening_ports")
@@ -170,6 +230,10 @@ func (r *run) changes(h charter.Host, s *snapshot.Snapshot) {
 	}
 
 	note := fmt.Sprintf("%s since %s", plural(len(list), "change", "changes"), since)
+	if p.Elevated() != s.Elevated() {
+		// snapshot.Newest found no earlier snapshot taken with the same rights.
+		note += "; the previous snapshot was taken with other rights, so some of these only show what one of the two could not read"
+	}
 	if len(hc.Review) > 0 {
 		r.check(h.Name, "changes", "fail", note+"; to review: "+strings.Join(hc.Review, ", "))
 		return

@@ -148,11 +148,11 @@ func contains(list []string, s string) bool {
 // write to.
 var userWritable = map[string]bool{"tasks": true, "tasks_migrated": true, "spool": true, "com": true, "fxstmp": true, "logfiles": true, "microsoft": true}
 
-// systemPath reports whether a program path is in a folder only an
+// SystemPath reports whether a program path is in a folder only an
 // administrator can write: Program Files, or Windows' own System32 itself
 // or one folder below it (System32\OpenSSH), leaving out the folders below
 // it that users can write to.
-func systemPath(p string) bool {
+func SystemPath(p string) bool {
 	p = strings.ToLower(strings.ReplaceAll(p, "/", `\`))
 	for _, root := range []string{`c:\program files\`, `c:\program files (x86)\`} {
 		if strings.HasPrefix(p, root) {
@@ -203,7 +203,7 @@ func (p *pass) listener(c drift.Change) {
 		p.put("new-listener", c.Subject)
 	default:
 		for _, v := range fresh {
-			if !systemPath(v) {
+			if !SystemPath(v) {
 				// A program moved within Program Files or System32 is an
 				// update; anywhere else it is a new program on a known port.
 				p.put("new-listener", c.Subject+" now held by "+v)
@@ -266,7 +266,7 @@ var versionFolder = regexp.MustCompile(`\\(\d+(?:\.\d+){1,3})\\`)
 func (p *pass) updaterRunOnce(c drift.Change) bool {
 	path := c.Row["path"]
 	if c.Table != "startup_items" || !strings.HasPrefix(strings.ToUpper(c.Row["source"]), `HKEY_LOCAL_MACHINE\`) ||
-		!strings.HasSuffix(strings.ToLower(c.Row["source"]), `\runonce`) || !systemPath(path) {
+		!strings.HasSuffix(strings.ToLower(c.Row["source"]), `\runonce`) || !SystemPath(path) {
 		return false
 	}
 	m := versionFolder.FindStringSubmatch(path)

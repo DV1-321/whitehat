@@ -52,10 +52,16 @@ func (r *run) patternFinding(h charter.Host, rep *hunt.HostReport) {
 	if p.Strong() {
 		sev = "high"
 	}
-	var lines, ev []string
+	var lines, ev, substance []string
 	watch := false
 	for _, sg := range p.Signals {
 		lines = append(lines, sg.Line())
+		// What the pattern is made of, one line per thing: an answer then
+		// covers the pattern while nothing new joins it, however the week
+		// moves on.
+		for _, it := range sg.Items {
+			substance = append(substance, sg.Kind+": "+it)
+		}
 		if s := sg.Source; s != nil {
 			ev = append(ev, r.evidence(Evidence{
 				ID: "hist:" + s.Host + ":" + s.CollectedAt.Format("20060102T150405Z"), Kind: "snapshot",
@@ -85,7 +91,8 @@ func (r *run) patternFinding(h charter.Host, rep *hunt.HostReport) {
 		Recommendation: "Go through the list. If every item is something you did (installed a program, added an account, changed a setting), there is nothing to do: this finding goes away " +
 			fmt.Sprintf("%d days after the newest sign. ", int(hunt.Recent/(24*time.Hour))) +
 			"If any item is not yours, treat " + h.Name + " as possibly compromised: collect a fresh inventory now, check that account's or program's activity, and consider the emergency stop while you look.",
-		Evidence: ev,
-		Facts:    map[string]string{"score": fmt.Sprint(p.Score), "from": p.From.Format("2006-01-02"), "to": p.To.Format("2006-01-02"), "kinds": strings.Join(p.Kinds, ", ")},
+		Evidence:  ev,
+		Facts:     map[string]string{"score": fmt.Sprint(p.Score), "from": p.From.Format("2006-01-02"), "to": p.To.Format("2006-01-02"), "kinds": strings.Join(p.Kinds, ", ")},
+		Substance: sortedUniq(substance),
 	})
 }

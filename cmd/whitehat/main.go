@@ -1265,8 +1265,12 @@ func cmdChanges(args []string) error {
 			start = len(list) - *last
 		}
 		for i := start; i < len(list); i++ {
-			changes, notCompared := drift.Compare(list[i-1], list[i])
-			fmt.Printf("  %s -> %s: %d changes\n", list[i-1].CollectedAt.Format(stamp), list[i].CollectedAt.Format(stamp), len(changes))
+			prev, other := previousOf(list, i)
+			changes, notCompared := drift.Compare(prev, list[i])
+			fmt.Printf("  %s -> %s: %d changes\n", prev.CollectedAt.Format(stamp), list[i].CollectedAt.Format(stamp), len(changes))
+			if other {
+				fmt.Println("    (no earlier snapshot was taken with the same rights; some of these only show what one of the two could not read)")
+			}
 			for _, c := range changes {
 				fmt.Printf("    %s\n", feeds.Clean(c.Line()))
 			}
@@ -1470,15 +1474,39 @@ func cmdHunt(args []string) error {
 		case p == nil:
 			fmt.Printf("  -> no pattern (small signs: %d)\n", len(rep.Signals))
 		case rep.Current:
-			fmt.Printf("  -> PATTERN: %d different signs between %s and %s, score %d. Review the list above.\n", len(p.Kinds), p.From.Format("2006-01-02"), p.To.Format("2006-01-02"), p.Score)
+			fmt.Printf("  -> PATTERN: %d different signs %s, score %d. Review the list above.\n", len(p.Kinds), spanWords(p.From, p.To), p.Score)
 		default:
-			fmt.Printf("  -> an older pattern (%s to %s, score %d); its newest sign is more than %d days old, so it is no longer reported\n", p.From.Format("2006-01-02"), p.To.Format("2006-01-02"), p.Score, int(hunt.Recent/(24*time.Hour)))
+			fmt.Printf("  -> an older pattern (%s, score %d); its newest sign is more than %d days old, so it is no longer reported\n", spanWords(p.From, p.To), p.Score, int(hunt.Recent/(24*time.Hour)))
 		}
 	}
 	if len(hosts) == 0 {
 		fmt.Println("No snapshots or alerts to look at.")
 	}
 	return nil
+}
+
+// spanWords says when a pattern was seen: "on 2026-12-10" for one day,
+// "between 2026-12-04 and 2026-12-10" for more.
+func spanWords(from, to time.Time) string {
+	const day = "2006-01-02"
+	if from.Format(day) == to.Format(day) {
+		return "on " + to.Format(day)
+	}
+	return "between " + from.Format(day) + " and " + to.Format(day)
+}
+
+// previousOf returns the snapshot list[i] is compared with: the newest
+// earlier one taken with the same rights, or the one just before it when
+// there is none (other is then true). A snapshot taken without administrator
+// rights reads less, and comparing it with one taken with them would show
+// all it could not read as a change.
+func previousOf(list []*snapshot.Snapshot, i int) (prev *snapshot.Snapshot, other bool) {
+	for j := i - 1; j >= 0; j-- {
+		if list[j].Elevated() == list[i].Elevated() {
+			return list[j], false
+		}
+	}
+	return list[i-1], true
 }
 
 func cmdCharter(args []string) error {

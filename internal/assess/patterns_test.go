@@ -48,6 +48,11 @@ func TestSlowPatternFinding(t *testing.T) {
 	if !strings.Contains(f.Detail, "svc_update") || !strings.Contains(f.Detail, "an event log was cleared") || strings.Contains(f.Detail, "\nFAKE") {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
+	// One line per thing the pattern is made of, so that an answer covers it
+	// until something new joins it.
+	if s := strings.Join(f.Substance, "\n"); !strings.Contains(s, "new-account: svc_update") || !strings.Contains(s, "watch:log-cleared: ") {
+		t.Errorf("substance:\n%s", s)
+	}
 	hist3, rule := 0, false
 	for _, id := range f.Evidence {
 		if _, ok := r.Evidence[id]; !ok {
