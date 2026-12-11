@@ -105,6 +105,12 @@ type Product struct {
 	// OpenJDK is set by InstalledProduct on a row of Java that is a build of
 	// OpenJDK, not Oracle's own "Java 8 Update 441".
 	OpenJDK bool
+	// Stated lists records whose entries name no product and no version
+	// (vendor and product "n/a"), with the ranges their own description
+	// states, quoted beside each. Used only when nothing else in the record
+	// says anything readable about this program. A stated list kept by hand,
+	// like NotHere.
+	Stated map[string][]Range
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
@@ -158,6 +164,23 @@ var Catalog = []Product{
 	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`),
 		NotHere: map[string]string{"CVE-2023-28436": `FreeBSD only: "the destination node was a FreeBSD device with Tailscale SSH enabled"`}},
 	{ID: "java", Name: "Java", Java: true,
+		// Records CISA lists as used in attacks whose entries name nothing.
+		// Java 5.0 and 1.4.2 are left out: no installed Java is read as those.
+		Stated: map[string][]Range{
+			"CVE-2010-0840": {{Eq: "6.0.18"}},                                  // "Oracle Java SE and Java for Business 6 Update 18"
+			"CVE-2011-3544": {{Eq: "7.0.0"}, {Eq: "6.0.27"}},                   // "Oracle Java SE JDK and JRE 7 and 6 Update 27 and earlier"
+			"CVE-2012-0507": {{Eq: "7.0.2"}, {Eq: "6.0.30"}},                   // "Oracle Java SE 7 Update 2 and earlier, 6 Update 30 and earlier"
+			"CVE-2012-1723": {{Eq: "7.0.4"}, {Eq: "6.0.32"}},                   // "Oracle Java SE 7 update 4 and earlier, 6 update 32 and earlier"
+			"CVE-2012-4681": {{Eq: "7.0.6"}},                                   // "Oracle Java SE 7 Update 6 and earlier"
+			"CVE-2012-5076": {{Eq: "7.0.7"}},                                   // "Oracle Java SE 7 Update 7 and earlier"
+			"CVE-2013-0422": {{Eq: "7.0.10"}},                                  // "Oracle Java 7 before Update 11"
+			"CVE-2013-0431": {{Eq: "7.0.11"}},                                  // "Oracle Java SE 7 through Update 11"
+			"CVE-2013-2423": {{Eq: "7.0.17"}},                                  // "Oracle Java SE 7 Update 17 and earlier"
+			"CVE-2013-2465": {{Eq: "7.0.21"}, {Eq: "6.0.45"}},                  // "Oracle Java SE 7 Update 21 and earlier, 6 Update 45 and earlier"
+			"CVE-2015-2590": {{Eq: "6.0.95"}, {Eq: "7.0.80"}, {Eq: "8.0.45"}},  // "Oracle Java SE 6u95, 7u80, and 8u45"
+			"CVE-2015-4902": {{Eq: "6.0.101"}, {Eq: "7.0.85"}, {Eq: "8.0.60"}}, // "Oracle Java SE 6u101, 7u85, and 8u60"
+			"CVE-2016-3427": {{Eq: "6.0.113"}, {Eq: "7.0.99"}, {Eq: "8.0.77"}}, // "Oracle Java SE 6u113, 7u99, and 8u77"
+		},
 		OpenJDK8: map[string]string{
 			"8.0.261": "8.0.262", "8.0.271": "8.0.272", "8.0.281": "8.0.282", "8.0.291": "8.0.292", "8.0.301": "8.0.302", "8.0.311": "8.0.312",
 			"8.0.321": "8.0.322", "8.0.341": "8.0.342", "8.0.351": "8.0.352", "8.0.361": "8.0.362", "8.0.371": "8.0.372",

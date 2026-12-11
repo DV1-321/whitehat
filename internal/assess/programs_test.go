@@ -321,3 +321,30 @@ func TestInstalledProgramLastAffectedWithoutInstaller(t *testing.T) {
 		t.Errorf("le 3.12.9 was called stuck:\n%s\n%s", f.Detail, f.Recommendation)
 	}
 }
+
+// CISA lists old Java records as used in attacks; an old Java 7 they name is
+// marked, and the finding is raised.
+func TestInstalledJavaKEV(t *testing.T) {
+	fd := fixtureFeeds(t)
+	k, err := feeds.ParseKEV(strings.NewReader(`{"vulnerabilities":[{"cveID":"CVE-2015-2590","vendorProject":"Oracle","product":"Java SE","vulnerabilityName":"Oracle Java SE Unspecified Vulnerability","dateAdded":"2022-05-25"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.KEV = k
+	fd.Products = productRecords(t, `{"cve":"CVE-2015-2590","product":"java","severity":"critical","ranges":[{"eq":"6.0.95"},{"eq":"7.0.80"},{"eq":"8.0.45"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Java 7 Update 80", "version": "7.0.800"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	if f.Severity != "high" || strings.Join(f.KEV, " ") != "CVE-2015-2590" || !strings.Contains(f.Detail, "CISA lists CVE-2015-2590") {
+		t.Errorf("severity %q, KEV %v:\n%s", f.Severity, f.KEV, f.Detail)
+	}
+	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Java 8 Update 431 (64-bit)", "version": "8.0.4310.11"}})
+	})
+	for _, f := range r.Findings {
+		if f.Key == "programs/winbox/versions" {
+			t.Errorf("Java 8u431 was named:\n%s", f.Detail)
+		}
+	}
+}

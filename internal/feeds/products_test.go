@@ -854,3 +854,37 @@ func TestAffectsOpenJDK8(t *testing.T) {
 		}
 	}
 }
+
+// Java records CISA lists as used in attacks name no product or version in
+// their entries ("n/a"); the stated list gives what their descriptions say.
+func TestStatedRecords(t *testing.T) {
+	na := []cveAffected{affected("n/a", "n/a", [4]string{"n/a", "affected", "", ""})}
+	want := []Range{{Eq: "6.0.95"}, {Eq: "7.0.80"}, {Eq: "8.0.45"}}
+	if by := programRanges("CVE-2015-2590", na, nil); len(by) != 1 || fmt.Sprint(by["java"]) != fmt.Sprint(want) {
+		t.Errorf("stated Java record: %+v", by)
+	}
+	if by := programRanges("CVE-2015-0001", na, nil); len(by) != 0 {
+		t.Errorf("an n/a record not on the list was read: %+v", by)
+	}
+	own := []cveAffected{affected("Oracle Corporation", "Java SE", [4]string{"Oracle Java SE:8u461", "affected", "", ""})}
+	if by := programRanges("CVE-2015-2590", own, nil); fmt.Sprint(by["java"]) != fmt.Sprint([]Range{{Eq: "8.0.461"}}) {
+		t.Errorf("the record's own entries must win: %+v", by)
+	}
+	java, _ := ProductByID("java")
+	c := ProductCVE{CVE: "CVE-2015-2590", Product: "java", Ranges: want}
+	for v, hit := range map[string]bool{"7.0.80": true, "6.0.45": true, "8.0.45": true, "8.0.60": false, "8.0.431": false, "17.0.12": false} {
+		if ok, _ := c.Affects(v, java); ok != hit {
+			t.Errorf("%s: %v", v, ok)
+		}
+	}
+	// Every stated range is a Java release the index keeps.
+	for _, p := range Catalog {
+		for cve, rs := range p.Stated {
+			for _, r := range rs {
+				if !ssvcNameRe.MatchString(cve) || r != (Range{Eq: r.Eq}) || whole(r.Eq) != r.Eq || p.Java && javaRelease(r.Eq) != r.Eq {
+					t.Errorf("%s %s: %+v", p.ID, cve, r)
+				}
+			}
+		}
+	}
+}

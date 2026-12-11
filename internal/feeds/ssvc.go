@@ -296,7 +296,8 @@ func readArchive(p string) (*archive, error) {
 // differ, the ADP range is often the wider one, and it would name releases the
 // vendor says are fixed. A vendor's entry that names no release, or that is
 // about other operating systems only, counts as said, so ADP does not bring
-// those releases back.
+// those releases back. A record a program's Stated list names gives those
+// ranges when nothing else in it says anything about that program.
 func programRanges(id string, cna, adp []cveAffected) map[string][]Range {
 	by := map[string][]Range{}
 	named := map[string]bool{}
@@ -321,6 +322,11 @@ func programRanges(id string, cna, adp []cveAffected) map[string][]Range {
 	}
 	for pid, ranges := range added {
 		by[pid] = ranges
+	}
+	for _, p := range Catalog {
+		if r := p.Stated[id]; len(r) > 0 && !named[p.ID] && len(by[p.ID]) == 0 {
+			by[p.ID] = append([]Range(nil), r...)
+		}
 	}
 	for pid, ranges := range by {
 		if p, _ := ProductByID(pid); len(ranges) == 0 || p.NotHere[id] != "" {
