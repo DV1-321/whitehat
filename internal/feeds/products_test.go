@@ -20,6 +20,8 @@ func TestInstalledProduct(t *testing.T) {
 		{"Mozilla Firefox ESR (x64 en-US)", "140.3.0", "firefox-esr", "140.3.0"},
 		{"Python 3.12.10 (64-bit)", "3.12.10150.0", "python", "3.12.10"},
 		{"Git", "2.56.0.4", "git", "2.56.0.4"},
+		{"Git version 2.32.0.2", "2.32.0.2", "git", "2.32.0.2"},
+		{"Git version 2.28.0", "2.28.0", "git", "2.28.0"},
 		{"LibreOffice 26.2.7.2", "26.2.7.2", "libreoffice", "26.2.7"}, // the second build of release 26.2.7
 		{"LibreOffice 26.8.2.2", "26.8.2.2", "libreoffice", "26.8.2"},
 		{"LibreOffice 7.6.5.2", "7.6.5", "libreoffice", "7.6.5"},
@@ -37,7 +39,8 @@ func TestInstalledProduct(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Python 3.12.10 Core Interpreter (64-bit)", "Python Launcher", "GitHub Desktop", "Git LFS", "JavaScript Tools", "Google Chrome Helper", "7-Zip", "Microsoft 365 - en-us",
-		"LibreOffice 26.2 Help Pack (English (United Kingdom))", "LibreOffice 25.8 Help Pack (German)", "LibreOffice 25.2.3.1 SDK"} {
+		"LibreOffice 26.2 Help Pack (English (United Kingdom))", "LibreOffice 25.8 Help Pack (German)", "LibreOffice 25.2.3.1 SDK",
+		"Git LFS version 3.4.0", "Git Credential Manager", "Git Extensions 4.2.1", "TortoiseGit 2.15.0.0 (64 bit)", "Git version 1.9.5-preview20150319"} {
 		if p, _, ok := InstalledProduct(name, "1.2.3"); ok {
 			t.Errorf("%q was taken for %s", name, p.ID)
 		}
@@ -601,5 +604,81 @@ func TestLibreOfficeBuild(t *testing.T) {
 	_, old, _ := InstalledProduct("LibreOffice 24.8.3.2", "24.8.3.2")
 	if hit, f := (ProductCVE{Ranges: []Range{{From: "24.8", Lt: "24.8.4"}}}).Affects(old, lo); !hit || f != "24.8.4" {
 		t.Errorf("before 24.8.4: %v %q", hit, f)
+	}
+}
+
+// Git for Windows' own records write its releases as 2.55.0.windows.3 or
+// 2.55.0(3); its installer shows them as 2.55.0.3.
+func TestGitForWindows(t *testing.T) {
+	read := func(a cveAffected) (string, []Range) {
+		t.Helper()
+		id, r, _ := productRanges(a)
+		return id, r
+	}
+	for _, c := range []struct {
+		version string
+		want    []Range
+	}{
+		{">= 2.44.0.windows.1, < 2.55.0.windows.3", []Range{{From: "2.44.0", Lt: "2.55.0.3"}}}, // CVE-2026-100407
+		{"< 2.53.0(2)", []Range{{Lt: "2.53.0.2"}}},                                             // CVE-2025-66413
+		{"< 2.53.0.windows.3", []Range{{Lt: "2.53.0.3"}}},                                      // CVE-2026-32631
+		{"< 2.35.2", []Range{{Lt: "2.35.2"}}},                                                  // CVE-2022-24765
+		{"< 2.45.0-rc0.windows.1", nil}, {"< 2.53.0.windows.0", nil}, {"< 2.53(2)", nil},
+	} {
+		if id, r := read(affected("git-for-windows", "git", [4]string{c.version, "affected", "", ""})); id != "git" || fmt.Sprint(r) != fmt.Sprint(c.want) {
+			t.Errorf("%q: %q %+v, want %+v", c.version, id, r, c.want)
+		}
+	}
+	// Only that vendor writes versions so.
+	for _, s := range []string{"< 2.53.0(2)", "< 2.53.0.windows.3"} {
+		if _, r := read(affected("Git", "Git", [4]string{s, "affected", "", ""})); r != nil {
+			t.Errorf("another vendor's %q was read: %+v", s, r)
+		}
+	}
+	git, _ := ProductByID("git")
+	wincred := ProductCVE{Ranges: []Range{{From: "2.44.0", Lt: "2.55.0.3"}}}
+	for _, c := range []struct {
+		v     string
+		hit   bool
+		fixed string
+	}{
+		{"2.44.0", true, "2.55.0.3"}, {"2.55.0.2", true, "2.55.0.3"}, {"2.55.0", true, "2.55.0.3"},
+		{"2.55.0.3", false, ""}, {"2.56.0", false, ""}, {"2.43.5", false, ""},
+	} {
+		if ok, f := wincred.Affects(c.v, git); ok != c.hit || f != c.fixed {
+			t.Errorf("wincred %s: %v %q, want %v %q", c.v, ok, f, c.hit, c.fixed)
+		}
+	}
+	ntlm := ProductCVE{Ranges: []Range{{Lt: "2.53.0.2"}}}
+	if ok, f := ntlm.Affects("2.53.0", git); !ok || f != "2.53.0.2" {
+		t.Errorf("ntlm 2.53.0: %v %q", ok, f)
+	}
+	if ok, _ := ntlm.Affects("2.53.0.2", git); ok {
+		t.Error("ntlm 2.53.0.2 was counted as affected")
+	}
+}
+
+// Gitk and Git GUI come inside Git for Windows, and their maintainer's records
+// (vendor j6t) number releases as Git does.
+func TestGitkGitGUI(t *testing.T) {
+	git, _ := ProductByID("git")
+	gui := affected("j6t", "git-gui",
+		[4]string{"< 2.43.7", "affected", "", ""},
+		[4]string{">= 2.45.0, < 2.45.4", "affected", "", ""},
+		[4]string{">= 2.50.0, < 2.50.1", "affected", "", ""})
+	by := programRanges("CVE-2025-46334", []cveAffected{gui}, nil)
+	c := ProductCVE{CVE: "CVE-2025-46334", Product: "git", Ranges: by["git"]}
+	for v, want := range map[string]string{"2.45.1": "2.45.4", "2.42.0": "2.43.7", "2.50.0": "2.50.1"} {
+		if ok, fixed := c.Affects(v, git); !ok || fixed != want {
+			t.Errorf("git-gui, Git %s: %v %q, want %q", v, ok, fixed, want)
+		}
+	}
+	for _, v := range []string{"2.45.4", "2.50.1", "2.56.0.4"} {
+		if ok, _ := c.Affects(v, git); ok {
+			t.Errorf("git-gui, Git %s was taken as affected", v)
+		}
+	}
+	if id, r, _ := productRanges(affected("j6t", "gitk", [4]string{">= 2.41.0, < 2.43.7", "affected", "", ""})); id != "git" || len(r) != 1 || r[0] != (Range{From: "2.41.0", Lt: "2.43.7"}) {
+		t.Errorf("gitk: %q %+v", id, r)
 	}
 }

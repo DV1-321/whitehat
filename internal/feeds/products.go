@@ -126,7 +126,11 @@ var Catalog = []Product{
 		// has no Windows installer (3.12.11, 3.13.18 and so on).
 		InstallerUntil: map[string]string{"3.8": "3.8.10", "3.9": "3.9.13", "3.10": "3.10.11", "3.11": "3.11.9", "3.12": "3.12.10", "3.13": "3.13.17"}},
 	{ID: "node.js", Line: 1, LastAffected: true, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
-	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}}, Installed: regexp.MustCompile(`^Git$`)},
+	// Git for Windows' own records (vendor git-for-windows) and those of
+	// Gitk and Git GUI, which ship inside it (vendor j6t), number releases as
+	// Git does. Before 2.33 (July 2021) the installer kept Inno Setup's own
+	// name for itself: "Git version 2.32.0.2".
+	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}, {"git-for-windows", "git"}, {"j6t", "gitk"}, {"j6t", "git-gui"}}, Installed: regexp.MustCompile(`^Git( version \d+(\.\d+)*)?$`)},
 	// The program's own name carries its whole version ("LibreOffice
 	// 26.8.2.2"). The Help Pack ("LibreOffice 26.2 Help Pack (German)") and the
 	// SDK ("LibreOffice 25.2.3.1 SDK") are separate installs with versions of
@@ -612,6 +616,9 @@ func productRanges(a cveAffected) (id string, out []Range, said bool) {
 	if otherOSOnly(a.Platforms) || cpeOtherOSOnly(a.CPEs) {
 		return id, nil, true
 	}
+	if recordName(a.Vendor) == "git-for-windows" {
+		a = gitForWindows(a)
+	}
 	if r, ok := affectedUnless(a); ok {
 		return id, []Range{r}, true
 	}
@@ -751,6 +758,51 @@ func affectedUnless(a cveAffected) (Range, bool) {
 		return Range{}, false
 	}
 	return Range{Lt: from}, true
+}
+
+var (
+	gfwRelease = regexp.MustCompile(`^(\d{1,9}\.\d{1,9}\.\d{1,9})(?:\.windows\.(\d{1,9})|\((\d{1,9})\))$`)
+	gfwPart    = regexp.MustCompile(`^(<=|>=|<|=)?\s*(\S+)$`)
+)
+
+// gitForWindows reads the entries of Git for Windows' own records (vendor
+// "git-for-windows") in the numbers its installer gives Windows. Its releases
+// are tagged 2.55.0.windows.3, also written 2.55.0(3); the installer lists
+// .windows.1 as 2.55.0 and .windows.3 as 2.55.0.3 (winget's Git.Git too).
+// Only this vendor writes versions so; elsewhere "1.2.0.14(408)" is a build
+// number, so this reading is for this vendor alone. A part written another
+// way is kept as it is, and is then read or left out as for any entry.
+func gitForWindows(a cveAffected) cveAffected {
+	one := func(s string) string {
+		m := gfwRelease.FindStringSubmatch(strings.TrimSpace(s))
+		if m == nil {
+			return s
+		}
+		n, _ := strconv.Atoi(m[2] + m[3])
+		switch {
+		case n < 1:
+			return s
+		case n == 1:
+			return m[1]
+		}
+		return m[1] + "." + strconv.Itoa(n)
+	}
+	expr := func(s string) string {
+		parts := strings.Split(s, ",")
+		for i, part := range parts {
+			if m := gfwPart.FindStringSubmatch(strings.TrimSpace(part)); m != nil && one(m[2]) != m[2] {
+				parts[i] = m[1] + " " + one(m[2])
+			}
+		}
+		return strings.Join(parts, ",")
+	}
+	vs := make([]cveVersion, len(a.Versions))
+	for i, v := range a.Versions {
+		v.Version, v.LessThan, v.LessThanOrEqual = expr(v.Version), one(v.LessThan), one(v.LessThanOrEqual)
+		vs[i] = v
+	}
+	a.Versions = vs
+	return a
 }
 
 // mozillaAndroid is the title Mozilla gives a record about its Android
