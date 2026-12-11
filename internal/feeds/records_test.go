@@ -226,3 +226,30 @@ func TestChromeSentence(t *testing.T) {
 		t.Errorf("two statements: %+v", r)
 	}
 }
+
+// Oracle's VirtualBox records since April 2025 name the last affected release
+// of each line; earlier ones say "prior to".
+func TestVirtualBoxLastOfLine(t *testing.T) {
+	vb, _ := ProductByID("virtualbox")
+	rec := func(cve string, vs ...string) ProductCVE {
+		a := cveAffected{Vendor: "Oracle Corporation", Product: "Oracle VM VirtualBox"}
+		for _, v := range vs {
+			a.Versions = append(a.Versions, cveVersion{Version: v, Status: "affected", VersionType: "semver"})
+		}
+		return ProductCVE{CVE: cve, Product: "virtualbox", Ranges: programRanges(cve, []cveAffected{a}, nil)["virtualbox"]}
+	}
+	one := rec("CVE-2026-35230", "7.2.6")
+	isAffected(t, one, vb, "7.2.0", LaterThan+"7.2.6")
+	isAffected(t, one, vb, "7.2.6", LaterThan+"7.2.6")
+	notAffected(t, one, vb, "7.2.8", "7.1.14", "7.3.0")
+	two := rec("CVE-2025-61760", "7.1.12", "7.2.2")
+	isAffected(t, two, vb, "7.1.8", LaterThan+"7.1.12")
+	isAffected(t, two, vb, "7.2.0", LaterThan+"7.2.2")
+	notAffected(t, two, vb, "7.1.14", "7.2.4", "7.0.24", "6.1.50")
+	old := ProductCVE{Ranges: []Range{{Lt: "7.0.24"}, {Lt: "7.1.6"}}}
+	isAffected(t, old, vb, "7.1.4", "7.1.6")
+	notAffected(t, old, vb, "7.1.6")
+	// Other programs: a bare version is that release only.
+	git, _ := ProductByID("git")
+	notAffected(t, ProductCVE{Ranges: []Range{{Eq: "2.45.0"}}}, git, "2.44.0")
+}

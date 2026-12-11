@@ -53,6 +53,11 @@ type Product struct {
 	// Java: records name the last affected release of each line (17.0.12,
 	// 8u421); every earlier release of that line is affected too.
 	Java bool
+	// LastOfLine: the maker's records name the last affected release of each
+	// line as a bare version, and every earlier release of that line is
+	// affected too (Oracle VirtualBox since April 2025: "The supported version
+	// that is affected is 7.2.6", fixed in 7.2.8).
+	LastOfLine bool
 	// Line says how the maker keeps older releases alive, which decides how
 	// "before 22.14.1" and "before 24.22.3" in one record are read and which
 	// fixed version is the one to advise:
@@ -93,7 +98,7 @@ var Catalog = []Product{
 	{ID: "notepad++", Line: -1, Name: "Notepad++", Names: [][2]string{{"notepad-plus-plus", "notepad-plus-plus"}, {"notepad++", "notepad++"}, {"notepad++ project", "notepad++"}}, Installed: regexp.MustCompile(`^Notepad\+\+( |$)`)},
 	{ID: "putty", Line: -1, Name: "PuTTY", Names: [][2]string{{"putty", "putty"}}, Installed: regexp.MustCompile(`^PuTTY release `)},
 	{ID: "wireshark", Name: "Wireshark", Names: [][2]string{{"wireshark foundation", "wireshark"}, {"wireshark", "wireshark"}}, Installed: regexp.MustCompile(`^Wireshark \d`)},
-	{ID: "virtualbox", Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`),
+	{ID: "virtualbox", LastOfLine: true, Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`),
 		NotHere: map[string]string{
 			"CVE-2020-14711": `macOS hosts only: "The CVE-2020-14711 is applicable to macOS host only"`,
 			"CVE-2021-2443":  `Solaris and Linux only: "This vulnerability applies to Solaris x86 and Linux systems only"`,
@@ -344,6 +349,9 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 				return true, NoFixInLine
 			}
 		case r.Eq != "":
+			if p.LastOfLine && p.SameLine(v, r.Eq) && CompareVersions(v, r.Eq) <= 0 {
+				return true, LaterThan + r.Eq
+			}
 			if CompareVersions(v, r.Eq) == 0 {
 				return true, ""
 			}
