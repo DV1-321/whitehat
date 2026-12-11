@@ -229,3 +229,26 @@ func TestJavaPatchBuild(t *testing.T) {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
 }
+
+// Mozilla keeps only the newest Firefox release up (ESR is its own program),
+// so the advice is the highest fixed version, never a dot release of an old
+// major: Firefox 97 got 97.0.2 in March 2022, then nothing more.
+func TestInstalledFirefoxAdvice(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2022-26485","product":"firefox","severity":"high","ranges":[{"lt":"97.0.2"}]}`,
+		`{"cve":"CVE-2022-0843","product":"firefox","severity":"high","ranges":[{"lt":"98"}]}`,
+		`{"cve":"CVE-2025-9180","product":"firefox","severity":"high","ranges":[{"lt":"142"}]}`)
+	for _, v := range []string{"97.0.1", "131.0.1"} {
+		r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+			setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Mozilla Firefox (x64 en-US)", "version": v}})
+		})
+		f := find(t, r, "programs/winbox/versions")
+		if !strings.Contains(f.Detail, "Mozilla Firefox "+v+": ") || !strings.Contains(f.Detail, "(update to 142 or later)") || strings.Contains(f.Detail, "newer line") {
+			t.Errorf("%s detail:\n%s", v, f.Detail)
+		}
+		if f.Facts["program_firefox_"+v] != "142" {
+			t.Errorf("%s facts: %v", v, f.Facts)
+		}
+	}
+}

@@ -483,3 +483,52 @@ func TestMozillaFixed(t *testing.T) {
 		}
 	}
 }
+
+// Thunderbird publishes a release every month since 129 beside its ESR lines;
+// the monthly releases are one line, judged by the fix of the newest.
+func TestAffectsMonthly(t *testing.T) {
+	tb, _ := ProductByID("thunderbird")
+	node, _ := ProductByID("node.js")
+	yes := func(c ProductCVE, v, fixed string, p Product) {
+		t.Helper()
+		if ok, f := c.Affects(v, p); !ok || f != fixed {
+			t.Errorf("%s: got %v %q, want affected, fixed %q", v, ok, f, fixed)
+		}
+	}
+	no := func(c ProductCVE, v string, p Product) {
+		t.Helper()
+		if ok, f := c.Affects(v, p); ok {
+			t.Errorf("%s was counted as affected (%q)", v, f)
+		}
+	}
+	oct := ProductCVE{Ranges: []Range{{Lt: "128.4"}, {Lt: "132"}}}                         // CVE-2024-10464
+	kev := ProductCVE{Ranges: []Range{{Lt: "131.0.1"}, {Lt: "128.3.1"}, {Lt: "115.16.0"}}} // CVE-2024-9680
+	aug := ProductCVE{Ranges: []Range{{Lt: "142"}, {Lt: "128.14"}, {Lt: "140.2"}}}         // CVE-2025-9180
+	yes(oct, "131.0.1", "132", tb)
+	yes(oct, "129.0", "132", tb)
+	no(oct, "132.0", tb)
+	yes(oct, "128.3.1", "128.4", tb)
+	no(oct, "128.4.0", tb)
+	no(oct, "128.5.2", tb)
+	yes(kev, "130.0.1", "131.0.1", tb)
+	no(kev, "131.0.1", tb)
+	yes(kev, "115.15.0", "115.16.0", tb)
+	yes(aug, "141.0", "142", tb)
+	yes(aug, "133.0", "142", tb)
+	no(aug, "142.0", tb)
+	yes(aug, "140.1.0", "140.2", tb)
+	no(aug, "140.2.0", tb)
+	no(aug, "140.3.0", tb)
+	if !tb.SameLine("131.0.1", "142") || tb.SameLine("128.5.2", "132") || tb.SameLine("140.1.0", "142") || tb.SameLine("128.0.1", "132") {
+		t.Error("monthly releases are one line, the ESR lines their own")
+	}
+	no(oct, "131.0.1", node) // programs without monthly releases keep their lines
+	if node.SameLine("131.0.1", "132") {
+		t.Error("Node.js lines changed")
+	}
+	// Firefox keeps only its newest release up: one line.
+	ff, _ := ProductByID("firefox")
+	if !ff.SameLine("97.0.1", "142") {
+		t.Error("Firefox has lines")
+	}
+}

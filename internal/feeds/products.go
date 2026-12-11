@@ -82,6 +82,13 @@ type Product struct {
 	// code, so no update of that line can bring it: the advice is a newer
 	// line. Kept by hand with the catalog.
 	InstallerUntil map[string]string
+	// Rolling: from this first number on, the maker also publishes a release
+	// every month, of which only the newest is kept up (Thunderbird since
+	// 129, beside its ESR lines 128, 140 and 153). The monthly releases are
+	// numbered N.0 and N.0.x, the ESR lines N.x.y, so the version says which
+	// it is. All monthly releases are one line: "Thunderbird < 132" beside
+	// "Thunderbird < 128.4" is the fix of 131.0.1.
+	Rolling int
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
@@ -89,9 +96,9 @@ type Product struct {
 var Catalog = []Product{
 	{ID: "7-zip", Line: -1, Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}, {"7-zip", "7zip"}, {"ipavlov", "7-zip"}, {"mcmilk", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
 	{ID: "chrome", Line: -1, Name: "Google Chrome", Names: [][2]string{{"google", "chrome"}}, Installed: regexp.MustCompile(`^Google Chrome$`)},
-	{ID: "firefox", Line: 1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`), NotHere: mozillaNotHere},
+	{ID: "firefox", Line: -1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`), NotHere: mozillaNotHere},
 	{ID: "firefox-esr", Line: 1, Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`), NotHere: mozillaNotHere},
-	{ID: "thunderbird", Line: 1, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`), NotHere: mozillaNotHere},
+	{ID: "thunderbird", Line: 1, Rolling: 129, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`), NotHere: mozillaNotHere},
 	{ID: "vlc", Line: -1, Name: "VLC media player", Names: [][2]string{{"videolan", "vlc media player"}, {"videolan", "vlc"}}, Installed: regexp.MustCompile(`^VLC media player( |$)`)},
 	{ID: "winrar", Line: -1, Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}, {"win.rar gmbh", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`),
 		NotHere: map[string]string{"CVE-2024-33899": `Linux and UNIX only: "on Linux and UNIX platforms" (CVE-2024-36052 is the Windows one)`}},
@@ -347,8 +354,25 @@ func (p *Products) Len() int {
 
 // SameLine reports whether two versions are of one line of releases of this
 // program (see Line). A program without lines has only one.
+// monthly reports whether v is one of the monthly releases (see Rolling).
+func (p Product) monthly(v string) bool {
+	if p.Rolling == 0 {
+		return false
+	}
+	f := strings.Split(v, ".")
+	n, err := strconv.Atoi(f[0])
+	if err != nil || n < p.Rolling {
+		return false
+	}
+	if len(f) > 1 {
+		m, err := strconv.Atoi(f[1])
+		return err == nil && m == 0
+	}
+	return true
+}
+
 func (p Product) SameLine(a, b string) bool {
-	if p.Line < 0 {
+	if p.Line < 0 || p.monthly(a) && p.monthly(b) {
 		return true
 	}
 	x, y := strings.Split(a, "."), strings.Split(b, ".")
