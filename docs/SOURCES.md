@@ -53,9 +53,20 @@ How a record is read, so a finding names only what the record says:
   or the like is about no Windows program and is left out. One record that
   names no platform but says in its own words that it is about FreeBSD only is
   left out by a stated list (`NotHere` in `products.go`), not by reading text.
+- **Google Chrome.** Chrome's own records write one statement "X before X",
+  which names no release at all, and say what they mean in one fixed
+  sentence: "in Google Chrome [on systems] prior to X". For that CNA only, the
+  statement is read as "before X" when the sentence has the same X and names
+  no system, Windows or Desktop. A record whose sentence names other systems
+  only (Android, Mac) is left out, and CISA's entry does not bring it back.
+  Anything else is not read; "X before X" from any other maker names nothing.
 - **Prereleases.** "From 3.14.0a1" and "before 3.14.5rc1" are read as "from
   3.14.0" and "before 3.14.5": for the final releases installed on a computer
-  they say the same.
+  they say the same. So is ">= 2.45.0-rc0, < 2.45.4" (Git).
+- **Java's own numbers.** A patch release keeps all its numbers
+  (17.0.21.0.3); an installed build is read from its name
+  ("17.0.21.1+2"). Oracle's Java SE 8 Enterprise Performance Pack
+  ("8u431-perf") is another edition and is not read as Java 8.
 - **Last affected release.** Oracle (Java) and, since 2026, Node.js name the
   last affected release of each line ("24.22.0 up to and including 24.22.0");
   every earlier release of that line is affected too, and the advice is a

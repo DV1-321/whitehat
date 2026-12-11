@@ -169,12 +169,14 @@ func readArchive(p string) (*archive, error) {
 		}
 		var rec struct {
 			Meta struct {
-				State string `json:"state"`
+				State    string `json:"state"`
+				Assigner string `json:"assignerShortName"`
 			} `json:"cveMetadata"`
 			Containers struct {
 				CNA struct {
 					Title        string `json:"title"`
 					Descriptions []struct {
+						Lang  string `json:"lang"`
 						Value string `json:"value"`
 					} `json:"descriptions"`
 					Affected []cveAffected `json:"affected"`
@@ -234,7 +236,19 @@ func readArchive(p string) (*archive, error) {
 		for _, a := range rec.Containers.ADP {
 			added = append(added, a.Affected...)
 		}
-		by := programRanges(id, rec.Containers.CNA.Affected, added)
+		// Some CNAs say in a fixed sentence what their entries mean
+		// (chromeRange); only the CNA's own entries are given it.
+		cna, text := rec.Containers.CNA.Affected, ""
+		for _, d := range rec.Containers.CNA.Descriptions {
+			if strings.HasPrefix(strings.ToLower(d.Lang), "en") {
+				text = d.Value
+				break
+			}
+		}
+		for i := range cna {
+			cna[i].assigner, cna[i].text = rec.Meta.Assigner, text
+		}
+		by := programRanges(id, cna, added)
 		if len(by) == 0 {
 			continue
 		}

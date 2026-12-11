@@ -414,6 +414,9 @@ type cveAffected struct {
 	DefaultStatus string       `json:"defaultStatus"`
 	Platforms     []string     `json:"platforms"`
 	Versions      []cveVersion `json:"versions"`
+	// assigner and text are the record's CNA and its English description,
+	// set by readArchive on the CNA's own entries only (never decoded).
+	assigner, text string
 }
 
 // cveVersion is one statement of an "affected" entry about versions.
@@ -469,6 +472,11 @@ func productRanges(a cveAffected) (id string, out []Range, said bool) {
 	if r, ok := affectedUnless(a); ok {
 		return id, []Range{r}, true
 	}
+	if id == "chrome" {
+		if r, ok := chromeRange(a); ok {
+			return id, r, true
+		}
+	}
 	p, _ := ProductByID(id)
 	for _, v := range a.Versions {
 		if !strings.EqualFold(strings.TrimSpace(v.Status), "affected") {
@@ -511,6 +519,55 @@ func otherOSOnly(platforms []string) bool {
 		}
 	}
 	return other
+}
+
+var (
+	// The one sentence the Chrome CNA writes in each record: "<weakness> in
+	// <component> in Google Chrome[ on <systems>] prior to <X> allowed ...".
+	chromeSentence = regexp.MustCompile(` in Google Chrome(?: on(?: on)? ([A-Za-z][A-Za-z, ]*[A-Za-z]))? prior to (\d{1,9}(?:\.\d{1,9}){3})(?:[^\d.]|\.(?:\D|$)|$)`)
+	systemSplit    = regexp.MustCompile(`,\s*|\s+and\s+`)
+	// chromeOn are the systems that sentence names, and whether each is
+	// Windows (Desktop is Windows, Mac and Linux together).
+	chromeOn = map[string]bool{"windows": true, "desktop": true, "mac": false, "macos": false, "linux": false, "chromeos": false, "lacros": false, "android": false, "ios": false}
+)
+
+// chromeRange reads an entry of the Chrome CNA. Since 2023 it writes every
+// record as one statement "X before X", which the CVE format reads as no
+// release at all, and says what it means in one fixed sentence: "in Google
+// Chrome prior to X", or "in Google Chrome on Android prior to X". With the
+// same X there, the statement is "before X" when the sentence names no
+// system or names Windows; when it names other systems only, the entry has
+// said that and nothing is read (so CISA's entry, which names no system, does
+// not bring it back). ok is false for anything else, which is then read as
+// any other entry.
+func chromeRange(a cveAffected) (r []Range, ok bool) {
+	if a.assigner != "Chrome" || len(a.Versions) != 1 || strings.Count(a.text, "Google Chrome") != 1 {
+		return nil, false
+	}
+	v := a.Versions[0]
+	x := whole(v.Version)
+	if !strings.EqualFold(strings.TrimSpace(v.Status), "affected") || x == "" || strings.TrimSpace(v.LessThan) != strings.TrimSpace(v.Version) || strings.TrimSpace(v.LessThanOrEqual) != "" {
+		return nil, false
+	}
+	m := chromeSentence.FindAllStringSubmatch(a.text, -1)
+	if len(m) != 1 || m[0][2] != x {
+		return nil, false
+	}
+	if m[0][1] == "" {
+		return []Range{{Lt: x}}, true
+	}
+	windows := false
+	for _, w := range systemSplit.Split(m[0][1], -1) {
+		win, known := chromeOn[strings.ToLower(strings.TrimSpace(w))]
+		if !known {
+			return nil, false
+		}
+		windows = windows || win
+	}
+	if !windows {
+		return nil, true // other systems only
+	}
+	return []Range{{Lt: x}}, true
 }
 
 // affectedUnless reads an entry that says every version is affected except

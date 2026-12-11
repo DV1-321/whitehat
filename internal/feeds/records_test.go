@@ -183,3 +183,46 @@ func TestJavaRecords(t *testing.T) {
 		}
 	}
 }
+
+// The Chrome CNA's one sentence says what its "X before X" means.
+func TestChromeSentence(t *testing.T) {
+	const x = "120.0.6099.224"
+	entry := func(assigner, text, version string) cveAffected {
+		a := affected("Google", "Chrome", [4]string{version, "affected", version, ""})
+		a.assigner, a.text = assigner, text
+		return a
+	}
+	adp := []cveAffected{affected("google", "chrome", [4]string{"0", "affected", x, ""})}
+	before := fmt.Sprint([]Range{{Lt: x}})
+	for _, c := range []struct{ name, assigner, text, version, want string }{
+		{"no system", "Chrome", "Out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed a remote attacker", x, before},
+		{"Windows", "Chrome", "Inappropriate implementation in Mojo in Google Chrome on Windows prior to " + x + " allowed a remote attacker", x, before},
+		{"on on Windows", "Chrome", "Use after free in Ozone in Google Chrome on on Windows prior to " + x + ". (Chromium security severity: High)", x, before},
+		{"two products", "Chrome", "Heap buffer overflow in libwebp in Google Chrome prior to " + x + " and libwebp 1.3.2 allowed", x, before},
+		{"Desktop", "Chrome", "Use after free in Media in Google Chrome on Desktop prior to " + x + " allowed", x, before},
+		{"list with Windows", "Chrome", "Race in Updater in Google Chrome on Linux, Mac, Windows, ChromeOS prior to " + x + " allowed", x, before},
+		{"list without space", "Chrome", "Race in Updater in Google Chrome on Mac,Windows prior to " + x + " allowed", x, before},
+		// Other systems only: said, nothing read, and CISA's entry is not used.
+		{"Mac", "Chrome", "Out of bounds memory access in ANGLE in Google Chrome on Mac prior to " + x + " allowed", x, "[]"},
+		{"Android", "Chrome", "Use after free in Navigation in Google Chrome on on Android prior to " + x + " allowed", x, "[]"},
+		{"Linux and ChromeOS", "Chrome", "Use after free in Ash in Google Chrome on Linux and ChromeOS prior to " + x + " allowed", x, "[]"},
+		{"Lacros", "Chrome", "Use after free in Lacros in Google Chrome on Lacros prior to " + x + " allowed", x, "[]"},
+		// Not read, so CISA's entry is.
+		{"no system after on", "Chrome", "Use after free in V8 in Google Chrome on prior to " + x + " allowed", x, before},
+		{"other version", "Chrome", "Out of bounds read in Updater in Google Chrome prior to 1.3.36.351 allowed", x, before},
+		{"other CNA", "VulnCheck", "Out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, before},
+		{"named twice", "Chrome", "Google Chrome: out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, before},
+		{"unknown system", "Chrome", "Use after free in V8 in Google Chrome on Fuchsia prior to " + x + " allowed", x, before},
+	} {
+		got := programRanges("CVE-2024-0519", []cveAffected{entry(c.assigner, c.text, c.version)}, adp)["chrome"]
+		if fmt.Sprint(got) != c.want && !(c.want == "[]" && len(got) == 0) {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
+	}
+	// The sentence only reads that one shape.
+	two := affected("Google", "Chrome", [4]string{x, "affected", x, ""}, [4]string{"1.0", "affected", "2.0", ""})
+	two.assigner, two.text = "Chrome", "Use after free in V8 in Google Chrome on Android prior to "+x+" allowed"
+	if r := read(two); fmt.Sprint(r) != fmt.Sprint([]Range{{From: "1.0", Lt: "2.0"}}) {
+		t.Errorf("two statements: %+v", r)
+	}
+}

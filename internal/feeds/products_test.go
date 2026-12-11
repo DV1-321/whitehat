@@ -310,6 +310,10 @@ func TestProductIndex(t *testing.T) {
 	add("r/2026/CVE-2026-10001.json", `{"cveMetadata":{"state":"PUBLISHED"},"containers":{"cna":{"title":"Heap overflow <b>in the archive reader</b>","affected":[{"vendor":"7-Zip","product":"7-Zip","versions":[{"version":"0","status":"affected","lessThan":"26.03","versionType":"custom"}]}],"metrics":[{"cvssV3_1":{"baseSeverity":"HIGH"}}]},"adp":[{"metrics":[`+ssvc+`]}]}}`)
 	add("r/2026/CVE-2026-10002.json", `{"cveMetadata":{"state":"REJECTED"},"containers":{"cna":{"affected":[{"vendor":"7-Zip","product":"7-Zip","versions":[{"version":"0","status":"affected","lessThan":"99.0"}]}]}}}`)
 	add("r/2026/CVE-2026-10003.json", `{"containers":{"cna":{"descriptions":[{"value":"A flaw in the product of another maker"}],"affected":[{"vendor":"someone","product":"7-Zip plugin","versions":[{"version":"0","status":"affected","lessThan":"99.0"}]}]},"adp":[{"affected":[{"vendor":"git","product":"git","versions":[{"version":"< 2.56.1","status":"affected"}]}],"metrics":[{"cvssV3_1":{"baseSeverity":"shout"}}]}]}}`)
+	// Chrome's own records: one for Windows, one for Android only, whose CISA
+	// entry names no system.
+	add("r/2026/CVE-2026-2441.json", `{"cveMetadata":{"state":"PUBLISHED","assignerShortName":"Chrome"},"containers":{"cna":{"descriptions":[{"lang":"en","value":"Use after free in CSS in Google Chrome prior to 145.0.7632.75 allowed a remote attacker to execute arbitrary code."}],"affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"145.0.7632.75","status":"affected","lessThan":"145.0.7632.75","versionType":"custom"}]}]}}}`)
+	add("r/2026/CVE-2026-102303.json", `{"cveMetadata":{"state":"PUBLISHED","assignerShortName":"Chrome"},"containers":{"cna":{"descriptions":[{"lang":"en","value":"Use after free in Navigation in Google Chrome on on Android prior to 154.0.8037.92 allowed a remote attacker."}],"affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"154.0.8037.92","status":"affected","lessThan":"154.0.8037.92","versionType":"custom"}]}]},"adp":[{"affected":[{"vendor":"google","product":"chrome","versions":[{"version":"0","status":"affected","lessThan":"154.0.8037.92"}]}]}]}}`)
 	tw.Close()
 	zw.Close()
 
@@ -320,7 +324,7 @@ func TestProductIndex(t *testing.T) {
 	}
 	// Load makes the index from the archive that is already there.
 	d := s.Load(LoadOptions{})
-	if d.Products.Len() != 2 || d.SSVC.Len() != 1101 {
+	if d.Products.Len() != 3 || d.SSVC.Len() != 1101 {
 		t.Fatalf("loaded %d records about programs and %d decision points; problems: %v", d.Products.Len(), d.SSVC.Len(), d.Problems)
 	}
 	z := d.Products.For("7-zip")
@@ -330,13 +334,16 @@ func TestProductIndex(t *testing.T) {
 	if g := d.Products.For("git"); len(g) != 1 || g[0].Severity != "" || g[0].Ranges[0] != (Range{Lt: "2.56.1"}) || g[0].Title == "" {
 		t.Errorf("git: %+v", g)
 	}
+	if c := d.Products.For("chrome"); len(c) != 1 || c[0].CVE != "CVE-2026-2441" || fmt.Sprint(c[0].Ranges) != fmt.Sprint([]Range{{Lt: "145.0.7632.75"}}) {
+		t.Errorf("chrome: %+v", c)
+	}
 
 	// An index for another list of programs is refused and made again.
 	os.WriteFile(s.path(productIndex), []byte("{\"catalog\":0}\n{\"cve\":\"CVE-2026-0001\",\"product\":\"7-zip\",\"ranges\":[{\"lt\":\"1\"}]}\n"), 0o640)
 	if s.productIndexCurrent() {
 		t.Error("an index of another catalog counts as current")
 	}
-	if d := s.Load(LoadOptions{}); d.Products.Len() != 2 {
+	if d := s.Load(LoadOptions{}); d.Products.Len() != 3 {
 		t.Errorf("after an old index: %d records, problems %v", d.Products.Len(), d.Problems)
 	}
 
