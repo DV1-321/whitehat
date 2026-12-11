@@ -264,3 +264,60 @@ func TestInstalledFirefoxAdvice(t *testing.T) {
 		}
 	}
 }
+
+// A record that names only the last affected release of a newer line names
+// that release as affected, not fixed: the advice for another line says "a
+// release later than" it (CVE-2023-0667 names 3.6.13 and 4.0.5 as the last
+// affected). A record that names the same release as fixed does not undo
+// that, and a higher fixed release replaces it.
+func TestInstalledProgramOtherLineLastAffected(t *testing.T) {
+	wireshark := func(lines ...string) Finding {
+		fd := fixtureFeeds(t)
+		fd.Products = productRecords(t, lines...)
+		r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+			setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Wireshark 3.4.16 64-bit", "version": "3.4.16"}})
+		})
+		return find(t, r, "programs/winbox/versions")
+	}
+	last := `{"cve":"CVE-2023-0667","product":"wireshark","ranges":[{"le":"4.0.5"},{"le":"3.6.13"}]}`
+	for _, c := range []struct {
+		lines []string
+		want  string
+	}{
+		{[]string{last}, "(the records name only a newer line of releases as fixed, up to a release later than 3.6.13)"},
+		{[]string{last, `{"cve":"CVE-2026-40040","product":"wireshark","ranges":[{"lt":"3.6.13"}]}`}, "(the records name only a newer line of releases as fixed, up to a release later than 3.6.13)"},
+		{[]string{last, `{"cve":"CVE-2026-40041","product":"wireshark","ranges":[{"lt":"4.2.0"}]}`}, "(the records name only a newer line of releases as fixed, up to 4.2.0)"},
+	} {
+		if f := wireshark(c.lines...); !strings.Contains(f.Detail, c.want) || strings.Contains(f.Detail, "fixed, up to 3.6.13") {
+			t.Errorf("detail lacks %q:\n%s", c.want, f.Detail)
+		}
+	}
+}
+
+// A record that names the last release with a Windows installer as the last
+// affected one leaves no update of that line to install either.
+func TestInstalledProgramLastAffectedWithoutInstaller(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40023","product":"python","ranges":[{"from":"3.12.0","le":"3.12.10"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.9 (64-bit)", "version": "3.12.9150.0"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	if want := "Python 3.12.9: 1 record names this version, the newest CVE-2026-40023 (fixed in a release later than 3.12.10, but its maker published no Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
+		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+	}
+	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.9: its maker published no Windows installer of the 3.12 line after 3.12.10") {
+		t.Errorf("recommendation: %s", f.Recommendation)
+	}
+	// Last affected before the last installer: an update of the line still clears it.
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-40024","product":"python","ranges":[{"from":"3.12.0","le":"3.12.9"}]}`)
+	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.9 (64-bit)", "version": "3.12.9150.0"}})
+	})
+	f = find(t, r, "programs/winbox/versions")
+	if !strings.Contains(f.Detail, "(update to a release later than 3.12.9)") || strings.Contains(f.Recommendation, "No update can clear") {
+		t.Errorf("le 3.12.9 was called stuck:\n%s\n%s", f.Detail, f.Recommendation)
+	}
+}

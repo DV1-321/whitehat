@@ -173,9 +173,11 @@ type programHit struct {
 	// after it (Java, Node.js).
 	after bool
 	// other is the highest fixed version named only for a newer line of
-	// releases, and others how many records name only such a one.
-	other  string
-	others int
+	// releases, and others how many records name only such a one. otherAfter:
+	// other is the last affected release of that line, as after for fixed.
+	other      string
+	others     int
+	otherAfter bool
 	// noFix is how many records say no release of the installed line is
 	// fixed.
 	noFix int
@@ -203,8 +205,10 @@ func (x *programHit) add(c feeds.ProductCVE, fixed string, inKEV bool) {
 		}
 	default:
 		x.others++
-		if x.other == "" || feeds.CompareVersions(ver, x.other) > 0 {
-			x.other = ver
+		if n := feeds.CompareVersions(ver, x.other); x.other == "" || n > 0 {
+			x.other, x.otherAfter = ver, after
+		} else if n == 0 && after {
+			x.otherAfter = true
 		}
 	}
 	if inKEV {
@@ -230,7 +234,8 @@ func (x programHit) advice() (fix, stuck string) {
 	var parts []string
 	switch last, ok := x.p.InstallerUntil[line]; {
 	case x.fixed == "":
-	case ok && feeds.CompareVersions(x.fixed, last) > 0:
+	// A fix "later than" the last release with an installer is past it too.
+	case ok && (feeds.CompareVersions(x.fixed, last) > 0 || x.after && feeds.CompareVersions(x.fixed, last) == 0):
 		parts = append(parts, fmt.Sprintf("fixed in %s, but its maker published no Windows installer of the %s line after %s: move to a newer line of releases", fixed, line, last))
 		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no Windows installer of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, line, last, x.p.Name, x.p.Name, line)
 	default:
@@ -239,11 +244,15 @@ func (x programHit) advice() (fix, stuck string) {
 	if x.noFix > 0 {
 		parts = append(parts, fmt.Sprintf("%s no release of the %s.x line as fixed: move to a newer line of releases", plural(x.noFix, "record names", "records name"), first))
 	}
+	other := x.other
+	if x.otherAfter {
+		other = feeds.LaterThan + x.other
+	}
 	switch {
 	case x.others > 0 && len(parts) > 0:
-		parts = append(parts, fmt.Sprintf("%s only a newer line of releases as fixed, up to %s", plural(x.others, "record names", "records name"), x.other))
+		parts = append(parts, fmt.Sprintf("%s only a newer line of releases as fixed, up to %s", plural(x.others, "record names", "records name"), other))
 	case x.others > 0:
-		parts = append(parts, "the records name only a newer line of releases as fixed, up to "+x.other)
+		parts = append(parts, "the records name only a newer line of releases as fixed, up to "+other)
 	}
 	if len(parts) == 0 {
 		return "the records name no fixed version", stuck
