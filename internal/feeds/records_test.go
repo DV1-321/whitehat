@@ -192,8 +192,9 @@ func TestChromeSentence(t *testing.T) {
 		a.assigner, a.text = assigner, text
 		return a
 	}
-	adp := []cveAffected{affected("google", "chrome", [4]string{"0", "affected", x, ""})}
-	before := fmt.Sprint([]Range{{Lt: x}})
+	// CISA's entry ends elsewhere, so a case not read shows it was not.
+	adp := []cveAffected{affected("google", "chrome", [4]string{"0", "affected", "120.0.6099.999", ""})}
+	before, cisa := fmt.Sprint([]Range{{Lt: x}}), fmt.Sprint([]Range{{Lt: "120.0.6099.999"}})
 	for _, c := range []struct{ name, assigner, text, version, want string }{
 		{"no system", "Chrome", "Out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed a remote attacker", x, before},
 		{"Windows", "Chrome", "Inappropriate implementation in Mojo in Google Chrome on Windows prior to " + x + " allowed a remote attacker", x, before},
@@ -208,11 +209,11 @@ func TestChromeSentence(t *testing.T) {
 		{"Linux and ChromeOS", "Chrome", "Use after free in Ash in Google Chrome on Linux and ChromeOS prior to " + x + " allowed", x, "[]"},
 		{"Lacros", "Chrome", "Use after free in Lacros in Google Chrome on Lacros prior to " + x + " allowed", x, "[]"},
 		// Not read, so CISA's entry is.
-		{"no system after on", "Chrome", "Use after free in V8 in Google Chrome on prior to " + x + " allowed", x, before},
-		{"other version", "Chrome", "Out of bounds read in Updater in Google Chrome prior to 1.3.36.351 allowed", x, before},
-		{"other CNA", "VulnCheck", "Out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, before},
-		{"named twice", "Chrome", "Google Chrome: out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, before},
-		{"unknown system", "Chrome", "Use after free in V8 in Google Chrome on Fuchsia prior to " + x + " allowed", x, before},
+		{"no system after on", "Chrome", "Use after free in V8 in Google Chrome on prior to " + x + " allowed", x, cisa},
+		{"other version", "Chrome", "Out of bounds read in Updater in Google Chrome prior to 1.3.36.351 allowed", x, cisa},
+		{"other CNA", "VulnCheck", "Out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, cisa},
+		{"named twice", "Chrome", "Google Chrome: out of bounds memory access in V8 in Google Chrome prior to " + x + " allowed", x, cisa},
+		{"unknown system", "Chrome", "Use after free in V8 in Google Chrome on Fuchsia prior to " + x + " allowed", x, cisa},
 	} {
 		got := programRanges("CVE-2024-0519", []cveAffected{entry(c.assigner, c.text, c.version)}, adp)["chrome"]
 		if fmt.Sprint(got) != c.want && !(c.want == "[]" && len(got) == 0) {

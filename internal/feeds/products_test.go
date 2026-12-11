@@ -22,6 +22,8 @@ func TestInstalledProduct(t *testing.T) {
 		{"Git", "2.56.0.4", "git", "2.56.0.4"},
 		{"Git version 2.32.0.2", "2.32.0.2", "git", "2.32.0.2"},
 		{"Git version 2.28.0", "2.28.0", "git", "2.28.0"},
+		// msysgit, Git for Windows before 2.0: every release was a "preview".
+		{"Git version 1.9.5-preview20150319", "1.9.5-preview20150319", "git", "1.9.5"},
 		{"LibreOffice 26.2.7.2", "26.2.7.2", "libreoffice", "26.2.7"}, // the second build of release 26.2.7
 		{"LibreOffice 26.8.2.2", "26.8.2.2", "libreoffice", "26.8.2"},
 		{"LibreOffice 7.6.5.2", "7.6.5", "libreoffice", "7.6.5"},
@@ -41,7 +43,7 @@ func TestInstalledProduct(t *testing.T) {
 	}
 	for _, name := range []string{"Python 3.12.10 Core Interpreter (64-bit)", "Python Launcher", "GitHub Desktop", "Git LFS", "JavaScript Tools", "Google Chrome Helper", "7-Zip", "Microsoft 365 - en-us",
 		"LibreOffice 26.2 Help Pack (English (United Kingdom))", "LibreOffice 25.8 Help Pack (German)", "LibreOffice 25.2.3.1 SDK",
-		"Git LFS version 3.4.0", "Git Credential Manager", "Git Extensions 4.2.1", "TortoiseGit 2.15.0.0 (64 bit)", "Git version 1.9.5-preview20150319"} {
+		"Git LFS version 3.4.0", "Git Credential Manager", "Git Extensions 4.2.1", "TortoiseGit 2.15.0.0 (64 bit)", "Git version 2.32.0-rc0.windows.1"} {
 		if p, _, ok := InstalledProduct(name, "1.2.3"); ok {
 			t.Errorf("%q was taken for %s", name, p.ID)
 		}
@@ -798,6 +800,9 @@ func TestJavaInstalledBuilds(t *testing.T) {
 		{"Java(TM) SE Development Kit 17.0.21.0.2 (64-bit)", "17.0.21.0.2", "17.0.21.0.2"},
 		{"Java SE Development Kit 21.0.5 (64-bit)", "21.0.5.0", "21.0.5"},
 		{"Java(TM) SE Development Kit 26 (64-bit)", "26.0.0.0", "26.0.0"},
+		// Oracle's own JRE 9 and 10.
+		{"Java 9.0.4 (64-bit)", "9.0.4.0", "9.0.4"},
+		{"Java 10.0.2 (64-bit)", "10.0.2.0", "10.0.2"},
 	} {
 		p, v, ok := InstalledProduct(c.name, c.version)
 		if !ok || p.ID != "java" || v != c.v {
@@ -914,5 +919,74 @@ func TestStatedReleaseTables(t *testing.T) {
 		if java.Ended[line] != "" {
 			t.Errorf("Java %s is updated still", line)
 		}
+	}
+}
+
+// Thunderbird's first builds of an ESR line below its monthly releases
+// (128.0.1) are not judged by a statement about the monthly releases only.
+func TestThunderbirdESRFirstBuilds(t *testing.T) {
+	tb, _ := ProductByID("thunderbird")
+	c := ProductCVE{Ranges: []Range{{Lt: "157", Releases: true}}}
+	for v, hit := range map[string]bool{
+		"115.0.1": false, "128.0": false, "128.0.1": false, "128.5.0": false, "140.1.0": false,
+		"131.0.1": true, "156.0": true, "140.0.1": true, "157.0": false,
+	} {
+		if ok, _ := c.Affects(v, tb); ok != hit {
+			t.Errorf("%s: %v", v, ok)
+		}
+	}
+	// A statement about the 128 line still decides for 128.0.1.
+	c = ProductCVE{Ranges: []Range{{Line: "128", Lt: "128.6"}, {Lt: "134", Releases: true}}}
+	if ok, f := c.Affects("128.0.1", tb); !ok || f != "128.6" {
+		t.Errorf("128.0.1 against its own line: %v %q", ok, f)
+	}
+}
+
+// A build of OpenJDK that patches a release out of turn is compared as that
+// release, unless Oracle's records name a patch release of Oracle's own of it.
+func TestOpenJDKPatchCompared(t *testing.T) {
+	x, err := ParseProductIndex(strings.NewReader(`{"catalog":` + fmt.Sprint(productCatalog) + `}
+{"cve":"CVE-2023-22081","product":"java","ranges":[{"eq":"17.0.8"},{"eq":"11.0.20"}]}
+{"cve":"CVE-2022-21618","product":"java","ranges":[{"eq":"17.0.4.1"}]}
+{"cve":"CVE-2026-114820","product":"java","ranges":[{"eq":"17.0.21.0.2"}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	java, _ := ProductByID("java")
+	open := java
+	open.OpenJDK = true
+	for _, c := range []struct {
+		p       Product
+		v, want string
+	}{
+		{open, "17.0.8.1", "17.0.8"}, {open, "11.0.20.1", "11.0.20"}, {open, "17.0.4.1", "17.0.4.1"},
+		{open, "17.0.21.0.2", "17.0.21.0.2"}, {open, "17.0.21.1", "17.0.21.1"}, {open, "17.0.9", "17.0.9"},
+		{open, "8.0.265", "8.0.262"}, {open, "8.0.275", "8.0.272"}, {open, "8.0.345", "8.0.342"},
+		{open, "8.0.332", "8.0.332"}, {open, "8.0.442", "8.0.442"},
+		// Oracle's own releases are compared as they are.
+		{java, "17.0.8.1", "17.0.8.1"}, {java, "8.0.265", "8.0.265"},
+	} {
+		if got := x.Compared(c.p, c.v); got != c.want {
+			t.Errorf("%s (openjdk %v): %s, want %s", c.v, c.p.OpenJDK, got, c.want)
+		}
+	}
+	if got := (*Products)(nil).Compared(open, "17.0.8.1"); got != "17.0.8.1" {
+		t.Errorf("no index: %s", got)
+	}
+	// Each out-of-turn build patches an update OpenJDK made, and is no update
+	// of its own.
+	pairs := map[string]bool{}
+	for _, v := range java.OpenJDK8 {
+		pairs[v] = true
+	}
+	for v, base := range java.OpenJDK8Patch {
+		if !pairs[base] || pairs[v] || CompareVersions(v, base) <= 0 || whole(v) != v {
+			t.Errorf("OpenJDK8Patch %s: %s", v, base)
+		}
+	}
+	// AdoptOpenJDK 8u252 is Oracle's 8u251.
+	if ok, f := (ProductCVE{Ranges: []Range{{Eq: "8.0.251"}}}).Affects("8.0.252", open); !ok || f != LaterThan+"8.0.252" {
+		t.Errorf("8u252 against Oracle's 8u251: %v %q", ok, f)
 	}
 }

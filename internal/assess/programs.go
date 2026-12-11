@@ -60,8 +60,10 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	ev := []string{r.snapEv(s, "programs")}
 	for _, f := range found {
 		x := programHit{installed: f}
+		// An OpenJDK build that patches a release out of turn, as that release.
+		x.as = r.in.Feeds.Products.Compared(f.p, f.v)
 		for _, c := range r.in.Feeds.Products.For(f.p.ID) {
-			if ok, fixed := c.Affects(f.v, f.p); ok {
+			if ok, fixed := c.Affects(x.as, f.p); ok {
 				_, inKEV := r.in.Feeds.KEV.Get(c.CVE)
 				x.add(c, fixed, inKEV)
 			}
@@ -95,7 +97,7 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 			ev = append(ev, r.feedEv("ssvc", "cve:"+x.note, fmt.Sprintf("CVE record %s about %s: %s", x.note, f.p.Name, firstN(x.title, 160))))
 		}
 		if x.ended != "" {
-			ev = append(ev, r.ruleEv(f.p.ID+"-"+first+"-ended", fmt.Sprintf("%s %s is a line of releases its maker no longer updates; its last release is %s", f.p.Name, first, x.ended), f.p.EndedSource))
+			ev = append(ev, r.ruleEv(f.p.ID+"-"+first+"-ended", fmt.Sprintf("%s %s is a line of releases %s no longer updates; the last release of it was %s", f.p.Name, first, x.maker(), x.ended), f.p.EndedSource))
 		}
 		hits = append(hits, x)
 	}
@@ -107,12 +109,16 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	var lines, names, stuck []string
 	facts := map[string]string{}
 	sev := "low"
-	java, ended := false, false
+	java, ended, recorded := false, false, false
 	for _, x := range hits {
+		recorded = recorded || len(x.cves) > 0
 		fix, cannot := x.advice()
 		line := fmt.Sprintf("%s %s: %s, the newest %s (%s)", x.p.Name, x.v, plural(len(x.cves), "record names", "records name")+" this version", x.note, fix)
 		if len(x.cves) == 0 {
 			line = fmt.Sprintf("%s %s: no record names this version (%s)", x.p.Name, x.v, fix)
+		}
+		if x.as != x.v && len(x.cves) > 0 {
+			line += fmt.Sprintf("; %s only undoes a regression of %s, out of turn, and carries none of the fixes after it, so it counts as %s", x.v, x.as, x.as)
 		}
 		ended = ended || x.ended != ""
 		if len(x.kev) > 0 {
@@ -127,7 +133,7 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		// advice says: a release after the last affected one, or a newer line.
 		fact := x.fixed
 		switch {
-		case cannot != "" || x.noFix > 0:
+		case cannot != "" || x.noFix > 0 || x.fixed == "" && x.others > 0:
 			fact = "a newer line of releases"
 		case x.after:
 			fact = feeds.LaterThan + x.fixed
@@ -147,32 +153,47 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		what += ", or of a line of releases its maker no longer updates"
 	}
 	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %s installed in %s.", checked, listLimit(names, 6), what))
-	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(lines, "\n- ") +
-		"\nThis says the version installed is one a record names. It does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used."
-	if java {
-		detail += " For Java, the records are Oracle's and name Oracle's releases; other builds of the same version (OpenJDK, Temurin, Microsoft's) carry the same code as a rule, and are counted the same. Builds of OpenJDK number each Java 8 update one above Oracle's (8u442 is Oracle's 8u441) and are compared that way."
+	closing := "This says the version installed is one a record names. It does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used."
+	switch {
+	case !recorded:
+		closing = "No record names a version listed here: each is of a line of releases no longer updated, and the weaknesses found since are recorded only for the lines still updated."
+	case ended:
+		closing = "Where a record names the version installed, this says only that; it does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used. A line no longer updated is named by no record of the weaknesses found since."
 	}
+	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(lines, "\n- ") + "\n" + closing
+	if java {
+		detail += " For Java, the records are Oracle's and name Oracle's releases; other builds of the same version (OpenJDK, Temurin, Microsoft's) carry the same code as a rule, and are counted the same. Builds of OpenJDK number each Java 8 update one above Oracle's (8u442 is Oracle's 8u441) and are compared that way; a build that patches a release out of turn (17.0.8.1, 8u265) is compared as the release it patches."
+	}
+	is := map[bool]string{true: "is", false: "are"}[len(names) == 1]
+	title := fmt.Sprintf("%s on %s %s a version with published weaknesses", plural(len(names), "program", "programs"), h.Name, is)
 	rec := "Update " + listLimit(names, 6) + ". whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key programs/" + h.Name + "/versions`. " +
 		"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program that is open, or that winget has no newer version of, is left and stays in this finding: update that one from its maker's site. " +
 		"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings. "
+	// whitehat's own fix (internal/remediate, program-updates): winget, which
+	// checks each installer against the hash its source records. It is
+	// partial by nature, so only the next collection clears the finding. An
+	// update cannot move a program off a line no longer updated, so a finding
+	// of such lines alone carries no fix of whitehat's.
+	fixes := []Fix{{"control", "program-updates"}}
+	if !recorded {
+		title = fmt.Sprintf("%s on %s %s of a line of releases no longer updated", plural(len(names), "program", "programs"), h.Name, is)
+		rec, fixes = "", nil
+	}
 	for _, s := range stuck {
 		rec += s + " "
 	}
 	r.add(Finding{
 		Key: "programs/" + h.Name + "/versions", Host: h.Name, Category: "package-vulns", Severity: bump(sev, h.Criticality, "high"),
-		Title:          fmt.Sprintf("%s on %s %s a version with published weaknesses", plural(len(names), "program", "programs"), h.Name, map[bool]string{true: "is", false: "are"}[len(names) == 1]),
+		Title:          title,
 		Detail:         detail,
 		Recommendation: rec + "A program you no longer use is better removed than updated.",
-		// whitehat's own fix (internal/remediate, program-updates): winget,
-		// which checks each installer against the hash its source records. It
-		// is partial by nature, so only the next collection clears the finding.
-		Fixes:        []Fix{{"control", "program-updates"}},
-		FixesPartial: true,
-		Evidence:     ev,
-		CVEs:         uniq(cves),
-		KEV:          uniq(kev),
-		Facts:        facts,
-		Substance:    names,
+		Fixes:          fixes,
+		FixesPartial:   len(fixes) > 0,
+		Evidence:       ev,
+		CVEs:           uniq(cves),
+		KEV:            uniq(kev),
+		Facts:          facts,
+		Substance:      names,
 	})
 }
 
@@ -203,6 +224,16 @@ type programHit struct {
 	// ended is the last release of the installed line when its maker no
 	// longer updates it (feeds.Product.Ended).
 	ended string
+	// as is the version compared with the records (feeds.Products.Compared).
+	as string
+}
+
+// maker is who the stated tables speak of (feeds.Product.Maker).
+func (x programHit) maker() string {
+	if x.p.Maker != "" {
+		return x.p.Maker
+	}
+	return "its maker"
 }
 
 // add counts one record that names the installed version.
@@ -257,17 +288,19 @@ func (x programHit) advice() (fix, stuck string) {
 	switch last, ok := x.p.InstallerUntil[line]; {
 	// An ended line: even its maker's last release is past help.
 	case x.ended != "":
-		s := fmt.Sprintf("its maker published no update of the %s line after %s", first, x.ended)
+		s := fmt.Sprintf("%s published no update of the %s line after %s", x.maker(), first, x.ended)
 		if len(x.cves) == 0 {
-			s += ", and the maker's records name only the lines still updated"
+			s += ", and " + x.maker() + "'s records name only the lines still updated"
 		}
 		parts = append(parts, s+": move to a newer line of releases")
-		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no update of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, first, x.ended, x.p.Name, x.p.Name, first)
+		stuck = fmt.Sprintf("%s %s is of a line of releases %s no longer updates, the last release of which was %s: install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, x.maker(), x.ended, x.p.Name, x.p.Name, first)
 	case x.fixed == "":
 	// A fix "later than" the last release with an installer is past it too.
-	case ok && (feeds.CompareVersions(x.fixed, last) > 0 || x.after && feeds.CompareVersions(x.fixed, last) == 0):
-		parts = append(parts, fmt.Sprintf("fixed in %s, but its maker published no public Windows installer of the %s line after %s: move to a newer line of releases", fixed, line, last))
-		stuck = fmt.Sprintf("No update can clear %s %s: its maker published no public Windows installer of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, line, last, x.p.Name, x.p.Name, line)
+	// An install past that release is another maker's build (Zulu 7u352),
+	// which the sentence would not be true of.
+	case ok && feeds.CompareVersions(x.v, last) <= 0 && (feeds.CompareVersions(x.fixed, last) > 0 || x.after && feeds.CompareVersions(x.fixed, last) == 0):
+		parts = append(parts, fmt.Sprintf("fixed in %s, but %s published no public Windows installer of the %s line after %s: move to a newer line of releases", fixed, x.maker(), line, last))
+		stuck = fmt.Sprintf("No update can clear %s %s: %s published no public Windows installer of the %s line after %s, so install a newer line of %s, then remove %s %s once nothing needs it.", x.p.Name, x.v, x.maker(), line, last, x.p.Name, x.p.Name, line)
 	default:
 		parts = append(parts, "update to "+fixed)
 	}

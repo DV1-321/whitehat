@@ -35,7 +35,7 @@ import (
 
 // productCatalog is raised whenever Catalog or the reading of versions
 // changes, so the index is made again from the archive already downloaded.
-const productCatalog = 4
+const productCatalog = 5
 
 const productIndex = "ssvc/products.jsonl"
 
@@ -91,12 +91,20 @@ type Product struct {
 	// judged by the records alone. Kept by hand with the catalog.
 	Ended       map[string]string
 	EndedSource string
+	// Maker names who the stated tables (Ended, InstallerUntil) speak of, when
+	// builds of other makers are read as the same program: "Oracle published
+	// no update of the 13 line after 13.0.2" is true of an Azul build too.
+	Maker string
 	// Rolling: from this first number on, the maker also publishes a release
 	// every month, of which only the newest is kept up (Thunderbird since
 	// 129, beside its ESR lines 128, 140 and 153). The monthly releases are
 	// numbered N.0 and N.0.x, the ESR lines N.x.y, so the version says which
-	// it is. All monthly releases are one line: "Thunderbird < 132" beside
-	// "Thunderbird < 128.4" is the fix of 131.0.1.
+	// it is, with one exception: the first builds of an ESR line, N.0 and
+	// N.0.x, are numbered like a monthly release. Below Rolling there were no
+	// monthly releases, so 128.0.1 is ESR; from an ESR branch point on (140,
+	// 153) N.0.x may be either, and is judged as a monthly release. All
+	// monthly releases are one line: "Thunderbird < 132" beside "Thunderbird
+	// < 128.4" is the fix of 131.0.1.
 	Rolling int
 	// Parts, when set, is how many numbers of the installed version name the
 	// release; the rest is the maker's build of it. LibreOffice 26.2.7.2 is
@@ -111,6 +119,11 @@ type Product struct {
 	// update. A release not listed (Oracle's 8u333, of which OpenJDK made no
 	// build) is compared as it is.
 	OpenJDK8 map[string]string
+	// OpenJDK8Patch gives the builds of OpenJDK 8 made out of turn to undo a
+	// regression of the quarter's update, with that update: 8u265 is 8u262
+	// with one fix and none of the next quarter's, so the records naming
+	// 8u262's pair name it too. Kept by hand from the release lists.
+	OpenJDK8Patch map[string]string
 	// OpenJDK is set by InstalledProduct on a row of Java that is a build of
 	// OpenJDK, not Oracle's own "Java 8 Update 441".
 	OpenJDK bool
@@ -155,8 +168,9 @@ var Catalog = []Product{
 	// Git for Windows' own records (vendor git-for-windows) and those of
 	// Gitk and Git GUI, which ship inside it (vendor j6t), number releases as
 	// Git does. Before 2.33 (July 2021) the installer kept Inno Setup's own
-	// name for itself: "Git version 2.32.0.2".
-	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}, {"git-for-windows", "git"}, {"j6t", "gitk"}, {"j6t", "git-gui"}}, Installed: regexp.MustCompile(`^Git( version \d+(\.\d+)*)?$`)},
+	// name for itself: "Git version 2.32.0.2", and msysgit, before 2.0, named
+	// every release a preview: "Git version 1.9.5-preview20150319".
+	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}, {"git-for-windows", "git"}, {"j6t", "gitk"}, {"j6t", "git-gui"}}, Installed: regexp.MustCompile(`^Git( version \d+(\.\d+)*(-preview\d{8})?)?$`)},
 	// The program's own name carries its whole version ("LibreOffice
 	// 26.8.2.2"). The Help Pack ("LibreOffice 26.2 Help Pack (German)") and the
 	// SDK ("LibreOffice 25.2.3.1 SDK") are separate installs with versions of
@@ -200,7 +214,11 @@ var Catalog = []Product{
 		Ended: map[string]string{"9": "9.0.4", "10": "10.0.2", "12": "12.0.2", "13": "13.0.2", "14": "14.0.2", "15": "15.0.2", "16": "16.0.2",
 			"18": "18.0.2.1", "19": "19.0.2", "20": "20.0.2", "22": "22.0.2", "23": "23.0.2", "24": "24.0.2", "26": "26.0.2.1"},
 		EndedSource: "https://www.oracle.com/java/technologies/java-se-support-roadmap.html",
+		Maker:       "Oracle",
+		// July 2020, November 2020 and August 2022.
+		OpenJDK8Patch: map[string]string{"8.0.265": "8.0.262", "8.0.275": "8.0.272", "8.0.345": "8.0.342"},
 		OpenJDK8: map[string]string{
+			"8.0.221": "8.0.222", "8.0.231": "8.0.232", "8.0.241": "8.0.242", "8.0.251": "8.0.252",
 			"8.0.261": "8.0.262", "8.0.271": "8.0.272", "8.0.281": "8.0.282", "8.0.291": "8.0.292", "8.0.301": "8.0.302", "8.0.311": "8.0.312",
 			"8.0.321": "8.0.322", "8.0.341": "8.0.342", "8.0.351": "8.0.352", "8.0.361": "8.0.362", "8.0.371": "8.0.372",
 			"8.0.381": "8.0.382", "8.0.391": "8.0.392", "8.0.401": "8.0.402", "8.0.411": "8.0.412", "8.0.421": "8.0.422",
@@ -213,7 +231,9 @@ var Catalog = []Product{
 			// One entry for three products; its versions carry their product
 			// ("Oracle Java SE:26.0.2"), and only those labeled Java SE are read.
 			{"oracle corporation", "oracle java se, oracle graalvm for jdk, oracle graalvm enterprise edition"}},
-		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
+		// Oracle's own JRE 9 and 10, its last standalone ones, name themselves
+		// "Java 9.0.4 (64-bit)".
+		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|(9|10)\.\d+\.\d+ \(|SE (Development Kit|Runtime Environment) \d)`)},
 }
 
 // mozillaNotHere: records about Firefox, Firefox ESR and Thunderbird whose own
@@ -494,6 +514,34 @@ type ProductCVE struct {
 type Products struct {
 	by map[string][]ProductCVE
 	n  int
+	// javaPatched holds each Java release (17.0.4) of which Oracle's records
+	// name a patch release of Oracle's own (17.0.4.1, 17.0.21.0.2).
+	javaPatched map[string]bool
+}
+
+// Compared gives the version to compare an installed program with the
+// records by: its own, except for a build of OpenJDK that patches a release
+// out of turn. Such a build (Temurin 17.0.8.1, 8u265) undoes a regression of
+// the release it patches and carries none of the next quarter's fixes, and
+// Oracle, which made no such release, names the release patched as the last
+// affected one; so the build is compared as that release. Where Oracle's
+// records name a patch release of its own of the same release (17.0.4.1,
+// 17.0.21.0.2), the builds are numbered as Oracle's and compared as they are.
+func (p *Products) Compared(prod Product, v string) string {
+	if !prod.Java || !prod.OpenJDK {
+		return v
+	}
+	if base, ok := prod.OpenJDK8Patch[v]; ok {
+		return base
+	}
+	f := strings.Split(v, ".")
+	if len(f) <= 3 || p == nil {
+		return v
+	}
+	if base := strings.Join(f[:3], "."); !p.javaPatched[base] {
+		return base
+	}
+	return v
 }
 
 // For returns the records about one program.
@@ -583,7 +631,9 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 	for _, r := range c.Ranges {
 		switch {
 		case r.Line != "": // about another line only
-		case r.Releases && mozillaESR(v):
+		// A statement about releases only does not name an ESR build; below
+		// Rolling every Thunderbird build is one (128.0.1).
+		case r.Releases && (mozillaESR(v) || p.Rolling > 0 && !p.monthly(v)):
 		case r.All != "":
 			if strings.SplitN(v, ".", 2)[0] == r.All {
 				return true, NoFixInLine
@@ -1261,7 +1311,7 @@ func ParseProductIndex(r io.Reader) (*Products, error) {
 	if json.Unmarshal(sc.Bytes(), &h) != nil || h.Catalog != productCatalog {
 		return nil, errors.New("product index: made for another list of programs")
 	}
-	out := &Products{by: map[string][]ProductCVE{}}
+	out := &Products{by: map[string][]ProductCVE{}, javaPatched: map[string]bool{}}
 	for sc.Scan() {
 		var c ProductCVE
 		if json.Unmarshal(sc.Bytes(), &c) != nil || !ssvcNameRe.MatchString(c.CVE) {
@@ -1292,6 +1342,13 @@ func ParseProductIndex(r io.Reader) (*Products, error) {
 		}
 		out.by[c.Product] = append(out.by[c.Product], c)
 		out.n++
+		if c.Product == "java" {
+			for _, g := range c.Ranges {
+				if f := strings.Split(g.Eq, "."); len(f) > 3 {
+					out.javaPatched[strings.Join(f[:3], ".")] = true
+				}
+			}
+		}
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err

@@ -50,9 +50,12 @@ How a record is read, so a finding names only what the record says:
   one and would name releases the maker says are fixed. So CISA's entries are
   read for a program only when the maker's say nothing readable about it.
 - **Other operating systems.** An entry whose platforms are only macOS, Linux
-  or the like is about no Windows program and is left out. One record that
-  names no platform but says in its own words that it is about FreeBSD only is
-  left out by a stated list (`NotHere` in `products.go`), not by reading text.
+  or the like is about no Windows program and is left out. A record that
+  names no platform, but whose own words, or the maker's words about the same
+  part in another of its records, limit it to another system, is left out by a
+  stated list per program (`NotHere` in `products.go`: Tailscale, VirtualBox,
+  WinRAR, LibreOffice, Mozilla), with those words beside it, not by reading
+  text.
   Mozilla files its records about Firefox for Android under the desktop
   programs; those whose title ends "in Firefox for Android" are left out, and
   those that say so in other words ("This bug only affects Firefox on macOS.
@@ -77,7 +80,11 @@ How a record is read, so a finding names only what the record says:
   they say the same. So is ">= 2.45.0-rc0, < 2.45.4" (Git).
 - **Java's own numbers.** A patch release keeps all its numbers
   (17.0.21.0.3); an installed build is read from its name
-  ("17.0.21.1+2"). Oracle's Java SE 8 Enterprise Performance Pack
+  ("17.0.21.1+2"). A build of OpenJDK that patches a release out of turn
+  (17.0.8.1, 8u265) only undoes a regression of it and carries none of the
+  next quarter's fixes, and Oracle, which made no such release, names the
+  release patched; so the build is compared as that release, unless Oracle's
+  records name a patch release of Oracle's own of it (17.0.4.1, 17.0.21.0.2). Oracle's Java SE 8 Enterprise Performance Pack
   ("8u431-perf") is another edition and is not read as Java 8.
 - **Last affected release.** Oracle (Java, and VirtualBox since April 2025)
   and, since 2026, Node.js name the last affected release of each line
@@ -93,10 +100,16 @@ How a record is read, so a finding names only what the record says:
   and 7u80; its later updates of them are for paying customers only. For such
   a line the advice is a newer line, and the finding says no update can clear
   it.
+- **Old Java records CISA lists.** Thirteen Java records of 2010 to 2016 that
+  CISA lists as used in attacks give vendor, product and version as "n/a".
+  Their releases are read from a stated list (`Stated` in `products.go`) of
+  what each description names, quoted beside it ("Oracle Java SE 6u95, 7u80,
+  and 8u45"), and only when nothing else in the record names Java.
 - **Lines no longer updated.** Oracle's records name only the Java lines
-  Oracle still updates, so no record names a release of a line it has ended
-  (9, 10, 12 to 16, 18 to 20, 22 to 24, 26). An install of such a line, up to
-  its last release (24.0.2, 26.0.2.1), is a finding with no record, from
+  Oracle still updates, so once Oracle ends a line no record names its last
+  release (9, 10, 12 to 16, 18 to 20, 22 to 24, 26). An install of such a
+  line, up to that release (24.0.2, 26.0.2.1), is a finding even when no
+  record names it, from
   Oracle's Java SE support roadmap; the advice is a newer line. Another
   maker's build later than Oracle's last release of the line is judged by the
   records alone. Oracle's own JDK gives its whole release in its name
