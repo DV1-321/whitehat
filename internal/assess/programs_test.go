@@ -10,7 +10,7 @@ import (
 
 func productRecords(t *testing.T, lines ...string) *feeds.Products {
 	t.Helper()
-	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":3}\n" + strings.Join(lines, "\n") + "\n"))
+	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":4}\n" + strings.Join(lines, "\n") + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

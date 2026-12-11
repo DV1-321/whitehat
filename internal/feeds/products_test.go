@@ -365,3 +365,121 @@ not json
 		t.Error("a file that is not the index was accepted")
 	}
 }
+
+// Mozilla's records since 2025 say only where each fix starts: "128.6" up to
+// "128.*" for a line of releases, and "134" up to "*" for the newest fix.
+func TestMozillaFixed(t *testing.T) {
+	moz := func(product string, st ...[2]string) cveAffected {
+		a := cveAffected{Vendor: "Mozilla", Product: product}
+		for _, s := range st {
+			a.Versions = append(a.Versions, cveVersion{Version: s[0], Status: "unaffected", LessThanOrEqual: s[1], VersionType: "rpm"})
+		}
+		return a
+	}
+	ff, _ := ProductByID("firefox")
+	esr, _ := ProductByID("firefox-esr")
+	tb, _ := ProductByID("thunderbird")
+	check := func(name string, by map[string][]Range, p Product, v, fixed string) {
+		t.Helper()
+		ok, f := ProductCVE{Ranges: by[p.ID]}.Affects(v, p)
+		if want := fixed != "-"; ok != want || want && f != fixed {
+			t.Errorf("%s %s %s: got %v %q, want fixed %q", name, p.ID, v, ok, f, fixed)
+		}
+	}
+	// CVE-2025-0237: fixed in Firefox 134, Firefox ESR 128.6, Thunderbird 134
+	// and Thunderbird 128.6.
+	r := programRanges("CVE-2025-0237", []cveAffected{moz("Firefox", [2]string{"128.6", "128.*"}, [2]string{"134", "*"}), moz("Thunderbird", [2]string{"128.6", "128.*"}, [2]string{"134", "*"})}, nil)
+	check("0237", r, ff, "133.0.3", "134")
+	check("0237", r, ff, "134.0", "-")
+	check("0237", r, esr, "128.5.1", "128.6")
+	check("0237", r, esr, "128.6.0", "-")
+	check("0237", r, esr, "115.19.0", "-") // a line the record does not name
+	check("0237", r, tb, "128.5.0", "128.6")
+	check("0237", r, tb, "128.6.0", "-") // not "before 134": its own line is fixed
+	check("0237", r, tb, "133.0", "134")
+	check("0237", r, tb, "134.0", "-")
+	check("0237", r, tb, "115.19.0", "-") // an ESR line the record does not name
+	// Fixed in Firefox 157 and Thunderbird 157 only (CVE-2026-100763): no ESR,
+	// of Firefox or of Thunderbird.
+	r = programRanges("CVE-2026-100763", []cveAffected{moz("Thunderbird", [2]string{"157", "*"}), moz("Firefox", [2]string{"157", "*"})}, nil)
+	check("100763", r, ff, "156.0.2", "157")
+	check("100763", r, esr, "153.9.0", "-")
+	check("100763", r, tb, "156.0", "157")
+	check("100763", r, tb, "153.9.0", "-")
+	// CVE-2025-4084: Firefox ESR 128.10 and 115.23, Thunderbird 128.10, no
+	// release.
+	r = programRanges("CVE-2025-4084", []cveAffected{moz("Firefox", [2]string{"115.23", "115.*"}, [2]string{"128.10", "*"}), moz("Thunderbird", [2]string{"128.10", "*"})}, nil)
+	check("4084", r, esr, "128.9.0", "128.10")
+	check("4084", r, esr, "115.22.0", "115.23")
+	check("4084", r, esr, "140.1.0", "-")
+	check("4084", r, ff, "127.0", "-")
+	check("4084", r, tb, "128.9.0", "128.10")
+	check("4084", r, tb, "127.0", "-")
+	// CVE-2026-100801: two fixes in the 153 line, and a release fix of its own line.
+	r = programRanges("CVE-2026-100801", []cveAffected{moz("Firefox", [2]string{"140.17", "140.*"}, [2]string{"153.4", "153.*"}, [2]string{"153.6", "153.*"}, [2]string{"157", "157.*"}, [2]string{"159", "*"})}, nil)
+	check("100801", r, ff, "157.0", "-")
+	check("100801", r, ff, "158.0.1", "159")
+	check("100801", r, esr, "153.5", "-")
+	check("100801", r, esr, "153.3.0", "153.4")
+	check("100801", r, esr, "140.16.0", "140.17")
+	// CVE-2026-113470: the newest release fix is in the line of another.
+	r = programRanges("CVE-2026-113470", []cveAffected{moz("Firefox", [2]string{"115.43.1", "115.*"}, [2]string{"153.5.1", "153.*"}, [2]string{"158.0.1", "158.*"}, [2]string{"158.0.2", "*"})}, nil)
+	check("113470", r, ff, "158.0.1", "-")
+	check("113470", r, ff, "158.0", "158.0.1")
+	check("113470", r, ff, "157.0.4", "158.0.2")
+	check("113470", r, esr, "153.5.0", "153.5.1")
+	// A record about another system only is left out.
+	if r := programRanges("CVE-2025-6428", []cveAffected{moz("Firefox", [2]string{"140", "*"})}, nil); len(r) != 0 {
+		t.Errorf("an Android-only record was kept: %+v", r)
+	}
+	// Any other shape is not read.
+	for name, a := range map[string]cveAffected{
+		"default":    func() cveAffected { a := moz("Firefox", [2]string{"134", "*"}); a.DefaultStatus = "unknown"; return a }(),
+		"two ends":   moz("Firefox", [2]string{"133", "*"}, [2]string{"134", "*"}),
+		"no end":     moz("Firefox", [2]string{"128.6", "128.*"}),
+		"other line": moz("Firefox", [2]string{"128.6", "129.*"}, [2]string{"134", "*"}),
+		"not rpm": func() cveAffected {
+			a := moz("Firefox", [2]string{"134", "*"})
+			a.Versions[0].VersionType = "semver"
+			return a
+		}(),
+		"affected": func() cveAffected {
+			a := moz("Firefox", [2]string{"134", "*"})
+			a.Versions = append(a.Versions, cveVersion{Version: "0", Status: "affected", LessThan: "134"})
+			return a
+		}(),
+		"vendor": func() cveAffected { a := moz("Firefox", [2]string{"134", "*"}); a.Vendor = "someone"; return a }(),
+		"platforms": func() cveAffected {
+			a := moz("Firefox", [2]string{"134", "*"})
+			a.Platforms = []string{"Android"}
+			return a
+		}(),
+	} {
+		if m := mozillaFixed(a); m != nil {
+			t.Errorf("%s: read as %+v", name, m)
+		}
+	}
+	// The index keeps a statement about one line, or about releases, with an
+	// end and nothing else.
+	x, err := ParseProductIndex(strings.NewReader(`{"catalog":` + fmt.Sprint(productCatalog) + `}
+{"cve":"CVE-2026-0005","product":"thunderbird","ranges":[{"line":"128","lt":"128.6"},{"lt":"134","releases":true},{"line":"128.1","lt":"128.6"},{"line":"128","le":"128.6"},{"line":"x","lt":"1"},{"line":"128","lt":"128.6","releases":true},{"le":"134","releases":true}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := x.For("thunderbird"); len(k) != 1 || fmt.Sprint(k[0].Ranges) != fmt.Sprint([]Range{{Line: "128", Lt: "128.6"}, {Lt: "134", Releases: true}}) {
+		t.Errorf("index: %+v", k)
+	}
+	// Titles of records about Mozilla's Android browsers only.
+	for title, want := range map[string]bool{
+		"Spoofing issue in the Downloads component in Firefox for Android":           true,
+		"Use-after-free in the Graphics component in Firefox Focus for Android":      true,
+		"Spoofing issue in Firefox for Android":                                      true,
+		"Use-after-free in the JavaScript Engine component":                          false,
+		"Spoofing issue in the Address Bar component in Firefox for Android and iOS": false,
+	} {
+		if mozillaAndroid.MatchString(title) != want {
+			t.Errorf("%q: Android only should be %v", title, want)
+		}
+	}
+}

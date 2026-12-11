@@ -53,6 +53,9 @@ How a record is read, so a finding names only what the record says:
   or the like is about no Windows program and is left out. One record that
   names no platform but says in its own words that it is about FreeBSD only is
   left out by a stated list (`NotHere` in `products.go`), not by reading text.
+  Mozilla files its records about Firefox for Android under the desktop
+  programs; those whose title ends "in Firefox for Android" are left out, and
+  those that say so in other words are on the stated list.
 - **Google Chrome.** Chrome's own records write one statement "X before X",
   which names no release at all, and say what they mean in one fixed
   sentence: "in Google Chrome [on systems] prior to X". For that CNA only, the
@@ -60,6 +63,12 @@ How a record is read, so a finding names only what the record says:
   no system, Windows or Desktop. A record whose sentence names other systems
   only (Android, Mac) is left out, and CISA's entry does not bring it back.
   Anything else is not read; "X before X" from any other maker names nothing.
+- **Mozilla since 2025.** Mozilla's records say only where each fix starts:
+  "128.6 up to 128.*" for an ESR line, "134 up to *" for the newest release.
+  An ESR line is judged only by its own statement, and a release by the
+  newest fix. Firefox's entry speaks for Firefox ESR too: 134 and 146.0.1 are
+  numbers of releases, 128.6 and 140.10.2 of ESR. A record that names no fix
+  for a line names no release of that line.
 - **Prereleases.** "From 3.14.0a1" and "before 3.14.5rc1" are read as "from
   3.14.0" and "before 3.14.5": for the final releases installed on a computer
   they say the same. So is ">= 2.45.0-rc0, < 2.45.4" (Git).
@@ -67,8 +76,9 @@ How a record is read, so a finding names only what the record says:
   (17.0.21.0.3); an installed build is read from its name
   ("17.0.21.1+2"). Oracle's Java SE 8 Enterprise Performance Pack
   ("8u431-perf") is another edition and is not read as Java 8.
-- **Last affected release.** Oracle (Java) and, since 2026, Node.js name the
-  last affected release of each line ("24.22.0 up to and including 24.22.0");
+- **Last affected release.** Oracle (Java, and VirtualBox since April 2025)
+  and, since 2026, Node.js name the last affected release of each line
+  ("24.22.0 up to and including 24.22.0", "7.2.6");
   every earlier release of that line is affected too, and the advice is a
   release later than it. Oracle lists GraalVM in the same records with numbers
   that look like Java's ("21.3.8"); those are not Java's and are left out.

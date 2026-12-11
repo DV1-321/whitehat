@@ -249,6 +249,11 @@ func readArchive(p string) (*archive, error) {
 			cna[i].assigner, cna[i].text = rec.Meta.Assigner, text
 		}
 		by := programRanges(id, cna, added)
+		if mozillaAndroid.MatchString(strings.TrimSpace(rec.Containers.CNA.Title)) {
+			delete(by, "firefox")
+			delete(by, "firefox-esr")
+			delete(by, "thunderbird")
+		}
 		if len(by) == 0 {
 			continue
 		}
@@ -296,6 +301,13 @@ func programRanges(id string, cna, adp []cveAffected) map[string][]Range {
 	by := map[string][]Range{}
 	named := map[string]bool{}
 	for _, a := range cna {
+		if m := mozillaFixed(a); m != nil {
+			for pid, ranges := range m {
+				named[pid] = true
+				by[pid] = append(by[pid], ranges...)
+			}
+			continue
+		}
 		if pid, ranges, said := productRanges(a); said {
 			named[pid] = true
 			by[pid] = append(by[pid], ranges...)

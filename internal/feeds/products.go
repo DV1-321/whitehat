@@ -35,7 +35,7 @@ import (
 
 // productCatalog is raised whenever Catalog or the reading of versions
 // changes, so the index is made again from the archive already downloaded.
-const productCatalog = 3
+const productCatalog = 4
 
 const productIndex = "ssvc/products.jsonl"
 
@@ -89,9 +89,9 @@ type Product struct {
 var Catalog = []Product{
 	{ID: "7-zip", Line: -1, Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}, {"7-zip", "7zip"}, {"ipavlov", "7-zip"}, {"mcmilk", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
 	{ID: "chrome", Line: -1, Name: "Google Chrome", Names: [][2]string{{"google", "chrome"}}, Installed: regexp.MustCompile(`^Google Chrome$`)},
-	{ID: "firefox", Line: 1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`)},
-	{ID: "firefox-esr", Line: 1, Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`)},
-	{ID: "thunderbird", Line: 1, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`)},
+	{ID: "firefox", Line: 1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`), NotHere: mozillaNotHere},
+	{ID: "firefox-esr", Line: 1, Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`), NotHere: mozillaNotHere},
+	{ID: "thunderbird", Line: 1, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`), NotHere: mozillaNotHere},
 	{ID: "vlc", Line: -1, Name: "VLC media player", Names: [][2]string{{"videolan", "vlc media player"}, {"videolan", "vlc"}}, Installed: regexp.MustCompile(`^VLC media player( |$)`)},
 	{ID: "winrar", Line: -1, Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}, {"win.rar gmbh", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`),
 		NotHere: map[string]string{"CVE-2024-33899": `Linux and UNIX only: "on Linux and UNIX platforms" (CVE-2024-36052 is the Windows one)`}},
@@ -129,6 +129,31 @@ var Catalog = []Product{
 	{ID: "java", Name: "Java", Java: true,
 		Names:     [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"}},
 		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
+}
+
+// mozillaNotHere: records about Firefox, Firefox ESR and Thunderbird whose own
+// words put the flaw on another system than Windows only. Mozilla files such
+// records under the desktop programs with no platform named. One list serves
+// the three programs: a record is left out only for the programs it names,
+// and a flaw on another system only is on another system for each of them.
+var mozillaNotHere = map[string]string{
+	"CVE-2025-0244":   `Android only: "This issue only affected Android operating systems"`,
+	"CVE-2025-0246":   `Android only: "This issue only affected Android operating systems"`,
+	"CVE-2025-1939":   `Android only: "Android apps can load web pages using the Custom Tabs feature"`,
+	"CVE-2025-1940":   `Android only: "This issue only affects Android versions of Firefox"`,
+	"CVE-2025-4082":   `macOS only: "This bug only affects Thunderbird for macOS"`,
+	"CVE-2025-4086":   `Android only: "This bug only affects Thunderbird for Android"`,
+	"CVE-2025-4090":   `Android only: "A vulnerability existed in Thunderbird for Android"`,
+	"CVE-2025-6426":   `macOS only: "This bug only affects Firefox for macOS"`,
+	"CVE-2025-6428":   `Android only: "This bug only affects Firefox for Android"`,
+	"CVE-2025-6431":   `Android only: "This bug only affects Firefox for Android"`,
+	"CVE-2025-8042":   `Android only: "Firefox for Android allowed a sandboxed iframe"`,
+	"CVE-2025-8364":   `Android only: "This issue only affected Android operating systems"`,
+	"CVE-2025-11716":  `Android only: "(Android only)"`,
+	"CVE-2025-11717":  `Android only: "When switching between Android apps using the card carousel"`,
+	"CVE-2025-11718":  `Android only: "When the address bar was hidden due to scrolling on Android"`,
+	"CVE-2025-11720":  `Android only: "The Firefox and Firefox Focus UI for the Android custom tab feature"`,
+	"CVE-2026-130020": `Android only: "in the Graphics: CanvasWebGL component on Android"`,
 }
 
 // ProductByID finds a program of the catalog.
@@ -255,12 +280,28 @@ func CompareVersions(a, b string) int {
 // ("" for "every version before"); Lt and Le end it; Eq names one version.
 // All names a whole line of releases by its first number: every release of
 // it is affected, and none of it is fixed ("18.0" up to "18.*").
+//
+// Line is a statement about one line of releases only, by its first number,
+// and it alone decides for that line: "128" and before 128.6 is 128.0 up to
+// 128.6, and 128.6 and later of that line are fixed whatever the other
+// statements say (Mozilla's records since 2025, see mozillaFixed). Releases
+// is a statement about Mozilla's releases (134, 146.0.1) only, which an ESR
+// release (128.6) is not judged by.
 type Range struct {
-	From string `json:"from,omitempty"`
-	Lt   string `json:"lt,omitempty"`
-	Le   string `json:"le,omitempty"`
-	Eq   string `json:"eq,omitempty"`
-	All  string `json:"all,omitempty"`
+	From     string `json:"from,omitempty"`
+	Lt       string `json:"lt,omitempty"`
+	Le       string `json:"le,omitempty"`
+	Eq       string `json:"eq,omitempty"`
+	All      string `json:"all,omitempty"`
+	Line     string `json:"line,omitempty"`
+	Releases bool   `json:"releases,omitempty"`
+}
+
+// mozillaESR reports whether a version is numbered as Mozilla numbers ESR
+// releases (128.6, 140.10.2) rather than its releases (134, 146.0.1).
+func mozillaESR(v string) bool {
+	f := strings.Split(v, ".")
+	return len(f) > 1 && f[1] != "0"
 }
 
 // What Affects gives instead of a fixed version:
@@ -341,9 +382,20 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 		}
 		return false, ""
 	}
+	first := strings.SplitN(v, ".", 2)[0]
+	for _, r := range c.Ranges {
+		if r.Line != "" && r.Line == first {
+			if r.below(v) {
+				return true, r.fix()
+			}
+			return false, ""
+		}
+	}
 	var open []Range
 	for _, r := range c.Ranges {
 		switch {
+		case r.Line != "": // about another line only
+		case r.Releases && mozillaESR(v):
 		case r.All != "":
 			if strings.SplitN(v, ".", 2)[0] == r.All {
 				return true, NoFixInLine
@@ -596,6 +648,103 @@ func affectedUnless(a cveAffected) (Range, bool) {
 	return Range{Lt: from}, true
 }
 
+// mozillaAndroid is the title Mozilla gives a record about its Android
+// browsers only: "Spoofing issue in the Downloads component in Firefox for
+// Android". It files such records under Firefox and Thunderbird with no
+// platform named, so they are left out for those programs: 28 records of 2025
+// and 2026 have such a title, every one about Android alone.
+var mozillaAndroid = regexp.MustCompile(`^\S.* in (?:the .+ component in )?(?:Firefox for Android|Firefox Focus for Android|Firefox and Firefox Focus for Android|Firefox for Android and Firefox Focus for Android)$`)
+
+// mozillaFixed reads the entries Mozilla writes since 2025: no defaultStatus,
+// no platforms, and only "unaffected" statements of versionType rpm, each
+// from the release that fixed it: "128.6" up to "128.*" for a fix in one line
+// of releases, and exactly one "134" up to "*" for the newest fix. Each such
+// record's description ends "This vulnerability was fixed in Firefox 134,
+// Firefox ESR 128.6, Thunderbird 134, and Thunderbird 128.6." and names
+// exactly these versions (1,306 records of 2025 and 2026 in the archive of
+// 2026-12; none of them gives anything else). "Fixed in 134" is what Mozilla's
+// records before 2025 wrote as affected before 134, so that is how it is read.
+//
+// Firefox's entry is about Firefox ESR too. Firefox numbers its releases 134
+// or 146.0.1 and ESR's 128.6 or 140.10.2, and the description says the same of
+// every one of these statements, so a statement goes to the program its
+// number is of. An ESR statement is about its own line only, and so is a
+// release one up to "157.*". The newest release fix ends every older release
+// that no statement of its own line names, but no ESR release (Releases).
+// Thunderbird numbers its releases and ESR's the same way, and both are one
+// program here. Any other entry gives nil.
+func mozillaFixed(a cveAffected) map[string][]Range {
+	product := recordName(a.Product)
+	if recordName(a.Vendor) != "mozilla" || product != "firefox" && product != "thunderbird" ||
+		strings.TrimSpace(a.DefaultStatus) != "" || len(a.Platforms) > 0 || len(a.Versions) == 0 {
+		return nil
+	}
+	type statement struct{ fixed, line string }
+	var all []statement
+	newest := 0
+	for _, v := range a.Versions {
+		x, le := whole(v.Version), strings.TrimSpace(v.LessThanOrEqual)
+		if !strings.EqualFold(strings.TrimSpace(v.Status), "unaffected") || !strings.EqualFold(strings.TrimSpace(v.VersionType), "rpm") ||
+			x == "" || CompareVersions(x, "0") == 0 || strings.TrimSpace(v.LessThan) != "" {
+			return nil
+		}
+		s := statement{fixed: x, line: strings.SplitN(x, ".", 2)[0]}
+		switch le {
+		case "*":
+			newest++
+			s.line = ""
+		case s.line + ".*":
+		default:
+			return nil
+		}
+		all = append(all, s)
+	}
+	if newest != 1 {
+		return nil
+	}
+	out := map[string][]Range{}
+	lines := map[string]map[string]string{} // program, line: lowest fix
+	for _, s := range all {
+		pid := product
+		if mozillaESR(s.fixed) {
+			if product == "firefox" {
+				pid = "firefox-esr"
+			}
+			if s.line == "" {
+				s.line = strings.SplitN(s.fixed, ".", 2)[0] // ESR's newest fix is about its own line
+			}
+		}
+		if s.line == "" {
+			out[pid] = append(out[pid], Range{Lt: s.fixed, Releases: true})
+			continue
+		}
+		if lines[pid] == nil {
+			lines[pid] = map[string]string{}
+		}
+		if low := lines[pid][s.line]; low == "" || CompareVersions(s.fixed, low) < 0 {
+			lines[pid][s.line] = s.fixed // two fixes in one line: fixed from the first
+		}
+	}
+	for pid, m := range lines {
+		ns := make([]string, 0, len(m))
+		for n := range m {
+			ns = append(ns, n)
+		}
+		sort.Slice(ns, func(i, j int) bool { return CompareVersions(ns[i], ns[j]) < 0 })
+		for _, n := range ns {
+			out[pid] = append(out[pid], Range{Line: n, Lt: m[n]})
+		}
+	}
+	if product == "firefox" {
+		for _, pid := range []string{"firefox", "firefox-esr"} {
+			if out[pid] == nil {
+				out[pid] = []Range{} // said, even with nothing for this program
+			}
+		}
+	}
+	return out
+}
+
 // javaRelease reads a version of an entry about Java SE, or "" for one that is
 // not of Java SE. Oracle lists GraalVM in the same records ("Oracle GraalVM
 // Enterprise Edition:21.3.8") with numbers of its own that look like Java's,
@@ -814,8 +963,10 @@ func ParseProductIndex(r io.Reader) (*Products, error) {
 		}
 		var keep []Range
 		for _, g := range c.Ranges {
-			ok := g != (Range{}) && !strings.Contains(g.All, ".")
-			for _, v := range []string{g.From, g.Lt, g.Le, g.Eq, g.All} {
+			ok := g != (Range{}) && !strings.Contains(g.All, ".") && !strings.Contains(g.Line, ".") &&
+				(g.Line == "" || g.Lt != "" && g.From == "" && g.Le == "" && g.Eq == "" && g.All == "") &&
+				(!g.Releases || g.Line == "" && g.Lt != "" && g.From == "" && g.Le == "" && g.Eq == "" && g.All == "")
+			for _, v := range []string{g.From, g.Lt, g.Le, g.Eq, g.All, g.Line} {
 				ok = ok && (v == "" || whole(v) == v)
 			}
 			if ok {
