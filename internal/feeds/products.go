@@ -94,6 +94,17 @@ type Product struct {
 	// release 26.2.7 built from its second release candidate, and records name
 	// releases ("up to and including 26.2.7").
 	Parts int
+	// OpenJDK8 pairs each Java 8 release Oracle's records name with the
+	// release of the same update that builds of OpenJDK (Temurin,
+	// AdoptOpenJDK, Corretto, Zulu) give it: they number each update one
+	// above Oracle, so Oracle's 8u441 is OpenJDK's 8u442 (January 2025).
+	// Kept by hand from the release lists, a pair added with each quarter's
+	// update. A release not listed (Oracle's 8u333, of which OpenJDK made no
+	// build) is compared as it is.
+	OpenJDK8 map[string]string
+	// OpenJDK is set by InstalledProduct on a row of Java that is a build of
+	// OpenJDK, not Oracle's own "Java 8 Update 441".
+	OpenJDK bool
 }
 
 // Catalog is the list. Keep it to programs whose records give versions that
@@ -147,6 +158,13 @@ var Catalog = []Product{
 	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`),
 		NotHere: map[string]string{"CVE-2023-28436": `FreeBSD only: "the destination node was a FreeBSD device with Tailscale SSH enabled"`}},
 	{ID: "java", Name: "Java", Java: true,
+		OpenJDK8: map[string]string{
+			"8.0.261": "8.0.262", "8.0.271": "8.0.272", "8.0.281": "8.0.282", "8.0.291": "8.0.292", "8.0.301": "8.0.302", "8.0.311": "8.0.312",
+			"8.0.321": "8.0.322", "8.0.341": "8.0.342", "8.0.351": "8.0.352", "8.0.361": "8.0.362", "8.0.371": "8.0.372",
+			"8.0.381": "8.0.382", "8.0.391": "8.0.392", "8.0.401": "8.0.402", "8.0.411": "8.0.412", "8.0.421": "8.0.422",
+			"8.0.431": "8.0.432", "8.0.441": "8.0.442", "8.0.451": "8.0.452", "8.0.461": "8.0.462", "8.0.471": "8.0.472",
+			"8.0.481": "8.0.482", "8.0.491": "8.0.492", "8.0.501": "8.0.502", "8.0.503": "8.0.504", "8.0.511": "8.0.512",
+		},
 		Names:     [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"}},
 		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
 }
@@ -245,6 +263,7 @@ func InstalledProduct(name, version string) (p Product, v string, ok bool) {
 		switch {
 		case c.Java:
 			v = javaInstalled(name, version)
+			c.OpenJDK = openJDKBuild.MatchString(name)
 		case c.FromName && len(m) > 1:
 			v = dotted(m[1])
 		default:
@@ -304,9 +323,26 @@ func javaVersion(s string) string {
 // program's name: "Microsoft Build of OpenJDK  17.0.21.1+2 (x64)".
 var javaPlusRe = regexp.MustCompile(`(?:^|[^\d.])(\d{1,3}(?:\.\d{1,9}){1,4})\+\d{1,9}\b`)
 
+var (
+	// Azul numbers its builds its own way and gives the Java release in
+	// brackets: "Azul Zulu JDK 17.54.21 (17.0.13), 64-bit", "Azul Zulu JRE
+	// 8.77.0.14 (8u411), 64-bit R01", "Azul Zulu JDK 24.28.83 (24), 64-bit".
+	zuluNameRe = regexp.MustCompile(`(?i)\bZulu\b.*\((\d{1,9}u\d{1,9}|\d{1,9}(?:\.\d{1,9}){0,4})\)`)
+	// Amazon Corretto 8 shows 1.8.0.432 for its 8.432.06.1.
+	corretto8Re = regexp.MustCompile(`^1\.8\.0\.(\d{1,9})$`)
+	// openJDKBuild: a Java that is a build of OpenJDK (see Product.OpenJDK8).
+	openJDKBuild = regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto`)
+)
+
 func javaInstalled(name, version string) string {
 	if m := javaUpdateRe.FindStringSubmatch(name); m != nil {
 		return m[1] + ".0." + m[2] // "Java 8 Update 431"
+	}
+	if m := zuluNameRe.FindStringSubmatch(name); m != nil {
+		return javaVersion(m[1])
+	}
+	if m := corretto8Re.FindStringSubmatch(strings.TrimSpace(version)); m != nil && strings.Contains(strings.ToLower(name), "corretto") {
+		return "8.0." + m[1]
 	}
 	if m := javaPlusRe.FindStringSubmatch(name); m != nil {
 		if v := javaVersion(m[1]); v != "" {
@@ -319,6 +355,12 @@ func javaInstalled(name, version string) string {
 	v := javaVersion(version)
 	if f := strings.Split(v, "."); len(f) > 3 {
 		v = strings.Join(f[:3], ".")
+	}
+	// Java SE numbers releases feature.0.update (8.0.431 for 8u431); a version
+	// with another middle number is a maker's own (Zulu 17.54.21) and is not
+	// compared, rather than compared as a Java release it is not.
+	if f := strings.Split(v, "."); len(f) == 3 && f[1] != "0" {
+		return ""
 	}
 	return v
 }
@@ -462,8 +504,12 @@ func (c ProductCVE) Affects(v string, p Product) (bool, string) {
 	if p.Java {
 		major := strings.SplitN(v, ".", 2)[0]
 		for _, r := range c.Ranges {
-			if r.Eq != "" && strings.SplitN(r.Eq, ".", 2)[0] == major && CompareVersions(v, r.Eq) <= 0 {
-				return true, LaterThan + r.Eq
+			last := r.Eq
+			if o, ok := p.OpenJDK8[last]; ok && p.OpenJDK {
+				last = o // Oracle's 8u441 is OpenJDK's 8u442
+			}
+			if last != "" && strings.SplitN(last, ".", 2)[0] == major && CompareVersions(v, last) <= 0 {
+				return true, LaterThan + last
 			}
 		}
 		return false, ""

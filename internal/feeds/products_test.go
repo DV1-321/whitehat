@@ -30,6 +30,7 @@ func TestInstalledProduct(t *testing.T) {
 		{"Eclipse Temurin JDK with Hotspot 17.0.8.1+1 (x64)", "17.0.8.101", "java", "17.0.8.1"},
 		{"Java(TM) SE Development Kit 17.0.12 (64-bit)", "17.0.12.0", "java", "17.0.12"},
 		{"Eclipse Temurin JRE with Hotspot 8u432-b06 (x64)", "8.0.432.6", "java", "8.0.432"},
+		{"Eclipse Temurin JDK with Hotspot 8u442-b06 (x64)", "8.0.442.6", "java", "8.0.442"},
 		{"Java 8 Update 431 (64-bit)", "8.0.4310.10", "java", "8.0.431"},
 		{"Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)", "21.0.5.11", "java", "21.0.5"},
 	} {
@@ -680,5 +681,82 @@ func TestGitkGitGUI(t *testing.T) {
 	}
 	if id, r, _ := productRanges(affected("j6t", "gitk", [4]string{">= 2.41.0, < 2.43.7", "affected", "", ""})); id != "git" || len(r) != 1 || r[0] != (Range{From: "2.41.0", Lt: "2.43.7"}) {
 		t.Errorf("gitk: %q %+v", id, r)
+	}
+}
+
+// Zulu and Corretto 8 show numbers of their own; the Java release is read from
+// the name, or from Corretto 8's 1.8.0.N.
+func TestJavaInstalledBuilds(t *testing.T) {
+	for _, c := range []struct{ name, version, v string }{
+		{"Azul Zulu JDK 17.54.21 (17.0.13), 64-bit", "17.54.21", "17.0.13"},
+		{"Azul Zulu JDK 17.44.53 (17.0.8.1), 64-bit", "17.44.53", "17.0.8.1"},
+		{"Azul Zulu JDK 24.28.83 (24), 64-bit", "24.28.83", "24.0.0"},
+		{"Azul Zulu JRE 8.77.0.14 (8u411), 64-bit R01", "8.77.0.14", "8.0.411"},
+		{"Zulu JDK 8.52.0.23 (8u282), 64-bit", "8.52.0.23", "8.0.282"},
+		{"Amazon Corretto 8 (x64)", "1.8.0.432", "8.0.432"},
+		{"Amazon Corretto 17 (x64)", "17.0.13.11", "17.0.13"},
+		{"Eclipse Temurin JDK with Hotspot 8u432-b06 (x64)", "8.0.432.6", "8.0.432"},
+		{"Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "17.0.21.0.2"},
+		{"Java 8 Update 431 (64-bit)", "8.0.4310.10", "8.0.431"},
+		{"Java(TM) SE Development Kit 17.0.13 (64-bit)", "17.0.13.0", "17.0.13"},
+	} {
+		p, v, ok := InstalledProduct(c.name, c.version)
+		if !ok || p.ID != "java" || v != c.v {
+			t.Errorf("%q %q: got %q %q %v, want java %q", c.name, c.version, p.ID, v, ok, c.v)
+		}
+	}
+	for _, c := range [][2]string{{"Zulu 17", "17.54.21"}, {"Azul Zulu JDK 8", "8.82.0.21"}, {"OpenJDK 1.8.0_302-1 (x64)", "1.8.0.302"}} {
+		if p, v, ok := InstalledProduct(c[0], c[1]); ok {
+			t.Errorf("%q %q was compared as %s %s", c[0], c[1], p.ID, v)
+		}
+	}
+}
+
+// Builds of OpenJDK number each Java 8 update one above Oracle's records:
+// Oracle's 8u511 is Temurin's 8u512.
+func TestAffectsOpenJDK8(t *testing.T) {
+	row := func(name, version, want string, openjdk bool) Product {
+		t.Helper()
+		p, v, ok := InstalledProduct(name, version)
+		if !ok || p.ID != "java" || v != want || p.OpenJDK != openjdk {
+			t.Fatalf("%q %q: %q %q openjdk=%v ok=%v", name, version, p.ID, v, p.OpenJDK, ok)
+		}
+		return p
+	}
+	temurin := row("Eclipse Temurin JDK with Hotspot 8u512-b09 (x64)", "8.0.512.9", "8.0.512", true)
+	row("AdoptOpenJDK JDK with Hotspot 8.0.292.10 (x64)", "8.0.292.10", "8.0.292", true)
+	oracle := row("Java 8 Update 511 (64-bit)", "8.0.5110.32", "8.0.511", false)
+	row("Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "17.0.21.0.2", true)
+
+	yes := func(c ProductCVE, v string, p Product, fixed string) {
+		t.Helper()
+		if ok, f := c.Affects(v, p); !ok || f != fixed {
+			t.Errorf("%s openjdk=%v: %v %q, want affected, %q", v, p.OpenJDK, ok, f, fixed)
+		}
+	}
+	no := func(c ProductCVE, v string, p Product) {
+		t.Helper()
+		if ok, _ := c.Affects(v, p); ok {
+			t.Errorf("%s openjdk=%v was counted as affected", v, p.OpenJDK)
+		}
+	}
+	c := ProductCVE{Ranges: []Range{{Eq: "8.0.511"}, {Eq: "17.0.21"}}}
+	yes(c, "8.0.512", temurin, LaterThan+"8.0.512")
+	yes(c, "8.0.504", temurin, LaterThan+"8.0.512")
+	no(c, "8.0.514", temurin)
+	yes(c, "8.0.511", oracle, LaterThan+"8.0.511")
+	no(c, "8.0.512", oracle)                        // no such Oracle release: a test value only
+	yes(c, "17.0.21", temurin, LaterThan+"17.0.21") // Java 11 and later: the same numbers
+	no(c, "17.0.22", temurin)
+	// Oracle's 8u333 had no OpenJDK build: compared as it is.
+	oob := ProductCVE{Ranges: []Range{{Eq: "8.0.333"}}}
+	yes(oob, "8.0.332", temurin, LaterThan+"8.0.333")
+	no(oob, "8.0.342", temurin)
+	// Every pair is two Java 8 releases, OpenJDK's the later.
+	java, _ := ProductByID("java")
+	for o, b := range java.OpenJDK8 {
+		if javaRelease(o) != o || javaRelease(b) != b || !strings.HasPrefix(o, "8.0.") || CompareVersions(b, o) <= 0 {
+			t.Errorf("pair %s %s", o, b)
+		}
 	}
 }
