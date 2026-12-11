@@ -165,7 +165,12 @@ var Catalog = []Product{
 			"8.0.431": "8.0.432", "8.0.441": "8.0.442", "8.0.451": "8.0.452", "8.0.461": "8.0.462", "8.0.471": "8.0.472",
 			"8.0.481": "8.0.482", "8.0.491": "8.0.492", "8.0.501": "8.0.502", "8.0.503": "8.0.504", "8.0.511": "8.0.512",
 		},
-		Names:     [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"}},
+		Names: [][2]string{{"oracle corporation", "oracle java se"}, {"oracle corporation", "java se jdk and jre"}, {"oracle corporation", "java se"}, {"oracle", "java se"}, {"oracle", "jdk"},
+			// Oracle's records of 2017 to 2020, one list per product (javaReleases).
+			{"oracle corporation", "java"},
+			// One entry for three products; its versions carry their product
+			// ("Oracle Java SE:26.0.2"), and only those labeled Java SE are read.
+			{"oracle corporation", "oracle java se, oracle graalvm for jdk, oracle graalvm enterprise edition"}},
 		Installed: regexp.MustCompile(`(?i)OpenJDK|Temurin|\bZulu\b|Corretto|^Java(\(TM\))? (\d+ Update \d+|SE (Development Kit|Runtime Environment) \d)`)},
 }
 
@@ -674,15 +679,14 @@ func productRanges(a cveAffected) (id string, out []Range, said bool) {
 		}
 	}
 	p, _ := ProductByID(id)
+	if p.Java {
+		for _, j := range javaReleases(a) {
+			out = append(out, Range{Eq: j})
+		}
+		return id, out, len(out) > 0
+	}
 	for _, v := range a.Versions {
 		if !strings.EqualFold(strings.TrimSpace(v.Status), "affected") {
-			continue
-		}
-		if p.Java {
-			if j := javaRelease(v.Version); j != "" && v.LessThan == "" && v.LessThanOrEqual == "" {
-				out = append(out, Range{Eq: j})
-				said = true
-			}
 			continue
 		}
 		if r, ok := versionRange(v, p); ok {
@@ -699,10 +703,6 @@ func productRanges(a cveAffected) (id string, out []Range, said bool) {
 // system other than Windows.
 var otherOS = []string{"macos", "mac os", "os x", "linux", "posix", "unix", "ios", "ipados", "android", "freebsd", "chromeos", "chrome os"}
 
-// otherOSOnly reports whether an entry's platforms name only other operating
-// systems than Windows: ["MacOS"], ["MacOS", "Linux"], ["POSIX"]. Platforms
-// that name no operating system ("x86", "Unknown") say nothing, and an entry
-// that names Windows ("Windows (Hyper-V)") is read.
 // otherOSTarget are target_sw values of a CPE 2.3 name that mean a build of
 // the product for another operating system than Windows: CISA names Firefox
 // for iOS "cpe:2.3:a:mozilla:firefox:*:*:*:*:*:iphone_os:*:*".
@@ -725,6 +725,10 @@ func cpeOtherOSOnly(cpes []string) bool {
 	return true
 }
 
+// otherOSOnly reports whether an entry's platforms name only other operating
+// systems than Windows: ["MacOS"], ["MacOS", "Linux"], ["POSIX"]. Platforms
+// that name no operating system ("x86", "Unknown") say nothing, and an entry
+// that names Windows ("Windows (Hyper-V)") is read.
 func otherOSOnly(platforms []string) bool {
 	other := false
 	for _, p := range platforms {
@@ -942,6 +946,46 @@ func mozillaFixed(a cveAffected) map[string][]Range {
 		for _, pid := range []string{"firefox", "firefox-esr"} {
 			if out[pid] == nil {
 				out[pid] = []Range{} // said, even with nothing for this program
+			}
+		}
+	}
+	return out
+}
+
+// javaSE are the product names in Oracle's Java entries whose releases are
+// numbered as Java SE's ("Java SE Embedded: 8u281" beside "Java SE: 8u281").
+var javaSE = map[string]bool{"java se": true, "oracle java se": true, "java se embedded": true, "oracle java se embedded": true}
+
+// javaReleases reads the releases of Java SE an entry about Java names, each
+// the last affected release of its line. Oracle's records of 2017 to 2020
+// (product "Java") give one list per product, split over the statements where
+// the list had commas: "Java SE: 6u171", "7u161", "8u152", "9.0.1; Java SE
+// Embedded: 8u151; JRockit: R28.3.16" (CVE-2018-2579), or "Java SE: 7u231,
+// 8u221, 11.0.4, 13" (CVE-2019-2894). A product's name holds for the releases
+// after it up to the next name; releases under any other name (JRockit, Java
+// Advanced Management Console, GraalVM) are not Java SE's and are left out.
+// In an entry whose product names GraalVM too, only a release labeled Java SE
+// is read: a bare number there could be GraalVM for JDK's, which uses the
+// same numbers.
+func javaReleases(a cveAffected) []string {
+	labelled := strings.Contains(recordName(a.Product), "graalvm")
+	var out []string
+	name := ""
+	for _, v := range a.Versions {
+		if !strings.EqualFold(strings.TrimSpace(v.Status), "affected") || v.LessThan != "" || v.LessThanOrEqual != "" {
+			continue
+		}
+		for _, part := range strings.Split(v.Version, ";") {
+			if i := strings.LastIndex(part, ":"); i >= 0 {
+				name, part = recordName(part[:i]), part[i+1:]
+			}
+			if name == "" && labelled || name != "" && !javaSE[name] {
+				continue
+			}
+			for _, item := range strings.Split(part, ",") {
+				if j := javaRelease(item); j != "" {
+					out = append(out, j)
+				}
 			}
 		}
 	}

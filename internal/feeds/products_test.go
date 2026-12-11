@@ -260,6 +260,60 @@ func TestProductRangesShapes(t *testing.T) {
 	if want := []Range{{Eq: "17.0.1"}, {Eq: "8.0.281"}}; fmt.Sprint(java) != fmt.Sprint(want) {
 		t.Errorf("java: %+v, want %+v", java, want)
 	}
+	// Oracle's records of 2017 to 2020 (product "Java"): one list per product,
+	// split over the statements; a product's name holds up to the next name.
+	java = read(affected("Oracle Corporation", "Java", // CVE-2018-2579
+		[4]string{"Java SE: 6u171", "affected", "", ""},
+		[4]string{"7u161", "affected", "", ""},
+		[4]string{"8u152", "affected", "", ""},
+		[4]string{"9.0.1; Java SE Embedded: 8u151; JRockit: R28.3.16", "affected", "", ""}))
+	if want := []Range{{Eq: "6.0.171"}, {Eq: "7.0.161"}, {Eq: "8.0.152"}, {Eq: "9.0.1"}, {Eq: "8.0.151"}}; fmt.Sprint(java) != fmt.Sprint(want) {
+		t.Errorf("java list: %+v, want %+v", java, want)
+	}
+	java = read(affected("Oracle Corporation", "Java", // CVE-2019-2894
+		[4]string{"Java SE: 7u231, 8u221, 11.0.4, 13", "affected", "", ""},
+		[4]string{"Java SE Embedded: 8u221", "affected", "", ""}))
+	if want := []Range{{Eq: "7.0.231"}, {Eq: "8.0.221"}, {Eq: "11.0.4"}, {Eq: "13.0.0"}, {Eq: "8.0.221"}}; fmt.Sprint(java) != fmt.Sprint(want) {
+		t.Errorf("java list: %+v, want %+v", java, want)
+	}
+	// Two statements written as one (CVE-2020-14779 and six more): Java 15 was
+	// lost when only the last label counted.
+	java = read(affected("Oracle Corporation", "Java SE JDK and JRE",
+		[4]string{"Java SE: 7u271", "affected", "", ""}, [4]string{"8u261", "affected", "", ""},
+		[4]string{"11.0.8", "affected", "", ""}, [4]string{"15; Java SE Embedded: 8u261", "affected", "", ""}))
+	if want := []Range{{Eq: "7.0.271"}, {Eq: "8.0.261"}, {Eq: "11.0.8"}, {Eq: "15.0.0"}, {Eq: "8.0.261"}}; fmt.Sprint(java) != fmt.Sprint(want) {
+		t.Errorf("java parts: %+v, want %+v", java, want)
+	}
+	// Releases under another product's name are not Java SE's.
+	if id, r, said := productRanges(affected("Oracle Corporation", "Java", [4]string{"Java Advanced Management Console: 2.6", "affected", "", ""})); id != "java" || r != nil || said { // CVE-2017-10104
+		t.Errorf("management console: %q %+v %v", id, r, said)
+	}
+	if r := read(affected("Oracle Corporation", "Java", [4]string{"JRockit: R28.3.16", "affected", "", ""}, [4]string{"9.0.1", "affected", "", ""})); r != nil {
+		t.Errorf("a release after JRockit's name was read: %+v", r)
+	}
+	// One entry for Java SE and both GraalVMs (CVE-2026-60589): only the
+	// versions labeled Java SE are read; a bare number there is not.
+	combined := affected("Oracle Corporation", "Oracle Java SE, Oracle GraalVM for JDK, Oracle GraalVM Enterprise Edition",
+		[4]string{"Oracle Java SE:8u501", "affected", "", ""},
+		[4]string{"Oracle Java SE:11.0.32", "affected", "", ""},
+		[4]string{"Oracle Java SE:17.0.20", "affected", "", ""},
+		[4]string{"Oracle Java SE:21.0.12", "affected", "", ""},
+		[4]string{"Oracle Java SE:25.0.4", "affected", "", ""},
+		[4]string{"Oracle Java SE:26.0.2", "affected", "", ""},
+		[4]string{"Oracle GraalVM for JDK:17.0.20", "affected", "", ""},
+		[4]string{"Oracle GraalVM for JDK:21.0.12", "affected", "", ""},
+		[4]string{"Oracle GraalVM Enterprise Edition:21.3.19", "affected", "", ""},
+		[4]string{"17.0.21", "affected", "", ""})
+	if id, r, said := productRanges(combined); id != "java" || !said ||
+		fmt.Sprint(r) != fmt.Sprint([]Range{{Eq: "8.0.501"}, {Eq: "11.0.32"}, {Eq: "17.0.20"}, {Eq: "21.0.12"}, {Eq: "25.0.4"}, {Eq: "26.0.2"}}) {
+		t.Errorf("combined java: %q %+v %v", id, r, said)
+	}
+	// Oracle's JavaFX and GraalVM alone are other products.
+	for _, p := range []string{"Oracle JavaFX", "Oracle GraalVM for JDK", "GraalVM"} {
+		if id, _, _ := productRanges(affected("Oracle Corporation", p, [4]string{"Oracle Java SE:21.0.12", "affected", "", ""})); id != "" {
+			t.Errorf("%s was taken as %q", p, id)
+		}
+	}
 }
 
 // The vendor's entries come first: CISA's added entries are read for a program
