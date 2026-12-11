@@ -10,7 +10,7 @@ import (
 
 func productRecords(t *testing.T, lines ...string) *feeds.Products {
 	t.Helper()
-	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":2}\n" + strings.Join(lines, "\n") + "\n"))
+	p, err := feeds.ParseProductIndex(strings.NewReader("{\"catalog\":3}\n" + strings.Join(lines, "\n") + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,5 +178,54 @@ func TestInstalledNodeLines(t *testing.T) {
 	f = find(t, r, "programs/winbox/versions")
 	if want := "Node.js 18.20.8: 1 record names this version, the newest CVE-2026-40031 (1 record names no release of the 18.x line as fixed: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+	}
+}
+
+// A record in CISA's list of exploited weaknesses raises the finding.
+func TestInstalledProgramInKEV(t *testing.T) {
+	fd := fixtureFeeds(t)
+	k, err := feeds.ParseKEV(strings.NewReader(`{"vulnerabilities":[{"cveID":"CVE-2025-8088","vendorProject":"RARLAB","product":"WinRAR","vulnerabilityName":"RARLAB WinRAR Path Traversal Vulnerability","dateAdded":"2025-08-12"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.KEV = k
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2025-8088","product":"winrar","title":"Path traversal vulnerability in WinRAR","severity":"high","ranges":[{"le":"7.12"}]}`,
+		`{"cve":"CVE-2026-14191","product":"winrar","severity":"high","ranges":[{"lt":"7.23"}]}`)
+	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "WinRAR 7.01 (64-bit)", "version": "7.01.0"}})
+	})
+	f := find(t, r, "programs/winbox/versions")
+	if f.Severity != "high" || strings.Join(f.KEV, " ") != "CVE-2025-8088" {
+		t.Errorf("severity %q, KEV %v", f.Severity, f.KEV)
+	}
+	for _, want := range []string{"WinRAR 7.01.0: 2 records name this version", "update to 7.23 or later", "CVE-2025-8088"} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("detail lacks %q:\n%s", want, f.Detail)
+		}
+	}
+	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "WinRAR 7.13 (64-bit)", "version": "7.13.0"}})
+	})
+	if f := find(t, r, "programs/winbox/versions"); len(f.KEV) != 0 {
+		t.Errorf("7.13 is after the last affected release, KEV %v", f.KEV)
+	}
+}
+
+// A Java patch build after the last affected one is not named; the one
+// before it is, and the advice names the release after the last affected.
+func TestJavaPatchBuild(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t, `{"cve":"CVE-2026-114938","product":"java","severity":"medium","ranges":[{"eq":"17.0.21.0.3"}]}`)
+	row := func(name, version string) func(map[string]*snapshot.Snapshot) {
+		return func(snaps map[string]*snapshot.Snapshot) {
+			setRows(snaps["winbox"], "programs", []map[string]string{{"name": name, "version": version}})
+		}
+	}
+	r := runWith(t, fd, row("Microsoft Build of OpenJDK  17.0.21.1+2 (x64)", "17.0.21.102"))
+	absent(t, r, "programs/winbox/versions")
+	r = runWith(t, fd, row("Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21"))
+	if f := find(t, r, "programs/winbox/versions"); !strings.Contains(f.Detail, "update to a release later than 17.0.21.0.3") {
+		t.Errorf("detail:\n%s", f.Detail)
 	}
 }

@@ -20,7 +20,11 @@ func TestInstalledProduct(t *testing.T) {
 		{"Mozilla Firefox ESR (x64 en-US)", "140.3.0", "firefox-esr", "140.3.0"},
 		{"Python 3.12.10 (64-bit)", "3.12.10150.0", "python", "3.12.10"},
 		{"Git", "2.56.0.4", "git", "2.56.0.4"},
-		{"Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "java", "17.0.21"},
+		{"Microsoft Build of OpenJDK  17.0.21.0.2+1 (x64)", "17.0.21.21", "java", "17.0.21.0.2"},
+		{"Microsoft Build of OpenJDK  17.0.21.1+2 (x64)", "17.0.21.102", "java", "17.0.21.1"},
+		{"Eclipse Temurin JDK with Hotspot 17.0.8.1+1 (x64)", "17.0.8.101", "java", "17.0.8.1"},
+		{"Java(TM) SE Development Kit 17.0.12 (64-bit)", "17.0.12.0", "java", "17.0.12"},
+		{"Eclipse Temurin JRE with Hotspot 8u432-b06 (x64)", "8.0.432.6", "java", "8.0.432"},
 		{"Java 8 Update 431 (64-bit)", "8.0.4310.10", "java", "8.0.431"},
 		{"Eclipse Temurin JDK with Hotspot 21.0.5+11 (x64)", "21.0.5.11", "java", "21.0.5"},
 	} {

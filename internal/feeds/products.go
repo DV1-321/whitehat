@@ -35,7 +35,7 @@ import (
 
 // productCatalog is raised whenever Catalog or the reading of versions
 // changes, so the index is made again from the archive already downloaded.
-const productCatalog = 2
+const productCatalog = 3
 
 const productIndex = "ssvc/products.jsonl"
 
@@ -65,8 +65,9 @@ type Product struct {
 	// release of that line is affected too (Node.js since 2026: "This
 	// vulnerability affects all supported release lines").
 	LastAffected bool
-	// NotHere lists records about this program whose own words limit them to
-	// another operating system, with those words. whitehat compares only
+	// NotHere lists records about this program whose own words, or the
+	// maker's words about the same part in another of its records, limit them
+	// to another operating system, with those words. whitehat compares only
 	// programs installed on Windows, so these records are left out. Such a
 	// record names no platform in a form that can be read, so this is a
 	// stated list, never a guess from the text.
@@ -81,17 +82,26 @@ type Product struct {
 // Catalog is the list. Keep it to programs whose records give versions that
 // can be compared, and whose installed name cannot be mistaken.
 var Catalog = []Product{
-	{ID: "7-zip", Line: -1, Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
+	{ID: "7-zip", Line: -1, Name: "7-Zip", Names: [][2]string{{"7-zip", "7-zip"}, {"7-zip", "7zip"}, {"ipavlov", "7-zip"}, {"mcmilk", "7-zip"}}, Installed: regexp.MustCompile(`^7-Zip \d`)},
 	{ID: "chrome", Line: -1, Name: "Google Chrome", Names: [][2]string{{"google", "chrome"}}, Installed: regexp.MustCompile(`^Google Chrome$`)},
 	{ID: "firefox", Line: 1, Name: "Mozilla Firefox", Names: [][2]string{{"mozilla", "firefox"}}, Installed: regexp.MustCompile(`^Mozilla Firefox( \(|$)`)},
 	{ID: "firefox-esr", Line: 1, Name: "Mozilla Firefox ESR", Names: [][2]string{{"mozilla", "firefox esr"}}, Installed: regexp.MustCompile(`^Mozilla Firefox ESR( \(|$)`)},
 	{ID: "thunderbird", Line: 1, Name: "Mozilla Thunderbird", Names: [][2]string{{"mozilla", "thunderbird"}}, Installed: regexp.MustCompile(`^Mozilla Thunderbird( \(|$)`)},
 	{ID: "vlc", Line: -1, Name: "VLC media player", Names: [][2]string{{"videolan", "vlc media player"}, {"videolan", "vlc"}}, Installed: regexp.MustCompile(`^VLC media player( |$)`)},
-	{ID: "winrar", Line: -1, Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`)},
-	{ID: "notepad++", Line: -1, Name: "Notepad++", Names: [][2]string{{"notepad-plus-plus", "notepad-plus-plus"}, {"notepad++", "notepad++"}}, Installed: regexp.MustCompile(`^Notepad\+\+( |$)`)},
+	{ID: "winrar", Line: -1, Name: "WinRAR", Names: [][2]string{{"rarlab", "winrar"}, {"win.rar gmbh", "winrar"}}, Installed: regexp.MustCompile(`^WinRAR \d`),
+		NotHere: map[string]string{"CVE-2024-33899": `Linux and UNIX only: "on Linux and UNIX platforms" (CVE-2024-36052 is the Windows one)`}},
+	{ID: "notepad++", Line: -1, Name: "Notepad++", Names: [][2]string{{"notepad-plus-plus", "notepad-plus-plus"}, {"notepad++", "notepad++"}, {"notepad++ project", "notepad++"}}, Installed: regexp.MustCompile(`^Notepad\+\+( |$)`)},
 	{ID: "putty", Line: -1, Name: "PuTTY", Names: [][2]string{{"putty", "putty"}}, Installed: regexp.MustCompile(`^PuTTY release `)},
 	{ID: "wireshark", Name: "Wireshark", Names: [][2]string{{"wireshark foundation", "wireshark"}, {"wireshark", "wireshark"}}, Installed: regexp.MustCompile(`^Wireshark \d`)},
-	{ID: "virtualbox", Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`)},
+	{ID: "virtualbox", Name: "Oracle VirtualBox", Names: [][2]string{{"oracle corporation", "vm virtualbox"}, {"oracle corporation", "oracle vm virtualbox"}, {"oracle", "vm virtualbox"}}, Installed: regexp.MustCompile(`^Oracle (VM )?VirtualBox \d`),
+		NotHere: map[string]string{
+			"CVE-2020-14711": `macOS hosts only: "The CVE-2020-14711 is applicable to macOS host only"`,
+			"CVE-2021-2443":  `Solaris and Linux only: "This vulnerability applies to Solaris x86 and Linux systems only"`,
+			"CVE-2021-35538": `not Windows: "This vulnerability does not apply to Windows systems"`,
+			"CVE-2024-21103": `Linux hosts only: "This vulnerability applies to Linux hosts only"`,
+			"CVE-2024-21116": `Linux hosts only: "This vulnerability applies to Linux hosts only"`,
+			"CVE-2024-21161": `Linux hosts only: "This vulnerability applies to Linux hosts only"`,
+		}},
 	{ID: "docker-desktop", Line: -1, Name: "Docker Desktop", Names: [][2]string{{"docker", "docker desktop"}, {"docker inc.", "docker desktop"}}, Installed: regexp.MustCompile(`^Docker Desktop$`)},
 	{ID: "vscode", Line: -1, Name: "Visual Studio Code", Names: [][2]string{{"microsoft", "visual studio code"}}, Installed: regexp.MustCompile(`^Microsoft Visual Studio Code( \(|$)`)},
 	{ID: "python", Name: "Python", Names: [][2]string{{"python software foundation", "cpython"}}, Installed: regexp.MustCompile(`^Python (\d+\.\d+\.\d+) \((\d+-bit|ARM64)\)$`), FromName: true,
@@ -100,7 +110,15 @@ var Catalog = []Product{
 		InstallerUntil: map[string]string{"3.8": "3.8.10", "3.9": "3.9.13", "3.10": "3.10.11", "3.11": "3.11.9", "3.12": "3.12.10", "3.13": "3.13.17"}},
 	{ID: "node.js", Line: 1, LastAffected: true, Name: "Node.js", Names: [][2]string{{"the node.js project", "node.js"}, {"nodejs", "node"}, {"nodejs", "node.js"}}, Installed: regexp.MustCompile(`^Node\.js$`)},
 	{ID: "git", Name: "Git", Names: [][2]string{{"git", "git"}}, Installed: regexp.MustCompile(`^Git$`)},
-	{ID: "libreoffice", Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d`)},
+	{ID: "libreoffice", Name: "LibreOffice", Names: [][2]string{{"the document foundation", "libreoffice"}}, Installed: regexp.MustCompile(`^LibreOffice \d`),
+		// LibreOffice plays media with GStreamer only on Linux and other Unix
+		// systems; on Windows it uses its own player.
+		NotHere: map[string]string{
+			"CVE-2023-6185":   `GStreamer, which LibreOffice uses on Linux: "on Linux it plays them with GStreamer" (the maker, CVE-2026-63269)`,
+			"CVE-2026-63269":  `Linux only: "on Linux it plays them with GStreamer"`,
+			"CVE-2026-104933": `Linux only: "Where it plays media with GStreamer, as on Linux"`,
+			"CVE-2026-100101": `Linux and Unix only: "On Linux and other Unix-like systems"`,
+		}},
 	{ID: "tailscale", Line: -1, Name: "Tailscale", Names: [][2]string{{"tailscale", "tailscale"}}, Installed: regexp.MustCompile(`^Tailscale$`),
 		NotHere: map[string]string{"CVE-2023-28436": `FreeBSD only: "the destination node was a FreeBSD device with Tailscale SSH enabled"`}},
 	{ID: "java", Name: "Java", Java: true,
@@ -155,8 +173,9 @@ func dotted(s string) string {
 	return ""
 }
 
-// javaVersion reads a Java version as three numbers: 17.0.12, and 8u421 as
-// 8.0.421.
+// javaVersion reads a Java version as three to five numbers (feature,
+// interim, update, patch, extra): 17.0.12, 17.0.21.0.3, 11.0.32.1; and 8u421
+// as 8.0.421.
 func javaVersion(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.LastIndex(s, ":"); i >= 0 {
@@ -176,14 +195,33 @@ func javaVersion(s string) string {
 	for len(f) < 3 {
 		f = append(f, "0")
 	}
-	return strings.Join(f[:3], ".")
+	if len(f) > 5 {
+		f = f[:5]
+	}
+	return strings.Join(f, ".")
 }
+
+// javaPlusRe finds a whole Java version before its build in an installed
+// program's name: "Microsoft Build of OpenJDK  17.0.21.1+2 (x64)".
+var javaPlusRe = regexp.MustCompile(`(?:^|[^\d.])(\d{1,3}(?:\.\d{1,9}){1,4})\+\d{1,9}\b`)
 
 func javaInstalled(name, version string) string {
 	if m := javaUpdateRe.FindStringSubmatch(name); m != nil {
 		return m[1] + ".0." + m[2] // "Java 8 Update 431"
 	}
-	return javaVersion(version)
+	if m := javaPlusRe.FindStringSubmatch(name); m != nil {
+		if v := javaVersion(m[1]); v != "" {
+			return v
+		}
+	}
+	// The version column: a fourth number there is a build, or a patch and
+	// a build run together (17.0.21.9, 17.0.21.21, 17.0.21.102), never the
+	// patch alone.
+	v := javaVersion(version)
+	if f := strings.Split(v, "."); len(f) > 3 {
+		v = strings.Join(f[:3], ".")
+	}
+	return v
 }
 
 // CompareVersions compares two versions of dotted numbers; a missing number
@@ -397,7 +435,7 @@ var (
 		}
 		return m
 	}()
-	exprRe    = regexp.MustCompile(`^(<=|>=|<|=)?\s*v?(\d[\d.]*)$`)
+	exprRe    = regexp.MustCompile(`^(<=|>=|<|=)?\s*(v?\d[0-9A-Za-z.\-]*)$`)
 	wholeNum  = regexp.MustCompile(`^v?\d{1,9}(\.\d{1,9}){0,5}$`)
 	severityW = map[string]bool{"critical": true, "high": true, "medium": true, "low": true}
 )
@@ -502,8 +540,15 @@ func javaRelease(s string) string {
 	if i := strings.LastIndex(s, ":"); i >= 0 && strings.Contains(strings.ToLower(s[:i]), "graalvm") {
 		return ""
 	}
+	// Oracle's Java SE 8 Enterprise Performance Pack ("8u431-perf",
+	// "8u511b33-perf", "8u511-perf-b32") is another edition, built on a later
+	// HotSpot (its CPE says sw_edition "enterprise_performance"): a statement
+	// about it is not about Java 8.
+	if strings.Contains(strings.ToLower(s), "-perf") {
+		return ""
+	}
 	j := javaVersion(s)
-	if f := strings.Split(j, "."); len(f) == 3 && f[1] != "0" {
+	if f := strings.Split(j, "."); len(f) >= 3 && f[1] != "0" {
 		if major, _ := strconv.Atoi(f[0]); major >= 9 {
 			return ""
 		}
@@ -540,11 +585,17 @@ func release(s, versionType string) (v string, pre bool) {
 // versionRange reads one "affected" statement of an entry. A statement that
 // names no release at all is read as the zero Range.
 func versionRange(v cveVersion, p Product) (Range, bool) {
-	from, _ := release(v.Version, v.VersionType)
+	from, fromPre := release(v.Version, v.VersionType)
 	if from != "" && CompareVersions(from, "0") == 0 {
 		from = ""
 	}
-	lt, _ := release(v.LessThan, v.VersionType)
+	lt, ltPre := release(v.LessThan, v.VersionType)
+	if s := strings.TrimSpace(v.LessThan); lt == "" && strings.HasPrefix(s, "<") && !strings.HasPrefix(s, "<=") {
+		// "< 24.8.4" in lessThan (The Document Foundation): the "<" says
+		// again what the field says. A "<" with no release after it stays
+		// unread.
+		lt, ltPre = release(s[1:], v.VersionType)
+	}
 	le, lePre := release(v.LessThanOrEqual, v.VersionType)
 	if lePre {
 		// "up to and including 3.14.5rc1" is "before 3.14.5" for releases.
@@ -556,7 +607,11 @@ func versionRange(v cveVersion, p Product) (Range, bool) {
 	switch {
 	case lt != "":
 		if from != "" && CompareVersions(from, lt) >= 0 {
-			return Range{}, true // "3.13.0a1 before 3.13.0a3": no release at all
+			// "3.13.0a1 before 3.13.0a3" names prereleases only: no release
+			// at all, which the maker has said. Two releases,
+			// "120.0.6099.224 before 120.0.6099.224", name nothing, which no
+			// record means: the statement is not read.
+			return Range{}, fromPre || ltPre
 		}
 		return Range{From: from, Lt: lt}, true
 	case le != "":
@@ -566,7 +621,7 @@ func versionRange(v cveVersion, p Product) (Range, bool) {
 			return Range{From: strings.SplitN(le, ".", 2)[0], Le: le}, true
 		}
 		if from != "" && CompareVersions(from, le) > 0 {
-			return Range{}, true
+			return Range{}, fromPre
 		}
 		return Range{From: from, Le: le}, true
 	case wholeLine(v) != "":
@@ -602,7 +657,13 @@ func versionExpr(s string) (Range, bool) {
 	var r Range
 	for _, part := range strings.Split(s, ",") {
 		m := exprRe.FindStringSubmatch(strings.TrimSpace(part))
-		if m == nil || whole(m[2]) == "" {
+		if m == nil {
+			return Range{}, false
+		}
+		// A prerelease is read as the release it comes before, which is exact
+		// only as a start (">= 2.44.0-rc0") or a "before" end ("< 2.45.0-rc1").
+		rv, pre := release(m[2], "")
+		if rv == "" || pre && m[1] != ">=" && m[1] != "<" {
 			return Range{}, false
 		}
 		f := &r.Eq
@@ -617,7 +678,7 @@ func versionExpr(s string) (Range, bool) {
 		if *f != "" {
 			return Range{}, false
 		}
-		*f = whole(m[2])
+		*f = rv
 	}
 	if (r.Eq != "") == (r.Lt != "" || r.Le != "") || (r.Eq != "" && r.From != "") {
 		return Range{}, false
