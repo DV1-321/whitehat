@@ -286,6 +286,13 @@ func Run(in Input) *Result {
 	for _, s := range in.Previous {
 		sanitize(s)
 	}
+	// The history is read by the comparison and the device list as well as
+	// the look-back.
+	for _, list := range in.History {
+		for _, s := range list {
+			sanitize(s)
+		}
+	}
 	for _, l := range in.Looks {
 		for _, row := range l.Rows {
 			for k, v := range row {

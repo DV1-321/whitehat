@@ -18,11 +18,6 @@ func (r *run) patterns() {
 	if r.in.History == nil {
 		return // the caller did not ask for a look-back
 	}
-	for _, list := range r.in.History {
-		for _, s := range list {
-			sanitize(s)
-		}
-	}
 	// Alerts come from a file on disk, which is untrusted like any host data.
 	alerts := make([]hunt.Alert, 0, len(r.in.Alerts))
 	for _, a := range r.in.Alerts {

@@ -209,10 +209,28 @@ func (d Decision) Covers(severity string, substance []string, title, detail stri
 	if d.Severity != "" && (!ok1 || !ok2 || is < was) {
 		return false
 	}
+	if legacy, ok := d.legacyLines(); ok && len(substance) > 0 {
+		for _, s := range substance {
+			if s == "" || !legacy(s) {
+				return false
+			}
+		}
+		return true
+	}
 	if len(d.Substance) > 0 {
 		had := map[string]bool{}
 		for _, s := range d.Substance {
 			had[s] = true
+			// Libraries built into programs were listed one line per library
+			// ("libexpat inside A, B") before they were listed one line per
+			// library in each program ("libexpat inside A").
+			if strings.HasPrefix(d.Key, "built/") && strings.HasSuffix(d.Key, "/modules") {
+				if lib, in, ok := strings.Cut(s, " inside "); ok {
+					for _, p := range strings.Split(in, ", ") {
+						had[lib+" inside "+p] = true
+					}
+				}
+			}
 		}
 		for _, s := range Substance(substance, title, detail) {
 			if !had[s] {
@@ -230,6 +248,24 @@ func (d Decision) Covers(severity string, substance []string, title, detail stri
 		}
 	}
 	return true
+}
+
+// legacyLines reads an answer given before a finding listed its own things,
+// for the findings whose detail lists one thing per line and that list their
+// things now. Such an answer was kept with only a fingerprint of the words,
+// which any new wording changes; what it was given on is still in its detail,
+// one "- " line per thing. ok is false for every other answer, which keeps
+// its own reading.
+func (d Decision) legacyLines() (has func(string) bool, ok bool) {
+	if len(d.Substance) != 1 || !strings.HasPrefix(d.Substance[0], "text:") {
+		return nil, false
+	}
+	switch {
+	case d.Key == "network/unlisted-devices":
+		// "- 192.168.1.1 (hardware address 34:98:b5:da:43:43), seen by ..."
+		return func(s string) bool { return strings.Contains(d.Detail, "- "+s) }, true
+	}
+	return nil, false
 }
 
 // Forget removes the decision with that ID. It reports whether there was one.

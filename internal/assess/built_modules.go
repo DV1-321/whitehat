@@ -131,7 +131,12 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 			fix = "fixed in " + x.fixed
 		}
 		lines = append(lines, fmt.Sprintf("%s %s inside %s (%s; %s)", what, x.version, listLimit(uniq(in), 4), listLimit(uniq(sortedCopy(x.ids)), 3), fix))
-		substance = append(substance, x.module+" inside "+strings.Join(uniq(in), ", "))
+		// One line for each library in each program: an answer then still
+		// covers the finding when a program drops out (it was updated), and
+		// not when the library turns up in one more program.
+		for _, p := range uniq(in) {
+			substance = append(substance, x.module+" inside "+p)
+		}
 		facts["lib_"+x.module] = x.version + " -> " + x.fixed
 	}
 	more := ""
@@ -170,6 +175,6 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 		CVEs:      cves,
 		KEV:       kev,
 		Facts:     facts,
-		Substance: substance,
+		Substance: sortedUniq(substance),
 	})
 }
