@@ -31,6 +31,7 @@ import (
 	"unsafe"
 
 	"whitehat/internal/setup"
+	"whitehat/internal/winps"
 )
 
 // Version is set at build time by build.ps1.
@@ -243,7 +244,7 @@ func installOsquery(dst string) error {
 func authenticode(file string) (status, signer string, err error) {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command",
-		"$s = Get-AuthenticodeSignature -LiteralPath $env:WHITEHAT_SETUP_FILE; $s.Status; $s.SignerCertificate.Subject")
+		winps.Prefix+"$s = Get-AuthenticodeSignature -LiteralPath $env:WHITEHAT_SETUP_FILE; $s.Status; $s.SignerCertificate.Subject")
 	// PSModulePath is left out: set by a newer PowerShell the setup was
 	// started from, it can keep Windows PowerShell from loading the module
 	// that holds Get-AuthenticodeSignature, and the answer is then empty.
@@ -299,7 +300,7 @@ foreach ($try in 1..15) {
 // restartWatch never fails the install: the new program is in place either way.
 func restartWatch(dest string) {
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", watchScript)
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+watchScript)
 	cmd.Env = append(os.Environ(), "WHITEHAT_SETUP_DIR="+dest)
 	out, err := cmd.Output()
 	switch last := lastLine(string(out)); {
@@ -386,7 +387,7 @@ func startMenu(exe string) error {
 		return errors.New("the ProgramData folder was not found")
 	}
 	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", shortcutScript)
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+shortcutScript)
 	cmd.Env = append(os.Environ(), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v %s", err, lastLine(string(out)))

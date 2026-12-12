@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"whitehat/internal/winps"
 )
 
 // destRe is what an SSH destination in the charter may look like: user@host,
@@ -55,7 +57,10 @@ func SSHFor(dest string, most time.Duration) Runner {
 }
 
 func encodeScript(command, target string) string {
-	script := "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+	// The far side's PowerShell runs with that person's rights, which for an
+	// administrator over SSH are administrator rights: it too may load modules
+	// from Windows' own folder only (see winps).
+	script := winps.Prefix + "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
 		"$env:WHITEHAT_TARGET = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
 		base64.StdEncoding.EncodeToString([]byte(target)) + "')); " + command
 	u := utf16.Encode([]rune(script))

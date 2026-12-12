@@ -501,12 +501,14 @@ Windows.
   and nothing is changed. The same is not yet proven for `choco-updates` and
   `maker-updates`: their checks have run on a real computer, their installs
   only in tests.
-- **Where winget is found.** In your account's own `WindowsApps` folder,
-  where Windows puts the command. Any program running as you can change that
-  folder, and whitehat runs winget with administrator rights, so the same
-  holds as for scoop below. Until whitehat runs winget from its install
-  folder under Program Files, leave `program-updates` unticked if that
-  matters to you.
+- **Where winget is found.** In the folder Windows installed it to, under
+  `Program Files\WindowsApps`, as Windows' own list of your apps names it.
+  Before it runs, whitehat reads who may change that folder and the program,
+  and runs it only while the system alone can (the owner is the system or
+  TrustedInstaller, and no other account may write). The `winget` command in
+  your account's own `WindowsApps` folder is not used: any program running as
+  you can change that folder, and whitehat runs winget with administrator
+  rights. (Before 0.3.52 whitehat used that command.)
 
 #### `choco-updates`
 

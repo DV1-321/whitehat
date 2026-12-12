@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"whitehat/internal/winps"
 )
 
 // Supported says whether decoy accounts and read auditing exist for this
@@ -24,10 +26,10 @@ func ps(ctx context.Context, command, target string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; "+command)
+	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+"$ErrorActionPreference = 'Stop'; "+command)
 	// PSModulePath is dropped: when whitehat is started from PowerShell 7 it
 	// points at that version's modules, and Windows PowerShell then fails to
-	// load its own.
+	// load its own. The command sets it to Windows' own folder (see winps).
 	for _, kv := range os.Environ() {
 		up := strings.ToUpper(kv)
 		if !strings.HasPrefix(up, "PSMODULEPATH=") && !strings.HasPrefix(up, "WHITEHAT_TARGET=") {

@@ -694,7 +694,7 @@ func TestForbiddenShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(win), "exec.Command") != 1 || !strings.Contains(string(win), `"-NoProfile", "-NonInteractive", "-Command", command)`) {
+	if strings.Count(string(win), "exec.Command") != 1 || !strings.Contains(string(win), `"-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)`) {
 		t.Error("contain_windows.go must start PowerShell in exactly one place")
 	}
 	calls := regexp.MustCompile(`\bps\(ctx, ([^,)]*)`).FindAllStringSubmatch(string(win), -1)

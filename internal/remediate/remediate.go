@@ -132,9 +132,22 @@ const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 const guest = `Get-LocalUser | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' }`
 const defender = `$s = Get-MpComputerStatus -ErrorAction Stop; if (-not $s.AntivirusEnabled -or ($s.AMRunningMode -and $s.AMRunningMode -ne 'Normal')) { 'skip:Microsoft Defender is not the active antivirus on this computer' } `
 
-// winget is how the two commands below find Windows' own package manager:
-// by its fixed place in the account's folder, never by a search of the path.
-const winget = `$w = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'; if (-not (Test-Path -LiteralPath $w)) { 'skip:winget, the package manager of Windows, is not there for the account whitehat runs as' } `
+// winget is how the two commands below find Windows' own package manager: in
+// the folder Windows installed it to (App Installer, under Program
+// Files\WindowsApps), as Windows' own list of the account's apps names it, and
+// only while that folder and the program can be changed by the system alone.
+// The shortcut of the same name in the account's folder
+// (AppData\Local\Microsoft\WindowsApps) is not used, and the path is never
+// searched: any program running as the account can put something there, and
+// the hourly task would run it with administrator rights.
+const winget = `$w = $null; $wr = [Environment]::GetFolderPath('ProgramFiles') + '\WindowsApps\'; ` +
+	`foreach ($p in @(Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Where-Object { "$($_.InstallLocation)".StartsWith($wr, [StringComparison]::OrdinalIgnoreCase) } | Sort-Object { [version]$_.Version } -Descending)) { ` +
+	`$x = Join-Path $p.InstallLocation 'winget.exe'; if (Test-Path -LiteralPath $x -PathType Leaf) { $w = $x; break } }; ` +
+	`$wok = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'); $ww = @(); $sid = [Security.Principal.SecurityIdentifier]; ` +
+	`if ($w) { foreach ($q in @((Split-Path -Parent $w), $w)) { try { $acl = Get-Acl -LiteralPath $q; if ($wok -notcontains $acl.GetOwner($sid).Value) { $ww += $q }; ` +
+	`if (@($acl.GetAccessRules($true, $true, $sid) | Where-Object { $_.AccessControlType -eq 'Allow' -and ([int]$_.FileSystemRights -band 0x500D0046) -and -not ([int]$_.PropagationFlags -band 2) -and ($wok -notcontains $_.IdentityReference.Value) }).Count) { $ww += $q } } catch { $ww += $q } } }; ` +
+	`if (-not $w) { 'skip:winget, the package manager of Windows, is not installed for the account whitehat runs as' } ` +
+	`elseif ($ww.Count) { 'skip:the folder winget is in can be changed by others than the system (' + (@($ww | Select-Object -Unique) -join ', ') + '), so whitehat does not run it' } `
 
 // wingetRows runs winget's own listing of programs that have an update in
 // its community source and keeps the rows of the first table, the lines after

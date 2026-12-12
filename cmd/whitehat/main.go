@@ -51,6 +51,7 @@ import (
 	"whitehat/internal/trim"
 	"whitehat/internal/ui"
 	"whitehat/internal/watch"
+	"whitehat/internal/winps"
 	"whitehat/templates"
 )
 
@@ -995,7 +996,7 @@ func messageBox(title, text string) {
 	}
 	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	exec.Command(exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
-		"Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show('"+text+"','"+title+"','OK','Warning')").Start()
+		winps.Prefix+"Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show('"+text+"','"+title+"','OK','Warning')").Start()
 }
 
 // cmdDoctor checks whitehat's own setup and prints what a person can do about
