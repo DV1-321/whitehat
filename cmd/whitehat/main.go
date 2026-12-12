@@ -803,6 +803,10 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	switch {
 	case *user && runtime.GOOS != "windows":
 		return fmt.Errorf("-user is for the updaters of your own folder on Windows (scoop, npm)")
+	case *user && *undo != "":
+		// -user lets a run go without administrator rights only for the
+		// updaters of the person's own folder; an undo is none of those.
+		return fmt.Errorf("-undo cannot be used with -user, which runs only the updaters of your own folder; nothing was done. Undo from an elevated prompt, without -user")
 	case *user && collect.Elevated():
 		return fmt.Errorf("-user runs the updaters of your own folder as you, never with administrator rights, and this was started with them; nothing was done. Start it from a window that is not elevated (the task %q does)", remediate.UserTaskName)
 	case *auto && mode != "safe":
@@ -1146,22 +1150,13 @@ func cmdUI(ctx context.Context, args []string) error {
 		s.Updaters = func(ctx context.Context) ([]remediate.Found, error) { return remediate.Find(ctx, remediate.Local) }
 	}
 	if runtime.GOOS == "windows" {
-		s.UserTask = func(ctx context.Context, register bool) (bool, error) {
+		s.UserTask = func(ctx context.Context, register bool) (string, bool, error) {
 			if register {
 				if err := remediate.RegisterUserTask(ctx, health.Want(exe), envAbs); err != nil {
-					return false, err
+					return "", false, err
 				}
 			}
-			tasks, err := health.ReadTasks(ctx)
-			if err != nil {
-				return false, err
-			}
-			for _, t := range tasks {
-				if t.Name == remediate.UserTaskName {
-					return true, nil
-				}
-			}
-			return false, nil
+			return userTaskState(ctx, envAbs)
 		}
 	}
 	go s.SelfWatch(ctx)

@@ -17,12 +17,14 @@ param(
   # protections whitehat marks safe (whitehat remediate -list). Needs an
   # elevated PowerShell to register.
   [switch]$AutoRemediate,
-  # Also register "whitehat updates as you": every hour while you are signed
-  # in, as you and without administrator rights, it runs the updaters that
-  # live in your own folder (scoop, npm), and only those you ticked under
-  # Updates in Settings or with "whitehat alone". whitehat never runs those
-  # with administrator rights, because any program running as you can change
-  # them. Saving such a tick makes this task by itself; this is the other way.
+  # Register only "whitehat updates as you", and nothing else: every hour
+  # while you are signed in, as you and without administrator rights, it runs
+  # the updaters that live in your own folder (scoop, npm), and only those you
+  # ticked under Updates in Settings or with "whitehat alone". whitehat never
+  # runs those with administrator rights, because any program running as you
+  # can change them. Saving such a tick makes this task by itself; this is the
+  # other way. Run it on its own, from a PowerShell that is not elevated:
+  #   .\scripts\Schedule-Reports.ps1 -EnvDir C:\envs\home -UserUpdates
   [switch]$UserUpdates,
   # Also register the live watch: "whitehat watch" starts when you sign in, with
   # administrator rights, and checks this computer every minute. It shows a
@@ -61,6 +63,9 @@ if ($Remove) {
   Write-Host 'Removed the whitehat report tasks.'
   return
 }
+if ($UserUpdates -and ($AutoRemediate -or $Watch -or $Agent -or $Notify)) {
+  throw '-UserUpdates is run on its own, from a PowerShell that is not elevated: it registers only the task "whitehat updates as you". Nothing was registered.'
+}
 if ($AutoRemediate -or $Watch) {
   $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   if (-not $admin) { throw '-AutoRemediate and -Watch register tasks with administrator rights. Open PowerShell with "Run as administrator" and run this again. Nothing was registered.' }
@@ -73,6 +78,23 @@ if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pa
 if (-not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
 $EnvDir = (Resolve-Path $EnvDir).Path
 $Whitehat = (Resolve-Path $Whitehat).Path
+# Both go into every task's command between single quotes: a quote of any kind
+# PowerShell knows (' and the typographic ones), or a line break, would end
+# that string, and the task would fail each time it starts.
+if ("$EnvDir$Whitehat" -match '[''"\r\n\u2018-\u201E]') { throw "The folder or the path of whitehat has a quote or a line break in it, which cannot be put into a task: $EnvDir, $Whitehat. Nothing was registered." }
+
+if ($UserUpdates) {
+  $ps = "& '$Whitehat' remediate -apply -auto -user -env '$EnvDir'"
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
+  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(40) -RepetitionInterval (New-TimeSpan -Hours 1)
+  # Interactive and Limited: only while you are signed in, and never with
+  # administrator rights, even when this script runs elevated.
+  $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+  Register-ScheduledTask -TaskName $names[7] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
+  Write-Host "registered: $($names[7]) (every hour while you are signed in, as you, without administrator rights; runs only the updaters of your own folder that you ticked)"
+  return
+}
 
 # The live watch processes of this environment that are running now, whichever
 # copy of whitehat.exe they were started from.
@@ -118,17 +140,6 @@ if ($AutoRemediate) {
   $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
   Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
   Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
-}
-if ($UserUpdates) {
-  $ps = "& '$Whitehat' remediate -apply -auto -user -env '$EnvDir'"
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
-  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(40) -RepetitionInterval (New-TimeSpan -Hours 1)
-  # Interactive and Limited: only while you are signed in, and never with
-  # administrator rights, even when this script runs elevated.
-  $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-  Register-ScheduledTask -TaskName $names[7] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
-  Write-Host "registered: $($names[7]) (every hour while you are signed in, as you, without administrator rights; runs only the updaters of your own folder that you ticked)"
 }
 if ($Agent) {
   $ps = "& '$Whitehat' agent -popup -env '$EnvDir'"

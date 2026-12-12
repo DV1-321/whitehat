@@ -163,7 +163,7 @@ func TestYouOnlyAsYou(t *testing.T) {
 // administrator rights, and its program and folder cannot end its command.
 func TestUserTaskCommand(t *testing.T) {
 	cmd := userTaskCommand(`C:\Program Files\whitehat\whitehat.exe`)
-	for _, want := range []string{"-LogonType Interactive -RunLevel Limited", "remediate -apply -auto -user -env", "'" + UserTaskName + "'", "[Convert]::FromBase64String('", "$env:WHITEHAT_TARGET", `-match '[''"\r\n]'`} {
+	for _, want := range []string{"-LogonType Interactive -RunLevel Limited", "remediate -apply -auto -user -env", "'" + UserTaskName + "'", "[Convert]::FromBase64String('", "$env:WHITEHAT_TARGET", `$exe -match '[''"\r\n\u2018-\u201E]'`, `$dir -match '[''"\r\n\u2018-\u201E]'`} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("the task lacks %q", want)
 		}
@@ -172,5 +172,20 @@ func TestUserTaskCommand(t *testing.T) {
 		if strings.Contains(cmd, bad) {
 			t.Errorf("the task has %q", bad)
 		}
+	}
+	// A path with a quote PowerShell knows is refused before anything runs:
+	// the runner would fail the test if it were reached.
+	defer func(o string) { thisOS = o }(thisOS)
+	thisOS = "windows"
+	for _, dir := range []string{`C:\Users\o'brien\whitehat`, "C:\\Users\\Dave\u2019s PC\\whitehat", "C:\\a\u201Cb", "C:\\a\nb", `C:\a"b`} {
+		if err := RegisterUserTask(context.Background(), `C:\Program Files\whitehat\whitehat.exe`, dir); err == nil || !strings.Contains(err.Error(), "quote or a line break") {
+			t.Errorf("%q: %v", dir, err)
+		}
+	}
+	if err := RegisterUserTask(context.Background(), "C:\\Program Files\\white\u2018hat\\whitehat.exe", `C:\env`); err == nil || !strings.Contains(err.Error(), "quote or a line break") {
+		t.Errorf("a quote in the program's path: %v", err)
+	}
+	if got := UserTaskHow(`C:\Users\o'brien\env`); !strings.Contains(got, `-EnvDir 'C:\Users\o''brien\env' -UserUpdates`) || !strings.Contains(got, "not elevated") {
+		t.Errorf("the other way: %s", got)
 	}
 }

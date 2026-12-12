@@ -97,6 +97,18 @@ func TestSetAutoAlso(t *testing.T) {
 	if log, _ := os.ReadFile(filepath.Join(env, ChangesLog)); strings.Count(string(log), "\n") != 2 || !strings.Contains(string(log), "auto_actions_also: none -> program-updates, windows-updates (the owner, from a test)") {
 		t.Errorf("log: %q", log)
 	}
+
+	// A charter with names here whose owner's row does not say safe is no
+	// charter whitehat reads, so no section of a page is left unable to clear
+	// its names while the other's stay.
+	if err := SetAutoAlso(path, []string{"guest-off"}, "a test", "", now); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	os.WriteFile(path, []byte(autoRowRe.ReplaceAllString(string(raw), "| auto_actions | approve |")), 0o600)
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "auto_actions_also") {
+		t.Errorf("names while auto_actions says approve: %v", err)
+	}
 }
 
 // On a sealed charter the row is written only with the seal's passphrase, and

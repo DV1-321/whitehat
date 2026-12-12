@@ -99,12 +99,32 @@ const npmAt = `$ErrorActionPreference = 'Continue'; $n = $null; $nc = @(Get-Comm
 // a new first number, and below 1.0.0 a new second one (and below 0.1.0 any
 // change). A name or version not of the forms npm uses is left out, and so is
 // a latest that is not newer than what is installed.
+//
+// npm also exits 1 when it fails, and then writes {"error": ...} in place of
+// the list (an expired token, a registry or proxy that does not answer): that
+// is a failure to look, never "up to date".
+//
+// npm compares every program installed with -g with the registry's program of
+// the same name, also one that came from somewhere else: a folder of the
+// person's own (npm link, a link in npm's folder), or git, a file or another
+// registry, which npm's own record (node_modules\.package-lock.json, when npm
+// keeps one) says. Installing the registry's would replace it with another
+// program, so those are left out and named in $nr.
 const npmRows = `$j = (@(& $n outdated -g --json 2>$null) | ForEach-Object { "$_" }) -join ' '; $code = $LASTEXITCODE; ` +
 	`if ($code -ne 0 -and $code -ne 1) { throw ('npm could not list what is out of date (exit ' + $code + ')') }; ` +
-	`$od = @(); $ol = @(); $mj = @(); $o = $null; ` +
+	`$od = @(); $ol = @(); $mj = @(); $nr = @(); $o = $null; $lk = $null; $lkr = $false; $rg = @{}; ` +
 	`if ($j.Trim()) { try { $o = $j | ConvertFrom-Json -ErrorAction Stop } catch { throw ('npm''s listing could not be read: ' + $_.Exception.Message) } }; ` +
+	`if ($o -and $o.PSObject.Properties['error'] -and "$($o.error.code)" -and -not $o.error.PSObject.Properties['current']) { throw ('npm could not list what is out of date: ' + ("$($o.error.code) $($o.error.summary)".Trim())) }; ` +
+	`if ($code -eq 1 -and -not $o) { throw 'npm could not list what is out of date: it ended with an error and listed nothing' }; ` +
 	`if ($o) { foreach ($q in $o.PSObject.Properties) { $nm = "$($q.Name)"; $cu = "$($q.Value.current)"; $lt = "$($q.Value.latest)"; ` +
 	`if ($nm -notmatch '^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]{0,213}$' -or $cu -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -or $lt -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -or -not (Newer $lt $cu)) { continue }; ` +
+	`$loc = "$($q.Value.location)"; $own = $false; ` +
+	`if ($loc) { try { $own = [bool]((Get-Item -LiteralPath $loc -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) } catch { }; ` +
+	`if (-not $lkr -and $loc.Replace('\', '/').EndsWith('/' + $nm, [StringComparison]::OrdinalIgnoreCase)) { $lkr = $true; try { $lk = Get-Content -Raw -LiteralPath ($loc.Substring(0, $loc.Length - $nm.Length) + '.package-lock.json') -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $lk = $null } } }; ` +
+	`if (-not $own -and $lk -and $lk.packages) { $e = $lk.packages.PSObject.Properties['node_modules/' + $nm]; if ($e) { $e = $e.Value; $sc = if ($nm.StartsWith('@')) { $nm.Split('/')[0] } else { '' }; ` +
+	`if (-not $rg.ContainsKey($sc)) { $r = "$(& $n config get $(if ($sc) { $sc + ':registry' } else { 'registry' }) 2>$null)".Trim(); if (-not $r -or $r -eq 'undefined') { $r = "$(& $n config get registry 2>$null)".Trim() }; $rg[$sc] = $r.TrimEnd('/') + '/' }; ` +
+	`$own = [bool]$e.link -or ("$($e.resolved)" -and -not "$($e.resolved)".StartsWith($rg[$sc], [StringComparison]::OrdinalIgnoreCase)) } }; ` +
+	`if ($own) { $nr += $nm; continue }; ` +
 	`$cv = @($cu -split '[.+-]'); $lv = @($lt -split '[.+-]'); ` +
 	`$big = if ([int]$cv[0] -gt 0) { [int]$cv[0] -ne [int]$lv[0] } elseif ([int]$cv[1] -gt 0) { [int]$lv[0] -ne 0 -or [int]$cv[1] -ne [int]$lv[1] } else { [int]$lv[0] -ne 0 -or [int]$lv[1] -ne 0 -or [int]$cv[2] -ne [int]$lv[2] }; ` +
 	`$od += $nm + ' ' + $lt + $(if ($big) { ' (a new major version)' } else { '' }); ` +

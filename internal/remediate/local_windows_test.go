@@ -42,6 +42,13 @@ func TestWingetFromProgramFiles(t *testing.T) {
 			t.Errorf("winget is found with %s", bad)
 		}
 	}
+	// Microsoft's own package, as the Store or Windows put it there, not any
+	// package that merely has its name.
+	for _, want := range []string{`$_.PublisherId -eq '8wekyb3d8bbwe'`, `@('Store', 'System') -contains "$($_.SignatureKind)"`} {
+		if !strings.Contains(winget, want) {
+			t.Errorf("winget is taken without %s", want)
+		}
+	}
 	out, err := Local(context.Background(), winget+"else { 'at:' + $w }", "")
 	if err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/url"
 	"os"
@@ -76,13 +77,15 @@ func TestUpdatesSection(t *testing.T) {
 	looks := 0
 	s := &Server{Env: env, Data: t.TempDir(), Token: "tok", Host: host}
 	s.Updaters = func(context.Context) ([]remediate.Found, error) { looks++; return found, nil }
-	there, registered := false, 0
-	s.UserTask = func(_ context.Context, register bool) (bool, error) {
+	clock := time.Now()
+	s.Now = func() time.Time { return clock }
+	problem, again, registered := "is not there", true, 0
+	s.UserTask = func(_ context.Context, register bool) (string, bool, error) {
 		if register {
 			registered++
-			there = true
+			problem, again = "", false
 		}
-		return there, nil
+		return problem, again, nil
 	}
 	noSignin(s)
 	jar := map[string]string{}
@@ -131,6 +134,29 @@ func TestUpdatesSection(t *testing.T) {
 	if sys != "windows" && registered != 0 {
 		t.Error("a task was registered on a system without one")
 	}
+	// Saving the same ticks again writes nothing, so it says so: no "Saved",
+	// no word of a seal.
+	_, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "all": {"yes"}})
+	if !strings.Contains(page, "Nothing changed") || strings.Contains(page, "Saved.") || strings.Contains(page, "sealed again") {
+		t.Error("a Save that changes nothing must say so")
+	}
+	if sys == "windows" {
+		// A task the owner disabled is named, and not made again.
+		problem, again, clock = "is disabled in Task Scheduler. Enable it there, or untick scoop and npm", false, clock.Add(updCache+time.Minute)
+		if _, page, _ = ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, "is disabled in Task Scheduler") || strings.Contains(page, "Press Save") {
+			t.Error("a disabled task is not named as such")
+		}
+		ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "all": {"yes"}})
+		// One made for another folder is made again on Save.
+		problem, again, clock = "was made for another environment folder than x", true, clock.Add(updCache+time.Minute)
+		if _, page, _ = ask(s, jar, "GET", "/settings", nil); !strings.Contains(page, "another environment folder") || !strings.Contains(page, "-UserUpdates") || !strings.Contains(page, "-EnvDir") {
+			t.Error("a task for another folder is not named, or the other way lacks the folder")
+		}
+		if _, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "all": {"yes"}}); registered != 2 || !strings.Contains(page, "made the task") {
+			t.Errorf("a task for another folder: registered %d times", registered)
+		}
+	}
+	seen := looks // the clock may have moved past updCache above
 
 	// The protections' form keeps the updates; the updates' form keeps the
 	// protections.
@@ -158,8 +184,8 @@ func TestUpdatesSection(t *testing.T) {
 			t.Fatalf("%v: %q", bad, also())
 		}
 	}
-	if looks != 1 {
-		t.Errorf("the page looked for the updaters %d times in ten minutes", looks)
+	if looks != seen {
+		t.Errorf("the page looked for the updaters %d more times in ten minutes", looks-seen)
 	}
 
 	// Another computer and a phone, from their inventories.
@@ -191,6 +217,39 @@ func TestUpdatesSection(t *testing.T) {
 	}
 	if strings.Contains(page, "nope") {
 		t.Error("an updater the other system does not have is shown")
+	}
+}
+
+// A look is not cut short by the request that started it going away, and a
+// failure to look is kept for a minute, not for ten.
+func TestUpdatesLook(t *testing.T) {
+	clock := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	s := &Server{Env: t.TempDir(), Now: func() time.Time { return clock }}
+	calls, fail := 0, false
+	s.Updaters = func(ctx context.Context) ([]remediate.Found, error) {
+		calls++
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if fail {
+			return nil, errors.New("slow")
+		}
+		return []remediate.Found{{Updater: remediate.Updaters[0]}}, nil
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if f, _, err := s.found(gone); err != nil || len(f) != 1 {
+		t.Fatalf("a request that went away cut the look short: %v", err)
+	}
+	s.updAt, fail = time.Time{}, true
+	s.found(context.Background())
+	clock = clock.Add(30 * time.Second)
+	if _, _, err := s.found(context.Background()); err == nil || calls != 2 {
+		t.Errorf("a failure was not kept for a minute: %v, %d looks", err, calls)
+	}
+	clock, fail = clock.Add(time.Minute), false
+	if _, _, err := s.found(context.Background()); err != nil || calls != 3 {
+		t.Errorf("a failure was kept longer than a minute: %v, %d looks", err, calls)
 	}
 }
 

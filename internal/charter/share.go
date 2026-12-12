@@ -136,6 +136,8 @@ func SetAutoAlso(path string, names []string, by, pass string, now time.Time) er
 		get:   func(r *Rules) string { return alsoWord(r.AutoAlso) },
 		clear: func(r *Rules) { r.AutoAlso = nil },
 		check: func(r *Rules) error {
+			// A charter whose row auto_actions does not say safe has no names
+			// here at all (Parse refuses it), so this adds to nothing.
 			if value != "none" && r.AutoActions != "safe" {
 				return fmt.Errorf("whitehat acts alone only when your charter says \"| auto_actions | safe |\"; it says %q. That row is yours to set, and nothing was changed", r.AutoActions)
 			}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -25,7 +26,7 @@ import (
 func cmdAlone(args []string) error {
 	fs := flag.NewFlagSet("alone", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
-	allow := fs.String("allow", "", "names to add, separated by commas; \"updates\" adds every name that installs updates")
+	allow := fs.String("allow", "", "names to add, separated by commas; \"updates\" adds every name that installs updates on this computer's system")
 	deny := fs.String("deny", "", "names to take away, separated by commas; \"updates\" takes those away, \"all\" every one")
 	fs.Parse(args)
 	if *env == "" {
@@ -48,13 +49,13 @@ func cmdAlone(args []string) error {
 	for _, id := range c.Rules.AutoAlso {
 		on[id] = true
 	}
-	for _, n := range names(*allow) {
+	for _, n := range names(*allow, true) {
 		if !charter.AlsoAllowed[n] {
 			return fmt.Errorf("%q is not a name that can be added. \"whitehat alone -env %s\" lists them", n, dir)
 		}
 		on[n] = true
 	}
-	for _, n := range names(*deny) {
+	for _, n := range names(*deny, false) {
 		if n == "all" {
 			on = map[string]bool{}
 			continue
@@ -100,10 +101,12 @@ func cmdAlone(args []string) error {
 }
 
 // userTaskFor makes the task "whitehat updates as you" when an updater of the
-// person's own folder is ticked and the task is not there yet: those run only
-// as the person, never from the elevated hourly task.
+// person's own folder is ticked and the task is not there or not as it should
+// be: those run only as the person, never from the elevated hourly task. A
+// task the owner disabled, or one of another account, is left as it is, and
+// nothing is made while the seal is broken.
 func userTaskFor(dir string, c *charter.Charter) {
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != "windows" || c.Seal.Tripped() {
 		return
 	}
 	asYou := false
@@ -115,31 +118,54 @@ func userTaskFor(dir string, c *charter.Charter) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	tasks, err := health.ReadTasks(ctx)
-	if err == nil {
-		for _, t := range tasks {
-			if t.Name == remediate.UserTaskName {
-				return
-			}
-		}
+	problem, again, err := userTaskState(ctx, dir)
+	switch {
+	case err == nil && problem == "":
+		return
+	case err == nil && !again:
+		fmt.Printf("scoop and npm run only as you, from the task %q, which %s.\n", remediate.UserTaskName, problem)
+		return
 	}
 	exe, _ := os.Executable()
 	if err := remediate.RegisterUserTask(ctx, health.Want(exe), dir); err != nil {
-		fmt.Printf("scoop and npm run only as you, from the task %q, and it could not be made: %v\nFrom a PowerShell that is not elevated: scripts\\Schedule-Reports.ps1 -UserUpdates\n", remediate.UserTaskName, err)
+		fmt.Printf("scoop and npm run only as you, from the task %q, and it could not be made: %v\nIt can also be made %s\n", remediate.UserTaskName, err, remediate.UserTaskHow(dir))
 		return
 	}
 	fmt.Printf("Made the task %q for your account: it runs scoop and npm as you, without administrator rights, once an hour while you are signed in.\n", remediate.UserTaskName)
 }
 
-// names reads a list of names; "updates" stands for every name that installs
-// or fetches updates (charter.Updates).
-func names(list string) []string {
+// userTaskState says what is wrong with the task "whitehat updates as you" of
+// the account this runs as, for the environment folder dir ("" when nothing
+// is), and whether registering it again puts that right (health.UserTask).
+func userTaskState(ctx context.Context, dir string) (string, bool, error) {
+	tasks, err := health.ReadTasks(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	exe, _ := os.Executable()
+	me := ""
+	if u, err := user.Current(); err == nil {
+		me = u.Username
+	}
+	problem, again := health.UserTask(tasks, health.Want(exe), dir, me)
+	return problem, again, nil
+}
+
+// names reads a list of names. "updates" stands for the names that install or
+// fetch updates (charter.Updates): to add, those of this computer's system,
+// as "Manage all updates" on the Settings page ticks them; to take away,
+// every one.
+func names(list string, add bool) []string {
 	var out []string
 	for _, n := range strings.Split(list, ",") {
 		switch n = strings.ToLower(strings.TrimSpace(n)); n {
 		case "":
 		case "updates":
-			out = append(out, charter.Updates...)
+			for _, u := range charter.Updates {
+				if !add || remediate.ForThisSystem(u) {
+					out = append(out, u)
+				}
+			}
 		default:
 			out = append(out, n)
 		}
@@ -184,7 +210,7 @@ func printAlone(dir string, c *charter.Charter) {
 		fmt.Printf("  %s  %-20s %s\n", mark, a.ID, a.What)
 	}
 	printFound()
-	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" names every updater at once)\n", dir)
+	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" adds every updater of this system at once, or takes every updater away)\n", dir)
 }
 
 // printFound says which package managers and updaters this computer has. It

@@ -3,6 +3,7 @@ package remediate
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,10 +17,14 @@ const npmStub = "@echo off\r\n" +
 	"if \"%1\"==\"outdated\" goto outdated\r\n" +
 	"if \"%1\"==\"view\" goto view\r\n" +
 	"if \"%1\"==\"install\" goto install\r\n" +
+	"if \"%1\"==\"config\" goto config\r\n" +
 	"exit /b 2\r\n" +
 	":outdated\r\n" +
 	"type \"%~dp0%NPMSTUB_LIST%\"\r\n" +
 	"exit /b 1\r\n" +
+	":config\r\n" +
+	"if \"%3\"==\"@corp:registry\" (echo undefined) else (echo https://registry.npmjs.org/)\r\n" +
+	"exit /b 0\r\n" +
 	":view\r\n" +
 	"if \"%2\"==\"big@1.x\" type \"%~dp0view-big.json\"\r\n" +
 	"if \"%2\"==\"zero@0.3.x\" type \"%~dp0view-zero.json\"\r\n" +
@@ -108,5 +113,55 @@ func TestNpmWithinMajor(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "installs.txt")); err == nil {
 		t.Error("majors only: something was installed")
+	}
+
+	// npm failing is a failure to look, never "up to date"; a program that is
+	// merely named "error" is a program.
+	os.WriteFile(filepath.Join(dir, "failed.json"), []byte(`{"error": {"code": "E401", "summary": "Unable to authenticate", "detail": ""}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "nothing.json"), nil, 0o600)
+	os.WriteFile(filepath.Join(dir, "named.json"), []byte(`{"error": {"current": "1.0.0", "wanted": "1.0.1", "latest": "1.0.1"}}`), 0o600)
+	for list, want := range map[string]string{"failed.json": "E401 Unable to authenticate", "nothing.json": "listed nothing"} {
+		t.Setenv("NPMSTUB_LIST", list)
+		if out, err := Local(context.Background(), c.Check, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %q, %v", list, lastLine(out), err)
+		}
+	}
+	t.Setenv("NPMSTUB_LIST", "named.json")
+	if out, err := Local(context.Background(), c.Check, ""); err != nil || lastLine(out) != "bad:1 program has a newer version: error 1.0.1" {
+		t.Errorf("a program named error: %q, %v", lastLine(out), err)
+	}
+
+	// A program that did not come from npm's registry is left as it is: a
+	// link to a folder of the person's own, and, by npm's own record, one
+	// from git or from another registry.
+	os.Remove(filepath.Join(dir, "installs.txt"))
+	nm := filepath.Join(dir, "node_modules")
+	for _, d := range []string{"work", `node_modules\gitpkg`, `node_modules\regpkg`, `node_modules\@corp\tool`} {
+		os.MkdirAll(filepath.Join(dir, d), 0o755)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(nm, "linked"), filepath.Join(dir, "work")).CombinedOutput(); err != nil {
+		t.Fatalf("a link: %v %s", err, out)
+	}
+	os.WriteFile(filepath.Join(nm, ".package-lock.json"), []byte(`{"lockfileVersion": 3, "packages": {
+  "node_modules/gitpkg": {"version": "1.0.0", "resolved": "git+ssh://git@example.com/x/gitpkg.git#abc"},
+  "node_modules/regpkg": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/regpkg/-/regpkg-1.0.0.tgz"},
+  "node_modules/@corp/tool": {"version": "1.0.0", "resolved": "https://npm.corp.example/@corp/tool/-/tool-1.0.0.tgz"}}}`), 0o600)
+	at := func(name string) string { return strings.ReplaceAll(filepath.Join(nm, name), `\`, `\\`) }
+	os.WriteFile(filepath.Join(dir, "origins.json"), []byte(`{
+  "linked": {"current": "1.0.0", "wanted": "1.0.1", "latest": "1.0.1", "location": "`+at("linked")+`"},
+  "gitpkg": {"current": "1.0.0", "wanted": "1.0.1", "latest": "1.0.1", "location": "`+at("gitpkg")+`"},
+  "regpkg": {"current": "1.0.0", "wanted": "1.0.1", "latest": "1.0.1", "location": "`+at("regpkg")+`"},
+  "@corp/tool": {"current": "1.0.0", "wanted": "1.0.1", "latest": "1.0.1", "location": "`+at(`@corp\tool`)+`"}
+}`), 0o600)
+	t.Setenv("NPMSTUB_LIST", "origins.json")
+	if out, err := Local(context.Background(), c.Check, ""); err != nil || lastLine(out) != "bad:1 program has a newer version: regpkg 1.0.1" {
+		t.Errorf("origins, check: %q, %v", lastLine(out), err)
+	}
+	out, err = Local(context.Background(), c.Fix, "")
+	if err != nil || !strings.HasPrefix(lastLine(out), "left:linked, gitpkg, @corp/tool (installed from a folder of your own") {
+		t.Errorf("origins, fix: %q, %v", lastLine(out), err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "installs.txt")); strings.TrimSpace(string(b)) != "install -g regpkg@1.0.1 --no-fund --no-audit" {
+		t.Errorf("origins, installed: %q", b)
 	}
 }

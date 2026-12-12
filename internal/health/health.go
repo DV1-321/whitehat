@@ -40,6 +40,7 @@ type Task struct {
 	State     string `json:"state"` // Ready, Running, Disabled, Queued
 	Program   string `json:"program"`
 	Arguments string `json:"arguments"`
+	User      string `json:"user"`   // the account it runs as, as the task names it
 	Result    int64  `json:"result"` // of the last run
 	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
 }
@@ -47,7 +48,7 @@ type Task struct {
 // The tasks are named by scripts/Schedule-*.ps1, all beginning "whitehat ".
 const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
 	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
-	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; ` +
+	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; ` +
 	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
@@ -171,6 +172,40 @@ func Want(self string) string {
 func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
+
+// userTaskEnv is the environment folder the task "whitehat updates as you"
+// was made for, as remediate.RegisterUserTask and Schedule-Reports.ps1 write
+// it.
+var userTaskEnv = regexp.MustCompile(`(?i)'\s+remediate\s+-apply\s+-auto\s+-user\s+-env\s+'([^']*)'`)
+
+// UserTask says what is wrong with the task "whitehat updates as you" of the
+// account user for the environment folder env, which should start want: ""
+// when nothing is. Registering it again puts it right only when again is
+// true: not for a task the owner disabled, nor for one of another account,
+// which would be taken from that account.
+func UserTask(tasks []Task, want, env, user string) (problem string, again bool) {
+	for _, t := range tasks {
+		if t.Name != remediate.UserTaskName {
+			continue
+		}
+		m := userTaskEnv.FindStringSubmatch(t.Arguments)
+		switch {
+		case t.User != "" && user != "" && !strings.EqualFold(account(t.User), account(user)):
+			return "runs as another account (" + clean(t.User, 60) + "); whitehat does not take it from that account", false
+		case strings.EqualFold(t.State, "Disabled"):
+			return "is disabled in Task Scheduler. Enable it there, or untick scoop and npm", false
+		case t.Exe() == "" || (want != "" && !samePath(t.Exe(), want)):
+			return "starts another program than " + clean(want, 200), true
+		case m == nil || !samePath(m[1], env):
+			return "was made for another environment folder than " + clean(env, 200), true
+		}
+		return "", false
+	}
+	return "is not there", true
+}
+
+// account is an account name without its computer or domain.
+func account(s string) string { return s[strings.LastIndex(s, `\`)+1:] }
 
 // Judge says what is wrong with the tasks. want is the program they should
 // start; unsafe says why a program's place is not safe, or "" (nil: not

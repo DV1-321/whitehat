@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/remediate"
 	"whitehat/internal/seal"
 	"whitehat/internal/testutil"
 )
@@ -64,12 +66,29 @@ func TestAloneBoxes(t *testing.T) {
 			t.Fatalf("%v was saved", bad)
 		}
 	}
-	_, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"program-updates", "windows-updates"}})
-	if also() != "program-updates,windows-updates" || !strings.Contains(page, `value="program-updates" checked`) || strings.Contains(page, `value="guest-off" checked`) {
+	_, page, _ := ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"guest-off", "smb1-off"}})
+	if also() != "guest-off,smb1-off" || !strings.Contains(page, `value="guest-off" checked`) || !strings.Contains(page, `value="smb1-off" checked`) {
 		t.Fatalf("two ticks: %q", also())
 	}
+	// An updater of this computer's system has its box in "Updates"; ticking
+	// it there keeps the other section's ticks.
+	upd := ""
+	for _, u := range charter.Updates {
+		if remediate.ForThisSystem(u) {
+			upd = u
+			break
+		}
+	}
+	want := []string{"guest-off", "smb1-off", upd}
+	sort.Strings(want)
+	_, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "also": {upd}})
+	if upd == "" || also() != strings.Join(want, ",") || !strings.Contains(page, `value="`+upd+`" checked`) {
+		t.Fatalf("an updater of this system (%q): %q", upd, also())
+	}
 	// Unticking takes it back.
-	if ask(s, jar, "POST", "/settings/alone/set", url.Values{"also": {"windows-updates"}}); also() != "windows-updates" {
+	want = []string{"smb1-off", upd}
+	sort.Strings(want)
+	if ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"other"}, "also": {"smb1-off"}}); also() != strings.Join(want, ",") {
 		t.Errorf("unticking one: %q", also())
 	}
 	if ask(s, jar, "POST", "/settings/alone/set", nil); also() != "" {

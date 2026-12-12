@@ -135,18 +135,20 @@ type Server struct {
 	// (remediate.Find) for the section "Updates" of Settings. It runs none of
 	// them. Nil: the page does not look.
 	Updaters func(ctx context.Context) ([]remediate.Found, error)
-	// UserTask says whether the task "whitehat updates as you" is there; with
-	// register, it first registers that task for the account the page runs
-	// as. Nil: the page does neither.
-	UserTask func(ctx context.Context, register bool) (bool, error)
+	// UserTask says what is wrong with the task "whitehat updates as you" for
+	// this environment ("" when nothing is; see health.UserTask) and whether
+	// registering it again puts that right; with register, it first registers
+	// that task for the account the page runs as. Nil: the page does neither.
+	UserTask func(ctx context.Context, register bool) (problem string, again bool, err error)
 
-	updMu     sync.Mutex // guards the fields below (see updates.go)
-	updAt     time.Time
-	updFound  []remediate.Found
-	updErr    error
-	taskAt    time.Time
-	taskThere bool
-	taskErr   error
+	updMu       sync.Mutex // guards the fields below (see updates.go)
+	updAt       time.Time
+	updFound    []remediate.Found
+	updErr      error
+	taskAt      time.Time
+	taskProblem string
+	taskAgain   bool
+	taskErr     error
 
 	feedEvery atomic.Int64 // the last interval set or read (see feedsEvery)
 

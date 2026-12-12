@@ -148,8 +148,14 @@ const defender = `$s = Get-MpComputerStatus -ErrorAction Stop; if (-not $s.Antiv
 // (AppData\Local\Microsoft\WindowsApps) is not used, and the path is never
 // searched: any program running as the account can put something there, and
 // the hourly task would run it with administrator rights.
+//
+// The package must be Microsoft's (publisher 8wekyb3d8bbwe) as the Store or
+// Windows itself put it there. Any account may install a package of its own
+// that is signed and merely named Microsoft.DesktopAppInstaller; Windows puts
+// that under WindowsApps too, in a folder only the system can change, so the
+// folder alone does not tell them apart.
 const winget = `$w = $null; $wr = [Environment]::GetFolderPath('ProgramFiles') + '\WindowsApps\'; ` +
-	`foreach ($p in @(Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Where-Object { "$($_.InstallLocation)".StartsWith($wr, [StringComparison]::OrdinalIgnoreCase) } | Sort-Object { [version]$_.Version } -Descending)) { ` +
+	`foreach ($p in @(Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue | Where-Object { $_.PublisherId -eq '8wekyb3d8bbwe' -and @('Store', 'System') -contains "$($_.SignatureKind)" -and "$($_.InstallLocation)".StartsWith($wr, [StringComparison]::OrdinalIgnoreCase) } | Sort-Object { [version]$_.Version } -Descending)) { ` +
 	`$x = Join-Path $p.InstallLocation 'winget.exe'; if (Test-Path -LiteralPath $x -PathType Leaf) { $w = $x; break } }; ` +
 	`$wok = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'); $ww = @(); $sid = [Security.Principal.SecurityIdentifier]; ` +
 	`if ($w) { foreach ($q in @((Split-Path -Parent $w), $w)) { try { $acl = Get-Acl -LiteralPath $q; if ($wok -notcontains $acl.GetOwner($sid).Value) { $ww += $q }; ` +
@@ -333,7 +339,9 @@ var Controls = []Control{
 		Fix: isAdmin + npmAt + `if ($adm) { 'stuck:' + ` + youSaid + ` } elseif (-not $n) { 'stuck:npm is not installed for the account whitehat runs as' } else { ` + npmRows + npmPlan +
 			`if (-not $pk.Count) { if ($mj.Count) { 'stuck:only new major versions are left (' + ($mj -join '; ') + '). A new major version can change how a program works, so whitehat leaves it to you: npm install -g <name>@latest, in your own window' } } ` +
 			`else { foreach ($p in $pk) { & $n install -g ($p.n + '@' + $p.to) --no-fund --no-audit 2>&1 | Out-Null }; $global:LASTEXITCODE = 0; ` +
-			`if ($mj.Count) { 'left:' + ($mj -join '; ') + ' (a new major version can change how a program works; whitehat leaves it to you)' } } }`,
+			`$lf = @(); if ($mj.Count) { $lf += ($mj -join '; ') + ' (a new major version can change how a program works; whitehat leaves it to you)' }; ` +
+			`if ($nr.Count) { $lf += ($nr -join ', ') + ' (installed from a folder of your own, git, a file or another registry, not from npm''s; whitehat leaves it to you)' }; ` +
+			`if ($lf.Count) { 'left:' + ($lf -join '; ') } } }`,
 		Also:    true,
 		You:     true,
 		Minutes: 20,

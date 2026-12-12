@@ -341,7 +341,8 @@ pressing or typing something at that moment. It is off until you write
   (scoop, npm) have a second task, "whitehat updates as you", which runs them
   as you without administrator rights; your Save of a tick for one of them
   under Settings, or `whitehat alone`, registers it for your account, and so
-  does `scripts\Schedule-Reports.ps1 -UserUpdates`.
+  does `scripts\Schedule-Reports.ps1 -EnvDir <folder> -UserUpdates`, run on
+  its own from a PowerShell that is not elevated.
 - **Your word comes first.** If the newest assessment has a finding about this
   computer that offers one of these protections as its fix, and you answered
   "I expect this" on the evidence it still rests on, whitehat leaves that
@@ -426,9 +427,11 @@ and each one writes only that row:
 - **The command:** `whitehat alone -env <folder>` lists the names, what is
   on and the updaters found on the computer. `-allow program-updates` adds a
   name, `-deny program-updates` takes it away, and `-deny all` takes every
-  name away. `updates` stands for every name that installs or fetches updates
-  (the eight above that are not `smb1-off` or `guest-off`): `-allow updates`
-  keeps the computer up to date in the background.
+  name away. `updates` stands for the names that install or fetch updates (the
+  eight above that are not `smb1-off` or `guest-off`): `-allow updates` adds those
+  of the computer's own system, as **Manage all updates** on the Settings page
+  ticks them, and keeps the computer up to date in the background;
+  `-deny updates` takes all eight away.
 
 Both keep to these limits:
 
@@ -563,9 +566,13 @@ whitehat runs these two only as you, without administrator rights:
   `whitehat remediate -apply -auto -user` once an hour while you are signed in,
   as you, never elevated, and it runs these two and nothing else. Saving a
   tick for either under Updates in Settings, or `whitehat alone -allow ...`,
-  registers it for your account when it is not there yet;
-  `scripts\Schedule-Reports.ps1 -UserUpdates` does the same. The hourly task
-  with administrator rights leaves them out.
+  registers it for your account when it is not there yet, or makes it again
+  when it starts another whitehat or names another environment folder. A task
+  you disabled in Task Scheduler, or one of another account, is left as it is
+  and named on the page. `scripts\Schedule-Reports.ps1 -EnvDir <folder>
+  -UserUpdates`, run on its own from a PowerShell that is not elevated, makes
+  this one task and nothing else. The hourly task with administrator rights
+  leaves them out.
 - **They refuse administrator rights.** Each fix asks first whether it has
   them, and when it does, it runs nothing and says so. "Fix this" on the page
   runs elevated, so it does not update these; the task does.
@@ -583,6 +590,15 @@ whitehat runs these two only as you, without administrator rights:
   0.y counts as its own major), and never one older than what is there. A new
   major version can change how a program works, so whitehat leaves those to
   you and names them: `npm install -g <name>@latest`, in your own window.
+- **Only what came from npm's registry.** npm compares every program installed
+  with `-g` with the registry's program of the same name, even one linked from
+  a folder of yours (`npm link`) or installed from git, a file or another
+  registry. whitehat leaves those as they are and names them: a link it sees
+  itself, the others by npm's own record (`node_modules\.package-lock.json`,
+  when npm keeps one; without it, only links can be told apart).
+- **A failure is no "up to date".** When npm cannot list what is out of date
+  (an expired token, a registry or proxy that does not answer), the check says
+  that it could not look.
 - **npm is found on your path.** That is your account's choice: it runs as
   you only.
 - **Once a day**, and **no undo**.

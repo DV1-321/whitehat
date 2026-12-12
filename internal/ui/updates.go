@@ -28,7 +28,8 @@ import (
 // as they were.
 //
 // "Manage all updates" ticks every name of charter.Updates this whitehat
-// knows. A later whitehat that knows a new updater does not tick it for the
+// knows for this computer's system ("whitehat alone -allow updates" ticks the
+// same). A later whitehat that knows a new updater does not tick it for the
 // owner: the box then shows unticked until the owner ticks it again.
 //
 // The updaters of the person's own folder (charter.AsYou) run only as the
@@ -36,8 +37,20 @@ import (
 // task is not there, the page registers it for the account the page runs as
 // (the UserTask hook) and says so.
 
-// updCache is how long the page keeps what it found on this computer.
-const updCache = 10 * time.Minute
+// updCache is how long the page keeps what it found on this computer, and
+// errCache how long it keeps a failure to look, so that one slow moment does
+// not stand for ten minutes.
+const (
+	updCache = 10 * time.Minute
+	errCache = time.Minute
+)
+
+func keep(err error) time.Duration {
+	if err != nil {
+		return errCache
+	}
+	return updCache
+}
 
 // updateItem is one name of charter.Updates, with what was found here for it.
 type updateItem struct {
@@ -88,32 +101,35 @@ func (s *Server) found(ctx context.Context) ([]remediate.Found, bool, error) {
 	}
 	s.updMu.Lock()
 	defer s.updMu.Unlock()
-	if !s.updAt.IsZero() && s.now().Sub(s.updAt) < updCache {
+	if !s.updAt.IsZero() && s.now().Sub(s.updAt) < keep(s.updErr) {
 		return s.updFound, true, s.updErr
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	// The look outlives the request that started it: a reload or a closed tab
+	// must not leave a cut-off look in the cache for the next requests.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer cancel()
 	s.updFound, s.updErr = s.Updaters(ctx)
 	s.updAt = s.now()
 	return s.updFound, true, s.updErr
 }
 
-// userTask says whether the task "whitehat updates as you" is there, at most
+// userTask says what is wrong with the task "whitehat updates as you" ("" when
+// nothing is) and whether registering it again puts that right, at most
 // updCache old; register makes it first.
-func (s *Server) userTask(ctx context.Context, register bool) (bool, error) {
+func (s *Server) userTask(ctx context.Context, register bool) (string, bool, error) {
 	if s.UserTask == nil {
-		return false, fmt.Errorf("this page cannot look for tasks")
+		return "", false, fmt.Errorf("this page cannot look for tasks")
 	}
 	s.updMu.Lock()
 	defer s.updMu.Unlock()
-	if !register && !s.taskAt.IsZero() && s.now().Sub(s.taskAt) < updCache {
-		return s.taskThere, s.taskErr
+	if !register && !s.taskAt.IsZero() && s.now().Sub(s.taskAt) < keep(s.taskErr) {
+		return s.taskProblem, s.taskAgain, s.taskErr
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer cancel()
-	s.taskThere, s.taskErr = s.UserTask(ctx, register)
+	s.taskProblem, s.taskAgain, s.taskErr = s.UserTask(ctx, register)
 	s.taskAt = s.now()
-	return s.taskThere, s.taskErr
+	return s.taskProblem, s.taskAgain, s.taskErr
 }
 
 func (s *Server) updatesView(ctx context.Context) *updatesView {
@@ -180,14 +196,16 @@ func (s *Server) updatesView(ctx context.Context) *updatesView {
 			ticked = ticked || (it.You && it.On)
 		}
 		if ticked {
-			there, err := s.userTask(ctx, false)
+			problem, again, err := s.userTask(ctx, false)
 			switch {
 			case err != nil:
 				v.Task = "whitehat could not see whether the task \"" + remediate.UserTaskName + "\" is there: " + err.Error()
-			case there:
+			case problem == "":
 				v.TaskOK, v.Task = true, "The task \""+remediate.UserTaskName+"\" runs these as you once an hour while you are signed in."
+			case again:
+				v.Task = "The task \"" + remediate.UserTaskName + "\" " + problem + ". Press Save, and whitehat makes it as it should be; or make it " + remediate.UserTaskHow(s.Env) + "."
 			default:
-				v.Task = "The task \"" + remediate.UserTaskName + "\" is not there, so these do not run. Press Save to make it, or from a PowerShell that is not elevated: scripts\\Schedule-Reports.ps1 -UserUpdates"
+				v.Task = "The task \"" + remediate.UserTaskName + "\" " + problem + "."
 			}
 		}
 	}
@@ -300,6 +318,20 @@ func (s *Server) alonePress(r *http.Request, res *result) error {
 	if err != nil {
 		return err
 	}
+	withTask := part != "other" && remediate.ThisOS() == "windows" && s.UserTask != nil
+	if sameNames(names, before.Rules.AutoAlso) {
+		// Nothing is written, so no passphrase is checked and nothing is
+		// sealed: the page says that, not "Saved".
+		res.Msg = "Nothing changed: the boxes were already as you left them."
+		if before.Seal.Tripped() {
+			res.Msg += " The seal on the charter is broken (" + before.Seal.Why() + "), so whitehat does none of these alone until you seal it again: whitehat seal -env " + s.Env
+			return nil
+		}
+		if withTask && youTicked(before) {
+			res.Msg += " " + s.ensureUserTask(r.Context())
+		}
+		return nil
+	}
 	if err := charter.SetAutoAlso(charterPath, names, "the Settings page", r.PostFormValue("seal"), s.now()); err != nil {
 		if err == charter.ErrNeedsPassphrase {
 			return fmt.Errorf("your charter is sealed, so type the passphrase of the seal next to Save. Nothing was changed")
@@ -324,12 +356,10 @@ func (s *Server) alonePress(r *http.Request, res *result) error {
 			here++
 		}
 	}
-	asYou := false
 	for _, n := range c.Rules.AutoAlso {
 		switch {
 		case isUpdate[n] && remediate.ForThisSystem(n):
 			upd = append(upd, n)
-			asYou = asYou || charter.AsYou[n]
 		case !isUpdate[n]:
 			other = append(other, n)
 		}
@@ -353,22 +383,64 @@ func (s *Server) alonePress(r *http.Request, res *result) error {
 	if c.Seal.Sealed {
 		res.Msg += " The charter is sealed again with your passphrase."
 	}
-	if asYou && part != "other" && remediate.ThisOS() == "windows" && s.UserTask != nil {
+	if withTask && youTicked(c) {
 		res.Msg += " " + s.ensureUserTask(r.Context())
 	}
 	return nil
 }
 
-// ensureUserTask registers the task "whitehat updates as you" when it is not
-// there, and says what it did.
-func (s *Server) ensureUserTask(ctx context.Context) string {
-	there, err := s.userTask(ctx, false)
-	if err == nil && there {
-		return "The task \"" + remediate.UserTaskName + "\" runs scoop and npm as you, once an hour while you are signed in."
+// sameNames says whether two lists hold the same names.
+func sameNames(a, b []string) bool {
+	set := func(l []string) map[string]bool {
+		m := map[string]bool{}
+		for _, n := range l {
+			if n = strings.ToLower(strings.TrimSpace(n)); n != "" && n != "none" {
+				m[n] = true
+			}
+		}
+		return m
 	}
-	if _, err := s.userTask(ctx, true); err != nil {
-		return "scoop and npm run only as you, from the task \"" + remediate.UserTaskName + "\", and it could not be made: " + err.Error() +
-			". From a PowerShell that is not elevated, scripts\\Schedule-Reports.ps1 -UserUpdates makes it."
+	x, y := set(a), set(b)
+	if len(x) != len(y) {
+		return false
+	}
+	for n := range x {
+		if !y[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// youTicked says whether an updater of the person's own folder is ticked for
+// this computer's system.
+func youTicked(c *charter.Charter) bool {
+	for _, n := range c.Rules.AutoAlso {
+		if charter.AsYou[n] && remediate.ForThisSystem(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureUserTask registers the task "whitehat updates as you" when it is not
+// there or not as it should be, and says what it did. A task the owner
+// disabled, or one of another account, is left as it is.
+func (s *Server) ensureUserTask(ctx context.Context) string {
+	task := "the task \"" + remediate.UserTaskName + "\""
+	problem, again, err := s.userTask(ctx, false)
+	switch {
+	case err == nil && problem == "":
+		return "The task \"" + remediate.UserTaskName + "\" runs scoop and npm as you, once an hour while you are signed in."
+	case err == nil && !again:
+		return "scoop and npm run only as you, from " + task + ", which " + problem + "."
+	}
+	if problem, _, err = s.userTask(ctx, true); err == nil && problem != "" {
+		err = fmt.Errorf("after it was made, it still %s", problem)
+	}
+	if err != nil {
+		return "scoop and npm run only as you, from " + task + ", and it could not be made: " + err.Error() +
+			". It can also be made " + remediate.UserTaskHow(s.Env) + "."
 	}
 	return "whitehat made the task \"" + remediate.UserTaskName + "\" for your account: it runs scoop and npm as you, without administrator rights, once an hour while you are signed in. Task Scheduler shows it."
 }

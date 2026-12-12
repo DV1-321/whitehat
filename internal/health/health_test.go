@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/remediate"
 )
 
 const installed = `C:\Program Files\whitehat\whitehat.exe`
@@ -29,6 +31,37 @@ func TestParseAndExe(t *testing.T) {
 	}
 	if (Task{Program: "powershell.exe", Arguments: "-Command something else"}).Exe() != "" {
 		t.Error("a task that starts no whitehat was read as one")
+	}
+}
+
+// The task "whitehat updates as you" counts as there only when it is enabled,
+// of this account, and starts the right whitehat for the right folder.
+func TestUserTask(t *testing.T) {
+	const env, me = `C:\Users\pat\whitehat`, `PC-1\pat`
+	good := task(remediate.UserTaskName, installed, `remediate -apply -auto -user -env '`+env+`'`, 0)
+	good.User = "pat"
+	other := task("whitehat daily report", installed, "assess -popup -env '"+env+"' -pdf", 0)
+	for name, c := range map[string]struct {
+		tasks   []Task
+		problem string
+		again   bool
+	}{
+		"there":           {[]Task{other, good}, "", false},
+		"not there":       {[]Task{other}, "is not there", true},
+		"disabled":        {[]Task{func() Task { t := good; t.State = "Disabled"; return t }()}, "is disabled", false},
+		"another account": {[]Task{func() Task { t := good; t.User = `PC-1\sam`; return t }()}, "runs as another account", false},
+		"another program": {[]Task{func() Task {
+			t := good
+			t.Arguments = strings.Replace(t.Arguments, installed, `C:\Users\pat\Downloads\whitehat.exe`, 1)
+			return t
+		}()}, "starts another program", true},
+		"another folder": {[]Task{func() Task { t := good; t.Arguments = strings.Replace(t.Arguments, env, `D:\old`, 1); return t }()}, "another environment folder", true},
+		"not as you":     {[]Task{func() Task { t := good; t.Arguments = strings.Replace(t.Arguments, " -user", "", 1); return t }()}, "another environment folder", true},
+	} {
+		problem, again := UserTask(c.tasks, installed, env, me)
+		if (c.problem == "") != (problem == "") || !strings.Contains(problem, c.problem) || again != c.again {
+			t.Errorf("%s: %q, again %v", name, problem, again)
+		}
 	}
 }
 
