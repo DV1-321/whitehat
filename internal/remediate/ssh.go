@@ -3,6 +3,7 @@ package remediate
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -82,17 +83,50 @@ func SSHFor(dest string, most time.Duration) Runner {
 		}
 		ctx, cancel := context.WithTimeout(ctx, d)
 		defer cancel()
+		elevated := sshElevated()
 		cmd := exec.CommandContext(ctx, bin, sshArgs(dest)...)
 		// Windows' own folders put back, and nothing that has a .NET program
-		// load code of the account's choosing (see winps.Env).
-		cmd.Env = winps.Env(os.Environ())
+		// load code of the account's choosing (see winps.Env); with
+		// administrator rights, nothing that names a program for ssh to run.
+		cmd.Env = sshEnv(winps.Env(os.Environ()), elevated)
 		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(command, target))))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+			hint := ""
+			var ee *exec.ExitError
+			if elevated && errors.As(err, &ee) && ee.ExitCode() == 255 {
+				hint = " (with administrator rights whitehat does not read your SSH configuration file, ~/.ssh/config, so a host name, port, key or jump host set only there is not used: write the address the host is reached at in the charter's ssh column, or start this from a prompt without administrator rights)"
+			}
+			return "", fmt.Errorf("%v: %s%s", err, strings.TrimSpace(string(out)), hint)
 		}
 		return string(out), nil
 	}
+}
+
+// sshHelpers are the variables that make the ssh program run a program or
+// load a library of their naming: a security key's helper and provider, and
+// the program that asks for a passphrase or a confirmation, which DISPLAY
+// also wakes. Any program running as the account can set them, for every
+// later start (HKCU\Environment).
+var sshHelpers = []string{"SSH_SK_HELPER", "SSH_SK_PROVIDER", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"}
+
+// sshEnv is env without sshHelpers when ssh runs with administrator rights.
+func sshEnv(env []string, elevated bool) []string {
+	if !elevated {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		keep := true
+		for _, h := range sshHelpers {
+			keep = keep && !strings.EqualFold(name, h)
+		}
+		if keep {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // sshArgs are the ssh program's arguments for one command.
@@ -112,11 +146,12 @@ func sshArgs(dest string) []string {
 // remoteScript is the script the far side runs. Its PowerShell runs with
 // that person's rights, which for an administrator over SSH are
 // administrator rights: it too may load modules from Windows' own folder
-// only (see winps).
+// only (see winps). It ends as -Command would: a last statement that failed
+// (a program that exited with an error, a written error) fails the whole.
 func remoteScript(command, target string) string {
 	return winps.Prefix + "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
 		"$env:WHITEHAT_TARGET = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
-		base64.StdEncoding.EncodeToString([]byte(target)) + "')); " + command
+		base64.StdEncoding.EncodeToString([]byte(target)) + "')); " + command + "\nif (-not $?) { exit 1 }"
 }
 
 // utf16Base64 is script as PowerShell's -EncodedCommand takes it.

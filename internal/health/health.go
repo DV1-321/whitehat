@@ -100,33 +100,66 @@ func base(p string) string {
 	return p[strings.LastIndexAny(p, `\/`)+1:]
 }
 
-// Exe is the whitehat program the task starts, or "" when it names none.
-func (t Task) Exe() string {
-	if m := exeIn.FindStringSubmatch(t.Arguments); m != nil {
-		return m[1]
+// whitehatName is a program file named as whitehat's are: whitehat.exe, or a
+// build's whitehat-windows-amd64.exe; the same names exeIn takes.
+var whitehatName = regexp.MustCompile(`(?i)^[^\\/"]*whitehat[^\\/"]*\.exe$`)
+
+// consoleHost reports whether p is Windows' own console host, in Windows'
+// own folder: the only one a task with administrator rights may start
+// whitehat through.
+func consoleHost(p string) bool {
+	p = strings.ToLower(strings.Trim(p, `"`))
+	for _, dir := range []string{strings.ToLower(winps.System32()), `c:\windows\system32`, `%systemroot%\system32`, `%windir%\system32`} {
+		if dir != "" && p == dir+`\conhost.exe` {
+			return true
+		}
 	}
-	if strings.EqualFold(base(t.Program), "conhost.exe") {
+	return false
+}
+
+// How a task starts whitehat (see start).
+const (
+	viaPowerShell = "powershell" // & '...whitehat.exe' in a PowerShell command
+	viaConsole    = "console"    // conhost.exe --headless "...whitehat.exe"
+	direct        = "direct"     // whitehat.exe itself
+)
+
+// start is the whitehat program the task starts and how, or "", "" when it
+// names none in a way this can read.
+func (t Task) start() (exe, how string) {
+	if m := exeIn.FindStringSubmatch(t.Arguments); m != nil {
+		return m[1], viaPowerShell
+	}
+	if consoleHost(t.Program) {
 		if m := headless.FindStringSubmatch(t.Arguments); m != nil {
-			if p := m[1] + m[2]; strings.EqualFold(base(p), "whitehat.exe") {
-				return p
+			if p := m[1] + m[2]; whitehatName.MatchString(base(p)) {
+				return p, viaConsole
 			}
 		}
-		return ""
+		return "", ""
 	}
-	if strings.EqualFold(base(t.Program), "whitehat.exe") {
-		return strings.Trim(t.Program, `"`)
+	if whitehatName.MatchString(base(t.Program)) {
+		return strings.Trim(t.Program, `"`), direct
 	}
-	return ""
+	return "", ""
+}
+
+// Exe is the whitehat program the task starts, or "" when it names none.
+func (t Task) Exe() string {
+	exe, _ := t.start()
+	return exe
 }
 
 // viaDotNet reports whether the task starts whitehat with administrator
-// rights through PowerShell, a .NET program: .NET loads a profiler that the
-// account's own environment names, so a program running as the account
-// would run with those rights at the task's next start, without a prompt.
-// The scripts of this release start such tasks without PowerShell.
+// rights through PowerShell, a .NET program, whatever program the task names
+// first (cmd.exe or a console host can start PowerShell too): .NET loads a
+// profiler that the account's own environment names, so a program running
+// as the account would run with those rights at the task's next start,
+// without a prompt. The scripts of this release start such tasks without
+// PowerShell.
 func (t Task) viaDotNet() bool {
-	b := strings.ToLower(base(t.Program))
-	return strings.EqualFold(t.Level, "Highest") && (b == "powershell.exe" || b == "powershell" || b == "pwsh.exe" || b == "pwsh")
+	_, how := t.start()
+	return strings.EqualFold(t.Level, "Highest") && how == viaPowerShell
 }
 
 // fine are results of a last run that are not a failure: done, the scheduler's
@@ -160,12 +193,33 @@ func (p Problem) Text() string {
 	case "disabled":
 		return task + " is disabled, so it never runs"
 	case "via-powershell":
-		return task + " starts whitehat with administrator rights through PowerShell, which loads a .NET profiler that any program running as your account can name; register the task again"
+		return task + stillRuns + "starts whitehat with administrator rights through PowerShell, which loads a .NET profiler that any program running as your account can name; register the task again"
+	case "unreadable":
+		return task + " runs with administrator rights and starts something whitehat cannot read as one of its own (" + d + "); register it again with the scripts of the release, or remove it if you did not make it"
 	case "failed":
 		return task + " ended with an error: " + d
 	}
 	return task + ": " + d
 }
+
+// stillRuns marks a problem of a task that runs as it should, but should be
+// registered again (see Weak).
+const stillRuns = " still runs, but "
+
+// Weak reports whether every one of lines (Local, Remote) is about a task
+// that still runs and should only be registered again: nothing that should
+// run by itself is missing, so it is not urgent.
+func Weak(lines []string) bool {
+	for _, l := range lines {
+		if !strings.Contains(l, stillRuns) {
+			return false
+		}
+	}
+	return len(lines) > 0
+}
+
+// Weak reports whether the problem is one of a task that still runs.
+func (p Problem) Weak() bool { return p.Code == "via-powershell" }
 
 func clean(s string, max int) string {
 	s = strings.Join(strings.Fields(feeds.Clean(s)), " ")
@@ -176,7 +230,7 @@ func clean(s string, max int) string {
 }
 
 // Fix is what puts the tasks right.
-const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before, and scripts\\Schedule-Collect.ps1 if you have the daily collection (both are in the zip of the release): they register every task again for the installed whitehat"
+const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before (-EnvDir, and those you had of -AutoRemediate, -UserUpdates, -Watch, -HostName, -Agent, -Model, -Notify), and scripts\\Schedule-Collect.ps1 -EnvDir -HostName if you have the daily collection (both are in the zip of the release): they register every task again for the installed whitehat"
 
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's
@@ -250,7 +304,13 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 	for _, t := range tasks {
 		exe := t.Exe()
 		if exe == "" {
-			continue // not a task that starts whitehat in a way this can read
+			// Not a task that starts whitehat in a way this can read. One with
+			// administrator rights is said, so that nothing runs with them
+			// under whitehat's name unlooked at.
+			if strings.EqualFold(t.Level, "Highest") {
+				out = append(out, Problem{t.Name, "unreadable", strings.TrimSpace(t.Program + " " + t.Arguments)})
+			}
+			continue
 		}
 		switch {
 		case strings.EqualFold(t.State, "Disabled"):
@@ -264,7 +324,9 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 		case unsafe != nil && unsafe(exe) != "":
 			out = append(out, Problem{t.Name, "unsafe", exe + ": " + unsafe(exe)})
 		case t.viaDotNet():
-			out = append(out, Problem{t.Name, "via-powershell", ""})
+			// The detail is for a whitehat older than this code, which shows
+			// a problem it does not know as the task's name and its detail.
+			out = append(out, Problem{t.Name, "via-powershell", "it still runs, but starts with administrator rights through PowerShell; register it again"})
 		}
 		if !fine[t.Result] && t.Last != "" {
 			out = append(out, Problem{t.Name, "failed", "its last run, at " + t.Last + ", ended with code " + strconv.FormatInt(t.Result, 10)})

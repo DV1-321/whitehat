@@ -67,7 +67,7 @@ func cmdTasks(ctx context.Context, args []string) error {
 	silent := false
 	for _, p := range problems {
 		fmt.Println("  - " + p.Text())
-		silent = silent || p.Code != "via-powershell"
+		silent = silent || !p.Weak()
 	}
 	if silent {
 		fmt.Println("Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.")

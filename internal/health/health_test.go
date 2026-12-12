@@ -140,6 +140,49 @@ func TestElevatedTasksWithoutDotNet(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got["whitehat scheduled collection/via-powershell"], "register the task again") {
 		t.Errorf("judged: %v", got)
 	}
+
+	// A build's own name is read too, so an elevated task that starts a copy
+	// the account may change is still judged.
+	build := Task{Name: "whitehat auto remediation", Program: `D:\src\bin\whitehat-windows-amd64.exe`, Level: "Highest", Arguments: "remediate -apply -auto"}
+	viaBuild := Task{Name: "whitehat live watch", Program: `C:\Windows\System32\conhost.exe`, Level: "Highest", Arguments: `--headless D:\src\bin\whitehat-windows-amd64.exe watch`}
+	// PowerShell behind a console host or cmd.exe is PowerShell still.
+	hidden := Task{Name: "whitehat agent round", Program: `C:\Windows\System32\conhost.exe`, Level: "Highest", Arguments: `--headless powershell.exe -Command "& '` + installed + `' agent"`}
+	viaCmd := Task{Name: "whitehat news", Program: `cmd.exe`, Level: "Highest", Arguments: `/c powershell -Command "& '` + installed + `' agent -news"`}
+	// A console host from anywhere but Windows' own folder is not read as
+	// whitehat's, and with administrator rights that is said.
+	stray := Task{Name: "whitehat page", Program: `C:\Users\dana\conhost.exe`, Level: "Highest", Arguments: `--headless "` + installed + `" ui`}
+	strayLimited := stray
+	strayLimited.Level = "Limited"
+	got = map[string]string{}
+	for _, p := range Judge([]Task{build, viaBuild, hidden, viaCmd, stray, strayLimited}, installed, nil, func(string) bool { return true }) {
+		got[p.Task+"/"+p.Code] = p.Text()
+	}
+	for _, want := range []string{"whitehat auto remediation/other-copy", "whitehat live watch/other-copy", "whitehat agent round/via-powershell", "whitehat news/via-powershell", "whitehat page/unreadable"} {
+		if got[want] == "" {
+			t.Errorf("not judged: %s (%v)", want, got)
+		}
+	}
+	if len(got) != 5 {
+		t.Errorf("judged: %v", got)
+	}
+}
+
+// Weak tells a task that runs but should be registered again from one that
+// does not run, so that only the second is urgent.
+func TestWeak(t *testing.T) {
+	weak := Problem{Task: "whitehat live watch", Code: "via-powershell"}
+	failed := Problem{Task: "whitehat live watch", Code: "failed", Detail: "code 1"}
+	if !weak.Weak() || failed.Weak() {
+		t.Error("Problem.Weak")
+	}
+	if !Weak([]string{weak.Text()}) || Weak([]string{weak.Text(), failed.Text()}) || Weak(nil) {
+		t.Error("Weak")
+	}
+	// A whitehat older than this code shows the problem as task and detail.
+	rows := Rows(t.TempDir(), "0.3.52", nil, []Problem{{Task: "whitehat live watch", Code: "via-powershell", Detail: "it still runs, but starts with administrator rights through PowerShell; register it again"}})
+	if d := rows[len(rows)-1]["detail"]; d == "" {
+		t.Errorf("no detail for an older reader: %v", rows)
+	}
 }
 
 func TestRemote(t *testing.T) {

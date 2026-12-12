@@ -215,7 +215,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if _, problems, err := selfTasks(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat agent: its own scheduled tasks could not be read:", err)
 	} else if lines := health.Local(dir, Version, problems, now); len(lines) > 0 {
-		self = []agent.SelfNote{{Lines: lines}}
+		self = []agent.SelfNote{{Lines: lines, Weak: health.Weak(lines)}}
 	}
 	look := func() (agent.State, error) {
 		st, err := report.AgentState(dir, time.Now().UTC())

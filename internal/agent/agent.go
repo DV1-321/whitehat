@@ -163,6 +163,9 @@ type SelfNote struct {
 	Host  string    // "": this computer
 	Lines []string  // each thing, in whitehat's words
 	AsOf  time.Time // the inventory this was read from; zero: read just now, here
+	// Weak: every line is about a task that still runs and should only be
+	// registered again (health.Weak), so nothing is missing and it can wait.
+	Weak bool
 }
 
 // InquiryNote is one line of inquiry, as the list shows it.
@@ -312,7 +315,16 @@ func Needs(s State, model bool) []Need {
 		if len(n.Lines) == 0 {
 			continue
 		}
-		const fix = "scripts\\Schedule-Reports.ps1 again with the switches you used before, from an elevated PowerShell (it is in the zip of the release); then: whitehat doctor"
+		const fix = "scripts\\Schedule-Reports.ps1 again with the switches you used before (-HostName and -Model too, if you gave them), and scripts\\Schedule-Collect.ps1 for the daily collection, from an elevated PowerShell (both are in the zip of the release); then: whitehat doctor"
+		if n.Weak {
+			where, how := "this computer", fix
+			if n.Host != "" {
+				where, how = n.Host+" (as of its inventory of "+n.AsOf.UTC().Format(stamp)+")", "On "+n.Host+": "+fix
+			}
+			add(6, "whitehat", n.Host, "whitehat's own scheduled tasks on "+where+" run, but should be registered again: "+strings.Join(n.Lines, "; ")+
+				". Until then, a program running as your account could use them to gain administrator rights.", how)
+			continue
+		}
 		if n.Host == "" {
 			add(3, "whitehat", "", "whitehat's own scheduled tasks on this computer are not as they should be: "+strings.Join(n.Lines, "; ")+
 				". Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.", fix)

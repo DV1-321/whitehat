@@ -74,6 +74,9 @@ type Live struct {
 	// them right. What should run by itself here does not while this stands.
 	Self    []string
 	SelfFix string
+	// SelfWeak: every line is about a task that runs and should only be
+	// registered again (health.Weak).
+	SelfWeak bool
 	// Checked says that whitehat is reading this computer again, or what that
 	// found (internal/recheck). Reload: load the overview again after this
 	// many seconds, while such a check runs and no result is being read.

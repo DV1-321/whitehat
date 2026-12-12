@@ -269,7 +269,11 @@ func Run(ctx context.Context, opt Options) []Item {
 		for _, p := range problems {
 			lines = append(lines, p.Text())
 		}
-		add("fail", "scheduled tasks", strings.Join(lines, "; "), health.Fix)
+		level := "fail"
+		if health.Weak(lines) {
+			level = "warn" // they run; they should only be registered again
+		}
+		add(level, "scheduled tasks", strings.Join(lines, "; "), health.Fix)
 	default:
 		add("ok", "scheduled tasks", fmt.Sprintf("%d (%s): each starts the installed whitehat, and none ended with an error", len(named), strings.Join(named, ", ")), "")
 	}

@@ -37,3 +37,29 @@ func TestNeedsAboutWhitehatItself(t *testing.T) {
 		t.Error("and not announced again while they stay")
 	}
 }
+
+// A task that runs but should be registered again is not urgent: nothing
+// that should run by itself is missing.
+func TestNeedsWhitehatTasksToRegisterAgain(t *testing.T) {
+	now := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	line := "\"whitehat live watch\" still runs, but starts whitehat with administrator rights through PowerShell; register the task again"
+	s := State{Now: now, Env: "e", Self: []SelfNote{
+		{Lines: []string{line}, Weak: true},
+		{Host: "den", Lines: []string{line}, AsOf: now.Add(-time.Hour), Weak: true},
+	}}
+	var got []Need
+	for _, n := range Needs(s, true) {
+		if n.Kind == "whitehat" {
+			got = append(got, n)
+		}
+	}
+	if len(got) != 2 || Urgent(nil, got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if strings.Contains(got[0].Text, "does not happen") || !strings.Contains(got[0].Text, "registered again") || !strings.Contains(got[0].How, "Schedule-Collect.ps1") {
+		t.Errorf("this computer: %+v", got[0])
+	}
+	if got[1].Host != "den" || !strings.HasPrefix(got[1].How, "On den: ") {
+		t.Errorf("den: %+v", got[1])
+	}
+}

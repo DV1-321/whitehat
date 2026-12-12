@@ -72,6 +72,36 @@ func TestRemoteScriptOnStandardInput(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || strings.Contains(string(out), "went on") {
 		t.Errorf("a failing script: %v %q", err, out)
 	}
+	// So does a script whose last statement failed without stopping it, as
+	// -Command made it; a script that ends well, or says its own code, keeps it.
+	for script, want := range map[string]int{
+		`cmd /c exit 5`:                          1,
+		`if ($true) { cmd /c exit 3 }`:           1,
+		`Write-Error 'no' -ErrorAction Continue`: 1,
+		`'fine'`:                                 0,
+		`cmd /c exit 5; 'went on'`:               0,
+		`exit 7`:                                 7,
+	} {
+		cmd = exec.Command(cmdexe)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + cmdexe + `" /c ` + remoteBoot}
+		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(script, ""))))
+		out, _ := cmd.CombinedOutput()
+		if got := cmd.ProcessState.ExitCode(); got != want {
+			t.Errorf("%s: exit %d, want %d (%q)", script, got, want, out)
+		}
+	}
+}
+
+// With administrator rights, ssh is not given the variables that name a
+// program for it to run.
+func TestSSHEnvWithoutHelpers(t *testing.T) {
+	env := []string{"PATH=x", "SSH_SK_HELPER=C:\\evil.exe", "ssh_askpass=y", "DISPLAY=:0", "SSH_AUTH_SOCK=z", "SSH_SK_PROVIDER=p.dll", "SSH_ASKPASS_REQUIRE=force"}
+	if got := sshEnv(env, false); len(got) != len(env) {
+		t.Errorf("not elevated: %q", got)
+	}
+	if got := strings.Join(sshEnv(env, true), " "); got != "PATH=x SSH_AUTH_SOCK=z" {
+		t.Errorf("elevated: %q", got)
+	}
 }
 
 // A command runs Windows' own PowerShell, and sees Windows' own folders, even
