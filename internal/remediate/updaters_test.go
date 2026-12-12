@@ -169,3 +169,93 @@ func TestAloneBudget(t *testing.T) {
 		t.Errorf("asked: fixed %v", fixed)
 	}
 }
+
+// An update that restarted a program which did not start again is a failure
+// whitehat itself caused, and it is marked so, here and from another host.
+func TestDownIsMarked(t *testing.T) {
+	c := control(t, "maker-updates")
+	if !c.here() {
+		t.Skip("the catalogue of this system has no maker-updates")
+	}
+	run := func(_ context.Context, command, _ string) (string, error) {
+		switch command {
+		case c.Check:
+			return "bad:1 program has a newer build from its maker: Docker Desktop 4.103.0", nil
+		case c.Fix:
+			return "down:Docker Desktop (it has not started again; the containers it runs are stopped with it)", nil
+		}
+		return "ok", nil
+	}
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	opt := Options{LogDir: dir, Mode: ModeAlone, Where: "here", Alone: true, Now: now, Also: []string{"maker-updates"}}
+	for _, r := range Apply(context.Background(), run, opt) {
+		if r.ID == "maker-updates" && (r.State != "failed" || !strings.Contains(r.Detail, Down+"Docker Desktop")) {
+			t.Errorf("result: %+v", r)
+		}
+	}
+	acts := Alone(dir, now.Add(-time.Hour))
+	if len(acts) != 1 || !acts[0].Down || acts[0].Fixed {
+		t.Fatalf("acts: %+v", acts)
+	}
+	rows := []map[string]string{{"kind": "act", "at": now.Format(time.RFC3339), "control": "maker-updates", "outcome": "failed", "detail": acts[0].Detail},
+		{"kind": "act", "at": now.Format(time.RFC3339), "control": "choco-updates", "outcome": "failed", "detail": "the fix failed: exit 1"}}
+	rem := FromRows("den", rows, now.Add(-time.Hour))
+	if len(rem.Acts) != 2 {
+		t.Fatalf("rows: %+v", rem.Acts)
+	}
+	for _, a := range rem.Acts {
+		if a.Down != (a.Control.ID == "maker-updates") {
+			t.Errorf("%s: down %v", a.Control.ID, a.Down)
+		}
+	}
+}
+
+// Asked without -only, the protections are put right and no update is
+// installed; named, it is.
+func TestAskedLeavesUpdates(t *testing.T) {
+	var fixed []string
+	run := func(_ context.Context, command, _ string) (string, error) {
+		for _, c := range Controls {
+			switch command {
+			case c.Check:
+				return "bad:wrong", nil
+			case c.Fix:
+				fixed = append(fixed, c.ID)
+				return "", nil
+			}
+		}
+		return "ok", nil
+	}
+	opt := Options{LogDir: t.TempDir(), Mode: "asked", Now: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)}
+	res := Apply(context.Background(), run, opt)
+	for _, id := range fixed {
+		if c := control(t, id); c.Repeats || c.Manual {
+			t.Errorf("asked without -only, %s was run", id)
+		}
+	}
+	n := 0
+	for _, r := range res {
+		if r.Repeats {
+			n++
+			if r.State != "bad" || !strings.Contains(r.Detail, "-only "+r.ID) {
+				t.Errorf("%s: %s %q", r.ID, r.State, r.Detail)
+			}
+		}
+	}
+	if n == 0 || len(fixed) == 0 {
+		t.Fatalf("no update or no protection in this catalogue: %d, %v", n, fixed)
+	}
+	fixed = nil
+	opt.Only = []string{res[0].ID}
+	for _, r := range res {
+		if r.Repeats {
+			opt.Only = []string{r.ID}
+			break
+		}
+	}
+	Apply(context.Background(), run, opt)
+	if len(fixed) != 1 || fixed[0] != opt.Only[0] {
+		t.Errorf("named %v, ran %v", opt.Only, fixed)
+	}
+}
