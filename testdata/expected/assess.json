@@ -184,6 +184,12 @@
   },
   {
    "host": "oldwin",
+   "name": ".NET Framework updates",
+   "status": "skip",
+   "note": "the downloaded Microsoft releases name no .NET Framework update for Windows 11 version 23H2"
+  },
+  {
+   "host": "oldwin",
    "name": "automatic updates",
    "status": "skip",
    "note": "not checked: this inventory is older than the charter allows; collect again"
@@ -409,6 +415,12 @@
    "name": "tunnel: pvebox-tunnel",
    "status": "fail",
    "note": "tailscaled.service is inactive"
+  },
+  {
+   "host": "winbox",
+   "name": ".NET Framework updates",
+   "status": "skip",
+   "note": "the downloaded Microsoft releases name no .NET Framework update for Windows 11 version 24H2"
   },
   {
    "host": "winbox",

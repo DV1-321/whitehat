@@ -44,6 +44,25 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' |
 The build and UBR should be at or above the fixed build in the finding. Then run
 the collector and the assessment again.
 
+## A .NET Framework update
+
+Microsoft ships .NET Framework fixes as an update of their own, apart from the
+cumulative update, and installing it does not change the build. A finding
+titled "... .NET Framework security update (KB...)" names that update.
+
+1. Settings → Windows Update → Check for updates, and install the .NET
+   Framework update with that KB number. If it is not offered, download it for
+   the product the finding names from the Microsoft Update Catalog (the link is
+   in the finding).
+2. Check that it is installed, in PowerShell (use the KB number of the finding):
+
+```
+Get-HotFix -Id KB5137299
+```
+
+Windows keeps only the newest .NET Framework update in that list, so a later
+one in place of the one named counts as well.
+
 ## Undo
 
 Settings → Windows Update → Update history → Uninstall updates.

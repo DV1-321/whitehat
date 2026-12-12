@@ -352,6 +352,7 @@ func Run(in Input) *Result {
 		case "windows":
 			r.installedPrograms(h, s)
 			r.windowsUpdates(h, s, v)
+			r.windowsDotNet(h, s)
 			r.windowsProtection(h, s, v)
 			r.windowsFirewall(h, s)
 			r.windowsEvents(h, s)

@@ -72,6 +72,36 @@ func (h Host) Product() (string, error) {
 	return "", fmt.Errorf("Windows build %d is older than Windows 10", h.Build)
 }
 
+// DotNetOS returns the Windows part of the names Microsoft gives the .NET
+// Framework in its monthly security releases, as in "Microsoft .NET Framework
+// 3.5 AND 4.8.1 on Windows 11 version 26H2": "version" in lower case, no
+// architecture, and one name for a server and its Server Core installation.
+func (h Host) DotNetOS() (string, error) {
+	if strings.Contains(strings.ToLower(h.InstallationType), "server") || strings.Contains(strings.ToLower(h.Caption), "server") {
+		name, ok := serverByBuild[h.Build]
+		if !ok {
+			return "", fmt.Errorf("unknown Windows Server build %d", h.Build)
+		}
+		return name, nil
+	}
+	if h.Build >= 22000 {
+		if h.Build == 22000 {
+			return "Windows 11 version 21H2", nil
+		}
+		if h.DisplayVersion == "" {
+			return "", fmt.Errorf("Windows 11 build %d without a DisplayVersion", h.Build)
+		}
+		return "Windows 11 version " + h.DisplayVersion, nil
+	}
+	if h.Build >= 10240 {
+		if h.DisplayVersion == "" {
+			return "", fmt.Errorf("Windows 10 build %d without a DisplayVersion", h.Build)
+		}
+		return "Windows 10 version " + h.DisplayVersion, nil
+	}
+	return "", fmt.Errorf("Windows build %d is older than Windows 10", h.Build)
+}
+
 // CompareBuild compares dotted numeric builds such as 10.0.26100.4652.
 func CompareBuild(a, b string) int {
 	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
