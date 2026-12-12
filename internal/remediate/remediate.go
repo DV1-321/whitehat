@@ -59,9 +59,9 @@ type Control struct {
 	// Also: not on that list, but the owner may add it, one control at a
 	// time, by naming it in the charter's auto_actions_also. These go a step
 	// further than switching a protection back on: one fetches signatures
-	// from Microsoft, six have an updater install updates (Windows Update,
-	// winget, Chocolatey, scoop, Tailscale's and Docker Desktop's own, or the
-	// Linux package manager), two switch off something old that a household
+	// from Microsoft, five have an updater install updates (Windows Update,
+	// winget, Chocolatey, Tailscale's and Docker Desktop's own, or the Linux
+	// package manager), two switch off something old that a household
 	// might, rarely, still use.
 	// Each can be reversed or is harmless to repeat, except an installed
 	// update, which only a person can remove.
@@ -271,27 +271,23 @@ var Controls = []Control{
 		// Programs installed through scoop, which keeps them in the account's
 		// own folder, where winget does not look. scoop's lists of versions are
 		// git repositories it refreshes itself ("scoop update"); the check reads
-		// them as they are and changes nothing, and lists older than a day count
-		// as out of date, because they cannot say what is new. The fix refreshes
-		// them and has scoop update every program it installed. A program that
-		// is running is left by scoop itself. The fix counts what is out of date
-		// once the lists are fresh and again after, and says "stuck" when scoop
-		// installed none of it, so that a refresh alone is not taken for an update.
+		// them as they are, runs none of scoop's code and changes nothing, and
+		// lists older than a day count as out of date, because they cannot say
+		// what is new. whitehat never runs scoop: it would run with
+		// administrator rights, and scoop is a script in the account's own
+		// folder, which any program running as that account can change; run so,
+		// it would hand those rights to such a program. So the fix only says
+		// what to run in the person's own window, and the control is not one
+		// whitehat may run alone.
 		ID: "scoop-updates", Title: "The programs scoop installed are up to date",
 		Why: "A program installed through scoop is not updated by winget or by Windows; it keeps its weaknesses until scoop updates it.",
 		Ref: "CIS Controls v8 7.4 (automated application patch management)",
 		Check: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'skip:scoop is not installed for the account whitehat runs as' } else { ` + scoopRows +
 			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version: ' + ((@($pk) | Select-Object -First 3) -join '; ') } ` +
 			`elseif (-not $lu -or ((Get-Date) - $lu).TotalHours -gt 24) { 'bad:scoop last refreshed its lists of versions ' + $(if ($lu) { 'on ' + $lu.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC' } else { 'at a time its settings do not say' }) + ', so it does not know what is new' } else { 'ok' } }`,
-		Fix: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'stuck:scoop is not installed for the account whitehat runs as' } else { ` +
-			`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction SilentlyContinue; ` +
-			`& $s update 6>$null 2>&1 | Out-Null; ` + scoopRows + `$pre = @($pk); ` +
-			`if ($pre.Count) { & $s update '*' 6>$null 2>&1 | Out-Null; ` + scoopRows +
-			`if ($pk.Count -ge $pre.Count) { 'stuck:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version and scoop installed none of them: ' + ((@($pk) | Select-Object -First 3) -join '; ') + ' (a program that is open, or a download that failed)' } }; $global:LASTEXITCODE = 0 }`,
-		Also:    true,
-		Minutes: 20,
+		Fix: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'stuck:scoop is not installed for the account whitehat runs as' } ` +
+			`else { 'stuck:whitehat does not run scoop, because it would run it with administrator rights and scoop lives in your own folder, which any program running as you can change. In your own PowerShell window, not elevated: scoop update, then scoop update *' }`,
 		Repeats: true,
-		Every:   24 * time.Hour,
 		Partial: true,
 	},
 	{
@@ -616,10 +612,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			if c.Reboot {
 				r.Detail += "; takes effect after a restart"
 			}
-		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && after >= 0 && (before < 0 || after < before) {
-			// Fewer left than before; or the check before could not count,
-			// because the updater first had to learn what is new (scoop's
-			// lists), and now it can.
+		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
 			r.State, r.Detail = "fixed", "was: "+was+"; what is left needs a person: "+again.Detail
 		} else if c.Partial && again.State == "bad" {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"

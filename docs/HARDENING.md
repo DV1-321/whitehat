@@ -390,7 +390,7 @@ The list above is fixed. You may add more controls to it, by name, with a
 charter row:
 
 ```
-| auto_actions_also | defender-signatures, windows-updates, program-updates, choco-updates, scoop-updates, maker-updates, linux-updates, smb1-off, guest-off |
+| auto_actions_also | defender-signatures, windows-updates, program-updates, choco-updates, maker-updates, linux-updates, smb1-off, guest-off |
 ```
 
 - `defender-signatures` fetches new signatures from Microsoft.
@@ -399,7 +399,6 @@ charter row:
 - `program-updates` has winget update the other programs on a Windows
   computer. See below.
 - `choco-updates` has Chocolatey update the programs it installed. See below.
-- `scoop-updates` has scoop update the programs it installed. See below.
 - `maker-updates` has Tailscale and Docker Desktop install their makers'
   newest builds with their own updaters. See below.
 - `linux-updates` has a Linux computer's own package manager install the
@@ -416,16 +415,17 @@ and each one writes only that row:
 - **The command:** `whitehat alone -env <folder>` lists the names and what is
   on. `-allow program-updates` adds a name, `-deny program-updates` takes it
   away, and `-deny all` takes every name away. `updates` stands for every
-  name that installs or fetches updates (the seven above that are not
-  `smb1-off` or `guest-off`): `-allow updates` keeps the whole computer up to
-  date in the background.
+  name that installs or fetches updates (the six above that are not
+  `smb1-off` or `guest-off`): `-allow updates` keeps the computer up to date
+  in the background. Programs scoop installed are not among them (see "Not
+  on the list: scoop" below).
 
 Both keep to these limits:
 
 - Only the names above are taken. Anything else is refused. A whitehat older
-  than 0.3.52 does not know `choco-updates`, `scoop-updates` or
-  `maker-updates` and refuses a charter that names them, so install the new
-  version on a computer before you tick them there.
+  than 0.3.52 does not know `choco-updates` or `maker-updates` and refuses a
+  charter that names them, so install the new version on a computer before
+  you tick them there.
 - `auto_actions` must already say `safe`, and that row stays yours: neither
   the page nor the command writes it.
 - On a sealed charter both ask for the passphrase of the seal. A wrong one
@@ -498,9 +498,15 @@ Windows.
 - **Not proven yet:** the install has run on real computers when asked for
   ("Fix this"), but not yet from the scheduled task. winget belongs to a
   signed-in account, and the task may not find it. The check then says so
-  and nothing is changed. The same is not yet proven for `choco-updates`,
-  `scoop-updates` and `maker-updates`: their checks have run on a real
-  computer, their installs only in tests.
+  and nothing is changed. The same is not yet proven for `choco-updates` and
+  `maker-updates`: their checks have run on a real computer, their installs
+  only in tests.
+- **Where winget is found.** In your account's own `WindowsApps` folder,
+  where Windows puts the command. Any program running as you can change that
+  folder, and whitehat runs winget with administrator rights, so the same
+  holds as for scoop below. Until whitehat runs winget from its install
+  folder under Program Files, leave `program-updates` unticked if that
+  matters to you.
 
 #### `choco-updates`
 
@@ -532,26 +538,32 @@ update them, and neither does Windows.
 - **Once a day**, with "fixed" and "stuck" as for `program-updates`, and
   **no undo**.
 
-#### `scoop-updates`
+#### Not on the list: scoop (`scoop-updates`)
 
 Programs installed through scoop (`scoop install ...`), which keeps them in
-your own folder.
+your own folder. whitehat checks them and never runs scoop.
 
-- **Who downloads.** scoop does: `scoop update` refreshes its lists of
-  versions (git), then `scoop update *` updates every program it installed,
-  checking each download against the hash in its manifest.
-- **The check runs no scoop code.** It compares the version each program has
-  with the one in the bucket's manifest, the way `scoop status -l` does, and
-  calls lists older than a day out of date, because they cannot say what is
-  new. Programs you hold (`scoop hold <name>`) are left.
-- **A program that is running** is left by scoop itself, until the next day.
-  When scoop installed none of what was out of date, the answer is "stuck",
-  not "fixed": refreshing the lists alone is no update.
-- **Note.** scoop lives in your own folder, which any program running as you
-  can change, and the scheduled task runs it with administrator rights. That
-  is true of winget's place in your folder too. If that matters to you more
-  than scoop's updates, leave this one unticked.
-- **Once a day**, and **no undo**.
+- **The check runs no scoop code.** It reads scoop's own files and compares
+  the version each program has with the one in its bucket's manifest, the
+  way `scoop status -l` does. Lists older than a day count as out of date,
+  because they cannot say what is new. Programs you hold
+  (`scoop hold <name>`) are left.
+- **Why whitehat does not update them.** whitehat's fixes and its hourly task
+  run with administrator rights. scoop is a script in your own folder, which
+  any program running as you can change, so running it with those rights
+  would hand them to such a program, past the prompt User Account Control
+  would show. The fix ("Fix this", `-only scoop-updates`) therefore only
+  says what to run, and the name cannot be ticked for the hourly task.
+- **To keep them up to date in the background**, let scoop do it as you,
+  without administrator rights: a task of your own, registered from your own
+  PowerShell window (not elevated), runs it each day while you are signed in:
+
+  ```powershell
+  $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -Command "scoop update; scoop update *"'
+  Register-ScheduledTask -TaskName 'scoop update' -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 12:30) -RunLevel Limited
+  ```
+
+  whitehat's check then shows whether it keeps up.
 
 #### `maker-updates`
 
@@ -591,8 +603,8 @@ middle is worse than one that waits. So in a run alone:
 - the quick controls come first, then the updaters, the one tried longest
   ago first. One that fails every hour does not keep the others waiting;
 - an updater starts only when the time it may take at most (50 minutes for
-  Windows Update and winget, 45 for Chocolatey, 30 for the makers' updaters,
-  20 for scoop) still ends within 55 minutes of the run's start. One that
+  Windows Update and winget, 45 for Chocolatey, 30 for the makers' updaters)
+  still ends within 55 minutes of the run's start. One that
   does not fit says "waits for the next run". It keeps its place by when it
   was last tried, so it comes before the updaters that ran since, though one
   never tried may still go before it;

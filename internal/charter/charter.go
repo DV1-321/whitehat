@@ -174,11 +174,11 @@ var (
 // (rule auto_actions_also). It is fixed here: no finding, feed, model or page
 // adds to it. internal/remediate marks the same controls, and AlsoList
 // (share.go) describes them.
-var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "choco-updates", "scoop-updates", "maker-updates", "linux-updates", "smb1-off", "guest-off")
+var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "linux-updates", "smb1-off", "guest-off")
 
 // Updates is the names of AlsoAllowed that install or fetch updates, in the
 // order of AlsoList: what "whitehat alone -allow updates" names at once.
-var Updates = []string{"defender-signatures", "windows-updates", "program-updates", "choco-updates", "scoop-updates", "maker-updates", "linux-updates"}
+var Updates = []string{"defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "linux-updates"}
 
 // alsoNames is AlsoList's names, for messages.
 func alsoNames() string {

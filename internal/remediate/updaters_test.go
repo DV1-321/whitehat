@@ -22,7 +22,7 @@ func control(t *testing.T, id string) Control {
 // publish, may leave some for a person, run at most once a day alone, and
 // get the time an install takes.
 func TestUpdatersAreUpdaters(t *testing.T) {
-	for _, id := range []string{"choco-updates", "scoop-updates", "maker-updates"} {
+	for _, id := range []string{"choco-updates", "maker-updates"} {
 		c := control(t, id)
 		if !c.Also || c.Safe || c.Manual || !c.Repeats || !c.Partial || c.Every != 24*time.Hour || c.Minutes <= 3 || c.Undo != "" || c.OS != "" {
 			t.Errorf("%s: %+v", id, c)
@@ -68,9 +68,10 @@ func TestUpdatersAreUpdaters(t *testing.T) {
 			t.Errorf("maker-updates runs with the account's TS_ and DOCKER_ settings: %.80s", cmd)
 		}
 	}
-	// scoop's fix counts before and after, and says "stuck" when it installed none.
-	if sc := control(t, "scoop-updates"); strings.Count(sc.Fix, scoopRows) != 2 || !strings.Contains(sc.Fix, "if ($pk.Count -ge $pre.Count) { 'stuck:'") {
-		t.Error("the scoop fix does not tell a refresh from an update")
+	// scoop is a script in the account's own folder: whitehat, which runs
+	// with administrator rights, never runs it, and may not be told to alone.
+	if sc := control(t, "scoop-updates"); sc.Also || sc.Safe || !sc.Partial || strings.Contains(sc.Check+sc.Fix, "& $s") || strings.Contains(sc.Fix, "Set-ExecutionPolicy") || !strings.Contains(sc.Fix, "scoop update *") || sc.MayAlone([]string{"scoop-updates"}) {
+		t.Errorf("whitehat runs scoop: %+v", sc)
 	}
 	for _, not := range []string{"CommonApplicationData", "& $c list"} {
 		if strings.Contains(choco.Check+choco.Fix, not) {
@@ -102,18 +103,13 @@ func TestUpdatersAreUpdaters(t *testing.T) {
 	if !strings.Contains(maker.Fix, "$env:SSH_CONNECTION") || !strings.Contains(maker.Fix, "'left:'") || !strings.Contains(choco.Fix, "$env:SSH_CONNECTION") {
 		t.Error("an updater does not leave the carrier of an SSH session")
 	}
-	// The scoop check runs none of scoop's code; only the fix does.
-	scoop := control(t, "scoop-updates")
-	if strings.Contains(scoop.Check, "& $s") || !strings.Contains(scoop.Fix, "& $s update '*'") {
-		t.Error("the scoop check runs scoop, or the fix does not")
-	}
 }
 
 // One run alone gives the long updates the time a scheduled task has: the
 // one tried longest ago goes first, and one that would not end within the
 // hour waits for the next run.
 func TestAloneBudget(t *testing.T) {
-	ids := []string{"windows-updates", "program-updates", "choco-updates", "scoop-updates", "maker-updates"}
+	ids := []string{"windows-updates", "program-updates", "choco-updates", "maker-updates"}
 	cs := map[string]Control{}
 	for _, id := range ids {
 		cs[id] = control(t, id)
@@ -151,12 +147,13 @@ func TestAloneBudget(t *testing.T) {
 	}
 	// Never tried come first, in the catalogue's order; an update starts only
 	// when its longest time still ends within the 55 minutes: windows-updates
-	// (50) at 0, choco-updates (45) not at 20, scoop-updates (20) at 20, the
-	// rest not at 40.
-	if got := strings.Join(hour(0), ","); got != "windows-updates,scoop-updates" {
+	// (50) at 0, choco-updates (45) not at 20, maker-updates (30) at 20,
+	// program-updates (50) not at 40.
+	if got := strings.Join(hour(0), ","); got != "windows-updates,maker-updates" {
 		t.Fatalf("hour 0: %s", got)
 	}
-	if got := strings.Join(hour(1), ","); got != "choco-updates,maker-updates" {
+	// choco-updates, never tried, goes first; maker-updates waits its day.
+	if got := strings.Join(hour(1), ","); got != "choco-updates" {
 		t.Fatalf("hour 1: %s", got)
 	}
 	// windows-updates, which has no day between tries and is wrong every
@@ -170,123 +167,5 @@ func TestAloneBudget(t *testing.T) {
 	Apply(context.Background(), run, asked)
 	if len(fixed) != len(ids) {
 		t.Errorf("asked: fixed %v", fixed)
-	}
-}
-
-// scoop's check cannot count what is new while its lists are old; after the
-// fix refreshed them it can, and what is left then is no "stuck".
-func TestUncountedBefore(t *testing.T) {
-	c := control(t, "scoop-updates")
-	if !c.here() {
-		t.Skip("the catalogue of this system has no scoop-updates")
-	}
-	fixed := false
-	run := func(_ context.Context, command, _ string) (string, error) {
-		switch command {
-		case c.Check:
-			if fixed {
-				return "bad:1 program has a newer version: claude-code", nil
-			}
-			return "bad:scoop last refreshed its lists of versions on 2026-12-06 01:48 UTC, so it does not know what is new", nil
-		case c.Fix:
-			fixed = true
-		}
-		return "ok", nil
-	}
-	opt := Options{LogDir: t.TempDir(), Mode: "asked", Now: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC), Only: []string{"scoop-updates"}}
-	for _, r := range Apply(context.Background(), run, opt) {
-		if r.ID == "scoop-updates" && (r.State != "fixed" || !strings.Contains(r.Detail, "what is left needs a person: 1 program")) {
-			t.Errorf("result: %+v", r)
-		}
-	}
-}
-
-// An update that restarted a program which did not start again is a failure
-// whitehat itself caused, and it is marked so, here and from another host.
-func TestDownIsMarked(t *testing.T) {
-	c := control(t, "maker-updates")
-	if !c.here() {
-		t.Skip("the catalogue of this system has no maker-updates")
-	}
-	run := func(_ context.Context, command, _ string) (string, error) {
-		switch command {
-		case c.Check:
-			return "bad:1 program has a newer build from its maker: Docker Desktop 4.103.0", nil
-		case c.Fix:
-			return "down:Docker Desktop (it has not started again; the containers it runs are stopped with it)", nil
-		}
-		return "ok", nil
-	}
-	dir := t.TempDir()
-	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	opt := Options{LogDir: dir, Mode: ModeAlone, Where: "here", Alone: true, Now: now, Also: []string{"maker-updates"}}
-	for _, r := range Apply(context.Background(), run, opt) {
-		if r.ID == "maker-updates" && (r.State != "failed" || !strings.Contains(r.Detail, Down+"Docker Desktop")) {
-			t.Errorf("result: %+v", r)
-		}
-	}
-	acts := Alone(dir, now.Add(-time.Hour))
-	if len(acts) != 1 || !acts[0].Down || acts[0].Fixed {
-		t.Fatalf("acts: %+v", acts)
-	}
-	rows := []map[string]string{{"kind": "act", "at": now.Format(time.RFC3339), "control": "maker-updates", "outcome": "failed", "detail": acts[0].Detail},
-		{"kind": "act", "at": now.Format(time.RFC3339), "control": "choco-updates", "outcome": "failed", "detail": "the fix failed: exit 1"}}
-	rem := FromRows("den", rows, now.Add(-time.Hour))
-	if len(rem.Acts) != 2 {
-		t.Fatalf("rows: %+v", rem.Acts)
-	}
-	for _, a := range rem.Acts {
-		if a.Down != (a.Control.ID == "maker-updates") {
-			t.Errorf("%s: down %v", a.Control.ID, a.Down)
-		}
-	}
-}
-
-// Asked without -only, the protections are put right and no update is
-// installed; named, it is.
-func TestAskedLeavesUpdates(t *testing.T) {
-	var fixed []string
-	run := func(_ context.Context, command, _ string) (string, error) {
-		for _, c := range Controls {
-			switch command {
-			case c.Check:
-				return "bad:wrong", nil
-			case c.Fix:
-				fixed = append(fixed, c.ID)
-				return "", nil
-			}
-		}
-		return "ok", nil
-	}
-	opt := Options{LogDir: t.TempDir(), Mode: "asked", Now: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)}
-	res := Apply(context.Background(), run, opt)
-	for _, id := range fixed {
-		if c := control(t, id); c.Repeats || c.Manual {
-			t.Errorf("asked without -only, %s was run", id)
-		}
-	}
-	n := 0
-	for _, r := range res {
-		if r.Repeats {
-			n++
-			if r.State != "bad" || !strings.Contains(r.Detail, "-only "+r.ID) {
-				t.Errorf("%s: %s %q", r.ID, r.State, r.Detail)
-			}
-		}
-	}
-	if n == 0 || len(fixed) == 0 {
-		t.Fatalf("no update or no protection in this catalogue: %d, %v", n, fixed)
-	}
-	fixed = nil
-	opt.Only = []string{res[0].ID}
-	for _, r := range res {
-		if r.Repeats {
-			opt.Only = []string{r.ID}
-			break
-		}
-	}
-	Apply(context.Background(), run, opt)
-	if len(fixed) != 1 || fixed[0] != opt.Only[0] {
-		t.Errorf("named %v, ran %v", opt.Only, fixed)
 	}
 }

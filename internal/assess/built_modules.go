@@ -220,6 +220,9 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 			"To have whitehat keep programs up to date every day by itself, tick the updaters under Settings of whitehat on " + h.Name + " (there, the same for all of them at once: `whitehat alone -allow updates`). " +
 			"A program none of these has a newer version of may have one from its maker's site. " +
 			"If even the maker's newest build still has the library (a fix published days ago is often in no build yet), " + meanwhile
+		if by := scoopBy(otherPaths); len(by) > 0 {
+			rec += " " + listLimit(by, 4) + map[bool]string{true: " was", false: " were"}[len(by) == 1] + " installed by scoop, which whitehat does not run with administrator rights, because any program running as you can change it: in your own PowerShell window, not elevated, run `scoop update` and then `scoop update *`."
+		}
 	}
 	if len(ours) > 0 {
 		is := map[bool]string{true: "is", false: "are"}[len(ours) == 1]
@@ -248,11 +251,24 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	})
 }
 
+// scoopBy names the programs among paths that scoop installed, in its own
+// folder in the account's profile.
+func scoopBy(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(p, "/", `\`)), `\scoop\apps\`) {
+			out = append(out, filepath.Base(strings.ReplaceAll(p, `\`, "/")))
+		}
+	}
+	return uniq(sortedCopy(out))
+}
+
 // updatersFor names whitehat's updaters other than winget that cover some of
-// these programs, by where each is installed: Chocolatey's and scoop's own
-// folders, and the install folders of Tailscale and Docker Desktop, whose own
-// updaters maker-updates runs. ids are the controls, via what each does in
-// words, both in a fixed order.
+// these programs, by where each is installed: Chocolatey's own folder, and
+// the install folders of Tailscale and Docker Desktop, whose own updaters
+// maker-updates runs. ids are the controls, via what each does in words, both
+// in a fixed order. scoop is none of them: whitehat does not run it with
+// administrator rights (see scoopBy).
 func updatersFor(paths []string) (ids, via []string) {
 	has := map[string]bool{}
 	for _, p := range paths {
@@ -262,14 +278,11 @@ func updatersFor(paths []string) (ids, via []string) {
 			has["maker-updates"] = true
 		case strings.Contains(lp, `\chocolatey\`):
 			has["choco-updates"] = true
-		case strings.Contains(lp, `\scoop\apps\`):
-			has["scoop-updates"] = true
 		}
 	}
 	for _, u := range []struct{ id, words string }{
 		{"maker-updates", "has Tailscale and Docker Desktop install their makers' newest builds"},
 		{"choco-updates", "has Chocolatey update what it installed"},
-		{"scoop-updates", "has scoop update what it installed"},
 	} {
 		if has[u.id] {
 			ids, via = append(ids, u.id), append(via, u.words)
