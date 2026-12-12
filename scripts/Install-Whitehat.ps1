@@ -28,7 +28,10 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 # does: an account's own environment may name a folder of its own.
 $pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramW6432Dir', $null); if (-not $pf) { $pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramFilesDir', $null) }
 $dest = Join-Path $pf 'whitehat'
-$stale = if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'whitehat' }
+# The x86 folder from the registry too: this script deletes it, as
+# administrator, so the account's environment must not be able to name it.
+$x86 = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramFilesDir (x86)', $null)
+$stale = if ($x86 -and $x86 -ne $pf) { Join-Path $x86 'whitehat' }
 $name = "osquery-$OsqueryVersion.windows_x86_64.zip"
 $url  = "https://github.com/osquery/osquery/releases/download/$OsqueryVersion/$name"
 $tmp  = Join-Path ([IO.Path]::GetTempPath()) ("whitehat-" + [guid]::NewGuid())
@@ -49,8 +52,8 @@ try {
   Copy-Item $osqi.FullName (Join-Path $dest 'osqueryi.exe') -Force
   Copy-Item $Binary (Join-Path $dest 'whitehat.exe') -Force
   Write-Host "Installed to $dest"
-  if ($stale -and $stale -ne $dest -and (Test-Path $stale)) {
-    Remove-Item -Recurse -Force $stale
+  if ($stale -and $stale -ne $dest -and (Test-Path -LiteralPath $stale)) {
+    Remove-Item -LiteralPath $stale -Recurse -Force
     Write-Host "Removed the older copy in $stale"
   }
   & (Join-Path $dest 'whitehat.exe') version

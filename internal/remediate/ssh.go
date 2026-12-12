@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"whitehat/internal/collect"
+	"whitehat/internal/scan"
 	"whitehat/internal/winps"
 )
 
@@ -26,19 +29,38 @@ func ValidDest(s string) bool { return destRe.MatchString(s) }
 // account's home folder, and cmd.exe looks in that folder before the path: a
 // bare "powershell.exe" there, which any program running as the account can
 // put, would run with the rights of the session, which for an administrator
-// are administrator rights. The path has no space, so cmd.exe and PowerShell
-// (when it is the server's shell) read it alike. A Windows installed in
+// are administrator rights. The path has no space and uses forward slashes,
+// so cmd.exe, PowerShell and a bash (when one of them is the server's shell)
+// all read it alike: bash would drop backslashes. A Windows installed in
 // another folder than C:\Windows is not reached.
-const RemotePowerShell = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+const RemotePowerShell = `C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe`
+
+// remoteBoot is the whole command line the far side is given, the same for
+// every command. It reads the script, as base64 text, from its standard
+// input and runs it. A command line goes through cmd.exe there, which refuses
+// lines longer than 8191 characters, and some of the catalogue's scripts are
+// longer than that once encoded; standard input has no such limit. The base64
+// text is read whole before anything of it runs.
+var remoteBoot = RemotePowerShell + " -NoProfile -NonInteractive -EncodedCommand " + utf16Base64(winps.Prefix+
+	"$s = [Console]::In.ReadToEnd(); . ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))")
+
+// sshClient finds the ssh program (see scan.SSHClient); a variable only so
+// that the tests can put a stand-in in its place.
+var sshClient = scan.SSHClient
+
+// sshElevated reports whether whitehat runs with administrator rights; a
+// variable only for the tests.
+var sshElevated = collect.Elevated
 
 // SSH returns a Runner that runs each fixed command on another Windows host,
-// through the ssh program of the person who started whitehat: their keys,
-// their agent, their known_hosts. whitehat stores no credential and never
-// asks for a password (BatchMode), so it can reach exactly the hosts that
-// person can already reach without typing one.
+// through the OpenSSH client of the computer, as the person who started
+// whitehat: their keys, their agent, their known_hosts. whitehat stores no
+// credential and never asks for a password (BatchMode), so it can reach
+// exactly the hosts that person can already reach without typing one.
 //
-// The command travels as PowerShell's -EncodedCommand, so no shell on either
-// side interprets it. The target name is set inside that script from its own
+// The far side gets a fixed command line (remoteBoot), and the script goes
+// to it as base64 text on standard input, so no shell on either side
+// interprets it. The target name is set inside that script from its own
 // base64 text, so it cannot end a string or add a command.
 func SSH(dest string) Runner { return SSHFor(dest, 0) }
 
@@ -54,10 +76,17 @@ func SSHFor(dest string, most time.Duration) Runner {
 		if d <= 0 {
 			d = limit(ctx)
 		}
+		bin, err := sshClient()
+		if err != nil {
+			return "", fmt.Errorf("no ssh program whitehat may run: %v", err)
+		}
 		ctx, cancel := context.WithTimeout(ctx, d)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", dest,
-			RemotePowerShell+" -NoProfile -NonInteractive -EncodedCommand "+encodeScript(command, target))
+		cmd := exec.CommandContext(ctx, bin, sshArgs(dest)...)
+		// Windows' own folders put back, and nothing that has a .NET program
+		// load code of the account's choosing (see winps.Env).
+		cmd.Env = winps.Env(os.Environ())
+		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(command, target))))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
@@ -66,13 +95,32 @@ func SSHFor(dest string, most time.Duration) Runner {
 	}
 }
 
-func encodeScript(command, target string) string {
-	// The far side's PowerShell runs with that person's rights, which for an
-	// administrator over SSH are administrator rights: it too may load modules
-	// from Windows' own folder only (see winps).
-	script := winps.Prefix + "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+// sshArgs are the ssh program's arguments for one command.
+func sshArgs(dest string) []string {
+	args := []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=15"}
+	if sshElevated() {
+		// With administrator rights, no configuration file: the account's
+		// ~/.ssh/config can name commands for ssh to run (ProxyCommand, Match
+		// exec) or a library to load, and any program running as that account
+		// can write it. Keys in their standard files and the agent still
+		// serve; a host name the file alone knows does not.
+		args = append(args, "-F", "none")
+	}
+	return append(args, "--", dest, remoteBoot)
+}
+
+// remoteScript is the script the far side runs. Its PowerShell runs with
+// that person's rights, which for an administrator over SSH are
+// administrator rights: it too may load modules from Windows' own folder
+// only (see winps).
+func remoteScript(command, target string) string {
+	return winps.Prefix + "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
 		"$env:WHITEHAT_TARGET = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
 		base64.StdEncoding.EncodeToString([]byte(target)) + "')); " + command
+}
+
+// utf16Base64 is script as PowerShell's -EncodedCommand takes it.
+func utf16Base64(script string) string {
 	u := utf16.Encode([]rune(script))
 	b := make([]byte, 0, len(u)*2)
 	for _, c := range u {

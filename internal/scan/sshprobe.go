@@ -219,13 +219,13 @@ func AskSSH(ctx context.Context, sc *Scan, stderr io.Writer) {
 		info.NotRun = reason
 		fmt.Fprintf(stderr, "  SSH question not asked: %s\n", words)
 	}
-	bin, err := resolveSSH()
-	if err != nil {
+	if _, err := resolveSSH(); err != nil {
 		notRun(SSHNoClient, "the OpenSSH client (ssh) is not installed in its standard folder on this computer")
 		return
 	}
-	if problem := collect.BinaryProblem(bin); problem != "" && !windowsOwnSSH(bin) {
-		notRun(SSHUnsafeClient, bin+": "+problem)
+	bin, err := SSHClient()
+	if err != nil {
+		notRun(SSHUnsafeClient, err.Error())
 		return
 	}
 	sum, err := collect.FileSHA256(bin)
@@ -315,6 +315,22 @@ func resolveSSH() (string, error) {
 		return p, nil
 	}
 	return "", fmt.Errorf("ssh not found in its standard install folder")
+}
+
+// SSHClient is the OpenSSH client whitehat may run: the one in its standard
+// install folder, refused when an ordinary account could replace it (see
+// collect.BinaryProblem), Windows' own in System32\OpenSSH being accepted.
+// It is never looked up through PATH, which the account's own environment
+// can lengthen with folders of its own.
+func SSHClient() (string, error) {
+	bin, err := resolveSSH()
+	if err != nil {
+		return "", err
+	}
+	if problem := collect.BinaryProblem(bin); problem != "" && !windowsOwnSSH(bin) {
+		return "", fmt.Errorf("%s: %s", bin, problem)
+	}
+	return bin, nil
 }
 
 // windowsOwnSSH reports whether bin is the OpenSSH client that comes with

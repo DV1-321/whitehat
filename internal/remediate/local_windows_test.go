@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode/utf16"
 
+	"whitehat/internal/scan"
 	"whitehat/internal/winps"
 )
 
@@ -22,7 +25,12 @@ func TestModulesFromWindowsOnly(t *testing.T) {
 	if got := strings.ToLower(strings.TrimSpace(out)); strings.Contains(got, ";") || !strings.HasSuffix(got, `\windowspowershell\v1.0\modules`) {
 		t.Errorf("PSModulePath in a command: %q", got)
 	}
-	b, err := base64.StdEncoding.DecodeString(encodeScript("Get-Date", `C:\env`))
+	if s := remoteScript("Get-Date", `C:\env`); !strings.HasPrefix(s, winps.Prefix) {
+		t.Errorf("a command sent over SSH does not begin with the prefix: %.80q", s)
+	}
+	// Nor does the line that reads it on the far side.
+	_, enc, _ := strings.Cut(remoteBoot, " -EncodedCommand ")
+	b, err := base64.StdEncoding.DecodeString(enc)
 	if err != nil || len(b)%2 != 0 {
 		t.Fatal(err)
 	}
@@ -31,7 +39,38 @@ func TestModulesFromWindowsOnly(t *testing.T) {
 		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
 	}
 	if s := string(utf16.Decode(u)); !strings.HasPrefix(s, winps.Prefix) {
-		t.Errorf("a command sent over SSH does not begin with the prefix: %.80q", s)
+		t.Errorf("the far side's command line does not begin with the prefix: %.80q", s)
+	}
+}
+
+// The far side's command line is short and the same for every command; the
+// script, however long, comes on standard input. Run as Windows' SSH server
+// runs it, through cmd.exe /c, with a script longer than cmd.exe takes on a
+// command line.
+func TestRemoteScriptOnStandardInput(t *testing.T) {
+	if len(remoteBoot) > 1000 {
+		t.Fatalf("the far side's command line is %d characters", len(remoteBoot))
+	}
+	long := strings.Repeat("A", 9000)
+	script := remoteScript("$x = '"+long+"'; \"len=$($x.Length) target=$env:WHITEHAT_TARGET é\"; [Environment]::Is64BitProcess", `C:\some env`)
+	cmdexe := filepath.Join(winps.System32(), "cmd.exe")
+	cmd := exec.Command(cmdexe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + cmdexe + `" /c ` + remoteBoot}
+	cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(script)))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// The console's code page may not show é; the rest must be exact.
+	if got := strings.TrimSpace(string(out)); !strings.HasPrefix(got, `len=9000 target=C:\some env `) || !strings.HasSuffix(got, "True") {
+		t.Errorf("the far side said %q", got)
+	}
+	// A failing script fails the command, as it did on the command line.
+	cmd = exec.Command(cmdexe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + cmdexe + `" /c ` + remoteBoot}
+	cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(`Get-Item C:\whitehat-no-such-file; 'went on'`, ""))))
+	if out, err := cmd.CombinedOutput(); err == nil || strings.Contains(string(out), "went on") {
+		t.Errorf("a failing script: %v %q", err, out)
 	}
 }
 
@@ -55,22 +94,37 @@ func TestWindowsFoldersFromWindows(t *testing.T) {
 // Over SSH, the far side starts Windows PowerShell by its whole path, never a
 // powershell.exe its shell might find first in the account's home folder.
 func TestSSHNamesPowerShellWhole(t *testing.T) {
-	if !strings.HasPrefix(RemotePowerShell, `C:\Windows\System32\`) || strings.ContainsAny(RemotePowerShell, " '\"") {
+	// Forward slashes: a bash on the far side would drop backslashes.
+	if !strings.HasPrefix(RemotePowerShell, `C:/Windows/System32/`) || strings.ContainsAny(RemotePowerShell, " '\"\\") {
 		t.Fatalf("RemotePowerShell: %q", RemotePowerShell)
 	}
 	dir := t.TempDir()
 	// A stand-in ssh that says what it was asked to run.
-	if err := os.WriteFile(filepath.Join(dir, "ssh.cmd"), []byte("@echo off\r\necho %*\r\n"), 0o700); err != nil {
+	standIn := filepath.Join(dir, "ssh.cmd")
+	if err := os.WriteFile(standIn, []byte("@echo off\r\necho %*\r\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out, err := SSH("someone@example-host")(context.Background(), "Get-Date", "x")
-	if err != nil {
-		t.Fatal(err)
+	was, wasElevated := sshClient, sshElevated
+	defer func() { sshClient, sshElevated = was, wasElevated }()
+	sshClient = func() (string, error) { return standIn, nil }
+	for _, elevated := range []bool{false, true} {
+		sshElevated = func() bool { return elevated }
+		out, err := SSH("someone@example-host")(context.Background(), "Get-Date", "x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The command is one argument; the stand-in shows it in quotes.
+		if !strings.Contains(out, " -- someone@example-host ") || !strings.Contains(out, `"`+RemotePowerShell+" -NoProfile -NonInteractive -EncodedCommand ") {
+			t.Errorf("ssh was asked: %q", out)
+		}
+		// With administrator rights, the account's ~/.ssh/config is not read.
+		if none := strings.Contains(out, "-F none --"); none != elevated {
+			t.Errorf("elevated %v, ssh was asked: %q", elevated, out)
+		}
 	}
-	// The command is one argument; the stand-in shows it in quotes.
-	if !strings.Contains(out, " -- someone@example-host ") || !strings.Contains(out, `"`+RemotePowerShell+" -NoProfile -NonInteractive -EncodedCommand ") {
-		t.Errorf("ssh was asked: %q", out)
+	// The ssh program is never one found through PATH.
+	if bin, err := scan.SSHClient(); err == nil && !strings.EqualFold(filepath.Dir(filepath.Dir(bin)), winps.System32()) && !strings.HasPrefix(strings.ToLower(bin), strings.ToLower(winps.ProgramFiles())+`\`) {
+		t.Errorf("ssh is %s", bin)
 	}
 }
 
