@@ -55,6 +55,31 @@ func TestFoldersFromWindows(t *testing.T) {
 	}
 }
 
+// Nothing reaches a program whitehat starts that has .NET load a library of
+// the account's choosing into it, whatever the case of the name.
+func TestEnvWithoutDotNetLoaders(t *testing.T) {
+	loaders := []string{"COR_ENABLE_PROFILING=1", "COR_PROFILER={00000000-0000-0000-0000-000000000001}", `COR_PROFILER_PATH=C:\Users\u\p.dll`,
+		`cor_profiler_path_64=C:\Users\u\p.dll`, "CORECLR_ENABLE_PROFILING=1", `CORECLR_PROFILER_PATH=C:\Users\u\p.dll`, `COMPlus_InstallRoot=C:\Users\u\fw`,
+		"complus_ETWEnabled=0", `DOTNET_STARTUP_HOOKS=C:\Users\u\h.dll`, "APPDOMAIN_MANAGER_ASM=evil, Version=1.0.0.0", "APPDOMAIN_MANAGER_TYPE=Evil.Manager"}
+	env := Env(append(loaders, "KEEP=me", "CORPORATE=yes", "DOTNETISH=1"))
+	kept := map[string]bool{}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		kept[strings.ToUpper(k)] = true
+	}
+	for _, kv := range loaders {
+		if k, _, _ := strings.Cut(kv, "="); kept[strings.ToUpper(k)] {
+			t.Errorf("%s reaches the program", k)
+		}
+	}
+	// Names that only look alike stay.
+	for _, k := range []string{"KEEP", "CORPORATE", "DOTNETISH"} {
+		if !kept[k] {
+			t.Errorf("%s was dropped", k)
+		}
+	}
+}
+
 // Only a leading %SystemDrive% is filled in; any other variable, or a path
 // that is not whole, is refused.
 func TestWithDrive(t *testing.T) {

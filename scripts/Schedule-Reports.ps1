@@ -85,6 +85,15 @@ $Whitehat = (Resolve-Path $Whitehat).Path
 # that string, and the task would fail each time it starts.
 if ("$EnvDir$Whitehat" -match '[''"\r\n\u2018-\u201E]') { throw "The folder or the path of whitehat has a quote or a line break in it, which cannot be put into a task: $EnvDir, $Whitehat. Nothing was registered." }
 
+# The tasks with administrator rights start whitehat.exe itself, never through
+# PowerShell: PowerShell is a .NET program, and .NET loads a profiler that the
+# account's own environment names (COR_PROFILER and its kin, which any program
+# running as the account can set). Through PowerShell, that code would run
+# with administrator rights at each start, without a prompt.
+# One argument of such a command line: in double quotes, a trailing backslash
+# doubled so that it does not escape the closing quote.
+function Format-Arg([string]$s) { '"' + ($s -replace '(\\+)$', '$1$1') + '"' }
+
 if ($UserUpdates) {
   $ps = "& '$Whitehat' remediate -apply -auto -user -env '$EnvDir'"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
@@ -132,8 +141,8 @@ Add-ReportTask $names[1] (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -A
 # every day and writes the digest only on the 1st.
 Add-ReportTask $names[2] (New-ScheduledTaskTrigger -Daily -At '07:30') @('report -period monthly') '(Get-Date).Day -eq 1'
 if ($AutoRemediate) {
-  $ps = "& '$Whitehat' remediate -apply -auto -env '$EnvDir'"
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  # whitehat.exe itself (see Format-Arg); S4U shows it no window.
+  $action = New-ScheduledTaskAction -Execute $Whitehat -Argument ('remediate -apply -auto -env ' + (Format-Arg $EnvDir))
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)
   # S4U: the task runs as you whether or not you are signed in, with no stored
@@ -170,9 +179,14 @@ if ($Agent) {
   Write-Host "registered and started: $($names[6]) (asks CISA every 5 minutes and Microsoft every hour whether their lists changed; downloads data only, installs nothing)"
 }
 if ($Watch) {
-  $ps = "& '$Whitehat' watch -popup -env '$EnvDir'"
-  if ($HostName) { $ps += " -host $HostName" }
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  # whitehat.exe itself (see Format-Arg), in your session for its message
+  # boxes, through Windows' console host without a window (--headless, Windows
+  # 10 1809 and later). The console host does not pass on the watch's exit
+  # code: a watch that cannot start says so in a message box (-popup).
+  $wargs = 'watch -popup -env ' + (Format-Arg $EnvDir)
+  if ($HostName) { $wargs += " -host $HostName" }
+  if ([Environment]::OSVersion.Version.Build -lt 17763) { throw 'This Windows is older than Windows 10 1809, whose console host cannot start the watch without a window. Nothing more was registered.' }
+  $action = New-ScheduledTaskAction -Execute (Join-Path ([Environment]::SystemDirectory) 'conhost.exe') -Argument ('--headless ' + (Format-Arg $Whitehat) + ' ' + $wargs)
   # No time limit; start again if it stops; keep running on battery.
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name

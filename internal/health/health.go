@@ -42,6 +42,7 @@ type Task struct {
 	Program   string `json:"program"`
 	Arguments string `json:"arguments"`
 	User      string `json:"user"`   // the account it runs as, as the task names it
+	Level     string `json:"level"`  // Highest: with administrator rights; Limited
 	Result    int64  `json:"result"` // of the last run
 	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
 }
@@ -49,7 +50,7 @@ type Task struct {
 // The tasks are named by scripts/Schedule-*.ps1, all beginning "whitehat ".
 const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
 	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
-	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; ` +
+	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; level = "$($_.Principal.RunLevel)"; ` +
 	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
@@ -87,17 +88,45 @@ func parseTasks(out string) ([]Task, error) {
 
 var exeIn = regexp.MustCompile(`(?i)&\s*'([^']*whitehat[^'\\/]*\.exe)'`)
 
+// headless is how a task with administrator rights that needs the person's
+// session starts whitehat without a window: Windows' console host, with
+// --headless and then whitehat's path (scripts/Schedule-Reports.ps1).
+var headless = regexp.MustCompile(`(?i)^\s*--headless\s+(?:"([^"]+)"|([^\s"]+))`)
+
+// base is the name after the last separator of a Windows path, read on any
+// platform.
+func base(p string) string {
+	p = strings.Trim(p, `"`)
+	return p[strings.LastIndexAny(p, `\/`)+1:]
+}
+
 // Exe is the whitehat program the task starts, or "" when it names none.
 func (t Task) Exe() string {
 	if m := exeIn.FindStringSubmatch(t.Arguments); m != nil {
 		return m[1]
 	}
-	// A Windows path, read on any platform: the name after the last separator.
-	program := strings.Trim(t.Program, `"`)
-	if strings.EqualFold(program[strings.LastIndexAny(program, `\/`)+1:], "whitehat.exe") {
-		return program
+	if strings.EqualFold(base(t.Program), "conhost.exe") {
+		if m := headless.FindStringSubmatch(t.Arguments); m != nil {
+			if p := m[1] + m[2]; strings.EqualFold(base(p), "whitehat.exe") {
+				return p
+			}
+		}
+		return ""
+	}
+	if strings.EqualFold(base(t.Program), "whitehat.exe") {
+		return strings.Trim(t.Program, `"`)
 	}
 	return ""
+}
+
+// viaDotNet reports whether the task starts whitehat with administrator
+// rights through PowerShell, a .NET program: .NET loads a profiler that the
+// account's own environment names, so a program running as the account
+// would run with those rights at the task's next start, without a prompt.
+// The scripts of this release start such tasks without PowerShell.
+func (t Task) viaDotNet() bool {
+	b := strings.ToLower(base(t.Program))
+	return strings.EqualFold(t.Level, "Highest") && (b == "powershell.exe" || b == "powershell" || b == "pwsh.exe" || b == "pwsh")
 }
 
 // fine are results of a last run that are not a failure: done, the scheduler's
@@ -130,6 +159,8 @@ func (p Problem) Text() string {
 		return task + " starts whitehat from a place that is not safe: " + d
 	case "disabled":
 		return task + " is disabled, so it never runs"
+	case "via-powershell":
+		return task + " starts whitehat with administrator rights through PowerShell, which loads a .NET profiler that any program running as your account can name; register the task again"
 	case "failed":
 		return task + " ended with an error: " + d
 	}
@@ -145,7 +176,7 @@ func clean(s string, max int) string {
 }
 
 // Fix is what puts the tasks right.
-const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before (it is in the zip of the release): it registers every task again for the installed whitehat"
+const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before, and scripts\\Schedule-Collect.ps1 if you have the daily collection (both are in the zip of the release): they register every task again for the installed whitehat"
 
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's
@@ -232,6 +263,8 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 			out = append(out, Problem{t.Name, "other-copy", exe + " (installed: " + want + "). An upgrade does not reach that copy"})
 		case unsafe != nil && unsafe(exe) != "":
 			out = append(out, Problem{t.Name, "unsafe", exe + ": " + unsafe(exe)})
+		case t.viaDotNet():
+			out = append(out, Problem{t.Name, "via-powershell", ""})
 		}
 		if !fine[t.Result] && t.Last != "" {
 			out = append(out, Problem{t.Name, "failed", "its last run, at " + t.Last + ", ended with code " + strconv.FormatInt(t.Result, 10)})

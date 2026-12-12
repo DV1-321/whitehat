@@ -64,10 +64,14 @@ func cmdTasks(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Println("whitehat's scheduled tasks on this computer are not as they should be:")
+	silent := false
 	for _, p := range problems {
 		fmt.Println("  - " + p.Text())
+		silent = silent || p.Code != "via-powershell"
 	}
-	fmt.Println("Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.")
+	if silent {
+		fmt.Println("Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.")
+	}
 	fmt.Println("To fix: " + health.Fix + ".")
 	return nil
 }

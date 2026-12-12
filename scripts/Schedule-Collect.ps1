@@ -50,11 +50,20 @@ if ((Get-Content (Join-Path $EnvDir 'CHARTER.md') -Raw) -notmatch '(?m)^\|\s*sch
   Write-Warning "CHARTER.md does not say 'scheduled_collection | daily'. The task is registered, and does nothing until you add that row to the Rules table."
 }
 
-$ps = "& '$Whitehat' collect -scheduled -env '$EnvDir'"
-if ($HostName) { $ps += " -host $HostName" }
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+# whitehat.exe itself, never through PowerShell: PowerShell is a .NET program,
+# and .NET loads a profiler that the account's own environment names
+# (COR_PROFILER and its kin, which any program running as the account can
+# set), which would then run with administrator rights each day, without a
+# prompt. The folder goes in double quotes, a trailing backslash doubled so
+# that it does not escape the closing quote.
+$arg = 'collect -scheduled -env "' + ($EnvDir -replace '(\\+)$', '$1$1') + '"'
+if ($HostName) { $arg += " -host $HostName" }
+$action = New-ScheduledTaskAction -Execute $Whitehat -Argument $arg
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
-Register-ScheduledTask -TaskName $name -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -RunLevel Highest -Force | Out-Null
-Write-Host "registered: $name (daily at $At; runs only while the charter says scheduled_collection: daily)"
+# S4U: as you, whether or not you are signed in, with no stored password and
+# no window.
+$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
+Register-ScheduledTask -TaskName $name -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Principal $principal -Force | Out-Null
+Write-Host "registered: $name (daily at $At, whether or not you are signed in; runs only while the charter says scheduled_collection: daily)"
 Write-Host "Snapshots will appear in $(Join-Path $EnvDir 'inventory')."
 Write-Host "Try it now:  Start-ScheduledTask -TaskName '$name'"

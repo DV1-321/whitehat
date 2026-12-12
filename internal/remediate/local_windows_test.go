@@ -91,6 +91,22 @@ func TestWindowsFoldersFromWindows(t *testing.T) {
 	}
 }
 
+// A command's PowerShell, which may run with administrator rights, is not
+// told to load a .NET profiler that the account's own environment names.
+func TestNoDotNetProfiler(t *testing.T) {
+	t.Setenv("COR_ENABLE_PROFILING", "1")
+	t.Setenv("COR_PROFILER", "{00000000-0000-0000-0000-00000000beef}")
+	t.Setenv("COR_PROFILER_PATH", filepath.Join(t.TempDir(), "p.dll"))
+	t.Setenv("COMPlus_ETWEnabled", "0")
+	out, err := Local(context.Background(), "'[' + $env:COR_ENABLE_PROFILING + $env:COR_PROFILER + $env:COR_PROFILER_PATH + $env:COMPlus_ETWEnabled + ']'", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out); got != "[]" {
+		t.Errorf("a command saw %q", got)
+	}
+}
+
 // Over SSH, the far side starts Windows PowerShell by its whole path, never a
 // powershell.exe its shell might find first in the account's home folder.
 func TestSSHNamesPowerShellWhole(t *testing.T) {

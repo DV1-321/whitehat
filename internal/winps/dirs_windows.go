@@ -127,8 +127,17 @@ func ProgramFolders() []string { look(); return append([]string(nil), folders...
 // C:\ProgramData; "" when the registry does not say.
 func ProgramData() string { look(); return pdata }
 
+// dotNetLoaders begin the names of the variables with which .NET loads code
+// that a variable names into every .NET program that starts: a profiler
+// (COR_PROFILER, COR_PROFILER_PATH, and CORECLR_ for the newer .NET), any
+// runtime setting (COMPlus_, DOTNET_, among them another runtime folder or a
+// startup hook) and an AppDomain manager. PowerShell is a .NET program. An
+// account's own environment may set them, like the folders.
+var dotNetLoaders = []string{"COR_", "CORECLR_", "COMPLUS_", "DOTNET_", "APPDOMAIN_MANAGER_"}
+
 // Env is environ for a program whitehat starts: Windows' own folders put
-// back as Windows says them, and without PSModulePath, which Prefix sets.
+// back as Windows says them, without PSModulePath, which Prefix sets, and
+// without anything that has .NET load code of the account's choosing.
 func Env(environ []string) []string {
 	set := map[string]string{"SYSTEMROOT": "SystemRoot=" + Root(), "WINDIR": "windir=" + Root(), "COMSPEC": "ComSpec=" + filepath.Join(System32(), "cmd.exe"),
 		"SYSTEMDRIVE": "SystemDrive=" + filepath.VolumeName(Root())}
@@ -144,7 +153,7 @@ func Env(environ []string) []string {
 	out := make([]string, 0, len(environ)+len(set))
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if _, mine := set[strings.ToUpper(k)]; mine || strings.EqualFold(k, "PSModulePath") {
+		if _, mine := set[strings.ToUpper(k)]; mine || strings.EqualFold(k, "PSModulePath") || dotNetLoader(k) {
 			continue
 		}
 		out = append(out, kv)
@@ -153,4 +162,14 @@ func Env(environ []string) []string {
 		out = append(out, kv)
 	}
 	return out
+}
+
+func dotNetLoader(name string) bool {
+	u := strings.ToUpper(name)
+	for _, p := range dotNetLoaders {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	return false
 }

@@ -109,6 +109,39 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+// The tasks with administrator rights start whitehat itself, directly or
+// through the console host without a window; one that still goes through
+// PowerShell, which loads a .NET profiler the account's environment names, is
+// said, so that it is registered again.
+func TestElevatedTasksWithoutDotNet(t *testing.T) {
+	watch := Task{Name: "whitehat live watch", State: "Running", Program: `C:\WINDOWS\system32\conhost.exe`, Level: "Highest", Result: 267009,
+		Arguments: `--headless "` + installed + `" watch -popup -env "D:\e\\"`}
+	if watch.Exe() != installed {
+		t.Errorf("the watch through the console host: %q", watch.Exe())
+	}
+	bare := Task{Program: `C:\Windows\System32\conhost.exe`, Arguments: `--headless C:\w\whitehat.exe watch`}
+	if bare.Exe() != `C:\w\whitehat.exe` {
+		t.Errorf("a path without spaces: %q", bare.Exe())
+	}
+	for _, other := range []string{`--headless "C:\x\other.exe" watch`, `"` + installed + `" watch`, `--headless`} {
+		if exe := (Task{Program: "conhost.exe", Arguments: other}).Exe(); exe != "" {
+			t.Errorf("%s read as %q", other, exe)
+		}
+	}
+	direct := Task{Name: "whitehat auto remediation", State: "Ready", Program: installed, Level: "Highest", Arguments: `remediate -apply -auto -env "D:\e"`}
+	old := task("whitehat scheduled collection", installed, "collect -scheduled -env 'D:\\e'", 0)
+	old.Level = "Highest"
+	limited := task("whitehat daily report", installed, "assess", 0)
+	limited.Level = "Limited"
+	got := map[string]string{}
+	for _, p := range Judge([]Task{watch, direct, old, limited}, installed, nil, func(string) bool { return true }) {
+		got[p.Task+"/"+p.Code] = p.Text()
+	}
+	if len(got) != 1 || !strings.Contains(got["whitehat scheduled collection/via-powershell"], "register the task again") {
+		t.Errorf("judged: %v", got)
+	}
+}
+
 func TestRemote(t *testing.T) {
 	asOf := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return asOf.Add(-d).Format(time.RFC3339) }
