@@ -666,7 +666,7 @@ func openInBrowser(target string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", target)
+		cmd = exec.Command(filepath.Join(winps.System32(), "rundll32.exe"), "url.dll,FileProtocolHandler", target)
 	case "darwin":
 		cmd = exec.Command("/usr/bin/open", target)
 	default:
@@ -774,7 +774,12 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
-	mode, target, logDir, local := "", "", filepath.Join(os.Getenv("ProgramData"), "whitehat"), ""
+	// The log is read back to undo a change, with administrator rights: its
+	// folder is ProgramData as Windows says it (see winps).
+	mode, target, logDir, local := "", "", filepath.Join(winps.ProgramData(), "whitehat"), ""
+	if runtime.GOOS == "windows" && *env == "" && winps.ProgramData() == "" {
+		return fmt.Errorf("Windows does not say where its ProgramData folder is; name an environment folder with -env")
+	}
 	if runtime.GOOS != "windows" {
 		logDir = "/var/lib/whitehat"
 	}
@@ -1024,9 +1029,12 @@ func messageBox(title, text string) {
 	if runtime.GOOS != "windows" || strings.ContainsAny(title+text, "'\r\n") {
 		return
 	}
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	exec.Command(exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
-		winps.Prefix+"Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show('"+text+"','"+title+"','OK','Warning')").Start()
+	// The live watch shows these with administrator rights: Windows' own
+	// PowerShell, from the folder Windows names (see winps).
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+		winps.Prefix+"Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show('"+text+"','"+title+"','OK','Warning')")
+	cmd.Env = winps.Env(os.Environ())
+	cmd.Start()
 }
 
 // cmdDoctor checks whitehat's own setup and prints what a person can do about

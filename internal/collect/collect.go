@@ -27,6 +27,7 @@ import (
 
 	"whitehat/internal/decoy"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/winps"
 )
 
 // Options control one collection run.
@@ -476,10 +477,15 @@ func resolveOsquery(path, platform string) (string, []string, error) {
 			candidates = []string{
 				filepath.Join(dir, "osqueryi.exe"),
 				filepath.Join(dir, "osquery", "osqueryi.exe"),
-				filepath.Join(os.Getenv("ProgramFiles"), "osquery", "osqueryi.exe"),
-				// Where the setup program puts it; found also when whitehat
-				// itself runs from an unpacked zip elsewhere.
-				filepath.Join(os.Getenv("ProgramFiles"), "whitehat", "osqueryi.exe"),
+			}
+			// Program Files as Windows says it (see winps), never as the
+			// environment does.
+			if pf := winps.ProgramFiles(); pf != "" {
+				candidates = append(candidates,
+					filepath.Join(pf, "osquery", "osqueryi.exe"),
+					// Where the setup program puts it; found also when whitehat
+					// itself runs from an unpacked zip elsewhere.
+					filepath.Join(pf, "whitehat", "osqueryi.exe"))
 			}
 		} else {
 			candidates = []string{
@@ -533,10 +539,8 @@ func Probe(ctx context.Context) (path, version string, err error) {
 	if err != nil {
 		var extra []string
 		if runtime.GOOS == windows {
-			for _, e := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
-				if d := os.Getenv(e); d != "" {
-					extra = append(extra, filepath.Join(d, "whitehat", "osqueryi.exe"))
-				}
+			for _, d := range winps.ProgramFolders() {
+				extra = append(extra, filepath.Join(d, "whitehat", "osqueryi.exe"))
 			}
 		} else {
 			extra = []string{"/opt/whitehat/osqueryd", "/opt/whitehat/osqueryi"}
@@ -571,17 +575,14 @@ func fileSHA256(path string) (string, error) {
 // shell (LD_PRELOAD, a hostile PATH, proxy settings) do not reach it.
 func cleanEnv(platform, tmp string) []string {
 	if platform == windows {
-		root := os.Getenv("SystemRoot")
-		if root == "" {
-			root = `C:\Windows`
-		}
+		root := winps.Root() // as Windows names it, never as the environment does
 		return []string{
 			"SystemRoot=" + root,
 			"windir=" + root,
 			"PATH=" + root + `\System32;` + root,
 			"PATHEXT=.COM;.EXE;.BAT;.CMD",
 			"ComSpec=" + root + `\System32\cmd.exe`,
-			"ProgramData=" + os.Getenv("ProgramData"),
+			"ProgramData=" + winps.ProgramData(),
 			"TEMP=" + tmp,
 			"TMP=" + tmp,
 			"USERPROFILE=" + tmp,

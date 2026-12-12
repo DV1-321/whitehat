@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -28,17 +27,10 @@ const psTimeout = 90 * time.Second
 func ps(ctx context.Context, command string, env ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, psTimeout)
 	defer cancel()
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
-	// PSModulePath is dropped, as in remediate: started from PowerShell 7 it
-	// points at that version's modules, and Windows PowerShell then fails to
-	// load its own. The command sets it to Windows' own folder (see winps).
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, env...)
+	// Windows' own PowerShell from the folder Windows names; PSModulePath is
+	// dropped and Windows' folders put back, as in remediate (see winps).
+	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
+	cmd.Env = append(winps.Env(os.Environ()), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))

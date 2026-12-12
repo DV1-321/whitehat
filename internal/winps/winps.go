@@ -13,6 +13,12 @@
 // administrator, those are administrator rights. So every command begins by
 // limiting PSModulePath to Windows PowerShell's own module folder, before it
 // names any command.
+//
+// The same holds for Windows' own folders. whitehat finds powershell.exe,
+// the other programs of Windows and Program Files from Windows itself, never
+// from SystemRoot, windir or ProgramFiles in the environment, which the
+// account may set to folders of its own; and every program it starts gets
+// those values put back (see Env).
 package winps
 
 // Prefix goes in front of every command. It is an assignment and names no

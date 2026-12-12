@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"whitehat/internal/winps"
@@ -24,18 +23,16 @@ var thisOS = "windows"
 func Local(ctx context.Context, command, target string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit(ctx))
 	defer cancel()
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+"$ErrorActionPreference = 'Stop'; "+command)
+	// Windows' own PowerShell, from the folder Windows names, never from one
+	// the environment names (see winps).
+	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+"$ErrorActionPreference = 'Stop'; "+command)
 	// PSModulePath is dropped: when whitehat is started from PowerShell 7 it
 	// points at that version's modules, and Windows PowerShell then fails to
 	// load its own (Get-Acl, for one). The command then sets it to Windows
-	// PowerShell's own folder alone (see winps).
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, "WHITEHAT_TARGET="+target)
+	// PowerShell's own folder alone. SystemRoot and the Program Files
+	// folders are put back as Windows says them, for the commands that use
+	// them.
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_TARGET="+target)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))

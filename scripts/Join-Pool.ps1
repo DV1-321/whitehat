@@ -28,7 +28,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Whitehat) {
-  $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  # Program Files as the computer's registry names it, not as the environment
+  # does: an account's own environment may name a folder of its own.
+  $pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramW6432Dir', $null); if (-not $pf) { $pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramFilesDir', $null) }
   $Whitehat = Join-Path $pf 'whitehat\whitehat.exe'
 }
 if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pass -Whitehat <path>" }

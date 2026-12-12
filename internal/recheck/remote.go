@@ -23,11 +23,14 @@ const marker = "whitehat-remote: "
 
 // RemoteScript runs on the other host, a Windows computer, in PowerShell. The
 // host's name in the charter arrives in $env:WHITEHAT_TARGET. It changes
-// nothing there and writes no file.
+// nothing there and writes no file. whitehat.exe is looked for under Program
+// Files as that computer's registry names it: the session's environment is
+// the account's own, which any program running as it can set.
 const RemoteScript = `$me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent(); ` +
 	`if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { '` + marker + `not-elevated'; exit 0 } ` +
 	`if ($env:WHITEHAT_TARGET -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { '` + marker + `bad-name'; exit 0 } ` +
-	`$pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }; ` +
+	`$cv = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion'; $pf = [Microsoft.Win32.Registry]::GetValue($cv, 'ProgramW6432Dir', $null); if (-not $pf) { $pf = [Microsoft.Win32.Registry]::GetValue($cv, 'ProgramFilesDir', $null) }; ` +
+	`if (-not $pf) { '` + marker + `not-installed'; exit 0 } ` +
 	`$wh = Join-Path $pf 'whitehat\whitehat.exe'; ` +
 	`if (-not (Test-Path -LiteralPath $wh)) { '` + marker + `not-installed'; exit 0 } ` +
 	`$i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = $wh; ` +

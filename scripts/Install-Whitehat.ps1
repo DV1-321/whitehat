@@ -24,7 +24,9 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 # A 32-bit PowerShell reports "Program Files (x86)" as ProgramFiles; always
 # install to the 64-bit folder, and remove a copy an earlier run left in x86.
-$pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+# Program Files as the computer's registry names it, not as the environment
+# does: an account's own environment may name a folder of its own.
+$pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramW6432Dir', $null); if (-not $pf) { $pf = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion', 'ProgramFilesDir', $null) }
 $dest = Join-Path $pf 'whitehat'
 $stale = if (${env:ProgramFiles(x86)}) { Join-Path ${env:ProgramFiles(x86)} 'whitehat' }
 $name = "osquery-$OsqueryVersion.windows_x86_64.zip"

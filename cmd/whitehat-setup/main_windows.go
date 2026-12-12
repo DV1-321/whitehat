@@ -84,10 +84,9 @@ func main() {
 // destDir is always the 64-bit Program Files folder; nothing else is accepted,
 // because scheduled tasks run whitehat.exe from here with administrator rights.
 func destDir() (string, error) {
-	pf := os.Getenv("ProgramW6432")
-	if pf == "" {
-		pf = os.Getenv("ProgramFiles")
-	}
+	// As the computer's registry names it, never as the environment does:
+	// the setup runs elevated with the account's own environment (see winps).
+	pf := winps.ProgramFiles()
 	if pf == "" || !filepath.IsAbs(pf) {
 		return "", errors.New("cannot find the Program Files folder")
 	}
@@ -151,9 +150,11 @@ func runInstall(skipOsquery bool) error {
 	}
 	fmt.Println("  Installed apps    entry added (Tenkai whitehat)")
 
-	// An older run of the PowerShell installer from a 32-bit shell left a copy here.
-	if x86 := os.Getenv("ProgramFiles(x86)"); x86 != "" {
-		stale := filepath.Join(x86, "whitehat")
+	// An older run of the PowerShell installer from a 32-bit shell left a copy
+	// here. The folder comes from Windows, never from the environment: this
+	// removes a folder, with administrator rights.
+	if pfs := winps.ProgramFolders(); len(pfs) > 1 {
+		stale := filepath.Join(pfs[1], "whitehat")
 		if !strings.EqualFold(stale, dest) {
 			if _, err := os.Stat(stale); err == nil {
 				if err := os.RemoveAll(stale); err != nil {
@@ -243,18 +244,12 @@ func installOsquery(dst string) error {
 // authenticode asks Windows PowerShell for the file's signature status. The
 // path travels in an environment variable, never in the command text.
 func authenticode(file string) (status, signer string, err error) {
-	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command",
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command",
 		winps.Prefix+"$s = Get-AuthenticodeSignature -LiteralPath $env:WHITEHAT_SETUP_FILE; $s.Status; $s.SignerCertificate.Subject")
 	// PSModulePath is left out: set by a newer PowerShell the setup was
 	// started from, it can keep Windows PowerShell from loading the module
 	// that holds Get-AuthenticodeSignature, and the answer is then empty.
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, "WHITEHAT_SETUP_FILE="+file)
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_SETUP_FILE="+file)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -300,9 +295,8 @@ foreach ($try in 1..15) {
 
 // restartWatch never fails the install: the new program is in place either way.
 func restartWatch(dest string) {
-	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+watchScript)
-	cmd.Env = append(os.Environ(), "WHITEHAT_SETUP_DIR="+dest)
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+watchScript)
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_SETUP_DIR="+dest)
 	out, err := cmd.Output()
 	switch last := lastLine(string(out)); {
 	case err == nil && last == "restarted":
@@ -352,13 +346,13 @@ func runUninstall() error {
 	// cannot delete itself; a short-lived cmd.exe removes the folder afterwards.
 	// rmdir without /s removes the folder only if nothing else is left in it.
 	keep := filepath.Join(dest, setupName)
-	cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
-	c := exec.Command(cmdExe)
+	c := exec.Command(filepath.Join(winps.System32(), "cmd.exe"))
+	c.Env = winps.Env(os.Environ())
 	c.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine:    fmt.Sprintf(`/d /c "ping -n 4 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s""`, keep, dest),
 		HideWindow: true,
 	}
-	c.Dir = os.Getenv("SystemRoot")
+	c.Dir = winps.Root()
 	if err := c.Start(); err != nil {
 		fmt.Printf("  could not schedule removal of %s: %v; delete that folder by hand\n", dest, err)
 	}
@@ -369,8 +363,8 @@ func runUninstall() error {
 // sys runs a Windows tool from System32 by its full path.
 // startMenuPath is the Start menu entry for every user of this computer.
 func startMenuPath() string {
-	pd := os.Getenv("ProgramData")
-	if pd == "" || !filepath.IsAbs(pd) {
+	pd := winps.ProgramData()
+	if pd == "" {
 		return ""
 	}
 	return filepath.Join(pd, "Microsoft", "Windows", "Start Menu", "Programs", "whitehat.lnk")
@@ -387,9 +381,8 @@ func startMenu(exe string) error {
 	if lnk == "" {
 		return errors.New("the ProgramData folder was not found")
 	}
-	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+shortcutScript)
-	cmd.Env = append(os.Environ(), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+shortcutScript)
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v %s", err, lastLine(string(out)))
 	}
@@ -400,7 +393,9 @@ func startMenu(exe string) error {
 }
 
 func sys(tool string, args ...string) (string, error) {
-	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", tool), args...).CombinedOutput()
+	cmd := exec.Command(filepath.Join(winps.System32(), tool), args...)
+	cmd.Env = winps.Env(os.Environ())
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 

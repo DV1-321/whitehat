@@ -60,6 +60,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/winps"
 )
 
 const (
@@ -124,7 +125,8 @@ func (r Record) kind() string {
 // machine-wide files, outside any user's folders.
 func ListPath() string {
 	if runtime.GOOS == "windows" {
-		pd := os.Getenv("ProgramData")
+		// As Windows says it, never as the environment does (see winps).
+		pd := winps.ProgramData()
 		if pd == "" {
 			pd = `C:\ProgramData`
 		}

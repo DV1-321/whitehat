@@ -23,8 +23,8 @@ func TestPlantedModuleIsNotLoaded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	own := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "Modules")
+	exe := PowerShell()
+	own := filepath.Join(filepath.Dir(exe), "Modules")
 	run := func(command string) string {
 		cmd := exec.Command(exe, "-NoProfile", "-NonInteractive", "-Command", command)
 		for _, kv := range os.Environ() {

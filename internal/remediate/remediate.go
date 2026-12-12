@@ -469,8 +469,8 @@ var Controls = []Control{
 			`ForEach-Object { try { $_.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch { $_.IdentityReference.Value } } | Select-Object -Unique); ` +
 			`if ($bad) { 'bad:these can also change it: ' + ($bad -join ', ') } else { 'ok' }`,
 		Fix: `$t = $env:WHITEHAT_TARGET; $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $own = (Get-Acl -LiteralPath $t).GetOwner([Security.Principal.SecurityIdentifier]).Value; ` +
-			`& "$env:SystemRoot\System32\icacls.exe" $t /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${me}:(OI)(CI)F" "*${own}:(OI)(CI)F" | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }`,
-		Undo:        `& "$env:SystemRoot\System32\icacls.exe" $env:WHITEHAT_TARGET /inheritance:e | Out-Null`,
+			`& ([Environment]::SystemDirectory + '\icacls.exe') $t /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${me}:(OI)(CI)F" "*${own}:(OI)(CI)F" | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }`,
+		Undo:        `& ([Environment]::SystemDirectory + '\icacls.exe') $env:WHITEHAT_TARGET /inheritance:e | Out-Null`,
 		Manual:      true,
 		NeedsTarget: true,
 	},

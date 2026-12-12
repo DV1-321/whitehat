@@ -32,6 +32,7 @@ import (
 	"whitehat/internal/feeds"
 	"whitehat/internal/remediate"
 	"whitehat/internal/watch"
+	"whitehat/internal/winps"
 )
 
 // Task is one of whitehat's scheduled tasks, as Windows lists it.
@@ -146,12 +147,12 @@ func clean(s string, max int) string {
 // Fix is what puts the tasks right.
 const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before (it is in the zip of the release): it registers every task again for the installed whitehat"
 
-// Installed is where the setup program puts whitehat on Windows.
+// Installed is where the setup program puts whitehat on Windows: under
+// Program Files as the computer's registry names it, never as the account's
+// environment does, which any program running as the account can set (see
+// winps). "" elsewhere.
 func Installed() string {
-	root := os.Getenv("ProgramW6432")
-	if root == "" {
-		root = os.Getenv("ProgramFiles")
-	}
+	root := winps.ProgramFiles()
 	if root == "" {
 		return ""
 	}

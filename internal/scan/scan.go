@@ -41,6 +41,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/winps"
 )
 
 // Schema identifies the scan file format.
@@ -395,10 +396,8 @@ func resolveNmap(path string) (string, error) {
 	if path != "" {
 		candidates = []string{path}
 	} else if runtime.GOOS == "windows" {
-		for _, e := range []string{"ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"} {
-			if d := os.Getenv(e); d != "" {
-				candidates = append(candidates, filepath.Join(d, "Nmap", "nmap.exe"))
-			}
+		for _, d := range winps.ProgramFolders() {
+			candidates = append(candidates, filepath.Join(d, "Nmap", "nmap.exe"))
 		}
 	} else {
 		candidates = []string{"/usr/bin/nmap", "/usr/local/bin/nmap", "/opt/homebrew/bin/nmap"}
@@ -415,10 +414,7 @@ func resolveNmap(path string) (string, error) {
 // minimalEnv keeps variables from the calling shell away from nmap.
 func minimalEnv() []string {
 	if runtime.GOOS == "windows" {
-		root := os.Getenv("SystemRoot")
-		if root == "" {
-			root = `C:\Windows`
-		}
+		root := winps.Root()
 		return []string{"SystemRoot=" + root, "windir=" + root, "PATH=" + root + `\System32;` + root}
 	}
 	return []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}

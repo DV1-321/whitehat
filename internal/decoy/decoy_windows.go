@@ -25,14 +25,11 @@ type local struct{}
 func ps(ctx context.Context, command, target string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+"$ErrorActionPreference = 'Stop'; "+command)
-	// PSModulePath is dropped: when whitehat is started from PowerShell 7 it
-	// points at that version's modules, and Windows PowerShell then fails to
-	// load its own. The command sets it to Windows' own folder (see winps).
-	for _, kv := range os.Environ() {
-		up := strings.ToUpper(kv)
-		if !strings.HasPrefix(up, "PSMODULEPATH=") && !strings.HasPrefix(up, "WHITEHAT_TARGET=") {
+	// Windows' own PowerShell from the folder Windows names; PSModulePath is
+	// dropped and Windows' folders put back, as in remediate (see winps).
+	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+"$ErrorActionPreference = 'Stop'; "+command)
+	for _, kv := range winps.Env(os.Environ()) {
+		if !strings.HasPrefix(strings.ToUpper(kv), "WHITEHAT_TARGET=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
@@ -47,8 +44,9 @@ func ps(ctx context.Context, command, target string) (string, error) {
 func auditpol(ctx context.Context, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	exe := filepath.Join(os.Getenv("SystemRoot"), "System32", "auditpol.exe")
-	out, err := exec.CommandContext(ctx, exe, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, filepath.Join(winps.System32(), "auditpol.exe"), args...)
+	cmd.Env = winps.Env(os.Environ())
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}

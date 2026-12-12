@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"whitehat/internal/winps"
 )
 
 // isElevated reports whether the collector runs with administrator rights.
@@ -26,11 +28,9 @@ func isElevated() bool {
 // (osquery's own CVE-2019-3567 advice was the same: keep it in Program Files.)
 func unsafeBinary(path, platform string) string {
 	lp := strings.ToLower(filepath.Clean(path))
-	for _, env := range []string{"ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"} {
-		d := os.Getenv(env)
-		if d == "" {
-			continue
-		}
+	// The folders as the computer's registry names them: the account's own
+	// environment may name a folder of its own (see winps).
+	for _, d := range winps.ProgramFolders() {
 		if strings.HasPrefix(lp, strings.ToLower(filepath.Clean(d))+`\`) {
 			return ""
 		}

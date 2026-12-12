@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"whitehat/internal/collect"
+	"whitehat/internal/winps"
 )
 
 // The SSH question (whitehat scan -ssh) asks each SSH server that answered
@@ -242,7 +243,7 @@ func AskSSH(ctx context.Context, sc *Scan, stderr io.Writer) {
 	env := minimalEnv()
 	if runtime.GOOS == "windows" {
 		// The Windows client exits without a word when ProgramData is not set.
-		pd := os.Getenv("ProgramData")
+		pd := winps.ProgramData() // as Windows says it (see winps)
 		if pd == "" {
 			pd = `C:\ProgramData`
 		}
@@ -301,16 +302,11 @@ func askOne(ctx context.Context, bin, dir string, env []string, address string) 
 func resolveSSH() (string, error) {
 	var candidates []string
 	if runtime.GOOS == "windows" {
-		root := os.Getenv("SystemRoot")
-		if root == "" {
-			root = `C:\Windows`
-		}
+		root := winps.Root() // as Windows names it, never as the environment does
 		// Sysnative is how a 32-bit program sees the real System32 on 64-bit Windows.
 		candidates = append(candidates, filepath.Join(root, "System32", "OpenSSH", "ssh.exe"), filepath.Join(root, "Sysnative", "OpenSSH", "ssh.exe"))
-		for _, e := range []string{"ProgramW6432", "ProgramFiles"} {
-			if d := os.Getenv(e); d != "" {
-				candidates = append(candidates, filepath.Join(d, "OpenSSH", "ssh.exe"))
-			}
+		if d := winps.ProgramFiles(); d != "" {
+			candidates = append(candidates, filepath.Join(d, "OpenSSH", "ssh.exe"))
 		}
 	} else {
 		candidates = []string{"/usr/bin/ssh", "/usr/local/bin/ssh", "/opt/homebrew/bin/ssh"}
@@ -330,10 +326,7 @@ func windowsOwnSSH(bin string) bool {
 	if runtime.GOOS != "windows" {
 		return false
 	}
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		root = `C:\Windows`
-	}
+	root := winps.Root()
 	for _, d := range []string{"System32", "Sysnative"} {
 		if strings.EqualFold(filepath.Clean(bin), filepath.Join(root, d, "OpenSSH", "ssh.exe")) {
 			return true
