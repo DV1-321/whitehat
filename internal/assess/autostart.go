@@ -90,9 +90,36 @@ func sortedUniq(list []string) []string {
 	return out
 }
 
+// decoyListTrust reports a decoy list the collector could not take for
+// whitehat's own (decoy.Untrusted): one a program running as the person
+// could have changed, to hide a touched decoy or to have "decoy remove"
+// delete a file of its choosing.
+func (r *run) decoyListTrust(h charter.Host, s *snapshot.Snapshot) {
+	for _, w := range s.Warnings {
+		why, ok := strings.CutPrefix(w, "decoy-list-untrusted: ")
+		if !ok {
+			continue
+		}
+		ev := "osquery_info"
+		if s.Has("decoys") {
+			ev = "decoys"
+		}
+		r.add(Finding{
+			Key: "decoy/" + h.Name + "/list-review", Host: h.Name, Category: "decoy", Skill: "incident-response", Severity: "medium",
+			Title: "The decoy list on " + h.Name + " waits for you to look it over",
+			Detail: "whitehat could not take the list of decoys on " + h.Name + " for its own: " + why + ". A program running as you could have changed it, to hide a decoy it touched or to have `whitehat decoy remove` delete a file of its choosing. " +
+				"Until you look it over, the decoy checks of " + h.Name + " rest on it. Lists written by whitehat before 0.3.52 are all asked about once.",
+			Recommendation: "On " + h.Name + ", in an elevated PowerShell, run `whitehat decoy review`. It shows what the list records; type TRUST if those are the decoys you set up. If they are not, do not type it: delete the list it names, find out what changed it, and plant the decoys again.",
+			Evidence:       []string{r.snapEv(s, ev)},
+		})
+		return
+	}
+}
+
 // decoys reports decoy files (whitehat decoy plant) that are no longer as
 // they were planted, and a decoy list that has gone.
 func (r *run) decoys(h charter.Host, s *snapshot.Snapshot) {
+	r.decoyListTrust(h, s)
 	t, ok := s.Tables["decoys"]
 	if !ok {
 		if p := r.in.Previous[h.Name]; p != nil && len(p.Rows("decoys")) > 0 {

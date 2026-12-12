@@ -46,8 +46,10 @@
 package decoy
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -58,6 +60,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"whitehat/internal/admindir"
 	"whitehat/internal/safefile"
@@ -156,6 +159,40 @@ func localPath(goos, p string) bool {
 	return c >= 'a' && c <= 'z'
 }
 
+// plainPath reports whether p is written as whitehat writes a path: in its
+// shortest form (no "." or ".." part, no doubled or trailing separator) and
+// without a control or formatting character. A list is shown to a person
+// before it is trusted (Describe), and such characters could make one path
+// look like another on the screen: a carriage return hides what came before
+// it, and Windows takes "\.." away before it looks at the rest.
+func plainPath(p string) bool {
+	for _, r := range p {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return filepath.Clean(p) == p
+}
+
+// throughLink reports whether p or a folder above it is a link: a symbolic
+// link or a junction. A decoy is planted with administrator rights, and a
+// link there would send it to a folder the person did not choose. Junctions
+// are reported as links because go.mod says go 1.22 (GODEBUG winsymlink=0);
+// other reparse points, such as OneDrive's folders, are not links.
+func throughLink(p string) bool {
+	for {
+		st, err := os.Lstat(p)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+		up := filepath.Dir(p)
+		if up == p {
+			return false
+		}
+		p = up
+	}
+}
+
 // accountName reports whether name is one of AccountNames.
 func accountName(name string) bool {
 	for _, n := range AccountNames {
@@ -192,6 +229,9 @@ func Load(list string) ([]Record, error) {
 			if !localPath(runtime.GOOS, r.Path) {
 				return nil, fmt.Errorf("%s names a file that is not an absolute path on a local drive; the list is refused", list)
 			}
+			if !plainPath(r.Path) {
+				return nil, fmt.Errorf("%s names a file in a way whitehat never writes one (a \"..\" part, or a character that is not printed); the list is refused", list)
+			}
 		case KindAccount:
 			if accounts++; !accountName(r.Name) || r.Path != "" || accounts > 1 {
 				return nil, fmt.Errorf("%s names a decoy account that is not one of whitehat's, or more than one; the list is refused", list)
@@ -207,17 +247,31 @@ func Load(list string) ([]Record, error) {
 	return recs, nil
 }
 
+// noteOf is the note beside the list of this computer that holds the SHA-256
+// of the list as whitehat last wrote it there (Windows only; see Untrusted).
+func noteOf(list string) string { return list + ".sha256" }
+
 func save(list string, recs []Record) error {
 	// The list of this computer is kept where only administrators can change
 	// it: "decoy remove" deletes what it names and switches auditing off as it
 	// says, with administrator rights. Writing it takes those rights.
-	if list == ListPath() {
+	own := list == ListPath()
+	if own {
 		if err := admindir.Ensure(filepath.Dir(list)); err != nil {
 			return err
 		}
 	}
+	return write(list, recs, own)
+}
+
+// write writes the list, and for the list of this computer (own) the note
+// of what was written.
+func write(list string, recs []Record, own bool) error {
 	if len(recs) == 0 {
 		err := os.Remove(list)
+		if own {
+			os.Remove(noteOf(list))
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -227,7 +281,65 @@ func save(list string, recs []Record) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(recs, "", " ")
-	return safefile.Write(list, append(b, '\n'), 0o644)
+	b = append(b, '\n')
+	if err := safefile.Write(list, b, 0o644); err != nil {
+		return err
+	}
+	if own && runtime.GOOS == "windows" {
+		sum := sha256.Sum256(b)
+		return safefile.Write(noteOf(list), []byte(hex.EncodeToString(sum[:])+"\n"), 0o644)
+	}
+	return nil
+}
+
+// Untrusted says why the list of this computer may not be the one whitehat
+// last wrote there, or "" when it is, or when there is none. The list decides
+// what "decoy remove" deletes and switches off with administrator rights, and
+// what the collector and the live watch take as untouched. So it must be one
+// only administrators can change, and on Windows it must also be the one
+// whitehat wrote, as its note says: versions before 0.3.52 kept it in a folder
+// the person's own account could change, and a list written there, even with
+// administrator rights, holds whatever a program running as that person had
+// put in it. A list elsewhere than ListPath (a test's) is not judged.
+func Untrusted(list string) string {
+	if list != ListPath() {
+		return ""
+	}
+	return untrusted(list, admindir.Problem)
+}
+
+// untrusted is Untrusted for any list, with problem saying why a file could
+// be changed without administrator rights.
+func untrusted(list string, problem func(string) string) string {
+	if _, err := os.Lstat(list); errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if why := problem(list); why != "" {
+		return why
+	}
+	if runtime.GOOS != "windows" {
+		return "" // /etc/whitehat always needed root
+	}
+	note := noteOf(list)
+	if _, err := os.Lstat(note); err != nil {
+		return "whitehat has no note of writing it; an earlier version did, in a folder your own account could change"
+	}
+	if why := problem(note); why != "" {
+		return "its note " + why
+	}
+	b, err := os.ReadFile(list)
+	if err != nil {
+		return "it could not be read: " + err.Error()
+	}
+	want, err := os.ReadFile(note)
+	if err != nil {
+		return "its note could not be read: " + err.Error()
+	}
+	sum := sha256.Sum256(b)
+	if !bytes.Equal(bytes.TrimSpace(want), []byte(hex.EncodeToString(sum[:]))) {
+		return "it is not the list whitehat last wrote there"
+	}
+	return ""
 }
 
 // Describe says what each record of the list stands for, one line each, for
@@ -255,14 +367,12 @@ func Describe(recs []Record) []string {
 	return out
 }
 
-// Adopt writes the list again as it is, with the rights of whoever runs
-// this: for a list that an earlier version wrote without administrator
-// rights, once a person has looked it over (see Describe).
-func Adopt(list string) error {
-	recs, err := Load(list)
-	if err != nil {
-		return err
-	}
+// Adopt writes recs as the list, with the rights of whoever runs this: for a
+// list that may not be whitehat's own (Untrusted), once a person has looked
+// it over. recs must be the records the person was shown (Describe), never
+// the file read again: until it is written anew, the old file may still be
+// changed by a program running as that person.
+func Adopt(list string, recs []Record) error {
 	return save(list, recs)
 }
 
@@ -333,6 +443,9 @@ func Plant(list, dir string, now time.Time) (added []Record, skipped []string, e
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil, nil, fmt.Errorf("%s is not a folder", dir)
+	}
+	if runtime.GOOS == "windows" && throughLink(dir) {
+		return nil, nil, fmt.Errorf("%s is, or is inside, a link to another folder (a symbolic link or a junction); decoys are planted with administrator rights, so only in a folder reached without one", dir)
 	}
 	recs, err := Load(list)
 	if err != nil {

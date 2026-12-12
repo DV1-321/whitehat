@@ -157,6 +157,11 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		list = decoy.ListPath()
 	}
 	decoys, _ := decoy.Load(list) // a list that cannot be read is reported below
+	// A list a program running as the person may have changed is still
+	// checked, and the assessment asks the person to look it over.
+	if why := decoy.Untrusted(list); why != "" {
+		s.Warnings = append(s.Warnings, "decoy-list-untrusted: "+why)
+	}
 	for _, q := range queries {
 		fmt.Fprintf(opt.Stderr, "  %-20s ", q.Name)
 		var t snapshot.Table

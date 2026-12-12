@@ -103,7 +103,7 @@ Usage:
   whitehat seal     -env dir [-status|-remove]              sign the charter with a passphrase; a change nobody sealed switches whitehat's powers off
   whitehat alone    -env dir [-allow names] [-deny names|all]  list, add or take away what whitehat may do by itself beyond its safe list (charter: auto_actions_also; needs auto_actions: safe); the tick boxes under Settings do the same
   whitehat hunt     [-env dir] [-host name]                  look back over every kept snapshot and live-watch alert for small signs that add up over days
-  whitehat decoy    plant -dir folder | status | remove      decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch
+  whitehat decoy    plant -dir folder | status | review | remove   decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch (plant, review, remove: elevated)
   whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files
   whitehat decoyport -env dir -ports 2222[,23] [-status]     listen on a port nothing of yours uses, on this computer's private addresses, and report who connects (charter must say decoy_port: listen)
   whitehat contain  -env dir -block addr | -undo addr | -status  Windows, elevated: block one address at THIS computer's firewall, or take the block off (charter must say containment: allowed)
@@ -274,15 +274,23 @@ func failedAloud(args []string, err error) {
 	// which only administrators can change; when that cannot be had, the box
 	// is shown without a note.
 	dir := os.TempDir()
-	if collect.Elevated() {
+	elevated := collect.Elevated()
+	if elevated {
 		if dir = admindir.Dir(); dir == "" || admindir.Ensure(dir) != nil {
 			dir = ""
 		}
 	}
 	if dir != "" {
 		stampFile := filepath.Join(dir, "whitehat-failed-"+name+".stamp")
-		if st, serr := os.Lstat(stampFile); serr == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) < 12*time.Hour {
-			return
+		// A note counts only when it is recent and not from the future, and,
+		// with administrator rights, only when it is whitehat's own: a note
+		// left by another account before whitehat took the folder over would
+		// otherwise keep the box away for good.
+		if st, serr := os.Lstat(stampFile); serr == nil && st.Mode().IsRegular() {
+			age := time.Since(st.ModTime())
+			if age >= 0 && age < 12*time.Hour && (!elevated || admindir.Problem(stampFile) == "") {
+				return
+			}
 		}
 		safefile.Write(stampFile, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 	}
@@ -1371,14 +1379,14 @@ func cmdChanges(args []string) error {
 // internal/decoy. Every change is started by a person; the two that change
 // Windows itself (account, audit) need administrator rights and a typed word.
 func cmdDecoy(ctx context.Context, args []string) error {
-	const usage = "usage: whitehat decoy plant -dir <folder> | account -name <name> | audit | status | remove"
+	const usage = "usage: whitehat decoy plant -dir <folder> | account -name <name> | audit | status | review | remove"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	fs := flag.NewFlagSet("decoy "+args[0], flag.ExitOnError)
 	dir := fs.String("dir", "", "plant: the folder to put the decoy files in (for example your Documents folder)")
 	name := fs.String("name", "", "account: the decoy account's name, one of: "+strings.Join(decoy.AccountNames, ", "))
-	yes := fs.Bool("yes", false, "account, audit: do not ask for confirmation")
+	yes := fs.Bool("yes", false, "account, audit: do not ask to type DECOY (a list that may not be whitehat's own is still shown, and TRUST still asked for)")
 	fs.Parse(args[1:])
 	list := decoy.ListPath()
 	in := bufio.NewReader(os.Stdin)
@@ -1463,7 +1471,18 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		}
 		fmt.Println("\nReads of these files are now written to the Security log, and every collection and the live watch look for them there.\nWindows' own scanner and search indexer read files too; their reads are noted and are not an alarm.")
 		return nil
+	case "review":
+		// Only the look-over: what "listed" does before every command that
+		// writes the list, and nothing else.
+		if err := listed(); err != nil {
+			return err
+		}
+		fmt.Println("The decoy list is whitehat's own and only administrators can change it; nothing to look over.")
+		return nil
 	case "status":
+		if why := decoy.Untrusted(list); why != "" {
+			fmt.Printf("The decoy list may not be the one whitehat wrote: %s.\nUntil you look it over, from an elevated prompt with: whitehat decoy review, what follows rests on it.\n\n", why)
+		}
 		rows, err := decoy.Check(list)
 		if err != nil {
 			return err
@@ -1520,10 +1539,7 @@ func trustDecoyList(list string, in *bufio.Reader) error {
 	if err := admindir.Ensure(filepath.Dir(list)); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(list); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	why := admindir.Problem(list)
+	why := decoy.Untrusted(list)
 	if why == "" {
 		return nil
 	}
@@ -1531,20 +1547,26 @@ func trustDecoyList(list string, in *bufio.Reader) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("The decoy list %s could be changed without administrator rights (%s).\n"+
-		"A program running as you could have changed it, and \"decoy remove\" acts on it with administrator rights. Earlier versions of whitehat wrote it so. It records:\n", list, why)
+	if len(recs) == 0 {
+		// An empty list grants nothing: it is taken away without asking.
+		return decoy.Adopt(list, nil)
+	}
+	fmt.Printf("The decoy list %s may not be the one whitehat wrote: %s.\n"+
+		"A program running as you could have changed it, and \"decoy remove\" acts on it with administrator rights. It records:\n", list, why)
 	for _, l := range decoy.Describe(recs) {
 		fmt.Println("  " + l)
 	}
-	fmt.Print("If these are the decoys you set up, type TRUST: whitehat writes the list again where only administrators can change it, and goes on: ")
+	fmt.Print("If these are the decoys you set up, type TRUST: whitehat writes exactly these again, where only administrators can change them, and goes on: ")
 	line, _ := in.ReadString('\n')
 	if strings.TrimSpace(line) != "TRUST" {
 		return fmt.Errorf("not confirmed; the decoy list was left as it is. If it is not yours, delete %s from an elevated prompt", list)
 	}
-	if err := decoy.Adopt(list); err != nil {
+	// What the person was shown is what is written: the file is not read
+	// again, because until now a program running as them could change it.
+	if err := decoy.Adopt(list, recs); err != nil {
 		return err
 	}
-	if why := admindir.Problem(list); why != "" {
+	if why := decoy.Untrusted(list); why != "" {
 		return fmt.Errorf("%s was written again, and still %s", list, why)
 	}
 	return nil

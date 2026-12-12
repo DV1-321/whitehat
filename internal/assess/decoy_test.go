@@ -242,3 +242,24 @@ func TestDecoyAccountIsNotANewAccount(t *testing.T) {
 		t.Errorf("a made-up decoy name hid an account:\n%s", f.Detail)
 	}
 }
+
+// A decoy list the collector could not take for whitehat's own asks the
+// person to look it over; the decoys are still checked.
+func TestDecoyListReview(t *testing.T) {
+	r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+		s := latest["winbox"]
+		s.Warnings = append(s.Warnings, "decoy-list-untrusted: whitehat has no note of writing it")
+		setRows(s, "decoys", decoyRows("false", false))
+	})
+	f := find(t, r, "decoy/winbox/list-review")
+	if f.Severity != "medium" || !strings.Contains(f.Detail, "no note of writing it") || !strings.Contains(f.Recommendation, "whitehat decoy review") || len(f.Evidence) != 1 {
+		t.Errorf("finding: %s %q %q %v", f.Severity, f.Detail, f.Recommendation, f.Evidence)
+	}
+	if c := checkOf(t, r, "winbox", "decoys"); c.Status != "pass" {
+		t.Errorf("decoys check = %s (%s)", c.Status, c.Note)
+	}
+	r = runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+		setRows(latest["winbox"], "decoys", decoyRows("false", false))
+	})
+	absent(t, r, "decoy/winbox/list-review")
+}
