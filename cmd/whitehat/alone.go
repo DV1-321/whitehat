@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"whitehat/internal/agent"
 	"whitehat/internal/charter"
+	"whitehat/internal/health"
+	"whitehat/internal/remediate"
 )
 
 // cmdAlone is "whitehat alone": the owner says, by name, what whitehat may do
@@ -68,6 +73,7 @@ func cmdAlone(args []string) error {
 	if strings.Join(want, ",") == strings.Join(listed(c), ",") {
 		fmt.Println("Nothing to change.")
 		printAlone(dir, c)
+		userTaskFor(dir, c)
 		return nil
 	}
 	pass := ""
@@ -89,7 +95,40 @@ func cmdAlone(args []string) error {
 		fmt.Println("The charter is changed.")
 	}
 	printAlone(dir, c)
+	userTaskFor(dir, c)
 	return nil
+}
+
+// userTaskFor makes the task "whitehat updates as you" when an updater of the
+// person's own folder is ticked and the task is not there yet: those run only
+// as the person, never from the elevated hourly task.
+func userTaskFor(dir string, c *charter.Charter) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	asYou := false
+	for _, n := range c.Rules.AutoAlso {
+		asYou = asYou || (charter.AsYou[n] && remediate.ForThisSystem(n))
+	}
+	if !asYou {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	tasks, err := health.ReadTasks(ctx)
+	if err == nil {
+		for _, t := range tasks {
+			if t.Name == remediate.UserTaskName {
+				return
+			}
+		}
+	}
+	exe, _ := os.Executable()
+	if err := remediate.RegisterUserTask(ctx, health.Want(exe), dir); err != nil {
+		fmt.Printf("scoop and npm run only as you, from the task %q, and it could not be made: %v\nFrom a PowerShell that is not elevated: scripts\\Schedule-Reports.ps1 -UserUpdates\n", remediate.UserTaskName, err)
+		return
+	}
+	fmt.Printf("Made the task %q for your account: it runs scoop and npm as you, without administrator rights, once an hour while you are signed in.\n", remediate.UserTaskName)
 }
 
 // names reads a list of names; "updates" stands for every name that installs
@@ -144,5 +183,35 @@ func printAlone(dir string, c *charter.Charter) {
 		}
 		fmt.Printf("  %s  %-20s %s\n", mark, a.ID, a.What)
 	}
+	printFound()
 	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" names every updater at once)\n", dir)
+}
+
+// printFound says which package managers and updaters this computer has. It
+// runs none of them.
+func printFound() {
+	if !remediate.Supported {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	found, err := remediate.Find(ctx, remediate.Local)
+	if err != nil {
+		fmt.Println("whitehat could not look for the updaters on this computer: " + err.Error())
+		return
+	}
+	if len(found) == 0 {
+		return
+	}
+	fmt.Println("Updaters found on this computer:")
+	for _, f := range found {
+		how := f.Note
+		if c, ok := f.Managed(remediate.ThisOS()); ok {
+			how = "through " + c.ID
+		}
+		if f.Problem != "" {
+			how = f.Problem
+		}
+		fmt.Printf("  %s\n      %s\n", f.Said(), how)
+	}
 }

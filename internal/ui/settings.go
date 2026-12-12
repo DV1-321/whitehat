@@ -222,7 +222,8 @@ type aloneItem struct {
 }
 
 // aloneView is the section "What whitehat does alone": one tick box for each
-// name of charter.AlsoList.
+// name of charter.AlsoList that installs no updates. The updaters have the
+// section "Updates" (updates.go).
 type aloneView struct {
 	Items   []aloneItem
 	Auto    string // the owner's row auto_actions
@@ -244,8 +245,14 @@ func (s *Server) aloneView() *aloneView {
 	for _, id := range c.Rules.AutoAlso {
 		on[id] = true
 	}
+	isUpdate := map[string]bool{}
+	for _, u := range charter.Updates {
+		isUpdate[u] = true
+	}
 	for _, a := range charter.AlsoList {
-		v.Items = append(v.Items, aloneItem{a.ID, a.What, on[a.ID]})
+		if !isUpdate[a.ID] {
+			v.Items = append(v.Items, aloneItem{a.ID, a.What, on[a.ID]})
+		}
 	}
 	v.Auto, v.Safe = c.Rules.AutoActions, c.Rules.AutoActions == "safe"
 	v.Sealed = c.Seal.Sealed
@@ -253,41 +260,6 @@ func (s *Server) aloneView() *aloneView {
 		v.Broken = c.Seal.Why()
 	}
 	return v
-}
-
-// alonePress saves the tick boxes of "What whitehat does alone". The names
-// come from the form and are checked against the fixed list by
-// charter.SetAutoAlso; on a sealed charter the passphrase typed into the form
-// is passed on to it and kept nowhere.
-func (s *Server) alonePress(r *http.Request, res *result) error {
-	if err := r.ParseForm(); err != nil {
-		return err
-	}
-	names := r.PostForm["also"]
-	if len(names) > len(charter.AlsoList) {
-		return fmt.Errorf("that is more names than there are boxes")
-	}
-	charterPath := filepath.Join(s.Env, "CHARTER.md")
-	if err := charter.SetAutoAlso(charterPath, names, "the Settings page", r.PostFormValue("seal"), s.now()); err != nil {
-		if err == charter.ErrNeedsPassphrase {
-			return fmt.Errorf("your charter is sealed, so type the passphrase of the seal next to Save. Nothing was changed")
-		}
-		return err
-	}
-	c, err := charter.Load(charterPath)
-	if err != nil {
-		return err
-	}
-	agent.AcceptRule(s.Env, "auto_actions_also", c)
-	if len(c.Rules.AutoAlso) == 0 {
-		res.Msg = "Saved. whitehat does nothing from this list alone."
-	} else {
-		res.Msg = "Saved. whitehat may now do these alone: " + strings.Join(c.Rules.AutoAlso, ", ") + "."
-	}
-	if c.Seal.Sealed {
-		res.Msg += " The charter is sealed again with your passphrase."
-	}
-	return nil
 }
 
 type trustView struct{ Name, Info string }
@@ -321,6 +293,7 @@ type settingsView struct {
 	Share            *shareView
 	Notify           *notifyView
 	Alone            *aloneView
+	Updates          *updatesView
 	Phone            *phoneView
 	Confirm          *shareView
 	Feeds            *report.FeedsAuto
@@ -391,7 +364,7 @@ func (s *Server) shareView() *shareView {
 	return v
 }
 
-func (s *Server) settings(w http.ResponseWriter, st *auth.State, res *result) {
+func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State, res *result) {
 	if st == nil {
 		var err error
 		if st, err = auth.Load(s.Env); err != nil {
@@ -400,7 +373,7 @@ func (s *Server) settings(w http.ResponseWriter, st *auth.State, res *result) {
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
+		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}
@@ -672,7 +645,7 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 		http.NotFound(w, r)
 		return
 	}
-	s.settings(w, nil, res)
+	s.settings(w, r, nil, res)
 }
 
 // acceptShare tells the agent's record of the charter (internal/agent) that

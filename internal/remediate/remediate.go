@@ -59,10 +59,10 @@ type Control struct {
 	// Also: not on that list, but the owner may add it, one control at a
 	// time, by naming it in the charter's auto_actions_also. These go a step
 	// further than switching a protection back on: one fetches signatures
-	// from Microsoft, five have an updater install updates (Windows Update,
-	// winget, Chocolatey, Tailscale's and Docker Desktop's own, or the Linux
-	// package manager), two switch off something old that a household
-	// might, rarely, still use.
+	// from Microsoft, seven have an updater install updates (Windows Update,
+	// winget, Chocolatey, Tailscale's and Docker Desktop's own, the Linux
+	// package manager, and, as the person, scoop and npm), two switch off
+	// something old that a household might, rarely, still use.
 	// Each can be reversed or is harmless to repeat, except an installed
 	// update, which only a person can remove.
 	// Nothing else in the catalogue can be added: charter.AlsoAllowed is the
@@ -87,6 +87,14 @@ type Control struct {
 	// number the check gives went down, that is "fixed"; when it did not,
 	// it is "stuck", which is said and logged and is no failure.
 	Partial bool
+	// You: the updater lives in the account's own folder, which any program
+	// running as that account can change. whitehat runs it only as that
+	// account, without administrator rights: by the task "whitehat updates
+	// as you" (UserTaskName, "remediate -user"), or when a person starts it
+	// from a window that is not elevated. Its commands refuse administrator
+	// rights themselves, and a run with them (the hourly task, an elevated
+	// prompt) leaves it out (Options.User).
+	You bool
 }
 
 // here reports whether the control is for the system this whitehat runs on.
@@ -286,21 +294,51 @@ var Controls = []Control{
 		// git repositories it refreshes itself ("scoop update"); the check reads
 		// them as they are, runs none of scoop's code and changes nothing, and
 		// lists older than a day count as out of date, because they cannot say
-		// what is new. whitehat never runs scoop: it would run with
-		// administrator rights, and scoop is a script in the account's own
-		// folder, which any program running as that account can change; run so,
-		// it would hand those rights to such a program. So the fix only says
-		// what to run in the person's own window, and the control is not one
-		// whitehat may run alone.
+		// what is new. scoop is a script in the account's own folder, which any
+		// program running as that account can change, so the fix runs it only
+		// as that account, without administrator rights (Control.You): with
+		// them it would hand those rights to such a program. Programs scoop
+		// holds ("scoop hold") are left as they are, by scoop itself.
 		ID: "scoop-updates", Title: "The programs scoop installed are up to date",
 		Why: "A program installed through scoop is not updated by winget or by Windows; it keeps its weaknesses until scoop updates it.",
 		Ref: "CIS Controls v8 7.4 (automated application patch management)",
 		Check: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'skip:scoop is not installed for the account whitehat runs as' } else { ` + scoopRows +
 			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version: ' + ((@($pk) | Select-Object -First 3) -join '; ') } ` +
 			`elseif (-not $lu -or ((Get-Date) - $lu).TotalHours -gt 24) { 'bad:scoop last refreshed its lists of versions ' + $(if ($lu) { 'on ' + $lu.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC' } else { 'at a time its settings do not say' }) + ', so it does not know what is new' } else { 'ok' } }`,
-		Fix: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'stuck:scoop is not installed for the account whitehat runs as' } ` +
-			`else { 'stuck:whitehat does not run scoop, because it would run it with administrator rights and scoop lives in your own folder, which any program running as you can change. In your own PowerShell window, not elevated: scoop update, then scoop update *' }`,
+		Fix: isAdmin + scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'stuck:scoop is not installed for the account whitehat runs as' } ` +
+			`elseif ($adm) { 'stuck:' + ` + youSaid + ` } ` +
+			`elseif (@('Restricted', 'AllSigned') -contains "$(Get-ExecutionPolicy)") { 'stuck:PowerShell may not run scripts for this account (its execution policy is ' + "$(Get-ExecutionPolicy)" + '), and scoop is one; scoop asks for RemoteSigned: Set-ExecutionPolicy RemoteSigned -Scope CurrentUser' } ` +
+			`else { & $s update 2>&1 | Out-Null; & $s update '*' 2>&1 | Out-Null; $global:LASTEXITCODE = 0 }`,
+		Also:    true,
+		You:     true,
+		Minutes: 30,
 		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
+	},
+	{
+		// Programs installed with "npm install -g", which npm keeps in the
+		// account's own folder (AppData\Roaming\npm), where winget does not
+		// look. npm is found as the account's own path finds it, and runs only
+		// as that account (Control.You). Its own listing says what is out of
+		// date. The fix installs, for each program, the newest version of the
+		// major version it has ("npm install -g <name>@<version>"): a new major
+		// version may change how a program works, so that is left to a person
+		// and said. Only names and versions of the forms npm uses are passed on.
+		ID: "npm-updates", Title: "The programs installed with npm are up to date",
+		Why: "A program installed with npm install -g is not updated by winget or by Windows; it keeps its weaknesses until npm updates it.",
+		Ref: "CIS Controls v8 7.4 (automated application patch management)",
+		Check: isAdmin + npmAt + `if ($adm) { 'skip:' + ` + youSaid + ` } elseif (-not $n) { 'skip:npm is not installed for the account whitehat runs as' } else { ` + npmRows +
+			`if ($od.Count) { 'bad:' + $od.Count + $(if ($od.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version: ' + ((@($od) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
+		Fix: isAdmin + npmAt + `if ($adm) { 'stuck:' + ` + youSaid + ` } elseif (-not $n) { 'stuck:npm is not installed for the account whitehat runs as' } else { ` + npmRows + npmPlan +
+			`if (-not $pk.Count) { if ($mj.Count) { 'stuck:only new major versions are left (' + ($mj -join '; ') + '). A new major version can change how a program works, so whitehat leaves it to you: npm install -g <name>@latest, in your own window' } } ` +
+			`else { foreach ($p in $pk) { & $n install -g ($p.n + '@' + $p.to) --no-fund --no-audit 2>&1 | Out-Null }; $global:LASTEXITCODE = 0; ` +
+			`if ($mj.Count) { 'left:' + ($mj -join '; ') + ' (a new major version can change how a program works; whitehat leaves it to you)' } } }`,
+		Also:    true,
+		You:     true,
+		Minutes: 20,
+		Repeats: true,
+		Every:   24 * time.Hour,
 		Partial: true,
 	},
 	{
@@ -513,6 +551,10 @@ type Options struct {
 	// Clock is the time now, for how long a run alone has taken; nil is the
 	// computer's clock. (Now is when the run started, as the log has it.)
 	Clock func() time.Time
+	// User: this run is as the person, without administrator rights
+	// ("remediate -user"), and looks only at the updaters of their own folder
+	// (Control.You). Every other run leaves those out.
+	User bool
 }
 
 // Down is what Apply writes into a failed update's detail when the fix says
@@ -563,7 +605,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range order {
-		if !c.here() || (opt.Alone && !c.MayAlone(opt.Also)) {
+		if !c.here() || c.You != opt.User || (opt.Alone && !c.MayAlone(opt.Also)) {
 			continue
 		}
 		r := check(ctx, run, c, opt.Target)

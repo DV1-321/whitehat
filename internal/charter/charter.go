@@ -174,11 +174,17 @@ var (
 // (rule auto_actions_also). It is fixed here: no finding, feed, model or page
 // adds to it. internal/remediate marks the same controls, and AlsoList
 // (share.go) describes them.
-var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "linux-updates", "smb1-off", "guest-off")
+var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "scoop-updates", "npm-updates", "linux-updates", "smb1-off", "guest-off")
 
 // Updates is the names of AlsoAllowed that install or fetch updates, in the
-// order of AlsoList: what "whitehat alone -allow updates" names at once.
-var Updates = []string{"defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "linux-updates"}
+// order of AlsoList: what "whitehat alone -allow updates" and the box "Manage
+// all updates" name at once.
+var Updates = []string{"defender-signatures", "windows-updates", "program-updates", "choco-updates", "maker-updates", "scoop-updates", "npm-updates", "linux-updates"}
+
+// AsYou is the names of Updates whose updater lives in the account's own
+// folder: whitehat runs them as that account, never with administrator
+// rights, from the task "whitehat updates as you".
+var AsYou = set("scoop-updates", "npm-updates")
 
 // alsoNames is AlsoList's names, for messages.
 func alsoNames() string {

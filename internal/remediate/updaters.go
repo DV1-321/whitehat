@@ -78,6 +78,51 @@ const scoopRows = `$cf = Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG
 	`try { $lv = (Get-Content -LiteralPath $m -Raw -ErrorAction Stop | ConvertFrom-Json).version } catch { continue }; ` +
 	`if ($lv -and $iv -and "$lv" -ne "$iv") { $pk += $a.Name } }; `
 
+// youSaid is why an updater of the account's own folder was not run: the
+// command had administrator rights (see Control.You). It is a PowerShell
+// string.
+const youSaid = `'whitehat runs this only as you, without administrator rights: it lives in your own folder, which any program running as you can change. The task "whitehat updates as you" runs it, or start it from a window that is not elevated'`
+
+// npmAt sets $n to npm (npm.cmd) as the account's own path finds it, or
+// $null. The account's path may decide: npm runs as that account only, never
+// with administrator rights (the commands refuse those first).
+// It also defines Newer: whether version a is newer than version b (a
+// version without a pre-release tag is newer than the same with one).
+const npmAt = `$ErrorActionPreference = 'Continue'; $n = $null; $nc = @(Get-Command -Name npm.cmd -CommandType Application -ErrorAction SilentlyContinue); if ($nc.Count) { $n = $nc[0].Source }; ` +
+	`function Newer([string]$a, [string]$b) { try { $x = [version](($a -split '[-+]')[0]); $y = [version](($b -split '[-+]')[0]) } catch { return $false }; ($x -gt $y) -or ($x -eq $y -and $b -match '-' -and $a -notmatch '-') }; `
+
+// npmRows reads npm's own listing of the programs installed with -g that have
+// a newer version ("npm outdated -g"; it exits 1 when there are some). It sets
+// $od (each in words, a new major version marked), $ol (name, current, latest,
+// whether the latest is a new major version) and $mj (those whose latest is a
+// new major version). A new major version is one npm's caret would not take:
+// a new first number, and below 1.0.0 a new second one (and below 0.1.0 any
+// change). A name or version not of the forms npm uses is left out, and so is
+// a latest that is not newer than what is installed.
+const npmRows = `$j = (@(& $n outdated -g --json 2>$null) | ForEach-Object { "$_" }) -join ' '; $code = $LASTEXITCODE; ` +
+	`if ($code -ne 0 -and $code -ne 1) { throw ('npm could not list what is out of date (exit ' + $code + ')') }; ` +
+	`$od = @(); $ol = @(); $mj = @(); $o = $null; ` +
+	`if ($j.Trim()) { try { $o = $j | ConvertFrom-Json -ErrorAction Stop } catch { throw ('npm''s listing could not be read: ' + $_.Exception.Message) } }; ` +
+	`if ($o) { foreach ($q in $o.PSObject.Properties) { $nm = "$($q.Name)"; $cu = "$($q.Value.current)"; $lt = "$($q.Value.latest)"; ` +
+	`if ($nm -notmatch '^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]{0,213}$' -or $cu -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -or $lt -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -or -not (Newer $lt $cu)) { continue }; ` +
+	`$cv = @($cu -split '[.+-]'); $lv = @($lt -split '[.+-]'); ` +
+	`$big = if ([int]$cv[0] -gt 0) { [int]$cv[0] -ne [int]$lv[0] } elseif ([int]$cv[1] -gt 0) { [int]$lv[0] -ne 0 -or [int]$cv[1] -ne [int]$lv[1] } else { [int]$lv[0] -ne 0 -or [int]$lv[1] -ne 0 -or [int]$cv[2] -ne [int]$lv[2] }; ` +
+	`$od += $nm + ' ' + $lt + $(if ($big) { ' (a new major version)' } else { '' }); ` +
+	`$ol += [pscustomobject]@{ n = $nm; cu = $cu; lt = $lt; big = $big }; if ($big) { $mj += $nm + ' ' + $lt } } }; `
+
+// npmPlan sets $pk to what the fix installs: for each program of $ol, the
+// newest version within the major version it has. Where the latest is in the
+// same major version, that is it; otherwise npm is asked for the versions of
+// that major ("1.x"; for 0.y, "0.y.x", as npm's caret reads it), and the
+// newest of those without a pre-release tag is taken. (A caret is not passed:
+// npm is a batch file, and the command shell would take it out. Windows
+// PowerShell keeps a JSON list as one item, so it is unrolled.)
+const npmPlan = `$pk = @(); foreach ($q in $ol) { $to = ''; if (-not $q.big) { $to = $q.lt } else { ` +
+	`$cv = @($q.cu -split '[.+-]'); $rg = if ([int]$cv[0] -gt 0) { $cv[0] + '.x' } elseif ([int]$cv[1] -gt 0) { '0.' + $cv[1] + '.x' } else { '' }; ` +
+	`if ($rg) { $vj = (@(& $n view ($q.n + '@' + $rg) version --json 2>$null) | ForEach-Object { "$_" }) -join ' '; $vv = @(); try { $vv = @($vj | ConvertFrom-Json -ErrorAction Stop | ForEach-Object { $_ }) } catch { }; ` +
+	`$vv = @($vv | ForEach-Object { "$_" } | Where-Object { $_ -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_ } -Descending); if ($vv.Count) { $to = $vv[0] } } }; ` +
+	`if ($to -and $to -match '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -and (Newer $to $q.cu)) { $pk += [pscustomobject]@{ n = $q.n; to = $to } } }; `
+
 // makerLook asks Tailscale's and Docker Desktop's own updaters, run from
 // their folders under Program Files, whether their makers have a newer
 // build. It sets $hasTs and $hasDd (installed), $tsNew and $ddNew (a newer

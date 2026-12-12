@@ -412,6 +412,16 @@ func cmdCollect(ctx context.Context, args []string) error {
 		self := health.Rows(*env, Version, tasks, problems)
 		s.Tables[health.Table] = snapshot.Table{Source: "whitehat-self", Query: "whitehat's version, its own scheduled tasks on this computer (name, and what is wrong with one), and when the agent's round and the live watch of the environment folder last ran", Rows: self}
 		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", health.Table, len(self))
+		// And which package managers and updaters this computer has, so that
+		// the owner's other computers can show them too. Folders and the
+		// registry are read; none of them is run.
+		if found, err := remediate.Find(ctx, remediate.Local); err != nil {
+			fmt.Fprintln(os.Stderr, "the updaters of this computer could not be looked for:", err)
+		} else if remediate.Supported {
+			rows := remediate.FoundRows(found)
+			s.Tables[remediate.UpdatersTable] = snapshot.Table{Source: "updaters", Query: "the package managers and updaters whitehat knows that are on this computer, found by their folders and the registry (Windows) or where their programs are (Linux); none is run", Rows: rows}
+			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", remediate.UpdatersTable, len(rows))
+		}
 	}
 	path := *out
 	if path == "" {
@@ -725,6 +735,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	undo := fs.String("undo", "", "reverse one fix whitehat made, by control ID")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	auto := fs.Bool("auto", false, "run alone (scheduled task): needs -env and a charter that says auto_actions: safe; touches only the protections marked safe, on this computer")
+	user := fs.Bool("user", false, "run only the updaters that live in your own folder (scoop, npm), as you; refuses administrator rights (the task \""+remediate.UserTaskName+"\" runs this)")
 	list := fs.Bool("list", false, "print every control with its check and fix commands, and exit")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows -apply")
@@ -747,6 +758,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 				fmt.Println("  alone: yes, when the charter says auto_actions: safe")
 			} else if c.Also {
 				fmt.Printf("  alone: only when the charter also names it: auto_actions_also | %s\n", c.ID)
+			}
+			if c.You {
+				fmt.Printf("  as:    you only, never with administrator rights: whitehat remediate -user, or the task %q\n", remediate.UserTaskName)
 			}
 			if c.Undo != "" {
 				fmt.Printf("  undo:  %s\n", c.Undo)
@@ -787,6 +801,10 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	switch {
+	case *user && runtime.GOOS != "windows":
+		return fmt.Errorf("-user is for the updaters of your own folder on Windows (scoop, npm)")
+	case *user && collect.Elevated():
+		return fmt.Errorf("-user runs the updaters of your own folder as you, never with administrator rights, and this was started with them; nothing was done. Start it from a window that is not elevated (the task %q does)", remediate.UserTaskName)
 	case *auto && mode != "safe":
 		return fmt.Errorf("acting alone is off: the charter must say auto_actions: safe (it says %q)", mode)
 	case *auto && local == "":
@@ -795,8 +813,8 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		return fmt.Errorf("-undo is for a person; run it without -auto")
 	case changing && mode == "none":
 		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask, set auto_actions to approve in CHARTER.md")
-	case changing && !collect.Elevated():
-		return fmt.Errorf("changing settings needs administrator rights; run this from an elevated prompt")
+	case changing && !collect.Elevated() && !*user:
+		return fmt.Errorf("changing settings needs administrator rights; run this from an elevated prompt (the updaters of your own folder, scoop and npm, run without them: -user)")
 	case changing && !*yes && !*auto:
 		fmt.Print("This changes security settings on THIS computer (see: whitehat remediate -list).\nType APPLY to go ahead: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
@@ -804,7 +822,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("not confirmed; nothing was changed")
 		}
 	}
-	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local}
+	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.
@@ -823,7 +841,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, target))
 		}
 		results = remediate.Apply(ctx, remediate.Local, opt)
-		if *auto {
+		// The note of the last run is the hourly task's; a run as you does not
+		// replace it (its changes are in the log all the same).
+		if *auto && !*user {
 			if err := remediate.SaveRun(logDir, local, now, results); err != nil {
 				fmt.Fprintln(os.Stderr, "whitehat: could not note this run:", err)
 			}
@@ -831,12 +851,16 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	} else if *auto {
 		// Looking only: the same narrow list a run alone would go through.
 		for _, r := range remediate.Check(ctx, remediate.Local, target) {
-			if r.MayAlone(also) {
+			if r.MayAlone(also) && r.You == *user {
 				results = append(results, r)
 			}
 		}
 	} else {
-		results = remediate.Check(ctx, remediate.Local, target)
+		for _, r := range remediate.Check(ctx, remediate.Local, target) {
+			if !*user || r.You {
+				results = append(results, r)
+			}
+		}
 	}
 	n := map[string]int{}
 	for _, r := range results {
@@ -862,7 +886,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// whitehat reads the computer again and assesses. A run alone does so
 		// only after it changed something, and only where the charter already
 		// lets whitehat collect this computer by itself.
-		if target != "" && local != "" && !*noCheck && (!*auto || (unattended && n["fixed"] > 0)) {
+		// A run as you does not: reading this computer needs administrator
+		// rights it does not have.
+		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && n["fixed"] > 0)) {
 			recheckAfter(ctx, target, *data)
 		}
 	case n["bad"] > 0:
@@ -1113,6 +1139,30 @@ func cmdUI(ctx context.Context, args []string) error {
 		}
 		now := time.Now().UTC()
 		return append(health.Local(envAbs, Version, problems, now), health.Silent(envAbs, tasks, now)...)
+	}
+	// Settings says which updaters this computer has, and makes the task
+	// that runs the person's own ones as them when one of those is ticked.
+	if remediate.Supported {
+		s.Updaters = func(ctx context.Context) ([]remediate.Found, error) { return remediate.Find(ctx, remediate.Local) }
+	}
+	if runtime.GOOS == "windows" {
+		s.UserTask = func(ctx context.Context, register bool) (bool, error) {
+			if register {
+				if err := remediate.RegisterUserTask(ctx, health.Want(exe), envAbs); err != nil {
+					return false, err
+				}
+			}
+			tasks, err := health.ReadTasks(ctx)
+			if err != nil {
+				return false, err
+			}
+			for _, t := range tasks {
+				if t.Name == remediate.UserTaskName {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
 	}
 	go s.SelfWatch(ctx)
 	go s.AutoFeeds(ctx)

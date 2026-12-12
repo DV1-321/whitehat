@@ -299,7 +299,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return true
 	case path == "/settings" && !post:
-		s.settings(w, st, nil)
+		s.settings(w, r, st, nil)
 		return true
 	case post && strings.HasPrefix(path, "/settings/"):
 		s.settingsPress(w, r, strings.TrimPrefix(path, "/settings/"))

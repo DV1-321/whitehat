@@ -68,10 +68,41 @@ func TestUpdatersAreUpdaters(t *testing.T) {
 			t.Errorf("maker-updates runs with the account's TS_ and DOCKER_ settings: %.80s", cmd)
 		}
 	}
-	// scoop is a script in the account's own folder: whitehat, which runs
-	// with administrator rights, never runs it, and may not be told to alone.
-	if sc := control(t, "scoop-updates"); sc.Also || sc.Safe || !sc.Partial || strings.Contains(sc.Check+sc.Fix, "& $s") || strings.Contains(sc.Fix, "Set-ExecutionPolicy") || !strings.Contains(sc.Fix, "scoop update *") || sc.MayAlone([]string{"scoop-updates"}) {
-		t.Errorf("whitehat runs scoop: %+v", sc)
+	// scoop and npm live in the account's own folder: whitehat runs them only
+	// as that account. Each fix asks first whether it has administrator rights
+	// and refuses them before it runs either; scoop's check runs nothing of
+	// scoop's, npm's check refuses them too.
+	for _, id := range []string{"scoop-updates", "npm-updates"} {
+		c := control(t, id)
+		if !c.Also || !c.You || c.Safe || c.Manual || !c.Partial || !c.Repeats || c.Every != 24*time.Hour || c.Undo != "" || c.OS != "" || !c.MayAlone([]string{id}) || c.MayAlone(nil) {
+			t.Errorf("%s: %+v", id, c)
+		}
+		adm := strings.Index(c.Fix, "if ($adm) { 'stuck:' + "+youSaid)
+		if !strings.HasPrefix(c.Fix, isAdmin) || adm < 0 {
+			t.Errorf("%s does not refuse administrator rights", id)
+		}
+		for _, run := range []string{"& $s ", "& $n "} {
+			if i := strings.Index(c.Fix, run); i >= 0 && i < adm {
+				t.Errorf("%s runs %q before it refuses administrator rights", id, run)
+			}
+		}
+	}
+	sc, np := control(t, "scoop-updates"), control(t, "npm-updates")
+	if strings.Contains(sc.Check, "& $s") || !strings.Contains(sc.Fix, "& $s update '*'") || strings.Count(sc.Fix, "Set-ExecutionPolicy") != 1 || !strings.Contains(sc.Fix, "scoop asks for RemoteSigned: Set-ExecutionPolicy RemoteSigned -Scope CurrentUser'") {
+		t.Errorf("scoop-updates: %s", sc.Fix)
+	}
+	if i, j := strings.Index(np.Check, "if ($adm)"), strings.Index(np.Check, "& $n "); !strings.HasPrefix(np.Check, isAdmin) || i < 0 || j < i {
+		t.Errorf("npm-updates runs npm before it refuses administrator rights: %.120s", np.Check)
+	}
+	// npm installs exact versions it was told of, within the major version
+	// each program has, and never "npm update -g" (which takes the latest).
+	for _, want := range []string{"install -g ($p.n + '@' + $p.to)", "Newer $to $q.cu", "Newer $lt $cu", "'.x'", "--no-fund --no-audit"} {
+		if !strings.Contains(np.Fix, want) {
+			t.Errorf("npm-updates lacks %q", want)
+		}
+	}
+	if strings.Contains(np.Fix, "& $n update") || strings.Count(np.Fix, "& $n install") != 1 {
+		t.Error("npm-updates may take a new major version")
 	}
 	for _, not := range []string{"CommonApplicationData", "& $c list"} {
 		if strings.Contains(choco.Check+choco.Fix, not) {

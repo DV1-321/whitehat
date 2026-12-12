@@ -59,6 +59,7 @@ import (
 	"whitehat/internal/llm"
 	"whitehat/internal/pool"
 	"whitehat/internal/recheck"
+	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 	"whitehat/internal/watch"
 )
@@ -129,6 +130,23 @@ type Server struct {
 
 	selfMu    sync.Mutex // guards selfLines
 	selfLines []string
+
+	// Updaters looks for the package managers and updaters of this computer
+	// (remediate.Find) for the section "Updates" of Settings. It runs none of
+	// them. Nil: the page does not look.
+	Updaters func(ctx context.Context) ([]remediate.Found, error)
+	// UserTask says whether the task "whitehat updates as you" is there; with
+	// register, it first registers that task for the account the page runs
+	// as. Nil: the page does neither.
+	UserTask func(ctx context.Context, register bool) (bool, error)
+
+	updMu     sync.Mutex // guards the fields below (see updates.go)
+	updAt     time.Time
+	updFound  []remediate.Found
+	updErr    error
+	taskAt    time.Time
+	taskThere bool
+	taskErr   error
 
 	feedEvery atomic.Int64 // the last interval set or read (see feedsEvery)
 

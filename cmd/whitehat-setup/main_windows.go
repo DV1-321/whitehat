@@ -45,8 +45,9 @@ const (
 	setupName    = "whitehat-setup.exe"
 )
 
-// Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered.
-var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round", "whitehat threat news"}
+// Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered. The
+// Settings page and "whitehat alone" register the last one too.
+var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round", "whitehat threat news", "whitehat updates as you"}
 
 func main() {
 	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")

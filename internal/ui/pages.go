@@ -123,7 +123,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
-<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#alone">Acting alone</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
+<nav class="tabs" aria-label="Settings sections"><a href="#sharing">Sharing</a><a href="#messages">Messages</a><a href="#updates">Updates</a><a href="#alone">Acting alone</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
 {{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
 
 {{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
@@ -196,18 +196,45 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 {{if .Last}}<p class="muted">{{.Last}}</p>{{end}}
 {{end}}{{end}}</div>
 
+<h2 id="updates">Updates</h2>
+<div class="card">{{with .Updates}}
+<p>These are the package managers and updaters whitehat found on this computer. Tick the ones whitehat may run by itself to install updates, or tick <b>Manage all updates</b>. Untick to take it back. Nothing here is ticked until you tick it.</p>
+{{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
+{{if .Missed}}<p class="pkmsg">whitehat could not look for them on this computer: {{.Missed}}</p>{{else if not .Looked}}<p class="muted">This page does not look for them; the boxes still work.</p>{{end}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
+{{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
+<form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="updates">
+<label class="check"><input type="checkbox" name="all" value="yes"{{if .All}} checked{{end}}> <b>Manage all updates</b> <span class="muted">(every updater below)</span></label>
+{{if .All}}<p class="muted">To choose one by one, untick <b>Manage all updates</b> and press Save; then tick the ones you want and Save again.</p>{{end}}
+{{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}{{if $.Updates.All}} disabled{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
+{{if .Found}}<p class="muted">Found: {{range $i, $f := .Found}}{{if $i}}; {{end}}{{$f}}{{end}}</p>{{else if $.Updates.Looked}}<p class="muted">Not found on this computer. Ticked, whitehat uses it once it is installed.</p>{{end}}
+{{range .Problems}}<p class="pkmsg">{{.}}</p>{{end}}
+{{end}}{{if .Sealed}}<label for="ups">Passphrase of the seal</label><input id="ups" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
+<button>Save</button></form>
+{{if .Task}}<p class="{{if .TaskOK}}muted{{else}}pkmsg{{end}}">{{.Task}}</p>{{end}}
+<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it. The updaters run in the background: Windows Update whenever it has security updates, the others at most once a day. An installed update is not taken out again by whitehat. The two that say "as you" (scoop and npm) live in your own folder, which any program running as you can change, so whitehat never runs them with administrator rights: the task "whitehat updates as you" runs them as you, and Save makes it when one of them is ticked. <b>Manage all updates</b> ticks every updater this whitehat knows; a later whitehat that learns a new one asks you again here. Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt; -allow updates</code> does the same.</p>
+{{if .Others}}<h3>Found here, and not run by whitehat</h3><table><tr><th>Updater</th><th>Where</th><th>Why not</th></tr>
+{{range .Others}}<tr><td>{{.Name}}</td><td>{{.Where}}</td><td>{{if .Problem}}{{.Problem}}{{else}}{{.Note}}{{end}}</td></tr>{{end}}</table>{{end}}
+{{if .Elsewhere}}<p class="muted">For other systems, and doing nothing on this {{.System}} computer: {{range $i, $e := .Elsewhere}}{{if $i}}, {{end}}{{$e.ID}}{{if $e.On}} (ticked){{end}}{{end}}.</p>{{end}}
+{{range .Hosts}}<h3>{{.Host}}</h3><p class="muted">What it found, {{.AsOf}}. Tick its boxes on its own Settings page.</p>
+<table><tr><th>Updater</th><th>Where</th><th>whitehat there</th></tr>{{range .Found}}<tr><td>{{.Name}}</td><td>{{.Where}}</td><td>{{if .Problem}}{{.Problem}}{{else if .Control}}can run it once {{.Control}} is ticked there{{else}}{{.Note}}{{end}}</td></tr>{{end}}</table>{{end}}
+{{range .Phones}}<h3>{{.Host}} (a phone)</h3><p class="muted">whitehat only reads a phone, so it updates nothing there. Each app is updated by the store that installed it; {{.AsOf}}:</p>
+<table><tr><th>Installed by</th><th>Apps</th><th>To keep them updated</th></tr>{{range .Stores}}<tr><td>{{.Name}}</td><td>{{.Apps}}</td><td>{{.How}}</td></tr>{{end}}</table>{{end}}
+<p class="muted">On an iPhone, which whitehat cannot read: Settings, App Store, App Updates; and Settings, General, Software Update, Automatic Updates.</p>
+{{end}}{{end}}</div>
+
 <h2 id="alone">What whitehat does alone</h2>
 <div class="card">{{with .Alone}}
-<p>Tick what whitehat may do by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it.</p>
+<p>Tick the protections whitehat may switch back on by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it. The updaters are under <a href="#updates">Updates</a>.</p>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
-{{if not .Sealed}}<div class="steps"><b>Do it in this order.</b><ol><li>Make your selections: tick the boxes below and press Save. Set the switches for sharing and phone messages above too, if you want them.</li><li>Then seal the charter, so that nobody can change what you chose without your passphrase. In a terminal opened as administrator:<br><code>whitehat seal -env {{.Env}}</code><br>It asks you for a new passphrase of 12 characters or more, twice.</li><li>From then on, Save here asks for that passphrase.</li></ol><p class="muted">Sealing is optional, and you can seal first and tick later: each later change then needs the passphrase.</p></div>{{end}}
+{{if not .Sealed}}<div class="steps"><b>Do it in this order.</b><ol><li>Make your selections: tick the boxes below and under <a href="#updates">Updates</a>, and press Save under each. Set the switches for sharing and phone messages above too, if you want them.</li><li>Then seal the charter, so that nobody can change what you chose without your passphrase. In a terminal opened as administrator:<br><code>whitehat seal -env {{.Env}}</code><br>It asks you for a new passphrase of 12 characters or more, twice.</li><li>From then on, Save here asks for that passphrase.</li></ol><p class="muted">Sealing is optional, and you can seal first and tick later: each later change then needs the passphrase.</p></div>{{end}}
 {{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
-<form class="col" method="post" action="/settings/alone/set">
+<form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="other">
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
 {{end}}{{if .Sealed}}<label for="als">Passphrase of the seal</label><input id="als" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
 <button>Save</button></form>
-<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it. Only the names above can be in it. The updaters run in the background from whitehat's hourly task: Windows Update whenever it has security updates, the others at most once a day; an installed update is not taken out again by whitehat.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same; <code>-allow updates</code> ticks every updater at once.</p>
+<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it; the ticks under Updates stay as they are. Only the names whitehat lists can be in it.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same.</p>
 {{end}}{{end}}</div>
 
 <h2 id="phone">The overview on your phone</h2>

@@ -337,7 +337,11 @@ pressing or typing something at that moment. It is off until you write
 - **Who starts it.** A scheduled task you register from an elevated
   PowerShell (`scripts\Schedule-Reports.ps1 -AutoRemediate`), once an hour. No
   model, briefing, finding, inventory or page starts a run or adds to the
-  list. The page only shows what was done.
+  list. The page only shows what was done. The updaters of your own folder
+  (scoop, npm) have a second task, "whitehat updates as you", which runs them
+  as you without administrator rights; your Save of a tick for one of them
+  under Settings, or `whitehat alone`, registers it for your account, and so
+  does `scripts\Schedule-Reports.ps1 -UserUpdates`.
 - **Your word comes first.** If the newest assessment has a finding about this
   computer that offers one of these protections as its fix, and you answered
   "I expect this" on the evidence it still rests on, whitehat leaves that
@@ -401,6 +405,10 @@ charter row:
 - `choco-updates` has Chocolatey update the programs it installed. See below.
 - `maker-updates` has Tailscale and Docker Desktop install their makers'
   newest builds with their own updaters. See below.
+- `scoop-updates` has scoop update the programs it installed, as you,
+  without administrator rights. See below.
+- `npm-updates` updates the programs installed with `npm install -g`, as
+  you, within the major version each has. See below.
 - `linux-updates` has a Linux computer's own package manager install the
   security updates it was offered. See below.
 - `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
@@ -410,22 +418,24 @@ charter row:
 You do not have to edit the table for this row. Two things write it for you,
 and each one writes only that row:
 
-- **Settings, "What whitehat does alone"** (`whitehat ui`): one tick box for
-  each name. Tick to allow, untick to take it back, then Save.
-- **The command:** `whitehat alone -env <folder>` lists the names and what is
-  on. `-allow program-updates` adds a name, `-deny program-updates` takes it
-  away, and `-deny all` takes every name away. `updates` stands for every
-  name that installs or fetches updates (the six above that are not
-  `smb1-off` or `guest-off`): `-allow updates` keeps the computer up to date
-  in the background. Programs scoop installed are not among them (see "Not
-  on the list: scoop" below).
+- **Settings** (`whitehat ui`): under **Updates**, the updaters found on the
+  computer, a tick box for each name that installs updates, and **Manage all
+  updates** for all of them at once; under **What whitehat does alone**, a tick
+  box for `smb1-off` and `guest-off`. Tick to allow, untick to take it back,
+  then Save. Each Save leaves the other section's ticks as they were.
+- **The command:** `whitehat alone -env <folder>` lists the names, what is
+  on and the updaters found on the computer. `-allow program-updates` adds a
+  name, `-deny program-updates` takes it away, and `-deny all` takes every
+  name away. `updates` stands for every name that installs or fetches updates
+  (the eight above that are not `smb1-off` or `guest-off`): `-allow updates`
+  keeps the computer up to date in the background.
 
 Both keep to these limits:
 
 - Only the names above are taken. Anything else is refused. A whitehat older
-  than 0.3.52 does not know `choco-updates` or `maker-updates` and refuses a
-  charter that names them, so install the new version on a computer before
-  you tick them there.
+  than 0.3.52 does not know `choco-updates`, `maker-updates`, `scoop-updates`
+  or `npm-updates` and refuses a charter that names them, so install the new
+  version on a computer before you tick them there.
 - `auto_actions` must already say `safe`, and that row stays yours: neither
   the page nor the command writes it.
 - On a sealed charter both ask for the passphrase of the seal. A wrong one
@@ -540,32 +550,65 @@ update them, and neither does Windows.
 - **Once a day**, with "fixed" and "stuck" as for `program-updates`, and
   **no undo**.
 
-#### Not on the list: scoop (`scoop-updates`)
+#### Run as you: `scoop-updates` and `npm-updates`
 
-Programs installed through scoop (`scoop install ...`), which keeps them in
-your own folder. whitehat checks them and never runs scoop.
+Two package managers keep what they install in your own folder: scoop
+(`scoop install ...`) and npm (`npm install -g ...`). Any program running as
+you can change that folder. whitehat's fixes and its hourly task run with
+administrator rights, and running scoop or npm with them would hand those
+rights to such a program, past the prompt User Account Control would show. So
+whitehat runs these two only as you, without administrator rights:
 
-- **The check runs no scoop code.** It reads scoop's own files and compares
-  the version each program has with the one in its bucket's manifest, the
-  way `scoop status -l` does. Lists older than a day count as out of date,
-  because they cannot say what is new. Programs you hold
-  (`scoop hold <name>`) are left.
-- **Why whitehat does not update them.** whitehat's fixes and its hourly task
-  run with administrator rights. scoop is a script in your own folder, which
-  any program running as you can change, so running it with those rights
-  would hand them to such a program, past the prompt User Account Control
-  would show. The fix ("Fix this", `-only scoop-updates`) therefore only
-  says what to run, and the name cannot be ticked for the hourly task.
-- **To keep them up to date in the background**, let scoop do it as you,
-  without administrator rights: a task of your own, registered from your own
-  PowerShell window (not elevated), runs it each day while you are signed in:
+- **Their own task.** "whitehat updates as you" runs
+  `whitehat remediate -apply -auto -user` once an hour while you are signed in,
+  as you, never elevated, and it runs these two and nothing else. Saving a
+  tick for either under Updates in Settings, or `whitehat alone -allow ...`,
+  registers it for your account when it is not there yet;
+  `scripts\Schedule-Reports.ps1 -UserUpdates` does the same. The hourly task
+  with administrator rights leaves them out.
+- **They refuse administrator rights.** Each fix asks first whether it has
+  them, and when it does, it runs nothing and says so. "Fix this" on the page
+  runs elevated, so it does not update these; the task does.
+- **scoop's check runs no scoop code.** It reads scoop's own files and
+  compares the version each program has with the one in its bucket's
+  manifest, the way `scoop status -l` does. Lists older than a day count as
+  out of date, because they cannot say what is new. Programs you hold
+  (`scoop hold <name>`) are left. The fix runs `scoop update` and then
+  `scoop update *`. It needs PowerShell to run scripts for your account
+  (`Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`, as scoop asks); when
+  it may not, the fix says that and changes nothing.
+- **npm stays within each program's major version.** The check reads
+  `npm outdated -g`. The fix installs, for each program, the newest version
+  within the major version it has, as npm's caret reads it (below 1.0.0 each
+  0.y counts as its own major), and never one older than what is there. A new
+  major version can change how a program works, so whitehat leaves those to
+  you and names them: `npm install -g <name>@latest`, in your own window.
+- **npm is found on your path.** That is your account's choice: it runs as
+  you only.
+- **Once a day**, and **no undo**.
 
-  ```powershell
-  $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -Command "scoop update; scoop update *"'
-  Register-ScheduledTask -TaskName 'scoop update' -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 12:30) -RunLevel Limited
-  ```
+#### Which updaters a computer has
 
-  whitehat's check then shows whether it keeps up.
+Before you tick anything, the Settings page lists the package managers and
+updaters whitehat finds on the computer (`whitehat alone` lists them too). It
+looks at their folders and, on Windows, the registry; it runs none of them.
+On Windows: Windows Update, Defender's signatures, winget, Chocolatey,
+Tailscale's and Docker Desktop's own updaters, scoop, npm, the Microsoft
+Store, pip, pipx, uv, cargo, rustup, .NET tools, PowerShell Gallery modules and
+Linux in WSL. On Linux: apt, dnf, yum, zypper, pacman, apk, snap, Flatpak,
+Homebrew, npm, pip, pipx, uv, cargo and rustup. The ones whitehat can run have
+a box; the others are listed with the reason it does not run them (the
+Microsoft Store and snap update themselves; pip packages belong to your
+projects; the rest whitehat does not install through yet).
+
+**Manage all updates** ticks every updater whitehat can run on that system.
+A later whitehat that learns a new updater does not tick it for you: the box
+shows unticked again until you tick it.
+
+What a computer found travels with its inventory, so the page on another of
+your computers shows it as that computer's word. A phone's apps are counted
+by the store that installed each, with where that store switches on automatic
+updates; whitehat installs nothing on a phone.
 
 #### `maker-updates`
 

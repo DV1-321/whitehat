@@ -221,7 +221,7 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 			"A program none of these has a newer version of may have one from its maker's site. " +
 			"If even the maker's newest build still has the library (a fix published days ago is often in no build yet), " + meanwhile
 		if by := scoopBy(otherPaths); len(by) > 0 {
-			rec += " " + listLimit(by, 4) + map[bool]string{true: " was", false: " were"}[len(by) == 1] + " installed by scoop, which whitehat does not run with administrator rights, because any program running as you can change it: in your own PowerShell window, not elevated, run `scoop update` and then `scoop update *`."
+			rec += " " + listLimit(by, 4) + map[bool]string{true: " was", false: " were"}[len(by) == 1] + " installed by scoop, which whitehat runs only as you, never with administrator rights, because any program running as you can change it. Tick scoop under Updates in Settings of whitehat on " + h.Name + " (`whitehat alone -allow scoop-updates`): the task \"whitehat updates as you\" then updates it every day. Or in your own PowerShell window, not elevated, run `scoop update` and then `scoop update *`."
 		}
 	}
 	if len(ours) > 0 {
@@ -267,8 +267,8 @@ func scoopBy(paths []string) []string {
 // these programs, by where each is installed: Chocolatey's own folder, and
 // the install folders of Tailscale and Docker Desktop, whose own updaters
 // maker-updates runs. ids are the controls, via what each does in words, both
-// in a fixed order. scoop is none of them: whitehat does not run it with
-// administrator rights (see scoopBy).
+// in a fixed order. scoop is none of them: "Fix this" runs with administrator
+// rights, and whitehat runs scoop only as the person (see scoopBy).
 func updatersFor(paths []string) (ids, via []string) {
 	has := map[string]bool{}
 	for _, p := range paths {

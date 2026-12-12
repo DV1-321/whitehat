@@ -17,6 +17,13 @@ param(
   # protections whitehat marks safe (whitehat remediate -list). Needs an
   # elevated PowerShell to register.
   [switch]$AutoRemediate,
+  # Also register "whitehat updates as you": every hour while you are signed
+  # in, as you and without administrator rights, it runs the updaters that
+  # live in your own folder (scoop, npm), and only those you ticked under
+  # Updates in Settings or with "whitehat alone". whitehat never runs those
+  # with administrator rights, because any program running as you can change
+  # them. Saving such a tick makes this task by itself; this is the other way.
+  [switch]$UserUpdates,
   # Also register the live watch: "whitehat watch" starts when you sign in, with
   # administrator rights, and checks this computer every minute. It shows a
   # message box on two or more signs of an attack, and cuts the network by
@@ -46,7 +53,7 @@ param(
   [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
-$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round', 'whitehat threat news'
+$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round', 'whitehat threat news', 'whitehat updates as you'
 if ($Model -and $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$') { throw '-Model must be a model name as "ollama list" shows it' }
 if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
 if ($Remove) {
@@ -111,6 +118,17 @@ if ($AutoRemediate) {
   $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
   Register-ScheduledTask -TaskName $names[3] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
   Write-Host "registered: $($names[3]) (every hour; acts only while the charter says auto_actions: safe)"
+}
+if ($UserUpdates) {
+  $ps = "& '$Whitehat' remediate -apply -auto -user -env '$EnvDir'"
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
+  $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(40) -RepetitionInterval (New-TimeSpan -Hours 1)
+  # Interactive and Limited: only while you are signed in, and never with
+  # administrator rights, even when this script runs elevated.
+  $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+  Register-ScheduledTask -TaskName $names[7] -Action $action -Trigger $hourly -Settings $settings -Principal $principal -Force | Out-Null
+  Write-Host "registered: $($names[7]) (every hour while you are signed in, as you, without administrator rights; runs only the updaters of your own folder that you ticked)"
 }
 if ($Agent) {
   $ps = "& '$Whitehat' agent -popup -env '$EnvDir'"
