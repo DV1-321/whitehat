@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/agent"
 	"whitehat/internal/assess"
 	"whitehat/internal/brief"
@@ -45,6 +46,7 @@ import (
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 	"whitehat/internal/rules"
+	"whitehat/internal/safefile"
 	"whitehat/internal/scan"
 	"whitehat/internal/seal"
 	"whitehat/internal/snapshot"
@@ -265,11 +267,25 @@ func failedAloud(args []string, err error) {
 	if !regexp.MustCompile(`^[a-z-]{1,20}$`).MatchString(name) {
 		return
 	}
-	stampFile := filepath.Join(os.TempDir(), "whitehat-failed-"+name+".stamp")
-	if st, serr := os.Stat(stampFile); serr == nil && time.Since(st.ModTime()) < 12*time.Hour {
-		return
+	// The note of when the box was last shown. With administrator rights it
+	// is never kept in TEMP, which the account's own environment names and
+	// the account can write: a link there would turn the note into a write to
+	// a file of the account's choosing. It goes in whitehat's own folder,
+	// which only administrators can change; when that cannot be had, the box
+	// is shown without a note.
+	dir := os.TempDir()
+	if collect.Elevated() {
+		if dir = admindir.Dir(); dir == "" || admindir.Ensure(dir) != nil {
+			dir = ""
+		}
 	}
-	os.WriteFile(stampFile, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	if dir != "" {
+		stampFile := filepath.Join(dir, "whitehat-failed-"+name+".stamp")
+		if st, serr := os.Lstat(stampFile); serr == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) < 12*time.Hour {
+			return
+		}
+		safefile.Write(stampFile, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+	}
 	why := "It ended with an error before it did anything."
 	switch {
 	case strings.Contains(err.Error(), "unknown rule"):
@@ -775,13 +791,11 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
 	// The log is read back to undo a change, with administrator rights: its
-	// folder is ProgramData as Windows says it (see winps).
-	mode, target, logDir, local := "", "", filepath.Join(winps.ProgramData(), "whitehat"), ""
-	if runtime.GOOS == "windows" && *env == "" && winps.ProgramData() == "" {
+	// folder is then whitehat's own, which only administrators can change
+	// (see admindir).
+	mode, target, logDir, local := "", "", admindir.Dir(), ""
+	if *env == "" && logDir == "" {
 		return fmt.Errorf("Windows does not say where its ProgramData folder is; name an environment folder with -env")
-	}
-	if runtime.GOOS != "windows" {
-		logDir = "/var/lib/whitehat"
 	}
 	var also []string
 	unattended := false // the charter lets whitehat collect this computer by itself
@@ -805,7 +819,24 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return err
 		}
 	}
+	if changing && *env == "" && collect.Elevated() {
+		// Without an environment folder the log is whitehat's own: its folder
+		// is made, or taken over, so that only administrators can change it,
+		// and a log that someone else could have written is not gone by.
+		if err := admindir.Ensure(logDir); err != nil {
+			return err
+		}
+		lg := filepath.Join(logDir, remediate.LogName)
+		if _, err := os.Lstat(lg); err == nil {
+			if err := admindir.Trusted(lg); err != nil {
+				return fmt.Errorf("%v. Look at it, and delete it from an elevated prompt if you want whitehat to start a new one; nothing was changed", err)
+			}
+		}
+	}
 	switch {
+	case *user && changing && *env == "":
+		// The log without an environment folder only administrators may write.
+		return fmt.Errorf("-user needs -env <environment folder>: the changes of a run as you are logged in that folder; nothing was done")
 	case *user && runtime.GOOS != "windows":
 		return fmt.Errorf("-user is for the updaters of your own folder on Windows (scoop, npm)")
 	case *user && *undo != "":
@@ -1350,18 +1381,29 @@ func cmdDecoy(ctx context.Context, args []string) error {
 	yes := fs.Bool("yes", false, "account, audit: do not ask for confirmation")
 	fs.Parse(args[1:])
 	list := decoy.ListPath()
+	in := bufio.NewReader(os.Stdin)
+	// listed is the gate before every command that writes the list:
+	// administrator rights, because the list is kept where only
+	// administrators can change it (see trustDecoyList), and a list someone
+	// else could have written is shown to the person first.
+	listed := func() error {
+		if !collect.Elevated() {
+			return fmt.Errorf("decoy %s needs administrator rights: the list of decoys is kept where only administrators can change it, so that a program running as you cannot add a file to it for \"decoy remove\" to delete, or take a decoy off it. Run it from an elevated prompt; nothing was changed", args[0])
+		}
+		return trustDecoyList(list, in)
+	}
 	// changing is the gate before "account" and "audit": Windows only, an
 	// elevated prompt, and the word typed by a person.
 	changing := func(what string) error {
 		if !decoy.Supported {
 			return fmt.Errorf("decoy %s is built for Windows only. On this computer whitehat sees a decoy file that was changed or deleted (whitehat decoy plant), and nothing else", args[0])
 		}
-		if !collect.Elevated() {
-			return fmt.Errorf("this needs administrator rights; run it from an elevated prompt")
+		if err := listed(); err != nil {
+			return err
 		}
 		if !*yes {
 			fmt.Print(what + "\nType DECOY to go ahead: ")
-			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			line, _ := in.ReadString('\n')
 			if strings.TrimSpace(line) != "DECOY" {
 				return fmt.Errorf("not confirmed; nothing was changed")
 			}
@@ -1372,6 +1414,9 @@ func cmdDecoy(ctx context.Context, args []string) error {
 	case "plant":
 		if *dir == "" {
 			return fmt.Errorf("plant needs -dir <folder>, for example -dir \"%s\"", filepath.Join(os.Getenv("USERPROFILE"), "Documents"))
+		}
+		if err := listed(); err != nil {
+			return err
 		}
 		added, skipped, err := decoy.Plant(list, *dir, time.Now())
 		for _, r := range added {
@@ -1424,7 +1469,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 			return err
 		}
 		if rows == nil {
-			fmt.Println("No decoys are planted on this computer. Plant some with: whitehat decoy plant -dir <folder>")
+			fmt.Println("No decoys are planted on this computer. Plant some, from an elevated prompt, with: whitehat decoy plant -dir <folder>")
 			return nil
 		}
 		for _, r := range rows {
@@ -1447,12 +1492,8 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		}
 		return nil
 	case "remove":
-		recs, err := decoy.Load(list)
-		if err != nil {
+		if err := listed(); err != nil {
 			return err
-		}
-		if decoy.NeedsAdmin(recs) && !collect.Elevated() {
-			return fmt.Errorf("the decoy list records a change to Windows (an account, an audit entry or the audit setting); taking it back needs administrator rights. Run this from an elevated prompt. Nothing was changed")
 		}
 		removed, left, err := decoy.Remove(ctx, list, nil)
 		for _, p := range removed {
@@ -1467,6 +1508,46 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		return err
 	}
 	return errors.New(usage)
+}
+
+// trustDecoyList makes sure the decoy list is one only administrators can
+// change before an elevated command acts on it or adds to it. Its folder is
+// made so, or taken over (admindir.Ensure). A list that someone else could
+// have written, as earlier versions left it, is shown to the person, and
+// taken as it is only when they type TRUST: it is then written again as an
+// administrator.
+func trustDecoyList(list string, in *bufio.Reader) error {
+	if err := admindir.Ensure(filepath.Dir(list)); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(list); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	why := admindir.Problem(list)
+	if why == "" {
+		return nil
+	}
+	recs, err := decoy.Load(list)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("The decoy list %s could be changed without administrator rights (%s).\n"+
+		"A program running as you could have changed it, and \"decoy remove\" acts on it with administrator rights. Earlier versions of whitehat wrote it so. It records:\n", list, why)
+	for _, l := range decoy.Describe(recs) {
+		fmt.Println("  " + l)
+	}
+	fmt.Print("If these are the decoys you set up, type TRUST: whitehat writes the list again where only administrators can change it, and goes on: ")
+	line, _ := in.ReadString('\n')
+	if strings.TrimSpace(line) != "TRUST" {
+		return fmt.Errorf("not confirmed; nothing was changed. If the list is not yours, delete %s from an elevated prompt", list)
+	}
+	if err := decoy.Adopt(list); err != nil {
+		return err
+	}
+	if why := admindir.Problem(list); why != "" {
+		return fmt.Errorf("%s was written again, and still %s", list, why)
+	}
+	return nil
 }
 
 // watchAlerts returns the live watch's recorded alerts in the shape the
