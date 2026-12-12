@@ -155,7 +155,7 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	if len(kev) > 0 {
 		sev = "high"
 	}
-	var progNames, others, ours, reached []string
+	var progNames, others, ours, reached, otherPaths []string
 	for p := range programs {
 		progNames = append(progNames, base(p))
 		if reach[p] {
@@ -165,6 +165,7 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 			ours = append(ours, base(p))
 		} else {
 			others = append(others, base(p))
+			otherPaths = append(otherPaths, p)
 		}
 	}
 	progNames, others, ours = uniq(sortedCopy(progNames)), uniq(sortedCopy(others)), uniq(sortedCopy(ours))
@@ -199,16 +200,25 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	// finding, and "Fix this" does that reading right after. A finding of
 	// whitehat's own program alone carries no fix: winget does not install it.
 	// The daily run alone acts only on the computer it runs on, so the advice
-	// to tick it names the host.
+	// to tick it names the host. A program that another of whitehat's
+	// updaters covers, by where it is installed, gets that updater as well.
 	var fixes []Fix
 	if s.Platform == "windows" && len(others) > 0 {
 		fixes = []Fix{{"control", "program-updates"}}
+		ids, via := updatersFor(otherPaths)
+		for _, id := range ids {
+			fixes = append(fixes, Fix{"control", id})
+		}
+		also := ","
+		if len(via) > 0 {
+			also = ", " + strings.Join(via, ", ") + ","
+		}
 		rec = "Update the programs these libraries are inside (" + listLimit(others, 6) + "): a library inside a program is replaced only by a new build from its maker. " +
-			"whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key " + key + "`. " +
-			"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program whose new build no longer has a weak library leaves this finding. " +
+			"whitehat can do it for you: \"Fix this\" on the page, or `whitehat fix -key " + key + "`. " +
+			"It has winget, the package manager that comes with Windows, update every program it has a newer version of" + also + " then reads " + h.Name + " again; a program whose new build no longer has a weak library leaves this finding. " +
 			"A program that is open may be left; close it and fix again. Started from another computer over SSH, the fix leaves OpenSSH and Tailscale, which that connection runs on; they are updated when whitehat runs on " + h.Name + " itself. " +
-			"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings of whitehat on " + h.Name + " (there, the same: `whitehat alone -allow program-updates`). " +
-			"A program winget has no newer version of, or does not know, may have one from its own updater or its maker's site. " +
+			"To have whitehat keep programs up to date every day by itself, tick the updaters under Settings of whitehat on " + h.Name + " (there, the same for all of them at once: `whitehat alone -allow updates`). " +
+			"A program none of these has a newer version of may have one from its maker's site. " +
 			"If even the maker's newest build still has the library (a fix published days ago is often in no build yet), " + meanwhile
 	}
 	if len(ours) > 0 {
@@ -236,4 +246,34 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 		Facts:          facts,
 		Substance:      sortedUniq(substance),
 	})
+}
+
+// updatersFor names whitehat's updaters other than winget that cover some of
+// these programs, by where each is installed: Chocolatey's and scoop's own
+// folders, and the install folders of Tailscale and Docker Desktop, whose own
+// updaters maker-updates runs. ids are the controls, via what each does in
+// words, both in a fixed order.
+func updatersFor(paths []string) (ids, via []string) {
+	has := map[string]bool{}
+	for _, p := range paths {
+		lp := strings.ToLower(strings.ReplaceAll(p, "/", `\`))
+		switch {
+		case strings.Contains(lp, `\tailscale\`) || strings.Contains(lp, `\docker\docker\`):
+			has["maker-updates"] = true
+		case strings.Contains(lp, `\chocolatey\`):
+			has["choco-updates"] = true
+		case strings.Contains(lp, `\scoop\apps\`):
+			has["scoop-updates"] = true
+		}
+	}
+	for _, u := range []struct{ id, words string }{
+		{"maker-updates", "has Tailscale and Docker Desktop install their makers' newest builds"},
+		{"choco-updates", "has Chocolatey update what it installed"},
+		{"scoop-updates", "has scoop update what it installed"},
+	} {
+		if has[u.id] {
+			ids, via = append(ids, u.id), append(via, u.words)
+		}
+	}
+	return ids, via
 }

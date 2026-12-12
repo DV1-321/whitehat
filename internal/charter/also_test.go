@@ -41,6 +41,12 @@ func TestAlsoListIsTheAllowedList(t *testing.T) {
 			t.Errorf("%q is listed but not allowed, or says nothing", a.ID)
 		}
 	}
+	// "updates" names only allowed names, and none that switches anything off.
+	for _, u := range Updates {
+		if !AlsoAllowed[u] || u == "smb1-off" || u == "guest-off" {
+			t.Errorf("%q in Updates", u)
+		}
+	}
 }
 
 func TestSetAutoAlso(t *testing.T) {

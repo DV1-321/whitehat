@@ -172,9 +172,22 @@ var (
 
 // AlsoAllowed is every control the owner can add to what whitehat does alone
 // (rule auto_actions_also). It is fixed here: no finding, feed, model or page
-// adds to it. internal/remediate marks the same six controls, and AlsoList
+// adds to it. internal/remediate marks the same controls, and AlsoList
 // (share.go) describes them.
-var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "linux-updates", "smb1-off", "guest-off")
+var AlsoAllowed = set("defender-signatures", "windows-updates", "program-updates", "choco-updates", "scoop-updates", "maker-updates", "linux-updates", "smb1-off", "guest-off")
+
+// Updates is the names of AlsoAllowed that install or fetch updates, in the
+// order of AlsoList: what "whitehat alone -allow updates" names at once.
+var Updates = []string{"defender-signatures", "windows-updates", "program-updates", "choco-updates", "scoop-updates", "maker-updates", "linux-updates"}
+
+// alsoNames is AlsoList's names, for messages.
+func alsoNames() string {
+	var n []string
+	for _, a := range AlsoList {
+		n = append(n, a.ID)
+	}
+	return strings.Join(n, ", ")
+}
 
 func set(v ...string) map[string]bool {
 	m := make(map[string]bool, len(v))
@@ -558,7 +571,7 @@ func Parse(text string) (*Charter, error) {
 					switch {
 					case id == "" || id == "none":
 					case !AlsoAllowed[id]:
-						bad(ln, "auto_actions_also: %q cannot be added; only these can: defender-signatures, windows-updates, program-updates, linux-updates, smb1-off, guest-off", id)
+						bad(ln, "auto_actions_also: %q cannot be added; only these can: %s", id, alsoNames())
 					default:
 						c.Rules.AutoAlso = append(c.Rules.AutoAlso, id)
 					}

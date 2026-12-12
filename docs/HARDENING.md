@@ -386,11 +386,11 @@ What can go wrong:
 
 ### Adding to that list (`auto_actions_also`)
 
-The list above is fixed. You may add up to six more controls to it, one
-name at a time, with a charter row:
+The list above is fixed. You may add more controls to it, by name, with a
+charter row:
 
 ```
-| auto_actions_also | defender-signatures, windows-updates, program-updates, linux-updates, smb1-off, guest-off |
+| auto_actions_also | defender-signatures, windows-updates, program-updates, choco-updates, scoop-updates, maker-updates, linux-updates, smb1-off, guest-off |
 ```
 
 - `defender-signatures` fetches new signatures from Microsoft.
@@ -398,6 +398,10 @@ name at a time, with a charter row:
   computer was offered and has not installed. See below.
 - `program-updates` has winget update the other programs on a Windows
   computer. See below.
+- `choco-updates` has Chocolatey update the programs it installed. See below.
+- `scoop-updates` has scoop update the programs it installed. See below.
+- `maker-updates` has Tailscale and Docker Desktop install their makers'
+  newest builds with their own updaters. See below.
 - `linux-updates` has a Linux computer's own package manager install the
   security updates it was offered. See below.
 - `smb1-off` switches the SMBv1 file-sharing server off. Very old devices
@@ -408,14 +412,20 @@ You do not have to edit the table for this row. Two things write it for you,
 and each one writes only that row:
 
 - **Settings, "What whitehat does alone"** (`whitehat ui`): one tick box for
-  each of the six names. Tick to allow, untick to take it back, then Save.
-- **The command:** `whitehat alone -env <folder>` lists the six and what is
+  each name. Tick to allow, untick to take it back, then Save.
+- **The command:** `whitehat alone -env <folder>` lists the names and what is
   on. `-allow program-updates` adds a name, `-deny program-updates` takes it
-  away, and `-deny all` takes every name away.
+  away, and `-deny all` takes every name away. `updates` stands for every
+  name that installs or fetches updates (the seven above that are not
+  `smb1-off` or `guest-off`): `-allow updates` keeps the whole computer up to
+  date in the background.
 
 Both keep to these limits:
 
-- Only the six names above are taken. Anything else is refused.
+- Only the names above are taken. Anything else is refused. A whitehat older
+  than 0.3.52 does not know `choco-updates`, `scoop-updates` or
+  `maker-updates` and refuses a charter that names them, so install the new
+  version on a computer before you tick them there.
 - `auto_actions` must already say `safe`, and that row stays yours: neither
   the page nor the command writes it.
 - On a sealed charter both ask for the passphrase of the seal. A wrong one
@@ -456,7 +466,7 @@ control whitehat asks every hour, and has them installed then.
   found, so it is as fresh as that search (Windows searches about daily).
   The fix searches again, online.
 - **Time.** Installing can take long. The fix may run 50 minutes; the
-  scheduled task allows an hour.
+  scheduled task allows an hour. See "One hour, several updaters" below.
 
 #### `program-updates`
 
@@ -485,10 +495,119 @@ Windows.
   includes remote-access programs, so a connection through one drops for a
   moment.
 - **The check uses the network.** winget asks its source each time.
-- **Not proven yet:** the check has run on a real computer; the install
-  itself has run only in tests, and neither has run from the scheduled task.
-  winget belongs to a signed-in account, and the task may not find it. The
-  check then says so and nothing is changed.
+- **Not proven yet:** the install has run on real computers when asked for
+  ("Fix this"), but not yet from the scheduled task. winget belongs to a
+  signed-in account, and the task may not find it. The check then says so
+  and nothing is changed. The same is not yet proven for `choco-updates`,
+  `scoop-updates` and `maker-updates`: their checks have run on a real
+  computer, their installs only in tests.
+
+#### `choco-updates`
+
+Programs installed through Chocolatey (`choco install ...`). winget does not
+update them, and neither does Windows.
+
+- **Who downloads.** Chocolatey does, by each package's own script and the
+  checksum its source publishes. whitehat downloads nothing itself.
+- **Which programs.** Every package `choco outdated` lists. It is all of them
+  or none; to keep one at its version, pin it: `choco pin add -n <name>`.
+- **Where Chocolatey is found.** Only in the folder the machine's environment
+  (in the registry) names; the account's own variables are not read, and
+  where that names nothing, Chocolatey counts as not installed. Chocolatey
+  itself is told that folder too, whatever your account's environment says.
+- **Only an administrators' folder.** whitehat runs Chocolatey with
+  administrator rights, and Chocolatey runs its packages' scripts. So before
+  it runs, whitehat reads who may change the folder, the program, its
+  helpers, its settings (which name the package sources) and the packages'
+  folder. When an account other than the system, administrators or
+  TrustedInstaller may, it answers "could not be checked" with the reason
+  and runs nothing. Chocolatey's installer sets the folder this way itself.
+- **Rights.** Chocolatey installs only with administrator rights. The
+  scheduled task has them, and "Fix this" asks Windows for them.
+- **Over SSH**, the packages `openssh` and `tailscale` are left, as with
+  winget.
+- **The check uses the network.** Chocolatey asks its package source. If it
+  cannot, the answer is "could not be checked", never "ok": Chocolatey exits
+  as if all were well then, so whitehat reads what it says.
+- **Once a day**, with "fixed" and "stuck" as for `program-updates`, and
+  **no undo**.
+
+#### `scoop-updates`
+
+Programs installed through scoop (`scoop install ...`), which keeps them in
+your own folder.
+
+- **Who downloads.** scoop does: `scoop update` refreshes its lists of
+  versions (git), then `scoop update *` updates every program it installed,
+  checking each download against the hash in its manifest.
+- **The check runs no scoop code.** It compares the version each program has
+  with the one in the bucket's manifest, the way `scoop status -l` does, and
+  calls lists older than a day out of date, because they cannot say what is
+  new. Programs you hold (`scoop hold <name>`) are left.
+- **A program that is running** is left by scoop itself, until the next day.
+  When scoop installed none of what was out of date, the answer is "stuck",
+  not "fixed": refreshing the lists alone is no update.
+- **Note.** scoop lives in your own folder, which any program running as you
+  can change, and the scheduled task runs it with administrator rights. That
+  is true of winget's place in your folder too. If that matters to you more
+  than scoop's updates, leave this one unticked.
+- **Once a day**, and **no undo**.
+
+#### `maker-updates`
+
+Programs whose makers ship their own updater, for the days between the
+maker's release and winget taking it in: Tailscale (`tailscale update`) and
+Docker Desktop (`docker desktop update`). The list is fixed in whitehat.
+
+- **Who downloads.** Each program's own updater, from its maker: Tailscale
+  fetches its signed installer from its own server; Docker Desktop updates
+  itself.
+- **Where they are run from.** Their install folders under Program Files,
+  which only administrators can change. Docker's plugins in your own folder
+  are not used, and every `TS_` and `DOCKER_` setting in your account's
+  environment is taken out first: Tailscale's Windows updater installs any
+  file one of them names.
+- **Rights.** Tailscale's updater answers only with administrator rights; the
+  scheduled task has them.
+- **What it interrupts.** Tailscale restarts, so connections over the
+  tailnet drop for a moment; started over SSH, Tailscale is left. Docker
+  Desktop restarts, and with it the containers it runs; it is asked only
+  while it is running.
+- **It waits for them.** The fix waits up to 5 minutes for Tailscale's
+  service, and until 27 minutes into the run for Docker Desktop, to run
+  again. When one does not, whitehat's own update stopped it, and the
+  agent's list says so as urgent: a phone message, where messages are on.
+- **The check answers for what answered.** Docker Desktop that is not
+  running cannot be asked; when Tailscale answered, the check is "ok"
+  without it. Anything else that could not be asked makes the answer
+  "could not be checked".
+- **Once a day**, and **no undo**.
+
+#### One hour, several updaters
+
+The scheduled task stops a run after an hour, and an install cut off in the
+middle is worse than one that waits. So in a run alone:
+
+- the quick controls come first, then the updaters, the one tried longest
+  ago first. One that fails every hour does not keep the others waiting;
+- an updater starts only when the time it may take at most (50 minutes for
+  Windows Update and winget, 45 for Chocolatey, 30 for the makers' updaters,
+  20 for scoop) still ends within 55 minutes of the run's start. One that
+  does not fit says "waits for the next run". It keeps its place by when it
+  was last tried, so it comes before the updaters that ran since, though one
+  never tried may still go before it;
+- an update that did not finish is on the agent's list, but sends no phone
+  message: nothing was switched off, and it is tried again. The exception is
+  a program the update restarted that has not started again (see
+  `maker-updates`).
+
+#### Updates run only when named or ticked
+
+`whitehat remediate -apply` without `-only`, and the Fix protections button,
+put the protections right and install no update: an update restarts
+programs and may take an hour. An update runs when you name it
+(`-only program-updates`), press "Fix this" on a finding that offers it, or
+tick it for the hourly task as above.
 
 #### `linux-updates`
 

@@ -20,8 +20,8 @@ import (
 func cmdAlone(args []string) error {
 	fs := flag.NewFlagSet("alone", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
-	allow := fs.String("allow", "", "names to add, separated by commas")
-	deny := fs.String("deny", "", "names to take away, separated by commas; \"all\" takes every one away")
+	allow := fs.String("allow", "", "names to add, separated by commas; \"updates\" adds every name that installs updates")
+	deny := fs.String("deny", "", "names to take away, separated by commas; \"updates\" takes those away, \"all\" every one")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("alone needs -env <folder>: no environment was found. To make yours: whitehat init")
@@ -92,10 +92,16 @@ func cmdAlone(args []string) error {
 	return nil
 }
 
+// names reads a list of names; "updates" stands for every name that installs
+// or fetches updates (charter.Updates).
 func names(list string) []string {
 	var out []string
 	for _, n := range strings.Split(list, ",") {
-		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
+		switch n = strings.ToLower(strings.TrimSpace(n)); n {
+		case "":
+		case "updates":
+			out = append(out, charter.Updates...)
+		default:
 			out = append(out, n)
 		}
 	}
@@ -138,5 +144,5 @@ func printAlone(dir string, c *charter.Charter) {
 		}
 		fmt.Printf("  %s  %-20s %s\n", mark, a.ID, a.What)
 	}
-	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name>\n", dir)
+	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" names every updater at once)\n", dir)
 }

@@ -128,6 +128,7 @@ type Act struct {
 	Fixed   bool   // false: the fix was tried and did not take
 	Detail  string // what the computer answered; a host's words
 	Again   bool   // the same control had been fixed alone within a day before
+	Down    bool   // an update that restarted a program which has not started again (see Down)
 }
 
 // Alone lists what whitehat changed alone since then, newest first.
@@ -152,6 +153,7 @@ func Alone(dir string, since time.Time) []Act {
 			continue
 		}
 		a := Act{At: e.At, Control: c, Host: e.Where, Fixed: e.Outcome == "fixed", Detail: oneLine(e.Detail)}
+		a.Down = !a.Fixed && c.Repeats && strings.Contains(a.Detail, Down)
 		if t := last[e.ID]; a.Fixed && !c.Repeats && !t.IsZero() && e.At.Sub(t) <= againWithin {
 			a.Again = true
 		}
@@ -225,13 +227,17 @@ type Remote struct {
 }
 
 // FromRows reads the rows Rows wrote, on the side that only has the
-// inventory. The rows are untrusted: a row that names no control of the safe
-// list, has no readable time or a count that cannot be is dropped, and the
-// host's name is the one the inventory was filed under, never a row's.
+// inventory. The rows are untrusted: a row that names no control whitehat
+// can put right alone there (the safe list, or one its owner may add, such
+// as an updater), has no readable time or a count that cannot be is dropped,
+// and the host's name is the one the inventory was filed under, never a
+// row's.
 func FromRows(host string, rows []map[string]string, since time.Time) Remote {
 	safe := map[string]Control{}
-	for _, c := range SafeControls() {
-		safe[c.ID] = c
+	for _, c := range Controls {
+		if c.Safe || (c.Also && !c.Manual && !c.NeedsTarget) {
+			safe[c.ID] = c
+		}
 	}
 	out := Remote{}
 	count := func(s string) (int, bool) {
@@ -258,7 +264,9 @@ func FromRows(host string, rows []map[string]string, since time.Time) Remote {
 			if err != nil || !known || (row["outcome"] != "fixed" && row["outcome"] != "failed") || len(acts) >= remoteActs {
 				continue
 			}
-			acts = append(acts, Act{At: at.UTC(), Control: c, Host: host, Fixed: row["outcome"] == "fixed", Detail: oneLine(row["detail"])})
+			a := Act{At: at.UTC(), Control: c, Host: host, Fixed: row["outcome"] == "fixed", Detail: oneLine(row["detail"])}
+			a.Down = !a.Fixed && c.Repeats && strings.Contains(a.Detail, Down)
+			acts = append(acts, a)
 		}
 	}
 	sort.SliceStable(acts, func(i, j int) bool { return acts[i].At.Before(acts[j].At) })

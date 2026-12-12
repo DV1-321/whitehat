@@ -44,7 +44,7 @@ func TestRows(t *testing.T) {
 		{"kind": "state", "allowed": "yes"},
 		{"kind": "run", "at": "2026-12-02T12:00:00Z", "checked": "999", "fixed": "0", "left": "0", "failed": "0"},
 		{"kind": "run", "at": "yesterday", "checked": "5", "fixed": "0", "left": "0", "failed": "0"},
-		{"kind": "act", "at": "2026-12-02T12:00:00Z", "control": "smb1-off", "outcome": "fixed", "detail": "not on the safe list"},
+		{"kind": "act", "at": "2026-12-02T12:00:00Z", "control": "env-acl", "outcome": "fixed", "detail": "never done alone"},
 		{"kind": "act", "at": "2026-12-02T12:00:00Z", "control": "format-disk", "outcome": "fixed"},
 		{"kind": "act", "at": "2026-12-02T12:00:00Z", "control": "uac-on", "outcome": "celebrated"},
 		{"kind": "act", "at": "never", "control": "uac-on", "outcome": "fixed"},
@@ -57,6 +57,11 @@ func TestRows(t *testing.T) {
 	}
 	if a := got.Acts[0]; a.Host != "liar" || a.Control.ID != "uac-on" || strings.Contains(a.Detail, "\n") || len(a.Detail) > 310 {
 		t.Errorf("the one row that stands: %+v", a)
+	}
+	// What the owner may add there (an updater, a switch that is off) is that
+	// host's word too, and stands.
+	if a := FromRows("there", []map[string]string{{"kind": "act", "at": "2026-12-02T12:00:00Z", "control": "choco-updates", "outcome": "fixed", "detail": "was: 2 packages"}}, since).Acts; len(a) != 1 || a[0].Control.ID != "choco-updates" {
+		t.Errorf("an updater's run from another host: %+v", a)
 	}
 	many := []map[string]string{}
 	for i := 0; i < 5000; i++ {

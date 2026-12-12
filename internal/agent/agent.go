@@ -202,7 +202,9 @@ func Following(s State) []string {
 type AloneNote struct {
 	Host string
 	// Kind is again (a protection had to be switched back on twice within a
-	// day), failed (switching it back on did not take) or silent (the charter
+	// day), failed (switching it back on did not take), update-failed (an
+	// updater the owner ticked did not finish), update-down (an update
+	// restarted a program that has not started again) or silent (the charter
 	// there allows acting alone and no run is recorded near its inventory).
 	Kind   string
 	Titles []string  // the protections, in the catalogue's own words
@@ -268,7 +270,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-host, notify, watch, watch-gap, model, habit, whitehat
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -460,6 +462,14 @@ func Needs(s State, model bool) []Need {
 			add(2, "alone-failed", a.Host, "On "+a.Host+asOf+", whitehat tried to switch a protection back on by itself and it did not take: "+strings.Join(a.Titles, "; ")+
 				". That protection is still off there.",
 				"On "+a.Host+", from an elevated prompt: whitehat remediate -apply   and read what it answers.")
+		case "update-failed":
+			add(6, "alone-update", a.Host, "On "+a.Host+asOf+", an update whitehat started by itself did not finish: "+strings.Join(a.Titles, "; ")+
+				". It tries again by itself at its next turn. Nothing was taken out; what did not install is simply not there yet.",
+				"\"What whitehat did by itself\" on the overview says what the updater answered.")
+		case "update-down":
+			add(2, "alone-down", a.Host, "On "+a.Host+asOf+", an update whitehat installed by itself restarted a program that has not started again since: "+strings.Join(a.Titles, "; ")+
+				". What runs on it is stopped until it does: the containers of Docker Desktop, or the computer's Tailscale connection.",
+				"On "+a.Host+": start the program again (Docker Desktop from the Start menu; Tailscale from an elevated prompt: Start-Service Tailscale). \"What whitehat did by itself\" on the overview says which it was.")
 		case "silent":
 			add(9, "alone-host", a.Host, "The charter on "+a.Host+" lets whitehat switch protections back on by itself there, but"+asOf+" no run is recorded in the day before. The scheduled task on that computer may have stopped or was never registered.",
 				"On "+a.Host+", from an elevated PowerShell: scripts\\Schedule-Reports.ps1 -AutoRemediate")

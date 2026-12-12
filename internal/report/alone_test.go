@@ -60,7 +60,7 @@ func TestAloneOnThePage(t *testing.T) {
 	os.WriteFile(filepath.Join(env, "remediation-log.jsonl"), []byte(log), 0o640)
 	os.WriteFile(filepath.Join(env, "acting-alone.json"), []byte(`{"at":"2026-12-02T12:00:00Z","host":"here","checked":5,"fixed":1,"left":1,"failed":1}`), 0o640)
 	p = page()
-	for _, want := range []string{"Last look: 2026-12-02 12:00 UTC on here, 5 protections checked; 1 protection switched back on, 1 protection left as you said you expect it, 1 protection could not be checked or fixed.",
+	for _, want := range []string{"Last look: 2026-12-02 12:00 UTC on here, 5 checked; 1 put right, 1 left as you said you expect it, 1 could not be checked or fixed.",
 		"again within a day", "Something keeps switching this off", "not fixed", "tamper protection", "was: off for &lt;b&gt;Public&lt;/b&gt;",
 		"whitehat remediate -env &lt;this folder&gt; -undo uac-on", "whitehat will not switch this off again", `class="card alone"`} {
 		if !strings.Contains(p, want) {
@@ -126,18 +126,21 @@ func TestAloneOtherHosts(t *testing.T) {
 		{"kind": "state", "allowed": "1"},
 		{"kind": "run", "at": "2026-12-03T06:00:00Z", "checked": "5", "fixed": "1", "left": "0", "failed": "0"},
 		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "uac-on", "outcome": "fixed", "detail": "was: <i>off</i>"},
-		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "smb1-off", "outcome": "fixed", "detail": "never alone"},
+		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "env-acl", "outcome": "fixed", "detail": "never alone"},
+		{"kind": "act", "at": "2026-12-03T05:00:00Z", "control": "choco-updates", "outcome": "fixed", "detail": "was: 2 packages have a newer version"},
 	})
 	p := page()
 	for _, want := range []string{"What whitehat did by itself", "On this computer whitehat changes nothing by itself", "Other computers.",
-		"<b>there</b>: As of its inventory of 2026-12-03 07:00 UTC: last look 2026-12-03 06:00 UTC, 5 protections checked; 1 protection switched back on.",
-		"2026-12-03 06:00 UTC · there", "was: &lt;i&gt;off&lt;/i&gt;", "on there, from an elevated prompt", "-env &lt;its folder&gt; -undo uac-on", `class="card alone"`} {
+		"<b>there</b>: As of its inventory of 2026-12-03 07:00 UTC: last look 2026-12-03 06:00 UTC, 5 checked; 1 put right.",
+		"2026-12-03 06:00 UTC · there", "was: &lt;i&gt;off&lt;/i&gt;", "on there, from an elevated prompt", "-env &lt;its folder&gt; -undo uac-on", `class="card alone"`,
+		// An updater the owner ticked there is shown as an update, not as a protection.
+		`The programs Chocolatey installed are up to date</b>: <span class="pill good">updated</span>`, "whitehat takes no update out again"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	if strings.Contains(p, "never alone") || strings.Contains(p, "<b>third</b>") || strings.Contains(p, "<b>here</b>") {
-		t.Error("the card shows a change outside the safe list, or a host with nothing to say")
+		t.Error("the card shows a change whitehat never makes alone, or a host with nothing to say")
 	}
 
 	// A newer inventory in which the last run is long before the collection.

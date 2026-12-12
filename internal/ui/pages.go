@@ -207,7 +207,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
 {{end}}{{if .Sealed}}<label for="als">Passphrase of the seal</label><input id="als" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
 <button>Save</button></form>
-<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it. Only these six names can be in it.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same.</p>
+<p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it. Only the names above can be in it. The updaters run in the background from whitehat's hourly task: Windows Update whenever it has security updates, the others at most once a day; an installed update is not taken out again by whitehat.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same; <code>-allow updates</code> ticks every updater at once.</p>
 {{end}}{{end}}</div>
 
 <h2 id="phone">The overview on your phone</h2>

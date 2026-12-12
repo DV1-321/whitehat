@@ -36,6 +36,9 @@ func TestAgentStateReadsOtherHostsRecord(t *testing.T) {
 		{"kind": "act", "at": "2026-12-03T04:00:00Z", "control": "uac-on", "outcome": "failed", "detail": "x"},
 		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "uac-on", "outcome": "fixed", "detail": "x"},
 		{"kind": "act", "at": "2026-11-20T06:00:00Z", "control": "uac-prompt", "outcome": "failed", "detail": "long ago"},
+		// An update that did not finish, and one that left a program stopped.
+		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "choco-updates", "outcome": "failed", "detail": "the fix failed: exit 1"},
+		{"kind": "act", "at": "2026-12-03T06:00:00Z", "control": "maker-updates", "outcome": "failed", "detail": "1 program has a newer build; " + remediate.Down + "Docker Desktop"},
 	})
 	snap("quiet", []map[string]string{{"kind": "state", "allowed": "1"}})
 	snap("fine", []map[string]string{{"kind": "state", "allowed": "1"},
@@ -52,10 +55,11 @@ func TestAgentStateReadsOtherHostsRecord(t *testing.T) {
 			t.Errorf("%s: another host's note without the inventory it is from", a.Host)
 		}
 	}
-	if len(got) != 3 || len(got["there again"]) != 1 || len(got["there failed"]) != 1 {
+	if len(got) != 5 || len(got["there again"]) != 1 || len(got["there failed"]) != 1 || len(got["there update-failed"]) != 1 || len(got["there update-down"]) != 1 {
 		t.Fatalf("notes: %v", got)
 	}
-	if got["there again"][0] != "Microsoft Defender real-time protection is on" || got["there failed"][0] != "Windows Firewall is on for every network type" {
+	if got["there again"][0] != "Microsoft Defender real-time protection is on" || got["there failed"][0] != "Windows Firewall is on for every network type" ||
+		got["there update-failed"][0] != "The programs Chocolatey installed are up to date" || got["there update-down"][0] != "Tailscale and Docker Desktop run their makers' newest builds" {
 		t.Errorf("titles: %v", got)
 	}
 	if _, ok := got["quiet silent"]; !ok {

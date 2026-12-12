@@ -44,6 +44,7 @@ type dashAloneHost struct {
 type dashAct struct {
 	At, Host, Title, Detail string
 	Failed, Again           bool
+	Update                  bool   // an updater's run (Control.Repeats), not a protection switched on
 	Remote                  bool   // made on another host, by the whitehat there
 	Undo                    string // the command that reverses it, or ""
 	ID                      string
@@ -61,7 +62,7 @@ func aloneView(env string, now time.Time) *dashAlone {
 	here := map[string]bool{} // hosts whose record is in this folder
 	add := func(a remediate.Act, remote bool) {
 		d := dashAct{At: a.At.UTC().Format("2006-01-02 15:04 UTC"), Host: a.Host, Title: a.Control.Title, Detail: a.Detail,
-			Failed: !a.Fixed, Again: a.Again, ID: a.Control.ID, Remote: remote, at: a.At}
+			Failed: !a.Fixed, Again: a.Again, Update: a.Control.Repeats, ID: a.Control.ID, Remote: remote, at: a.At}
 		if a.Fixed && a.Control.Undo != "" {
 			d.Undo = "whitehat remediate -env <this folder> -undo " + a.Control.ID
 			if remote {
@@ -144,9 +145,9 @@ func lastLook(r remediate.Run, withHost bool) string {
 	for _, p := range []struct {
 		n    int
 		word string
-	}{{r.Fixed, "switched back on"}, {r.Left, "left as you said you expect it"}, {r.Failed, "could not be checked or fixed"}} {
+	}{{r.Fixed, "put right"}, {r.Left, "left as you said you expect it"}, {r.Failed, "could not be checked or fixed"}} {
 		if p.n > 0 {
-			parts = append(parts, countOf(p.n, "protection")+" "+p.word)
+			parts = append(parts, strconv.Itoa(p.n)+" "+p.word)
 		}
 	}
 	found := "all were as they should be"
@@ -159,7 +160,7 @@ func lastLook(r remediate.Run, withHost bool) string {
 	} else {
 		s = "last look " + r.At.UTC().Format("2006-01-02 15:04 UTC")
 	}
-	return s + ", " + countOf(r.Checked, "protection") + " checked; " + found + "."
+	return s + ", " + strconv.Itoa(r.Checked) + " checked; " + found + "."
 }
 
 func countOf(n int, word string) string {

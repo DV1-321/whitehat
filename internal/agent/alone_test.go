@@ -13,6 +13,8 @@ func TestNeedsFromTheRecordOfActingAlone(t *testing.T) {
 		{Host: "den", Kind: "failed", Titles: []string{"Windows Firewall is on for every network type"}, AsOf: now.Add(-time.Hour)},
 		{Host: "den", Kind: "silent", AsOf: now.Add(-time.Hour)},
 		{Host: "den", Kind: "something else"},
+		{Host: "desk", Kind: "update-failed", Titles: []string{"The programs Chocolatey installed are up to date"}},
+		{Host: "den", Kind: "update-down", Titles: []string{"Tailscale and Docker Desktop run their makers' newest builds"}},
 	}}
 	got := map[string]Need{}
 	for _, n := range Needs(s, true) {
@@ -27,11 +29,21 @@ func TestNeedsFromTheRecordOfActingAlone(t *testing.T) {
 	if n := got["alone-host den"]; n.Rank <= urgentRank || !strings.Contains(n.How, "-AutoRemediate") {
 		t.Errorf("silent: %+v", n)
 	}
-	if len(got) != 3 {
+	// An update that did not finish is said, and is no message to the phone:
+	// nothing was switched off, and it is tried again.
+	if n := got["alone-update desk"]; n.Rank <= urgentRank || !strings.Contains(n.Text, "Chocolatey") || strings.Contains(n.Text, "protection") {
+		t.Errorf("update: %+v", n)
+	}
+	// But an update that restarted a program which did not start again
+	// stopped what runs on it: that is said at once.
+	if n := got["alone-down den"]; n.Rank > urgentRank || !strings.Contains(n.Text, "has not started again") || !strings.Contains(n.How, "Start-Service Tailscale") {
+		t.Errorf("down: %+v", n)
+	}
+	if len(got) != 5 {
 		t.Errorf("an unknown kind made a need: %v", got)
 	}
 	// A protection that keeps being switched off is new and urgent once.
-	if Urgent(nil, Needs(s, true)) != 2 || Urgent(Needs(s, true), Needs(s, true)) != 0 {
+	if Urgent(nil, Needs(s, true)) != 3 || Urgent(Needs(s, true), Needs(s, true)) != 0 {
 		t.Error("urgent count is off")
 	}
 }

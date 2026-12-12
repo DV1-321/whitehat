@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -56,11 +57,12 @@ type Control struct {
 	// the owner can switch the protection off again.
 	Safe bool
 	// Also: not on that list, but the owner may add it, one control at a
-	// time, by naming it in the charter's auto_actions_also. These six go
-	// a step further than switching a protection back on: one fetches
-	// signatures from Microsoft, three have the system's own updater install
-	// updates (Windows Update, winget, or the Linux package manager), two
-	// switch off something old that a household might, rarely, still use.
+	// time, by naming it in the charter's auto_actions_also. These go a step
+	// further than switching a protection back on: one fetches signatures
+	// from Microsoft, six have an updater install updates (Windows Update,
+	// winget, Chocolatey, scoop, Tailscale's and Docker Desktop's own, or the
+	// Linux package manager), two switch off something old that a household
+	// might, rarely, still use.
 	// Each can be reversed or is harmless to repeat, except an installed
 	// update, which only a person can remove.
 	// Nothing else in the catalogue can be added: charter.AlsoAllowed is the
@@ -240,6 +242,96 @@ var Controls = []Control{
 		Partial: true,
 	},
 	{
+		// Programs installed through Chocolatey, which winget does not update.
+		// Chocolatey is run only from where the machine's own environment (in
+		// the registry, not the account's) says it is installed, and only while
+		// that folder can be changed by administrators alone (chocoAt). Its own
+		// listing says what is out of date; its own upgrade installs, each
+		// package by the script and checksum its source publishes. Pinned
+		// packages ("choco pin add") are left as they are. Over SSH, OpenSSH and
+		// Tailscale are left for the same reason as with winget.
+		ID: "choco-updates", Title: "The programs Chocolatey installed are up to date",
+		Why: "A program installed through Chocolatey is not updated by winget or by Windows; it keeps its weaknesses until Chocolatey upgrades it.",
+		Ref: "CIS Controls v8 7.4 (automated application patch management)",
+		Check: chocoAt + `if (-not $c) { 'skip:Chocolatey is not installed on this computer' } elseif ($cw.Count) { 'skip:' + $cwSaid } else { ` + chocoRows +
+			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' package has' } else { ' packages have' }) + ' a newer version: ' + ((@($pk) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
+		Fix: chocoAt + isAdmin + `if (-not $c) { 'stuck:Chocolatey is not installed on this computer' } elseif ($cw.Count) { 'stuck:' + $cwSaid } ` +
+			`elseif (-not $adm) { 'stuck:Chocolatey installs only with administrator rights; the scheduled task has them, or start this from an elevated prompt' } ` +
+			`else { $keep = @(); if ($env:SSH_CONNECTION) { $keep = @(@('openssh', 'tailscale') | Where-Object { Test-Path -LiteralPath (Join-Path $cr ('lib\' + $_)) }) }; ` +
+			`$ex = @(); if ($keep.Count) { $ex = @('--except=' + ($keep -join ',')) }; ` +
+			`& $c upgrade all -y --no-progress --limit-output @ex 2>&1 | Out-Null; $global:LASTEXITCODE = 0; ` +
+			`if ($keep.Count) { 'left:' + ($keep -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
+		Also:    true,
+		Minutes: 45,
+		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
+	},
+	{
+		// Programs installed through scoop, which keeps them in the account's
+		// own folder, where winget does not look. scoop's lists of versions are
+		// git repositories it refreshes itself ("scoop update"); the check reads
+		// them as they are and changes nothing, and lists older than a day count
+		// as out of date, because they cannot say what is new. The fix refreshes
+		// them and has scoop update every program it installed. A program that
+		// is running is left by scoop itself. The fix counts what is out of date
+		// once the lists are fresh and again after, and says "stuck" when scoop
+		// installed none of it, so that a refresh alone is not taken for an update.
+		ID: "scoop-updates", Title: "The programs scoop installed are up to date",
+		Why: "A program installed through scoop is not updated by winget or by Windows; it keeps its weaknesses until scoop updates it.",
+		Ref: "CIS Controls v8 7.4 (automated application patch management)",
+		Check: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'skip:scoop is not installed for the account whitehat runs as' } else { ` + scoopRows +
+			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version: ' + ((@($pk) | Select-Object -First 3) -join '; ') } ` +
+			`elseif (-not $lu -or ((Get-Date) - $lu).TotalHours -gt 24) { 'bad:scoop last refreshed its lists of versions ' + $(if ($lu) { 'on ' + $lu.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC' } else { 'at a time its settings do not say' }) + ', so it does not know what is new' } else { 'ok' } }`,
+		Fix: scoopAt + `if (-not (Test-Path -LiteralPath $s)) { 'stuck:scoop is not installed for the account whitehat runs as' } else { ` +
+			`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction SilentlyContinue; ` +
+			`& $s update 6>$null 2>&1 | Out-Null; ` + scoopRows + `$pre = @($pk); ` +
+			`if ($pre.Count) { & $s update '*' 6>$null 2>&1 | Out-Null; ` + scoopRows +
+			`if ($pk.Count -ge $pre.Count) { 'stuck:' + $pk.Count + $(if ($pk.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer version and scoop installed none of them: ' + ((@($pk) | Select-Object -First 3) -join '; ') + ' (a program that is open, or a download that failed)' } }; $global:LASTEXITCODE = 0 }`,
+		Also:    true,
+		Minutes: 20,
+		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
+	},
+	{
+		// Programs that carry their maker's own updater, for when the maker
+		// has published a build that winget has not taken in yet: Tailscale
+		// ("tailscale update", which fetches the maker's signed installer) and
+		// Docker Desktop ("docker desktop update"). Both are run from their
+		// install folders under Program Files, which only administrators can
+		// change; Docker's per-account plugin folder is not used. The list is
+		// fixed here. Over SSH, Tailscale is left: the connection may run on it.
+		// Both restart when they update: Tailscale's connections drop for a
+		// moment, and Docker Desktop stops the containers it runs until it is
+		// back. Docker Desktop is asked only while it is running. The fix
+		// waits for each to run again, and says "down:" when one does not: a
+		// program whitehat's own update stopped, which a person must hear of.
+		// The check is "ok" when nothing that answered has a newer build, also
+		// when Docker Desktop could not be asked because it is not running;
+		// anything else that could not be asked makes it "could not be checked".
+		ID: "maker-updates", Title: "Tailscale and Docker Desktop run their makers' newest builds",
+		Why: "A maker's fixed build is out before package managers take it in; until it is installed the weakness it fixes stays.",
+		Ref: "CIS Controls v8 7.4 (automated application patch management)",
+		Check: makerLook + `if (-not $hasTs -and -not $hasDd) { 'skip:neither Tailscale nor Docker Desktop is installed here' } ` +
+			`elseif ($new.Count) { 'bad:' + $new.Count + $(if ($new.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer build from its maker: ' + ($new -join '; ') } ` +
+			`elseif ($not.Count) { 'skip:could not ask ' + ($not -join '; ') } elseif ($ans.Count) { 'ok' } else { 'skip:Docker Desktop is not running, so it could not be asked' }`,
+		Fix: makerLook + `$end = (Get-Date).AddMinutes(27); $left = @(); $down = @(); ` +
+			`if ($tsNew) { if ($env:SSH_CONNECTION) { $left += 'Tailscale (this connection may run on it; it is updated when whitehat runs on this computer itself)' } else { ` +
+			`& $ts update --yes 2>&1 | Out-Null; $t5 = (Get-Date).AddMinutes(5); ` +
+			`do { Start-Sleep -Seconds 15; $sv = Get-Service -Name Tailscale -ErrorAction SilentlyContinue; $tv = "$(@(& $ts version 2>$null)[0])".Trim() } until (($sv -and $sv.Status -eq 'Running' -and $tv -eq $tsTo) -or (Get-Date) -gt $t5); ` +
+			`if (-not ($sv -and $sv.Status -eq 'Running')) { $down += 'Tailscale (its service has not started again, so this computer is off the tailnet)' } } }; ` +
+			`if ($ddNew) { & $dd desktop update --quiet 2>&1 | Out-Null; ` +
+			`do { Start-Sleep -Seconds 30; $o = (@(& $dd desktop update --check-only 2>&1) | ForEach-Object { "$_" }) -join ' ' } until ($o -match 'already the latest' -or (Get-Date) -gt $end); ` +
+			`if ($o -match 'not running|not started|cannot connect') { $down += 'Docker Desktop (it has not started again; the containers it runs are stopped with it)' } }; ` +
+			`$global:LASTEXITCODE = 0; if ($down.Count) { 'down:' + ($down -join '; ') + $(if ($left.Count) { '; left alone: ' + ($left -join ', ') } else { '' }) } elseif ($left.Count) { 'left:' + ($left -join ', ') }`,
+		Also:    true,
+		Minutes: 30,
+		Repeats: true,
+		Every:   24 * time.Hour,
+		Partial: true,
+	},
+	{
 		// Linux. The check reads the package manager's own local lists and
 		// uses no network. Lists that are missing, or that no "apt-get update"
 		// has confirmed in 7 days, say nothing about what is offered now, so
@@ -409,6 +501,39 @@ type Options struct {
 	// Also: with Alone, the controls marked Also that the charter names
 	// (auto_actions_also). A name that is not such a control adds nothing.
 	Also []string
+	// Clock is the time now, for how long a run alone has taken; nil is the
+	// computer's clock. (Now is when the run started, as the log has it.)
+	Clock func() time.Time
+}
+
+// Down is what Apply writes into a failed update's detail when the fix says
+// ("down:") that a program its update restarted has not started again: whitehat's
+// own action stopped it, and the agent's list tells the person at once.
+const Down = "not running again after its update: "
+
+// aloneBudget is how long the fixes of one run alone may take together,
+// counted by the longest each may take (Control.Minutes). The scheduled task
+// stops a run after an hour, and an update cut off in the middle is worse
+// than one that waits for the next run.
+const aloneBudget = 55 * time.Minute
+
+// aloneOrder is the catalogue in the order a run alone takes it: first the
+// controls whose fix is quick, as the catalogue lists them; then those that
+// install updates, the one tried alone longest ago first. One update that
+// fails every hour so does not keep the others from their turn.
+func aloneOrder(dir string) []Control {
+	var quick, long []Control
+	at := map[string]time.Time{}
+	for _, c := range Controls {
+		if c.Minutes > 3 {
+			long = append(long, c)
+			at[c.ID] = lastTry(dir, c.ID)
+		} else {
+			quick = append(quick, c)
+		}
+	}
+	sort.SliceStable(long, func(i, j int) bool { return at[long[i].ID].Before(at[long[j].ID]) })
+	return append(quick, long...)
 }
 
 // Apply checks every control and fixes the ones that are wrong and selected,
@@ -418,8 +543,17 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	for _, id := range opt.Only {
 		only[id] = true
 	}
+	clock := opt.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	start := clock()
+	order := Controls
+	if opt.Alone {
+		order = aloneOrder(opt.LogDir)
+	}
 	out := make([]Result, 0, len(Controls))
-	for _, c := range Controls {
+	for _, c := range order {
 		if !c.here() || (opt.Alone && !c.MayAlone(opt.Also)) {
 			continue
 		}
@@ -429,10 +563,15 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			out = append(out, r)
 			continue
 		}
-		selected := only[c.ID] || (len(only) == 0 && !c.Manual)
+		// Asked without -only, the protections are put right, and no update
+		// is installed: an update restarts programs and may take an hour, so
+		// it runs only when named (-only, "Fix this"), or alone when ticked.
+		selected := only[c.ID] || (len(only) == 0 && !c.Manual && (opt.Alone || !c.Repeats))
 		if r.State != "bad" || !selected {
 			if r.State == "bad" && c.Manual {
 				r.Detail += " (not fixed: this one must be named with -only " + c.ID + ")"
+			} else if r.State == "bad" && c.Repeats && !opt.Alone {
+				r.Detail += " (not installed: an update runs only when named, with -only " + c.ID + ")"
 			}
 			out = append(out, r)
 			continue
@@ -441,6 +580,13 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		if opt.Alone && c.Every > 0 {
 			if at := lastTry(opt.LogDir, c.ID); !at.IsZero() && opt.Now.Sub(at) < c.Every {
 				r.Detail += "; whitehat tried at " + at.UTC().Format("2006-01-02 15:04 UTC") + " and tries again a day after that"
+				out = append(out, r)
+				continue
+			}
+		}
+		if opt.Alone && c.Minutes > 3 {
+			if took := clock().Sub(start); took+time.Duration(c.Minutes)*time.Minute > aloneBudget {
+				r.Detail += "; waits for the next run: what is left of this one is too short for it"
 				out = append(out, r)
 				continue
 			}
@@ -459,6 +605,9 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		}
 		if err != nil {
 			r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
+		} else if why, stopped := strings.CutPrefix(lastLine(said), "down:"); stopped && c.Repeats {
+			// The update restarted a program and it has not come back.
+			r.State, r.Detail = "failed", was+"; "+Down+oneLine(why)
 		} else if why, cannot := strings.CutPrefix(lastLine(said), "stuck:"); cannot && c.Partial {
 			// The fix says itself that it has nothing to work with.
 			r.State, r.Detail = "stuck", was+"; "+oneLine(why)
@@ -467,7 +616,10 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			if c.Reboot {
 				r.Detail += "; takes effect after a restart"
 			}
-		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
+		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && after >= 0 && (before < 0 || after < before) {
+			// Fewer left than before; or the check before could not count,
+			// because the updater first had to learn what is new (scoop's
+			// lists), and now it can.
 			r.State, r.Detail = "fixed", "was: "+was+"; what is left needs a person: "+again.Detail
 		} else if c.Partial && again.State == "bad" {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"

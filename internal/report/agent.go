@@ -130,13 +130,17 @@ func aloneNotes(env string, c *charter.Charter, local string, snaps map[string]*
 	var out []agent.AloneNote
 	note := func(host string, acts []remediate.Act, asOf time.Time) {
 		seen := map[string]bool{}
-		var again, failed []string
+		var again, failed, updates, down []string
 		for _, a := range acts { // newest first
 			if seen[a.Control.ID] {
 				continue
 			}
 			seen[a.Control.ID] = true
 			switch {
+			case a.Down:
+				down = append(down, a.Control.Title)
+			case !a.Fixed && a.Control.Repeats:
+				updates = append(updates, a.Control.Title)
 			case !a.Fixed:
 				failed = append(failed, a.Control.Title)
 			case a.Again:
@@ -148,6 +152,12 @@ func aloneNotes(env string, c *charter.Charter, local string, snaps map[string]*
 		}
 		if len(failed) > 0 {
 			out = append(out, agent.AloneNote{Host: host, Kind: "failed", Titles: failed, AsOf: asOf})
+		}
+		if len(updates) > 0 {
+			out = append(out, agent.AloneNote{Host: host, Kind: "update-failed", Titles: updates, AsOf: asOf})
+		}
+		if len(down) > 0 {
+			out = append(out, agent.AloneNote{Host: host, Kind: "update-down", Titles: down, AsOf: asOf})
 		}
 	}
 	since := now.Add(-aloneWatched)
