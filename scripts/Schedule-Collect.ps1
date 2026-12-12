@@ -8,7 +8,10 @@
 #     credentials and reaches no other host;
 #   - it runs only while CHARTER.md in the environment folder says
 #     "scheduled_collection | daily". Set that to off and the task does nothing;
-#   - the snapshot is written to the environment folder's inventory.
+#   - the snapshot is written to the environment folder's inventory;
+#   - it runs as you whether or not you are signed in, without your network
+#     sign-in: an environment folder on a network or mapped drive is not
+#     reached. Keep it on a local disk.
 #
 # On a second computer (one whose snapshots you fetch over SSH), give it a
 # folder of its own holding a copy of CHARTER.md, and pass that as -EnvDir.
@@ -61,7 +64,8 @@ if ($HostName) { $arg += " -host $HostName" }
 $action = New-ScheduledTaskAction -Execute $Whitehat -Argument $arg
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
 # S4U: as you, whether or not you are signed in, with no stored password and
-# no window.
+# no window. Such a sign-in has no network credentials, so the environment
+# folder must be on a local disk.
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Principal $principal -Force | Out-Null
 Write-Host "registered: $name (daily at $At, whether or not you are signed in; runs only while the charter says scheduled_collection: daily)"

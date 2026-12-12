@@ -786,6 +786,26 @@ controls whitehat on this computer, as you, can then change those hosts.
 - whitehat stores no credential and never asks for a password. It starts your
   own `ssh` with `BatchMode`, so it reaches exactly the hosts you can already
   reach without typing one, with your account's rights there.
+- That `ssh` is Windows' own, from `System32\OpenSSH` (or `Program Files\OpenSSH`),
+  never one found through the path: Git's `ssh`, for example, is not used.
+- With administrator rights (an elevated `whitehat fix` or
+  `whitehat recheck -host`), `ssh` reads no configuration file
+  (`-F none`), and the variables that name a program for it to run
+  (`SSH_ASKPASS`, `SSH_SK_HELPER`, `SSH_SK_PROVIDER`) are taken out: any
+  program running as you can write `~/.ssh/config` and your environment,
+  and both can make `ssh` run a program. Your keys in their standard files
+  and your agent still serve; a host name, port, key or jump host that only
+  `~/.ssh/config` names does not. Write the address the host is reached at
+  in the charter's `ssh` column, or run the command without administrator
+  rights (the page's buttons run without them).
+- On the other host, an SSH session of an administrator account has
+  administrator rights, and Windows builds it from that account's own
+  settings: its environment variables, and `cmd.exe`'s AutoRun command, which
+  runs before whitehat's command does. So a program that runs as that account
+  on the other host, without administrator rights, can put something there
+  that runs with them at the next SSH sign-in, whether whitehat or you start
+  it. whitehat cannot prevent that from this side. Use an account for SSH that
+  you do not use for everyday work there.
 - Only the built-in commands travel (and approved drafts, if you allowed
   those), encoded so that no shell on either side interprets them.
 - There is no Windows prompt on the other host. The second press on the page,
@@ -1146,10 +1166,23 @@ made. Only administrators can change that folder and the list in it, so
 `decoy plant`, `account`, `audit` and `remove` all need an elevated prompt;
 `decoy status` does not. A program running as you therefore cannot add one
 of your files to the list for `decoy remove` to delete, or take a decoy off
-it. Earlier versions of whitehat left the list where your own account could
-change it: the first elevated decoy command after the upgrade shows what the
-list records and goes on only when you type `TRUST`. What `decoy remove`
-could not undo stays in the list, and it says so.
+it. Beside the list, `decoys.json.sha256` notes what whitehat last wrote
+there. Earlier versions of whitehat left the list where your own account
+could change it, and a list they wrote, even with administrator rights, has
+no such note: the first elevated decoy command after the upgrade, or
+`whitehat decoy review`, shows what the list records and goes on only when
+you type `TRUST`. It then writes exactly what you were shown, never the file
+read again. Until then every collection still checks the decoys, and the
+assessment asks you to look the list over (`decoy status` says so too).
+A path in the list with a `..` part or a character that is not printed is
+refused, so that one file cannot look like another on the screen, and
+`decoy plant` refuses a folder reached through a junction or a symbolic
+link. What `decoy remove` could not undo stays in the list, and it says so.
+
+When whitehat takes over a `%ProgramData%\whitehat` folder that your own
+account made, a program that already had the folder open from before keeps
+what it was allowed until it closes it. Sign out, or restart, after the
+upgrade.
 
 What you then get:
 

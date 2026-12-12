@@ -209,7 +209,9 @@ program running as the person could have added a record to either. Fixed
 as owner and only SYSTEM and Administrators allowed to change it, and links
 are refused. Commands that write the decoy list now need an elevated
 prompt. A list written by an earlier version is shown to the person, who
-types `TRUST` before it is used; an existing remediation log that could be
+types `TRUST` before it is used (after the third review, also a list whose
+note of what whitehat last wrote is missing or differs; see finding 18
+below); an existing remediation log that could be
 changed without administrator rights is refused, with advice. The setup
 program takes the folder over when it installs.
 
@@ -242,15 +244,118 @@ script travels on standard input, base64-encoded.
 Bash turned the PowerShell path's backslashes into nothing. Fixed: the path
 is written with forward slashes, which cmd, bash and PowerShell all accept.
 
-One suggestion was not taken: that `Install-Whitehat.ps1` stages osquery in
-`%TEMP%` before checking it. The person running the script chooses the
-files it installs, so a program that could change them there could already
-change what was handed to the script.
+One suggestion was not taken at first: that `Install-Whitehat.ps1` stages
+osquery in `%TEMP%` before checking it. The reasoning was that the person
+chooses the files the script installs; but the script downloads osquery
+itself, so that reasoning was wrong. See finding 21 below.
 
 Not yet tried on a real host: the script-on-standard-input transport over
 SSH (tested through `cmd.exe /c` on one computer), and the tests that need
 administrator rights (`internal/admindir` `TestEnsure`), which skip
 otherwise.
+
+### A third review: the fixes of the second (before 0.3.52)
+
+Also internal: three separate reviewers, each given the code of the three
+commits above and not the reasoning behind them, on Windows. They looked at
+the decoy list and the folder takeover, at the SSH transport and the
+scheduled tasks, and at what an upgrade from 0.3.51 changes.
+
+| # | Severity | Finding | State |
+|---|---|---|---|
+| 17 | High | `TRUST` wrote the decoy list as read a second time, not the records the person was shown | Fixed |
+| 18 | Medium | A decoy list an earlier version had rewritten with administrator rights was taken without a question | Fixed |
+| 19 | Medium | An elevated `ssh` still ran programs that variables of the person's environment name | Fixed |
+| 20 | Medium | An elevated task that starts a build's copy (`whitehat-windows-amd64.exe`) was no longer judged | Fixed |
+| 21 | Medium | `Install-Whitehat.ps1` checked osquery in `%TEMP%` and only warned on a bad signature | Fixed |
+| 22 | Medium | On the other host, an administrator's SSH session is built from that account's own settings | Documented |
+| 23 | Medium-low | A path in the decoy list could print as another file | Fixed |
+| 24 | Medium-low | Collections went on using a decoy list that might not be whitehat's, and said nothing | Fixed |
+| 25 | Low-medium | After an upgrade, tasks still started through PowerShell were called "not working" and urgent | Fixed |
+| 26 | Low-medium | An elevated `ssh` reads no `~/.ssh/config`, and its error did not say so | Fixed (message), documented |
+| 27 | Low | A remote script whose last statement failed reported success | Fixed |
+| 28 | Low | The failure box's note was trusted whoever wrote it, and with a time in the future | Fixed |
+| 29 | Low | A program that had the old folder open before the takeover keeps its rights | Documented |
+| 30 | Low | `decoy plant`, now elevated, followed a junction in the folder named | Fixed (Windows) |
+| 31 | Low | Smaller: an empty old list stopped `TRUST`; advice that lost `-HostName` and `-Model`; elevation and `-yes` not documented; a console host matched by name only | Fixed |
+| 32 | Low | The live watch's task result is always 0; the daily collection has no network sign-in | Documented |
+
+**17. What was shown is what is written.** The person read the list, typed
+`TRUST`, and whitehat then read the file again and wrote that. Until it is
+written anew, the old file can still be changed by a program running as the
+person (an owner keeps the right to change a file's permissions), so a list
+swapped while they read would have been written with administrator rights,
+and `decoy remove` would have deleted what it named. Fixed: the records shown
+are the records written.
+
+**18. Lists rewritten by earlier versions.** From 0.3.26, `decoy account`,
+`audit` and an elevated `remove` rewrote the list with administrator rights,
+copying what they had read from the folder the person could change; such a
+list passed the owner check without a question. Fixed: on Windows, whitehat
+keeps a note of the SHA-256 of the list it wrote (`decoys.json.sha256`, in the
+same folder). A list without the note, or different from it, is shown for
+`TRUST` once.
+
+**19. `ssh` helpers.** `-F none` keeps `~/.ssh/config` out, but `ssh` also
+runs the program named in `SSH_ASKPASS` or `SSH_SK_HELPER` and loads the
+library in `SSH_SK_PROVIDER`, and the person's account can set all three.
+Fixed: with administrator rights they, and `DISPLAY`, are taken out.
+
+**20. Task forms.** The second review's direct and console-host forms were
+read only when the program was named exactly `whitehat.exe`, while the old
+PowerShell form took any `*whitehat*.exe`. A task with administrator rights
+that starts a build in a folder the person can write was then not judged at
+all. Fixed: the same names are read in every form; a console host counts only
+from Windows' own folder; PowerShell behind `conhost.exe` or `cmd.exe` counts
+as PowerShell; and an elevated `whitehat *` task that cannot be read is said.
+
+**21. Install script.** The zip's hash was taken in `%TEMP%`, the zip was
+then read again to unpack it, and the unpacked `osqueryi.exe` was copied to
+Program Files; a program running as the person could swap either in between,
+and a bad signature was only a warning. Fixed: everything is checked and
+unpacked in a folder inside `Program Files\whitehat`, and a signature that is
+not valid stops the script.
+
+**22. The other host's session.** Windows' SSH server builds an
+administrator's session from that account's own environment variables, and
+runs `cmd.exe` without `/d`, so its AutoRun command runs first. A program that
+runs as that account there, without administrator rights, can therefore put
+something in place that runs with them at the next SSH sign-in, whoever
+starts it. Clearing variables in whitehat's command would come after AutoRun
+and would not help. Documented in HARDENING.md, with the advice to use an
+account for SSH that is not used for everyday work there.
+
+**23 and 24. The list as shown, and as used.** A path may now hold no
+control or formatting character and no `.` or `..` part: a carriage return
+could hide what came before it on the screen, and Windows removes `\..`
+before it looks at the rest. Collections still check the decoys on a list
+that may not be whitehat's own, and the assessment raises a medium finding
+that asks the person to run `whitehat decoy review`.
+
+**25. Upgrade messages.** The second review asks for tasks still started
+through PowerShell to be registered again. They run, so they are no longer
+called "not working", urgent, or a reason for a phone message: they are a
+to-do on the agent's list, a warning in doctor, and a note on the page. A
+whitehat older than this code reads the problem from the other computer's
+inventory with a detail line now.
+
+**27. Exit status over SSH.** With the script on standard input, a last
+statement that failed without stopping it (a program that exited with an
+error, a written error) left the exit status at 0. Fixed: the script ends as
+`-Command` did, with 1 in that case.
+
+**29. Handles opened before the takeover.** A program that had
+`%ProgramData%\whitehat` open, with the right to change its permissions, from
+before whitehat took the folder over keeps that right until it closes the
+folder. Taking over by making a new folder would lose the remediation log
+that `-undo` reads. Documented: sign out or restart after the upgrade.
+
+Not verified: whether a group policy that makes the creator, not
+Administrators, the owner of what administrators create ("Default owner for
+objects created by members of the Administrators group") makes whitehat's own
+files fail the owner check; and, outside these commits, `whitehat pool`
+finds `git` through `PATH`, which matters only if pool sync is ever run with
+administrator rights (its task runs without them).
 
 ## Part 2: scope for an outside audit
 

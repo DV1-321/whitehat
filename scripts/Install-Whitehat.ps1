@@ -34,7 +34,13 @@ $x86 = [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\Microso
 $stale = if ($x86 -and $x86 -ne $pf) { Join-Path $x86 'whitehat' }
 $name = "osquery-$OsqueryVersion.windows_x86_64.zip"
 $url  = "https://github.com/osquery/osquery/releases/download/$OsqueryVersion/$name"
-$tmp  = Join-Path ([IO.Path]::GetTempPath()) ("whitehat-" + [guid]::NewGuid())
+# The download is checked and unpacked in a folder inside $dest, which only
+# administrators can change. In TEMP, which the account's own environment
+# names and the account can write, a program running as the account could
+# swap the zip after its hash was taken, or osqueryi.exe after it was
+# unpacked, and this script copies it into Program Files.
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+$tmp  = Join-Path $dest ('.staging-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   Write-Host "Downloading $url"
@@ -47,8 +53,7 @@ try {
   if (-not $osqi) { throw 'osqueryi.exe not found in the archive' }
   $sig = Get-AuthenticodeSignature $osqi.FullName
   Write-Host "Authenticode: $($sig.Status) $($sig.SignerCertificate.Subject)"
-  if ($sig.Status -ne 'Valid') { Write-Warning 'osqueryi.exe signature is not Valid. Check it before continuing.' }
-  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  if ($sig.Status -ne 'Valid') { throw "osqueryi.exe's signature is $($sig.Status), not Valid. Stopping; nothing was installed." }
   Copy-Item $osqi.FullName (Join-Path $dest 'osqueryi.exe') -Force
   Copy-Item $Binary (Join-Path $dest 'whitehat.exe') -Force
   Write-Host "Installed to $dest"
@@ -59,5 +64,5 @@ try {
   & (Join-Path $dest 'whitehat.exe') version
   & (Join-Path $dest 'osqueryi.exe') --version
 } finally {
-  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
