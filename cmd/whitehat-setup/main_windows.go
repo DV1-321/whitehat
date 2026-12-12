@@ -30,6 +30,7 @@ import (
 	"time"
 	"unsafe"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/setup"
 	"whitehat/internal/winps"
 )
@@ -163,6 +164,18 @@ func runInstall(skipOsquery bool) error {
 					fmt.Printf("  removed the older copy in %s\n", stale)
 				}
 			}
+		}
+	}
+
+	// whitehat's own folder in ProgramData (the decoy list, the log of runs
+	// without an environment folder): made, or taken over from the account
+	// an earlier version made it as, so that only administrators can change
+	// it (see admindir).
+	if d := admindir.Dir(); d != "" {
+		if err := admindir.Ensure(d); err != nil {
+			fmt.Printf("  %s NOT made safe: %v\n", d, err)
+		} else {
+			fmt.Printf("  %s only administrators can change\n", d)
 		}
 	}
 

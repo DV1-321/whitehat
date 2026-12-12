@@ -59,6 +59,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/safefile"
 	"whitehat/internal/winps"
 )
@@ -207,6 +208,14 @@ func Load(list string) ([]Record, error) {
 }
 
 func save(list string, recs []Record) error {
+	// The list of this computer is kept where only administrators can change
+	// it: "decoy remove" deletes what it names and switches auditing off as it
+	// says, with administrator rights. Writing it takes those rights.
+	if list == ListPath() {
+		if err := admindir.Ensure(filepath.Dir(list)); err != nil {
+			return err
+		}
+	}
 	if len(recs) == 0 {
 		err := os.Remove(list)
 		if errors.Is(err, os.ErrNotExist) {
@@ -219,6 +228,42 @@ func save(list string, recs []Record) error {
 	}
 	b, _ := json.MarshalIndent(recs, "", " ")
 	return safefile.Write(list, append(b, '\n'), 0o644)
+}
+
+// Describe says what each record of the list stands for, one line each, for
+// a person to look over.
+func Describe(recs []Record) []string {
+	var out []string
+	for _, r := range recs {
+		switch r.kind() {
+		case KindAccount:
+			out = append(out, fmt.Sprintf("decoy account %s, created %s", r.Name, r.Planted.Format("2006-01-02")))
+		case KindAuditPolicy:
+			how := "it was on already, and is left on"
+			if r.SwitchedOn {
+				how = "whitehat switched it on, and decoy remove switches it off"
+			}
+			out = append(out, "File System auditing: "+how)
+		default:
+			audited := ""
+			if r.Audited {
+				audited = "; reads audited"
+			}
+			out = append(out, fmt.Sprintf("decoy file %s, %d bytes, planted %s%s", r.Path, r.Size, r.Planted.Format("2006-01-02"), audited))
+		}
+	}
+	return out
+}
+
+// Adopt writes the list again as it is, with the rights of whoever runs
+// this: for a list that an earlier version wrote without administrator
+// rights, once a person has looked it over (see Describe).
+func Adopt(list string) error {
+	recs, err := Load(list)
+	if err != nil {
+		return err
+	}
+	return save(list, recs)
 }
 
 // Account returns the name of the recorded decoy account, or "".

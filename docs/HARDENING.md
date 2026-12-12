@@ -300,7 +300,9 @@ the action path is a closed list, not a capability.
   rule; see the next section.)
 - **Verified and logged.** After a fix the check runs again, and a fix that
   did not take is reported as failed. Every change goes to
-  `remediation-log.jsonl`.
+  `remediation-log.jsonl`: in the environment folder with `-env`, otherwise
+  in `%ProgramData%\whitehat` (`/var/lib/whitehat` elsewhere), a folder only
+  administrators can change, because `-undo` reads it back with their rights.
 - **One control is never automatic:** `env-acl` (the environment folder's
   permissions) must be named with `-only env-acl`, because a wrong guess about
   who should keep access could lock you out.
@@ -1140,8 +1142,14 @@ What changes on the computer:
 | `decoy audit` | Switches on success auditing for the audit subcategory "File System" (Object Access), if it was off, and notes in the list how it was. Puts one audit entry (Everyone, read data, success) on each decoy file. No other file gets an entry, so no other file is logged. | Takes the entry off each file. Switches "File System" success auditing off again only if whitehat switched it on; if it was on before, it is left on. |
 
 Every change is written to `%ProgramData%\whitehat\decoys.json` before it is
-made. `decoy remove` needs an elevated prompt once the list records any of
-them; what it could not undo stays in the list and it says so.
+made. Only administrators can change that folder and the list in it, so
+`decoy plant`, `account`, `audit` and `remove` all need an elevated prompt;
+`decoy status` does not. A program running as you therefore cannot add one
+of your files to the list for `decoy remove` to delete, or take a decoy off
+it. Earlier versions of whitehat left the list where your own account could
+change it: the first elevated decoy command after the upgrade shows what the
+list records and goes on only when you type `TRUST`. What `decoy remove`
+could not undo stays in the list, and it says so.
 
 What you then get:
 

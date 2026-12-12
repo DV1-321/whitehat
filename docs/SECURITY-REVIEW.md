@@ -162,6 +162,96 @@ refused, not silently cut short; the signature file is read only up to
 build pass. The Windows setup program has not been run after the change; it
 should be tried once on a Windows computer before release.
 
+### A second review: the background updaters (after 0.3.51)
+
+Also internal. It covered the changes made after 0.3.51 (December 2026):
+the background updaters (`program-updates`, `choco-updates`,
+`maker-updates`, and scoop and npm as the person), the Settings Updates
+section, and the scheduled tasks that run them. This time on Windows: the
+Windows paths were built and tested there, and the facts below about cmd,
+ssh and folder permissions were tried on a Windows 11 computer.
+
+Before it started, one change of the same kind was already made: Windows'
+own folders (System32, Program Files, ProgramData) are read from Windows
+and the machine's registry, never from environment variables, which any
+program running as the person can set.
+
+| # | Severity | Finding | State |
+|---|---|---|---|
+| 10 | High | Elevated PowerShell loaded a .NET profiler named in the person's environment | Fixed |
+| 11 | Medium | `%ProgramData%\whitehat` could be changed without administrator rights | Fixed |
+| 12 | Medium | Over SSH, `ssh` was found on `PATH` and read the account's own settings | Fixed |
+| 13 | Medium | `Install-Whitehat.ps1` deleted a folder named by an environment variable | Fixed |
+| 14 | Low | The live watch's failure stamp was written in `%TEMP%` | Fixed |
+| 15 | Low | Long fixes over SSH went past cmd.exe's 8191-character line | Fixed |
+| 16 | Low | Over SSH to a host whose shell is bash, PowerShell was not found | Fixed |
+
+**10. .NET profiler.** Variables such as `COR_ENABLE_PROFILING`,
+`COR_PROFILER_PATH`, `DOTNET_*` and `APPDOMAIN_MANAGER_*`, set in the
+person's own environment (`HKCU\Environment`), make every .NET program they
+start load a DLL of the setter's choice, and powershell.exe is one. The
+elevated scheduled tasks ran whitehat through PowerShell, so a program
+running as the person could have had code run with administrator rights
+(ATT&CK T1574.012). Fixed: the elevated tasks start whitehat.exe directly
+(collection and automatic remediation) or through `conhost.exe --headless`
+(the live watch), and every program whitehat starts gets an environment
+without those variables (`winps.Env`). `whitehat tasks` names an elevated
+task that still goes through PowerShell; tasks registered by earlier
+versions must be registered again with this version's scripts.
+
+**11. `%ProgramData%\whitehat`.** Windows lets any account add files to a
+new folder under ProgramData, and earlier versions left the decoy list and
+the machine's remediation log there, owned by the person. Elevated commands
+act on both: `decoy remove` deletes the files the list names, and
+`remediate -undo` sets controls back to what the log says they were. A
+program running as the person could have added a record to either. Fixed
+(`internal/admindir`): the folder is made, or taken over, with Administrators
+as owner and only SYSTEM and Administrators allowed to change it, and links
+are refused. Commands that write the decoy list now need an elevated
+prompt. A list written by an earlier version is shown to the person, who
+types `TRUST` before it is used; an existing remediation log that could be
+changed without administrator rights is refused, with advice. The setup
+program takes the folder over when it installs.
+
+**12. `ssh`.** With administrator rights, whitehat ran `ssh` found on
+`PATH`, which the person's own account can change, and ssh read the
+account's `~/.ssh/config`, which can name a command to run
+(`ProxyCommand`). Fixed: whitehat runs Windows' own ssh, or one that passes
+the same checks as the collector's osquery (`scan.SSHClient`), with
+`-F none` when elevated, and with the cleaned environment.
+
+**13. Install script.** The script removed a leftover
+`${env:ProgramFiles(x86)}\whitehat` folder, recursively, as an
+administrator; the variable can be set by the person's account. Fixed: the
+folder comes from the machine's registry, is used only when it differs from
+Program Files, and is passed with `-LiteralPath`.
+
+**14. Failure stamp.** When the live watch could not start it showed one
+message box, and noted that in a stamp file in `%TEMP%`. Elevated, that
+write could follow a link planted there. Fixed: elevated, the stamp is kept
+in `%ProgramData%\whitehat` and written with `safefile`; it is read only if
+it is a plain file.
+
+**15. Long fixes over SSH.** Windows' ssh server runs the command through
+`cmd.exe /c`, which refuses lines over 8191 characters; several updater
+fixes, sent as `-EncodedCommand`, were longer, and failed on the other host.
+Fixed: the command line now carries only a short fixed starter, and the
+script travels on standard input, base64-encoded.
+
+**16. bash as the remote shell.** A host whose OpenSSH default shell is Git
+Bash turned the PowerShell path's backslashes into nothing. Fixed: the path
+is written with forward slashes, which cmd, bash and PowerShell all accept.
+
+One suggestion was not taken: that `Install-Whitehat.ps1` stages osquery in
+`%TEMP%` before checking it. The person running the script chooses the
+files it installs, so a program that could change them there could already
+change what was handed to the script.
+
+Not yet tried on a real host: the script-on-standard-input transport over
+SSH (tested through `cmd.exe /c` on one computer), and the tests that need
+administrator rights (`internal/admindir` `TestEnsure`), which skip
+otherwise.
+
 ## Part 2: scope for an outside audit
 
 ### What whitehat is
