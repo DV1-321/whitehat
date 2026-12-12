@@ -21,6 +21,11 @@ COPY . .
 ARG VERSION=0.3.50
 ARG TARGETOS=linux
 ARG TARGETARCH
+# The golang image says GOTOOLCHAIN=local, which would build with whatever Go it
+# carries. auto honours the toolchain line of go.mod instead: when the image is
+# older, the go command fetches that release (checked against sum.golang.org),
+# so the image never carries a Go library weakness that release fixed.
+ENV GOTOOLCHAIN=auto
 # The tests run inside the build: an image is only produced if they pass.
 RUN CGO_ENABLED=0 go test ./... \
  && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
