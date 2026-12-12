@@ -168,7 +168,7 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	title := fmt.Sprintf("%s on %s %s a version with published weaknesses", plural(len(names), "program", "programs"), h.Name, is)
 	rec := "Update " + listLimit(names, 6) + ". whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key programs/" + h.Name + "/versions`. " +
 		"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program that is open, or that winget has no newer version of, is left and stays in this finding: update that one from its maker's site. " +
-		"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings. "
+		"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings of whitehat on " + h.Name + " (there, the same: `whitehat alone -allow program-updates`). "
 	// whitehat's own fix (internal/remediate, program-updates): winget, which
 	// checks each installer against the hash its source records. It is
 	// partial by nature, so only the next collection clears the finding. An

@@ -12,6 +12,51 @@ import (
 	"whitehat/internal/assess"
 )
 
+// winget's run is not a fix that "did not hold" because a finding it covers
+// only in part is still there; a protection that is off again is.
+func TestFollowupsOngoing(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality |\n|---|---|---|\n| h1 | windows | high |\n"), 0o640)
+	save := func(name string, at time.Time, fs ...assess.Finding) {
+		b, _ := json.Marshal(pastRun{Environment: "lab", At: at, Findings: fs})
+		os.WriteFile(filepath.Join(env, "reports", name+"-findings.json"), b, 0o640)
+	}
+	libs := assess.Finding{Key: "built/h1/modules", Host: "h1", Severity: "medium", Title: "2 programs on h1 have libraries inside with published weaknesses",
+		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}}, FixesPartial: true}
+	sc := assess.Finding{Key: "windows/h1/security-center", Host: "h1", Severity: "high", Title: "Windows Security reports problems on h1",
+		Fixes: []assess.Fix{{Kind: "control", Target: "firewall-on"}}, FixesPartial: true}
+	os.WriteFile(filepath.Join(env, "inventory", "h1-20261202T103000Z.json"), []byte("{}"), 0o640)
+	const log = `{"at":"2026-12-02T10:00:00Z","control":"program-updates","host":"h1","action":"fix","outcome":"fixed","mode":"asked"}` + "\n" +
+		`{"at":"2026-12-02T10:01:00Z","control":"firewall-on","host":"h1","action":"fix","outcome":"fixed","mode":"asked"}` + "\n"
+	os.WriteFile(filepath.Join(env, "remediation-log.jsonl"), []byte(log), 0o640)
+	save("2026-12-02T1100Z", now.Add(-time.Hour), libs, sc)
+	state := map[string]Followup{}
+	for _, f := range Followups(env, "h1", now) {
+		state[f.Target] = f
+	}
+	if f := state["program-updates"]; f.State != "ran" || !strings.Contains(f.Text, "covers only part of the finding \"2 programs on h1") {
+		t.Errorf("winget: %+v", f)
+	}
+	if v := followView([]Followup{state["program-updates"]}); v[0].Class != "note" || v[0].Word != "ran, part left" {
+		t.Errorf("winget's run shown as %q %q", v[0].Class, v[0].Word)
+	}
+	if f := state["firewall-on"]; f.State != "back" || f.Key != sc.Key {
+		t.Errorf("firewall: %+v", f)
+	}
+	st, err := AgentState(env, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range agent.Needs(st, true) {
+		if n.Kind == "fix-back" && strings.Contains(n.Text, "winget") {
+			t.Errorf("winget's run counted as a fix that did not hold: %+v", n)
+		}
+	}
+}
+
 // A fix is followed until an inventory collected after it has been assessed:
 // then it either held or did not.
 func TestFollowups(t *testing.T) {

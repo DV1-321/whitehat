@@ -133,6 +133,24 @@ func KindByID(id string) (Kind, bool) {
 	return Kind{}, false
 }
 
+// Ongoing reports whether a fix is one that installs what makers keep
+// publishing (Control.Repeats), offered for only part of a finding (partial):
+// winget for the programs a finding names. Such a finding stays after the fix
+// for what the fix cannot do, so its being there again says nothing against
+// the fix, and an owner's "expected" on it is about what is left, not a
+// reason to stop the updates.
+func Ongoing(kind, target string, partial bool) bool {
+	if kind != "control" || !partial {
+		return false
+	}
+	for _, c := range Controls {
+		if c.ID == target {
+			return c.Repeats
+		}
+	}
+	return false
+}
+
 // Describe says what a fix would do, for the confirmation a person reads. It
 // is an error when whitehat has no such fix or the target does not look as
 // that kind's targets must.

@@ -246,6 +246,9 @@ Every fix whitehat makes is followed for 30 days. The overview says, for each:
 
 - waiting: no inventory of the host has been collected and assessed since;
 - held: a later inventory no longer shows the problem;
+- ran, part left: an update that covers only part of a finding (winget, for
+  the programs it names) ran, and a later inventory still has that finding
+  for what the update could not change; the finding says what is left;
 - did not hold: a later inventory still has a finding that names the fix.
 
 A fix you undo is no longer followed.
@@ -386,7 +389,18 @@ data for Go, matched on this machine). It is low, medium when the program
 answers other computers, and high when CISA lists the weakness as used in
 attacks. It says the program contains that version; it cannot say the
 program uses the weak part of it, and the only fix is a new build from the
-program's maker. An Electron app's switches are a line
+program's maker. On Windows the finding carries the same winget fix as the
+finding of installed programs: it installs each maker's newest build that
+winget has. "Fix this" then reads the computer again at once; a run alone,
+every day once program-updates is ticked on that computer, shows at the
+next collection. A program leaves the finding once its new build no longer
+has the weak library; one whose maker has released no such build yet
+stays. The finding staying after a winget run shows as "ran, part left",
+not as a fix that did not hold, and answering that you expect it does not
+stop the daily
+updates. whitehat's own program is not installed by winget; the finding
+says to install its newest release. An
+Electron app's switches are a line
 in the checks, not a finding: using them needs a program already running
 as you.
 

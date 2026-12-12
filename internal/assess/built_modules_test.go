@@ -91,6 +91,14 @@ func TestBuiltModules(t *testing.T) {
 	if strings.Join(f.CVEs, " ") != "CVE-2099-7001 CVE-2099-7002" || c.Status != "fail" {
 		t.Errorf("CVEs %v, check %+v", f.CVEs, c)
 	}
+	// On Windows it carries winget's fix, as the finding of installed
+	// programs does, and says so; it answers no other computer, so there is
+	// no address to limit.
+	if len(f.Fixes) != 1 || f.Fixes[0] != (Fix{"control", "program-updates"}) || !f.FixesPartial ||
+		!strings.Contains(f.Recommendation, "whitehat fix -key built/winbox/modules") || !strings.Contains(f.Recommendation, "(srv.exe)") ||
+		strings.Contains(f.Recommendation, "limit which addresses") || strings.Contains(f.Recommendation, "whitehat itself") {
+		t.Errorf("fixes %+v partial %v: %s", f.Fixes, f.FixesPartial, f.Recommendation)
+	}
 	// At the fixed versions nothing is said against it.
 	if f, c := run(true, "v1.4.0", "go1.22.2"); f != nil || c.Status != "pass" {
 		t.Errorf("fixed versions became a finding (%v); check %+v", f != nil, c)
@@ -98,5 +106,66 @@ func TestBuiltModules(t *testing.T) {
 	// Without the advisories the check says it did not look.
 	if f, c := run(false, "v1.3.9", "go1.22.1"); f != nil || c.Status != "skip" {
 		t.Errorf("without advisories: finding %v, check %+v", f != nil, c)
+	}
+
+	// whitehat's own program is not installed by winget: alone it carries no
+	// fix and says to install whitehat's newest release; next to another
+	// program it is named apart. The address advice names only the program
+	// that answers other computers.
+	fd.OSVZips["Go"] = zipPath
+	find := func(rows []map[string]string, ports []map[string]string) *Finding {
+		res := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+			setRows(snaps["winbox"], "built", rows)
+			setRows(snaps["winbox"], "built_modules", nil)
+			setRows(snaps["winbox"], "listening_ports", ports)
+		})
+		for i, f := range res.Findings {
+			if f.Key == key {
+				return &res.Findings[i]
+			}
+		}
+		return nil
+	}
+	const wh, srv = `C:\Program Files\whitehat\whitehat.exe`, `C:\Apps\srv\srv.exe`
+	own := map[string]string{"path": wh, "format": "pe", "go": "go1.22.1", "go_main": "whitehat"}
+	other := map[string]string{"path": srv, "format": "pe", "go": "go1.22.1", "go_main": "example.org/srv"}
+	if f := find([]map[string]string{own}, nil); f == nil || len(f.Fixes) != 0 || f.FixesPartial ||
+		!strings.HasPrefix(f.Recommendation, "Install whitehat's newest release: whitehat.exe is whitehat itself") {
+		t.Errorf("whitehat alone: %+v", f)
+	}
+	f = find([]map[string]string{own, other}, []map[string]string{
+		{"process_path": srv, "address": "0.0.0.0", "port": "8080", "protocol": "6"},
+		{"process_path": wh, "address": "127.0.0.1", "port": "47600", "protocol": "6"},
+	})
+	if f == nil || len(f.Fixes) != 1 || f.Severity != "medium" ||
+		!strings.Contains(f.Recommendation, "Update the programs these libraries are inside (srv.exe)") ||
+		!strings.Contains(f.Recommendation, "whitehat.exe is whitehat itself, which winget does not install") ||
+		!strings.Contains(f.Recommendation, "limit which addresses may reach the program that answers other computers (srv.exe)") {
+		t.Errorf("whitehat and another program: %+v", f)
+	}
+
+	// Linux carries no winget fix and the text says nothing of winget;
+	// whitehat is named once, apart.
+	res := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		s := snaps["pvebox"]
+		if s.Platform == "windows" {
+			t.Fatal("the fixture pvebox is meant to be a Linux system")
+		}
+		setRows(s, "built", []map[string]string{
+			{"path": "/usr/local/bin/whitehat", "format": "elf", "go": "go1.22.1", "go_main": "whitehat"},
+			{"path": "/usr/sbin/srv", "format": "elf", "go": "go1.22.1", "go_main": "example.org/srv"},
+		})
+		setRows(s, "built_modules", nil)
+	})
+	var lin *Finding
+	for i, x := range res.Findings {
+		if x.Key == "built/pvebox/modules" {
+			lin = &res.Findings[i]
+		}
+	}
+	if lin == nil || len(lin.Fixes) != 0 || strings.Contains(lin.Recommendation, "winget") ||
+		!strings.HasPrefix(lin.Recommendation, "Update the program itself (srv):") || strings.Count(lin.Recommendation, "whitehat") != 3 ||
+		!strings.Contains(lin.Recommendation, "whitehat is whitehat itself: install whitehat's newest release.") {
+		t.Errorf("linux: %+v", lin)
 	}
 }

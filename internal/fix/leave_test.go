@@ -48,3 +48,25 @@ func TestLeave(t *testing.T) {
 		t.Errorf("no assessment: %v", got)
 	}
 }
+
+// "I expect this" on a finding that winget covers only in part (a library
+// still inside a maker's newest build) accepts what is left; it does not stop
+// the daily updates of every program. A protection offered for part of a
+// finding is still left alone.
+func TestLeaveKeepsUpdates(t *testing.T) {
+	libs := assess.Finding{Key: "built/here/modules", Host: "here", Severity: "medium", Title: "libraries inside", Evidence: []string{"built"},
+		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}}, FixesPartial: true}
+	sc := assess.Finding{Key: "windows/here/security-center", Host: "here", Severity: "high", Title: "Windows Security reports problems", Evidence: []string{"sc"},
+		Fixes: []assess.Fix{{Kind: "control", Target: "firewall-on"}}, FixesPartial: true}
+	env := environment(t, "| auto_actions | safe |\n", libs, sc)
+	for _, k := range []string{libs.Key, sc.Key} {
+		ev := map[string]string{libs.Key: "built", sc.Key: "sc"}[k]
+		if _, err := decide.Add(env, decide.Decision{Key: k, Host: "here", Verdict: "expected", Evidence: []string{ev}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Leave(env, "here")
+	if len(got) != 1 || got["firewall-on"] == "" || got["program-updates"] != "" {
+		t.Errorf("leave: %v", got)
+	}
+}

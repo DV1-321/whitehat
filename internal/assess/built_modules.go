@@ -36,8 +36,12 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	for _, row := range s.Rows("built_modules") {
 		add(lib{row["module"], row["version"]}, row["path"])
 	}
+	own := map[string]bool{} // programs that are whitehat itself, which winget does not install
 	for _, row := range s.Rows("built") {
 		add(lib{"stdlib", goToolchainVersion(row["go"])}, row["path"])
+		if row["go_main"] == "whitehat" {
+			own[row["path"]] = true
+		}
 	}
 	if len(inside) == 0 {
 		return
@@ -151,11 +155,19 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	if len(kev) > 0 {
 		sev = "high"
 	}
-	var progNames []string
+	var progNames, others, ours, reached []string
 	for p := range programs {
 		progNames = append(progNames, base(p))
+		if reach[p] {
+			reached = append(reached, base(p))
+		}
+		if own[p] {
+			ours = append(ours, base(p))
+		} else {
+			others = append(others, base(p))
+		}
 	}
-	progNames = uniq(sortedCopy(progNames))
+	progNames, others, ours = uniq(sortedCopy(progNames)), uniq(sortedCopy(others)), uniq(sortedCopy(ours))
 	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %d have a published weakness, inside %s.", checked, len(hits), listLimit(progNames, 6)))
 	detail := "Read from the program files, without running them: " + strings.Join(lines, "; ") + more + ". " +
 		"This says the program contains that version of the library. It does not say the program uses the weak part of it; a module list cannot tell."
@@ -165,16 +177,63 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	if reachable {
 		detail += " At least one of these programs answers other computers."
 	}
+	key := "built/" + h.Name + "/modules"
+	// The limit on addresses is advice only where a program answers other
+	// computers; a program that answers this computer alone has nothing to
+	// limit.
+	meanwhile := "check again after its next release."
+	if reachable {
+		reached = uniq(sortedCopy(reached))
+		meanwhile = "limit which addresses may reach " + map[bool]string{true: "the program that answers", false: "the programs that answer"}[len(reached) == 1] + " other computers (" + listLimit(reached, 4) + "), and check again after its next release."
+	}
+	rec := ""
+	if len(others) > 0 {
+		rec = "Update the program itself (" + listLimit(others, 6) + "): a library inside a program is replaced only by a new build from its maker. " +
+			"If the newest build still has it, " + meanwhile
+	}
+	// whitehat's own fix (internal/remediate, program-updates), the one the
+	// finding of installed programs carries: winget installs each maker's
+	// newest build of the programs it knows. It is partial by nature: a
+	// program winget does not know, or whose newest build still has the
+	// library, stays, so only the next reading of the host clears the
+	// finding, and "Fix this" does that reading right after. A finding of
+	// whitehat's own program alone carries no fix: winget does not install it.
+	// The daily run alone acts only on the computer it runs on, so the advice
+	// to tick it names the host.
+	var fixes []Fix
+	if s.Platform == "windows" && len(others) > 0 {
+		fixes = []Fix{{"control", "program-updates"}}
+		rec = "Update the programs these libraries are inside (" + listLimit(others, 6) + "): a library inside a program is replaced only by a new build from its maker. " +
+			"whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key " + key + "`. " +
+			"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program whose new build no longer has a weak library leaves this finding. " +
+			"A program that is open may be left; close it and fix again. Started from another computer over SSH, the fix leaves OpenSSH and Tailscale, which that connection runs on; they are updated when whitehat runs on " + h.Name + " itself. " +
+			"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings of whitehat on " + h.Name + " (there, the same: `whitehat alone -allow program-updates`). " +
+			"A program winget has no newer version of, or does not know, may have one from its own updater or its maker's site. " +
+			"If even the maker's newest build still has the library (a fix published days ago is often in no build yet), " + meanwhile
+	}
+	if len(ours) > 0 {
+		is := map[bool]string{true: "is", false: "are"}[len(ours) == 1]
+		self := listLimit(ours, 3) + " " + is + " whitehat itself"
+		if s.Platform == "windows" {
+			self += ", which winget does not install"
+		}
+		if rec == "" {
+			rec = "Install whitehat's newest release: " + self + ", and a library inside it is replaced only by a new build."
+		} else {
+			rec += " " + self + ": install whitehat's newest release."
+		}
+	}
 	r.add(Finding{
-		Key: "built/" + h.Name + "/modules", Host: h.Name, Category: "package-vulns", Severity: sev,
-		Title:  fmt.Sprintf("%s on %s %s libraries inside with published weaknesses", plural(len(progNames), "program", "programs"), h.Name, map[bool]string{true: "has", false: "have"}[len(progNames) == 1]),
-		Detail: detail,
-		Recommendation: "Update the program itself (" + listLimit(progNames, 6) + "): a library inside a program is replaced only by a new build from its maker. " +
-			"If the newest build still has it, limit which addresses may reach the program, and check again after its next release.",
-		Evidence:  ev,
-		CVEs:      cves,
-		KEV:       kev,
-		Facts:     facts,
-		Substance: sortedUniq(substance),
+		Key: key, Host: h.Name, Category: "package-vulns", Severity: sev,
+		Title:          fmt.Sprintf("%s on %s %s libraries inside with published weaknesses", plural(len(progNames), "program", "programs"), h.Name, map[bool]string{true: "has", false: "have"}[len(progNames) == 1]),
+		Detail:         detail,
+		Recommendation: rec,
+		Fixes:          fixes,
+		FixesPartial:   len(fixes) > 0,
+		Evidence:       ev,
+		CVEs:           cves,
+		KEV:            kev,
+		Facts:          facts,
+		Substance:      sortedUniq(substance),
 	})
 }

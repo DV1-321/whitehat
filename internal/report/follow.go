@@ -31,7 +31,9 @@ type Followup struct {
 	FixedAt                   time.Time
 	Alone                     bool
 	// State is "waiting" (no inventory of the host, or no assessment of it,
-	// since the fix), "held" (assessed since, and no finding names the fix) or
+	// since the fix), "held" (assessed since, and no finding names the fix),
+	// "ran" (assessed since, and the only findings that name the fix are ones
+	// an update covers in part, which stay for what it could not change) or
 	// "back" (assessed since, and a finding that names the fix is open).
 	State string
 	Text  string // the state in words
@@ -110,11 +112,20 @@ func Followups(env, local string, now time.Time) []Followup {
 		default:
 			f.State = "held"
 			f.Text = "Held: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + " no longer shows the problem."
+			var rest []string // findings an update covers only in part, still there
 			for _, fd := range runs[len(runs)-1].Findings {
 				if fd.Host != host {
 					continue
 				}
 				for _, fx := range fd.Fixes {
+					if fx.Kind == m.Kind && fx.Target == m.Target && remediate.Ongoing(fx.Kind, fx.Target, fd.FixesPartial) {
+						// An update offered for part of a finding (winget, for
+						// the programs it names): the finding stays for what
+						// updates cannot change yet. That says nothing against
+						// the fix, and nothing for it either.
+						rest = append(rest, "\""+fd.Title+"\"")
+						continue
+					}
 					if fx.Kind == m.Kind && fx.Target == m.Target {
 						// The finding offers this very fix again: the same
 						// item is back, not something else beside it.
@@ -125,6 +136,13 @@ func Followups(env, local string, now time.Time) []Followup {
 						}
 					}
 				}
+			}
+			if f.State == "held" && len(rest) > 0 {
+				f.State = "ran"
+				f.Text = "Ran: the inventory of " + host + " collected on " + inv.UTC().Format(stamp) + ", after the fix, was assessed. The fix covers only part of " +
+					map[bool]string{true: "the finding ", false: "the findings "}[len(rest) == 1] + strings.Join(rest, " and ") + ", which " +
+					map[bool]string{true: "stays", false: "stay"}[len(rest) == 1] + " for what it could not change; " +
+					map[bool]string{true: "that finding says", false: "those findings say"}[len(rest) == 1] + " what is left."
 			}
 		}
 		out = append(out, f)
@@ -145,6 +163,8 @@ func followView(fs []Followup) []dashFollow {
 		switch f.State {
 		case "held":
 			d.Class, d.Word = "good", "held"
+		case "ran":
+			d.Class, d.Word = "note", "ran, part left"
 		case "back":
 			d.Class, d.Word = "bad", "did not hold"
 		default:
