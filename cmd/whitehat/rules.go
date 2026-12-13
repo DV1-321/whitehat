@@ -144,7 +144,7 @@ func cmdRules(ctx context.Context, args []string) error {
 	host := fs.String("host", "", "with -draft -about: the host whose inventory the check is written for")
 	add := fs.String("add", "", "store a check you wrote yourself (a JSON file) as a draft; you still approve it with -approve")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model that drafts")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("rules needs -env <folder>: no environment was found. To make yours: whitehat init")
@@ -189,7 +189,7 @@ func cmdRules(ctx context.Context, args []string) error {
 			return fmt.Errorf("-draft needs -key <finding>, or -about \"what to catch\" with -host <name>")
 		}
 		fmt.Fprintf(os.Stderr, "asking %s to draft a check from the tables of %s's inventory (only table and column names are shown to it)...\n", *model, h)
-		r, sum, err := draftRule(ctx, dir, llm.Options{Host: *ollama, Model: *model}, h, text, from, now)
+		r, sum, err := draftRule(ctx, dir, modelIn(dir, *ollama, *model), h, text, from, now)
 		if err != nil {
 			return err
 		}

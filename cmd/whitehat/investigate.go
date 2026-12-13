@@ -94,7 +94,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	key := fs.String("key", "", "the finding to look into, by its key (see: whitehat fix -list)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
 	second := fs.String("second", "", "a second local model that looks into the same finding separately, for a second opinion")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	list := fs.Bool("list", false, "list the lookups an investigation may make, and exit")
 	fs.Parse(args)
 	if *list {
@@ -124,7 +124,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), llm.Options{Host: *ollama, Model: *model}, *second)
+	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), modelAt(cs.Charter, *ollama, *model), *second)
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	proposal := fs.String("proposal", "", "run what a model suggested (a drafted command, or a built-in fix it chose), by its ID")
 	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read; with -key of the finding about the decoy list: the SHA-256 of the list as the page showed it")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "with -propose: the local model")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows a fix on this computer")
@@ -231,7 +231,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if *model == "" {
 			return fmt.Errorf("-propose needs -model (or WHITEHAT_MODEL)")
 		}
-		lopt := llm.Options{Host: *ollama, Model: *model}
+		lopt := modelIn(dir, *ollama, *model)
 		ask := func(ctx context.Context, f assess.Finding) (llm.Draft, error) { return llm.Propose(ctx, lopt, f) }
 		pr, p, err := fix.Draft(ctx, dir, *key, local, *model, ask, now)
 		if err != nil {

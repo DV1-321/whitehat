@@ -153,7 +153,7 @@ func (s *Server) find(ctx context.Context, query string) *report.Search {
 		}
 		switch {
 		case len(res.Matches) > 0:
-			res.By = "Chosen by the local model " + s.Model + " from this page's buttons. Nothing has been run."
+			res.By = "Chosen by the model " + s.Model + " from this page's buttons. Nothing has been run."
 			return res
 		case err != nil:
 			res.By = "The local model did not answer in time. "

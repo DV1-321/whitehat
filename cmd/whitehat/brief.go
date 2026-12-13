@@ -59,7 +59,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model")
 	second := fs.String("second", "", "a second local model that looks into each finding separately")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	max := fs.Int("max", brief.Max, fmt.Sprintf("how many findings to look into this time (at most %d); the rest wait for the next briefing", brief.MaxLimit))
 	limit := fs.Duration("timeout", 10*time.Minute, "time limit for the whole briefing")
 	show := fs.Bool("show", false, "print the newest briefing again and exit; asks no model")
@@ -82,7 +82,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 	if *model == "" {
 		return fmt.Errorf("brief needs -model (or WHITEHAT_MODEL): the local model that does the looking. One investigation may make %d lookups", investigate.MaxLookups)
 	}
-	text, err := briefNow(ctx, dir, llm.Options{Host: *ollama, Model: *model}, *second, *max, *limit)
+	text, err := briefNow(ctx, dir, modelIn(dir, *ollama, *model), *second, *max, *limit)
 	if err != nil {
 		return err
 	}

@@ -40,11 +40,18 @@ import (
 
 // Options select the model.
 type Options struct {
-	Host   string // e.g. http://127.0.0.1:11434
+	// Host is where the model answers: an Ollama address such as
+	// http://127.0.0.1:11434, or the name of a provider on the internet
+	// (Providers), such as groq.
+	Host   string
 	Model  string
 	Client *http.Client
-	// JSON asks Ollama to constrain the reply to one JSON value.
+	// JSON asks for the reply to be one JSON value.
 	JSON bool
+	// CloudOK lets a provider on the internet be asked. The caller sets it
+	// only when the charter's cloud_models rule names that provider; left
+	// false, a provider is refused before anything is sent.
+	CloudOK bool
 }
 
 // Summary is the outcome of asking the model.
@@ -129,6 +136,9 @@ func Converse(ctx context.Context, opt Options, turns []Turn) (string, error) {
 // Models fetched as plain GGUF files can arrive like that. It reports false
 // when it cannot tell.
 func NoChatFormat(ctx context.Context, opt Options) bool {
+	if _, ok := ProviderFor(opt.Host); ok {
+		return false
+	}
 	if opt.Client == nil {
 		opt.Client = &http.Client{Timeout: 20 * time.Second}
 	}
@@ -200,6 +210,12 @@ func Ungrounded(text, corpus string) []string {
 }
 
 func chat(ctx context.Context, opt Options, msgs []message) (string, error) {
+	if opt.Client == nil {
+		opt.Client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	if p, ok := ProviderFor(opt.Host); ok {
+		return cloudChat(ctx, opt, p, msgs)
+	}
 	payload := map[string]any{
 		"model":    opt.Model,
 		"messages": msgs,

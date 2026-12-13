@@ -84,6 +84,9 @@ type Server struct {
 	// search box matches by words only. Model is its name, for the page.
 	Suggest func(ctx context.Context, request string, choices []llm.Choice) ([]string, error)
 	Model   string
+	// ModelWhere says where Model runs, in words (llm.Where): "this
+	// computer", or a service on the internet.
+	ModelWhere string
 	// Draft asks a local model for a command that would fix one finding (see
 	// fix.go); nil: no "Draft a fix" buttons.
 	Draft func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error)

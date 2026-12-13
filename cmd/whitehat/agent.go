@@ -158,7 +158,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model for the briefing and for drafting checks (empty: neither)")
 	second := fs.String("second", "", "a second local model for the briefing, asked separately")
-	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "where the local model answers")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	noFeeds := fs.Bool("no-feeds", false, "do not fetch threat data in this round (it is the one step that uses the internet)")
 	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
 	show := fs.Bool("show", false, "print the last round again and exit")
@@ -249,7 +249,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if do, why := agent.NeedAssess(st); do {
 		step("assess", why, func() error { return cmdAssess(ctx, []string{"-env", dir, "-data", *data}) })
 	}
-	opt := llm.Options{Host: *ollama, Model: *model}
+	opt := modelIn(dir, *ollama, *model)
 	if do, why := agent.NeedBrief(st, *model != ""); do {
 		step("brief", why, func() error {
 			text, err := briefNow(ctx, dir, opt, *second, brief.Max, 10*time.Minute)

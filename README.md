@@ -335,6 +335,41 @@ Host names are lowercase and are the names you give `whitehat collect -host`.
 `os` is one of windows, linux, debian, ubuntu, proxmox, macos, android, ios,
 kubernetes. `criticality` is critical, high, medium or low.
 
+## Models on the internet
+
+whitehat uses a model on your own computer (Ollama) unless you choose
+otherwise. It can also ask a model service on the internet, with your own key:
+
+| name in `-ollama` and the charter | service | your key goes in |
+| --- | --- | --- |
+| `groq` | Groq | `GROQ_API_KEY` |
+| `openrouter` | OpenRouter | `OPENROUTER_API_KEY` |
+| `openai` | OpenAI | `OPENAI_API_KEY` |
+| `github` | GitHub Models (a token with `models: read`) | `GITHUB_TOKEN` |
+| `anthropic` (or `claude`) | Anthropic | `ANTHROPIC_API_KEY` |
+
+This is off until you switch it on, because the model reads what whitehat
+draws from your inventories: host names, programs, addresses and findings.
+whitehat does not remove those first. What the service keeps is set by its
+terms, not by whitehat. Model output is checked exactly as a local model's is,
+and nothing it suggests runs without you.
+
+To switch one on:
+
+1. Get a key from the service and set it for your account, in PowerShell:
+   `[Environment]::SetEnvironmentVariable('GROQ_API_KEY', '<your key>', 'User')`.
+   Open a new window afterwards. whitehat reads the key when it asks, sends it
+   only to that service, and never writes it down or prints it.
+2. Name the service in your charter's Rules table: `| cloud_models | groq |`
+   (several: `groq, anthropic`). If your charter is sealed, seal it again
+   afterwards (`whitehat seal`).
+3. Start whitehat with the service and one of its model names, for example
+   `whitehat ui -ollama groq -model <model name>`. Settings shows where the
+   model is, and says so when the charter does not name the service yet.
+
+whitehat's scheduled tasks run under another account, which does not have
+your key, so they keep to the local model.
+
 ## Containers and Kubernetes
 
 `deploy/docker/Dockerfile` builds a distroless, non-root image (the tests run

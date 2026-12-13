@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/auth"
 	"whitehat/internal/charter"
+	"whitehat/internal/llm"
 	"whitehat/internal/notify"
 	"whitehat/internal/pool"
 	"whitehat/internal/qr"
@@ -299,6 +300,8 @@ type settingsView struct {
 	Feeds            *report.FeedsAuto
 	Env, Data        string
 	Model, Second    string
+	ModelWhere       string
+	CloudOff         string // a service on the internet the charter does not name yet
 }
 
 // result is what a press on the Settings page did.
@@ -364,6 +367,19 @@ func (s *Server) shareView() *shareView {
 	return v
 }
 
+// cloudOff names the service on the internet this page's model is at when
+// the charter's cloud_models rule does not name it yet; "" otherwise.
+func (s *Server) cloudOff() string {
+	p, ok := llm.ProviderFor(s.Ollama)
+	if !ok || s.Model == "" {
+		return ""
+	}
+	if c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md")); err == nil && c.Rules.AllowsCloud(p.Name) {
+		return ""
+	}
+	return p.Name
+}
+
 func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State, res *result) {
 	if st == nil {
 		var err error
@@ -373,7 +389,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second}
+		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second, ModelWhere: s.ModelWhere, CloudOff: s.cloudOff()}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}

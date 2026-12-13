@@ -57,6 +57,7 @@ func TestErrors(t *testing.T) {
 		"scheduled":    {minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | hourly |\n", "scheduled_collection must be off or daily"},
 		"remote view":  {minimal + "## Rules\n| rule | value |\n|---|---|\n| remote_view | lan |\n", "remote_view must be off or tailnet"},
 		"unknown rule": {minimal + "## Rules\n| rule | value |\n|---|---|\n| be_nice | yes |\n", "unknown rule"},
+		"cloud":        {minimal + "## Rules\n| rule | value |\n|---|---|\n| cloud_models | groq, gemini |\n", "cloud_models must be off or names from"},
 		"jewel host":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | b | kernel | x |\n", "not in the Hosts table"},
 		"jewel kind":   {minimal + "## Crown jewels\n| id | host | kind | target |\n|---|---|---|---|\n| k | a | magic | x |\n", "kind \"magic\""},
 		"port":         {minimal + "## Expected listeners\n| host | port | proto |\n|---|---|---|\n| a | 99999 | tcp |\n", "port"},
@@ -97,5 +98,29 @@ func TestEscapedPipeAndBackticks(t *testing.T) {
 	}
 	if c.Jewels[0].Target != "a|b" {
 		t.Fatalf("target = %q", c.Jewels[0].Target)
+	}
+}
+
+// A model service on the internet is asked only when cloud_models names it.
+func TestCloudModels(t *testing.T) {
+	c, err := Parse(minimal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Rules.CloudModels) != 0 || c.Rules.AllowsCloud("groq") {
+		t.Fatalf("cloud_models defaults to %v, want none", c.Rules.CloudModels)
+	}
+	for v, want := range map[string]string{"off": "", "Groq": "groq", "groq, Claude": "groq anthropic", "openai github groq openai": "openai github groq"} {
+		c, err := Parse(minimal + "## Rules\n| rule | value |\n|---|---|\n| cloud_models | " + v + " |\n")
+		if err != nil {
+			t.Fatalf("%q: %v", v, err)
+		}
+		if got := strings.Join(c.Rules.CloudModels, " "); got != want {
+			t.Errorf("cloud_models %q = %q, want %q", v, got, want)
+		}
+	}
+	c, _ = Parse(minimal + "## Rules\n| rule | value |\n|---|---|\n| cloud_models | anthropic |\n")
+	if !c.Rules.AllowsCloud("anthropic") || c.Rules.AllowsCloud("groq") {
+		t.Errorf("AllowsCloud with anthropic named: %v", c.Rules.CloudModels)
 	}
 }

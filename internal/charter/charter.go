@@ -111,6 +111,11 @@ type Rules struct {
 	// model may draft a command for a finding that has no built-in fix; it
 	// runs only after a person has read that exact command and approved it.
 	ModelFixes string
+	// CloudModels names the model services on the internet that whitehat may
+	// ask, with the person's own key: none (the default, written "off"), or
+	// some of CloudProviders, such as "groq, anthropic". What such a model
+	// reads is drawn from the inventories, so it leaves this network.
+	CloudModels []string
 	// ShareDecisions is "off" (the default) or "pool". With pool, "whitehat
 	// pool sync" may write the owner's decisions in general form (no host,
 	// user, address or note) into a folder shared with people the owner
@@ -166,7 +171,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -185,6 +190,46 @@ var Updates = []string{"defender-signatures", "windows-updates", "program-update
 // folder: whitehat runs them as that account, never with administrator
 // rights, from the task "whitehat updates as you".
 var AsYou = set("scoop-updates", "npm-updates")
+
+// CloudProviders is every model service on the internet the rule
+// cloud_models may name, in the order internal/llm lists them (a test there
+// keeps the two in step). "claude" is taken for anthropic.
+var CloudProviders = []string{"groq", "openrouter", "openai", "github", "anthropic"}
+
+// cloudList reads the value of cloud_models: "off", or provider names
+// separated by commas or spaces.
+func cloudList(v string) ([]string, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "off" || v == "" {
+		return nil, nil
+	}
+	known := set(CloudProviders...)
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if n == "claude" {
+			n = "anthropic"
+		}
+		if !known[n] {
+			return nil, fmt.Errorf("cloud_models must be off or names from: %s (%q is not one)", strings.Join(CloudProviders, ", "), n)
+		}
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// AllowsCloud reports whether the rule cloud_models names provider.
+func (r Rules) AllowsCloud(provider string) bool {
+	for _, n := range r.CloudModels {
+		if n == provider {
+			return true
+		}
+	}
+	return false
+}
 
 // alsoNames is AlsoList's names, for messages.
 func alsoNames() string {
@@ -238,7 +283,7 @@ func Load(path string) (*Charter, error) {
 		}
 		c.Rules.AutoActions, c.Rules.AutoAlso = "none", nil
 		c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
-		c.Rules.Containment, c.Rules.DecoyPort = "off", "off"
+		c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
 	}
 	return c, nil
 }
@@ -560,6 +605,12 @@ func Parse(text string) (*Charter, error) {
 				if v := c.Rules.ModelFixes; v != "off" && v != "approve" {
 					bad(ln, "model_fixes must be off or approve")
 				}
+			case "cloud_models":
+				names, err := cloudList(v)
+				if err != nil {
+					bad(ln, "%v", err)
+				}
+				c.Rules.CloudModels = names
 			case "share_decisions":
 				c.Rules.ShareDecisions = strings.ToLower(v)
 				if v := c.Rules.ShareDecisions; v != "off" && v != "pool" {
