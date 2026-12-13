@@ -266,7 +266,7 @@ func Describe(kind, target string) (title, does string, err error) {
 	if kind == "control" {
 		for _, c := range Controls {
 			if c.ID == target && !c.NeedsTarget && c.OS == "" {
-				return c.Title, "runs: " + c.Fix, nil
+				return c.Title, c.DoesText(), nil
 			}
 		}
 		return "", "", fmt.Errorf("whitehat has no protection called %q that it can fix this way", target)
@@ -283,6 +283,71 @@ func Describe(kind, target string) (title, does string, err error) {
 		shown = target[i+1:] + " (" + target[:i] + ")"
 	}
 	return fmt.Sprintf(k.Title, shown), "It " + k.Does, nil
+}
+
+// DoesText is what the fix of c does, in words: its own Does, or a sentence
+// that fits every protection whose title already says it.
+func (c Control) DoesText() string {
+	switch {
+	case c.Does != "":
+		return c.Does
+	case c.Undo != "":
+		return "It puts this right with a fixed command of whitehat's own, which can be undone."
+	}
+	return "It puts this right with a fixed command of whitehat's own."
+}
+
+// Undoable reports whether whitehat can reverse a fix of this kind and
+// target. An update that was installed cannot be.
+func Undoable(kind, target string) bool {
+	if kind == "control" {
+		for _, c := range Controls {
+			if c.ID == target {
+				return c.Undo != ""
+			}
+		}
+		return false
+	}
+	k, ok := KindByID(kind)
+	return ok && k.Undo != nil
+}
+
+// Lasting says, in words that can follow "Every change is written to the
+// log.", why whitehat cannot reverse a fix of this kind and target. Empty:
+// it can.
+func Lasting(kind, target string) string {
+	if Undoable(kind, target) {
+		return ""
+	}
+	if kind == "control" {
+		for _, c := range Controls {
+			if c.ID == target && c.Safe {
+				return "a protection it switches on stays on until you switch it off yourself"
+			}
+			if c.ID == target {
+				return "an update, once installed, stays: whitehat cannot take it back"
+			}
+		}
+	}
+	return "whitehat cannot undo it"
+}
+
+// Command is the exact command a fix runs, for a person who asks to read it
+// (whitehat fix -commands). A targeted fix gets its target in the variable
+// WHITEHAT_TARGET, never inside the command.
+func Command(kind, target string) string {
+	if kind == "control" {
+		for _, c := range Controls {
+			if c.ID == target {
+				return c.Fix
+			}
+		}
+		return ""
+	}
+	if k, ok := KindByID(kind); ok {
+		return "$env:WHITEHAT_TARGET = '" + strings.ReplaceAll(target, "'", "''") + "'; " + k.Fix
+	}
+	return ""
 }
 
 // ApplyOne carries out one fix a finding offered: a control from the

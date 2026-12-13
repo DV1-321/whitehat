@@ -446,3 +446,48 @@ func TestPlanAsYou(t *testing.T) {
 		t.Errorf("undo: %v", lines)
 	}
 }
+
+// What a person reads before agreeing is in words: no command, what each
+// updater will touch (Chocolatey all it installed), and that an update or a
+// protection switched on is not undone. The commands are there on request.
+func TestDescribeInWords(t *testing.T) {
+	libs := assess.Finding{Key: "built/here/modules", Host: "here", Severity: "medium", Title: "libraries",
+		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}, {Kind: "control", Target: "maker-updates"}, {Kind: "control", Target: "choco-updates"}}}
+	fw := assess.Finding{Key: "firewall/here/off", Host: "here", Severity: "high", Title: "firewall",
+		Fixes: []assess.Fix{{Kind: "control", Target: "firewall-on"}, {Kind: "control", Target: "firewall-inbound"}}}
+	env := environment(t, "| auto_actions | approve |\n", libs, fw, svc("here"))
+
+	p, err := For(env, "built/here/modules", "here")
+	if err != nil || len(p.Steps) != 3 {
+		t.Fatalf("plan: %v %+v", err, p)
+	}
+	d := p.Describe()
+	for _, bad := range []string{"runs:", "$w", "upgrade all", "Get-AppxPackage", "can be undone", "Nothing is deleted"} {
+		if strings.Contains(d, bad) {
+			t.Errorf("the description has %q:\n%s", bad, d)
+		}
+	}
+	for _, want := range []string{"every program it installed, not only the ones this finding names", "An update, once installed, stays"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("the description lacks %q:\n%s", want, d)
+		}
+	}
+	if c := p.Commands(); !strings.Contains(c, "upgrade all") || !strings.Contains(c, "3. ") {
+		t.Errorf("commands:\n%s", c)
+	}
+
+	// Protections switched on are not undone either, and it says so.
+	p, _ = For(env, "firewall/here/off", "here")
+	if d := p.Describe(); !strings.Contains(d, "A protection it switches on stays on") || strings.Contains(d, "-undo") {
+		t.Errorf("firewall:\n%s", d)
+	}
+	// A targeted fix can be, and says how; its target is passed apart from
+	// its command.
+	p, _ = For(env, "events/here/service-path", "here")
+	if d := p.Describe(); !strings.Contains(d, "Nothing is deleted") || !strings.Contains(d, "-undo -key events/here/service-path") {
+		t.Errorf("service:\n%s", d)
+	}
+	if c := p.Commands(); !strings.Contains(c, "$env:WHITEHAT_TARGET = 'Odd Service'; ") {
+		t.Errorf("service commands:\n%s", c)
+	}
+}

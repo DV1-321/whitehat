@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -225,8 +226,39 @@ func (p *Plan) Describe() string {
 			"Every change is written to " + remediate.LogName + " in the environment folder.\n")
 		return b.String()
 	}
-	b.WriteString("\nEach step first checks the computer itself and is skipped when the thing is gone, already off, or not what the finding said.\n" +
-		"Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -env <this folder> -undo -key " + p.Finding.Key + "\n")
+	undoable := 0
+	var lasting []string
+	for _, s := range p.Steps {
+		switch w := remediate.Lasting(s.Kind, s.Target); {
+		case w == "":
+			undoable++
+		case !slices.Contains(lasting, w):
+			lasting = append(lasting, w)
+		}
+	}
+	b.WriteString("\nEach step first checks the computer itself and is skipped when there is nothing to do.\n")
+	undo := "whitehat fix -env <this folder> -undo -key " + p.Finding.Key
+	if len(lasting) == 0 {
+		b.WriteString("Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: " + undo + "\n")
+		return b.String()
+	}
+	w := strings.Join(lasting, "; ")
+	b.WriteString("Every change is written to " + remediate.LogName + " in the environment folder. " + strings.ToUpper(w[:1]) + w[1:])
+	if undoable > 0 {
+		b.WriteString("; the other changes can be undone with: " + undo)
+	}
+	b.WriteString(".\n")
+	return b.String()
+}
+
+// Commands lists the exact command of each step, for a person who wants to
+// read them before agreeing (whitehat fix -commands). Describe leaves them
+// out.
+func (p *Plan) Commands() string {
+	var b strings.Builder
+	for i, s := range p.Steps {
+		fmt.Fprintf(&b, "%d. %s\n%s\n\n", i+1, s.Title, remediate.Command(s.Kind, s.Target))
+	}
 	return b.String()
 }
 

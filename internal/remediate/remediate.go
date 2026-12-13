@@ -44,6 +44,10 @@ type Control struct {
 	Check string // prints ok, bad:<detail> or skip:<reason>; changes nothing
 	Fix   string
 	Undo  string // empty: whitehat will not switch this protection off again
+	// Does says in words what the fix does, for the person who agrees to it.
+	// Empty: the title says it (see DoesText). The command itself is shown
+	// only when asked for (whitehat fix -commands).
+	Does string
 	// Reboot: the fix takes effect after a restart.
 	Reboot bool
 	// Manual: never applied unattended or as part of "fix everything"; a
@@ -212,6 +216,7 @@ var Controls = []Control{
 		Ref:   "CIS Controls v8 10.2 (automatic anti-malware signature updates)",
 		Check: defender + `elseif ($s.AntivirusSignatureAge -le 3) { 'ok' } else { 'bad:signatures are ' + $s.AntivirusSignatureAge + ' days old' }`,
 		Fix:   `Update-MpSignature`,
+		Does:  "It has Microsoft Defender fetch its newest signatures from Microsoft.",
 		Also:  true,
 	},
 	{
@@ -233,6 +238,7 @@ var Controls = []Control{
 			`if ($c.Count -eq 0) { throw 'none of them can be installed without a person: each asks a question or has licence terms to accept' }; ` +
 			`$d = $s.CreateUpdateDownloader(); $d.Updates = $c; $r = $d.Download(); if ($r.ResultCode -ne 2 -and $r.ResultCode -ne 3) { throw ('Windows Update could not download them (result ' + $r.ResultCode + ')') }; ` +
 			`$i = $s.CreateUpdateInstaller(); $i.Updates = $c; $r = $i.Install(); if ($r.ResultCode -ne 2 -and $r.ResultCode -ne 3) { throw ('Windows Update could not install them (result ' + $r.ResultCode + ')') }`,
+		Does:    "It has Windows Update install the security updates Windows was offered. It never restarts the computer; some take effect when you do. An update that asks a question is left for you.",
 		Reboot:  true,
 		Also:    true,
 		Minutes: 50,
@@ -262,6 +268,7 @@ var Controls = []Control{
 			`if ($away -and $id -match '^(Microsoft\.OpenSSH|Tailscale\.)') { $left += $id; continue }; ` +
 			`& $w upgrade --id $id --exact --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null }; ` +
 			`$global:LASTEXITCODE = 0; if ($left.Count) { 'left:' + ($left -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
+		Does:    "It has winget, the package manager that comes with Windows, update every program it has a newer version of, one at a time. A program that is open, or asks a question, may be left.",
 		Also:    true,
 		Minutes: 50,
 		Repeats: true,
@@ -288,6 +295,7 @@ var Controls = []Control{
 			`$ex = @(); if ($keep.Count) { $ex = @('--except=' + ($keep -join ',')) }; ` +
 			`& $c upgrade all -y --no-progress --limit-output @ex 2>&1 | Out-Null; $global:LASTEXITCODE = 0; ` +
 			`if ($keep.Count) { 'left:' + ($keep -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
+		Does:    "It has Chocolatey update every program it installed, not only the ones this finding names. Programs you pinned in Chocolatey are left as they are.",
 		Also:    true,
 		Minutes: 45,
 		Repeats: true,
@@ -315,6 +323,7 @@ var Controls = []Control{
 			`elseif ($adm) { 'stuck:' + ` + youSaid + ` } ` +
 			`elseif (@('Restricted', 'AllSigned') -contains "$(Get-ExecutionPolicy)") { 'stuck:PowerShell may not run scripts for this account (its execution policy is ' + "$(Get-ExecutionPolicy)" + '), and scoop is one; scoop asks for RemoteSigned: Set-ExecutionPolicy RemoteSigned -Scope CurrentUser' } ` +
 			`else { & $s update 2>&1 | Out-Null; & $s update '*' 2>&1 | Out-Null; $global:LASTEXITCODE = 0 }`,
+		Does:    "It has scoop update every program it installed, as you, without administrator rights. Programs you hold in scoop are left as they are.",
 		Also:    true,
 		You:     true,
 		Minutes: 30,
@@ -342,6 +351,7 @@ var Controls = []Control{
 			`$lf = @(); if ($mj.Count) { $lf += ($mj -join '; ') + ' (a new major version can change how a program works; whitehat leaves it to you)' }; ` +
 			`if ($nr.Count) { $lf += ($nr -join ', ') + ' (installed from a folder of your own, git, a file or another registry, not from npm''s; whitehat leaves it to you)' }; ` +
 			`if ($lf.Count) { 'left:' + ($lf -join '; ') } } }`,
+		Does:    "It has npm update each program installed with npm install -g to the newest release of the major version it has, as you. New major versions are left for you.",
 		Also:    true,
 		You:     true,
 		Minutes: 20,
@@ -380,6 +390,7 @@ var Controls = []Control{
 			`do { Start-Sleep -Seconds 30; $o = (@(& $dd desktop update --check-only 2>&1) | ForEach-Object { "$_" }) -join ' ' } until ($o -match 'already the latest' -or (Get-Date) -gt $end); ` +
 			`if ($o -match 'not running|not started|cannot connect') { $down += 'Docker Desktop (it has not started again; the containers it runs are stopped with it)' } }; ` +
 			`$global:LASTEXITCODE = 0; if ($down.Count) { 'down:' + ($down -join '; ') + $(if ($left.Count) { '; left alone: ' + ($left -join ', ') } else { '' }) } elseif ($left.Count) { 'left:' + ($left -join ', ') }`,
+		Does:    "If Tailscale or Docker Desktop has a newer build from its maker, it has that program install it. Each restarts: Tailscale's connections drop for a moment, and Docker Desktop's containers stop until it is back. Docker Desktop is asked only while it is running.",
 		Also:    true,
 		Minutes: 30,
 		Repeats: true,
@@ -412,6 +423,7 @@ var Controls = []Control{
 			`command -v unattended-upgrade >/dev/null 2>&1 || { echo 'stuck:the package unattended-upgrades is not installed, so whitehat has no updater to run; install it, or update by hand'; exit 0; }; ` +
 			`apt-get update -qq; DEBIAN_FRONTEND=noninteractive unattended-upgrade; ` +
 			`else dnf -y -q upgrade --security; fi`,
+		Does:    "It has the system's own updater (unattended-upgrade, or dnf) install the security updates it was offered. It never restarts the computer.",
 		OS:      "linux",
 		Also:    true,
 		Minutes: 50,

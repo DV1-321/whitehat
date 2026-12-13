@@ -40,6 +40,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows a fix on this computer")
 	noCheck := fs.Bool("no-recheck", false, "after a fix, do not read the host again and assess; the finding then stays as it was until the next collection")
 	prog := fs.Bool("progress", false, "keep the note the button page shows as a progress bar (used when started from the page)")
+	commands := fs.Bool("commands", false, "with -key: print the exact commands the fix would run, and change nothing")
 	fs.Parse(args)
 	// tr is the progress note, once the fix is known; nil without -progress.
 	// noteDir is where the page's note is, once known.
@@ -248,6 +249,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
+	}
+	if *commands {
+		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in Windows PowerShell on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
+		return nil
 	}
 	if p.DecoyList {
 		if *undo {
