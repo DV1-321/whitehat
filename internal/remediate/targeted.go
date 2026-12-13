@@ -132,8 +132,15 @@ const (
 	findStartup = `$k, $v = $env:WHITEHAT_TARGET -split '\|', 2; $run = 'Registry::' + $k; ` +
 		`$ap = 'Registry::' + ($k -replace '(?i)\\CurrentVersion\\Run$', '\CurrentVersion\Explorer\StartupApproved\Run'); ` +
 		`$p = Get-ItemProperty -LiteralPath $run -Name $v -ErrorAction SilentlyContinue; $cmd = if ($p) { "$($p.$v)" } else { '' }; ` +
-		`$a = Get-ItemProperty -LiteralPath $ap -Name $v -ErrorAction SilentlyContinue; $b = if ($a) { $a.$v } else { $null }; $off = [bool]($b -and ($b[0] -band 1)); `
-	markStartup = `if (-not (Test-Path -LiteralPath $ap)) { New-Item -Path $ap -Force | Out-Null }; Set-ItemProperty -LiteralPath $ap -Name $v -Type Binary -Value ([byte[]](%d,0,0,0,0,0,0,0,0,0,0,0))`
+		`$a = Get-ItemProperty -LiteralPath $ap -Name $v -ErrorAction SilentlyContinue; $b = if ($a) { $a.$v } else { $null }; $off = [bool]($b -and ($b[0] -band 1)); ` +
+		`$dated = [bool]($b -and $b.Count -ge 12 -and @($b[4..11] | Where-Object { $_ }).Count); `
+	// The marker is the one Task Manager writes: 3 and the time it was
+	// switched off, or 2 and no time for on. Windows looks at the first byte
+	// only; osquery, and so whitehat's own inventory, counts an entry as off
+	// only when the time is there too.
+	markStartup = `if (-not (Test-Path -LiteralPath $ap)) { New-Item -Path $ap -Force | Out-Null }; Set-ItemProperty -LiteralPath $ap -Name $v -Type Binary -Value `
+	markOff     = markStartup + `([byte[]](@(3, 0, 0, 0) + [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc())))`
+	markOn      = markStartup + `([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))`
 )
 
 // The sign-in notice whitehat sets. The words are fixed here; a person who
@@ -186,10 +193,14 @@ var Kinds = []Kind{
 		ID: "startup-disable", Title: "Disable the startup entry %s",
 		Does:  "marks the startup entry as disabled, as Task Manager's Startup apps does. The entry and its program are left in place.",
 		Valid: regexp.MustCompile(`(?i)^HKEY_(USERS\\S-1-[0-9-]{1,80}|LOCAL_MACHINE)\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\|[A-Za-z0-9][A-Za-z0-9 ._{}()+-]{0,99}$`),
-		Check: findStartup + `if (-not $cmd) { 'skip:there is no startup entry of that name on this computer' } elseif ($off) { 'ok' } ` +
-			`elseif ($cmd -notmatch ` + loose + `) { 'skip:it does not run from a temporary or per-user folder (' + $cmd + '), so whitehat leaves it alone' } else { 'bad:enabled, runs ' + $cmd }`,
-		Fix:  findStartup + `if (-not $cmd -or $cmd -notmatch ` + loose + `) { throw 'the startup entry is not as the check saw it' }; ` + fmt.Sprintf(markStartup, 3),
-		Undo: func(string) string { return findStartup + fmt.Sprintf(markStartup, 2) },
+		// An entry marked off without the time (as whitehat before 0.3.55
+		// did) is off for Windows but reads as on in the inventory, so it is
+		// marked again.
+		Check: findStartup + `if (-not $cmd) { 'skip:there is no startup entry of that name on this computer' } elseif ($off -and $dated) { 'ok' } ` +
+			`elseif ($cmd -notmatch ` + loose + `) { 'skip:it does not run from a temporary or per-user folder (' + $cmd + '), so whitehat leaves it alone' } ` +
+			`elseif ($off) { 'bad:marked as disabled without the time Task Manager writes with it, so the inventory still reads it as enabled' } else { 'bad:enabled, runs ' + $cmd }`,
+		Fix:  findStartup + `if (-not $cmd -or $cmd -notmatch ` + loose + `) { throw 'the startup entry is not as the check saw it' }; ` + markOff,
+		Undo: func(string) string { return findStartup + markOn },
 	},
 	{
 		// Not about a named thing: the only target is "default", the words

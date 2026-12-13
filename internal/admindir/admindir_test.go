@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const user = "S-1-5-21-754098600-1332504806-4074240998-1003"
+const user = "S-1-5-21-1111111111-2222222222-3333333333-1001"
 
 // Security descriptors as Windows writes them, several read from a real
 // computer: Program Files\whitehat and its program, and a ProgramData\whitehat

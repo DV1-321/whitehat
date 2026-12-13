@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -171,6 +172,57 @@ func TestSSHNamesPowerShellWhole(t *testing.T) {
 	// The ssh program is never one found through PATH.
 	if bin, err := scan.SSHClient(); err == nil && !strings.EqualFold(filepath.Dir(filepath.Dir(bin)), winps.System32()) && !strings.HasPrefix(strings.ToLower(bin), strings.ToLower(winps.ProgramFiles())+`\`) {
 		t.Errorf("ssh is %s", bin)
+	}
+}
+
+// The startup fix marks an entry off as Task Manager does, with the time, so
+// that osquery (whitehat's inventory) reads it as off too, and an entry that
+// an older whitehat marked without the time is marked again. Run against a
+// scratch key under the account's own registry, removed at the end.
+func TestStartupMarkReadsOff(t *testing.T) {
+	ctx := context.Background()
+	root := `HKEY_CURRENT_USER\Software\whitehat-test-startup-` + strconv.Itoa(os.Getpid())
+	target := root + `\Microsoft\Windows\CurrentVersion\Run|Odd Entry`
+	approved := `Registry::` + root + `\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+	ps := func(script string) string {
+		t.Helper()
+		out, err := Local(ctx, script, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lastLine(out)
+	}
+	t.Cleanup(func() {
+		Local(ctx, `Remove-Item -LiteralPath 'Registry::`+root+`' -Recurse -Force -ErrorAction SilentlyContinue`, "")
+	})
+	ps(`New-Item -Path 'Registry::` + root + `\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null; ` +
+		`Set-ItemProperty -LiteralPath 'Registry::` + root + `\Microsoft\Windows\CurrentVersion\Run' -Name 'Odd Entry' -Value 'C:\Users\Public\odd.exe'; 'made'`)
+	k, _ := KindByID("startup-disable")
+	// osquery's own rule (startup_items.cpp): off when the hex of the marker
+	// is ^0[0-9] followed by anything but zeros only.
+	osqueryOff := func() bool {
+		hex := ps(`$b = (Get-ItemProperty -LiteralPath '` + approved + `' -Name 'Odd Entry').'Odd Entry'; ($b | ForEach-Object { $_.ToString('x2') }) -join ''`)
+		return len(hex) == 24 && hex[0] == '0' && strings.Trim(hex[2:], "0") != ""
+	}
+	if got := ps(k.Check); !strings.HasPrefix(got, "bad:enabled") {
+		t.Fatalf("before: %q", got)
+	}
+	ps(k.Fix)
+	if got := ps(k.Check); got != "ok" || !osqueryOff() {
+		t.Errorf("after the fix: %q, osquery reads it off: %v", got, osqueryOff())
+	}
+	// As whitehat before 0.3.55 marked it: off for Windows, on for osquery.
+	ps(`Set-ItemProperty -LiteralPath '` + approved + `' -Name 'Odd Entry' -Type Binary -Value ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0))`)
+	if got := ps(k.Check); !strings.HasPrefix(got, "bad:marked as disabled without the time") || osqueryOff() {
+		t.Errorf("an undated mark: %q", got)
+	}
+	ps(k.Fix)
+	if got := ps(k.Check); got != "ok" || !osqueryOff() {
+		t.Errorf("marked again: %q", got)
+	}
+	ps(k.Undo(""))
+	if got := ps(k.Check); !strings.HasPrefix(got, "bad:enabled") || osqueryOff() {
+		t.Errorf("after undo: %q", got)
 	}
 }
 
