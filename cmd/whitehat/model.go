@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/llm"
@@ -30,4 +31,12 @@ func modelIn(env, where, model string) llm.Options {
 		c = nil
 	}
 	return modelAt(c, where, model)
+}
+
+// cloudNames is the rule cloud_models as the charter would write it.
+func cloudNames(names []string) string {
+	if len(names) == 0 {
+		return "off"
+	}
+	return strings.Join(names, ", ")
 }

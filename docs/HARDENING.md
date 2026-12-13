@@ -729,6 +729,7 @@ changes until you confirm.
 | `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
 | `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes, or draft one command. Either runs only after you have read it and approved it. |
+| `cloud_models \| groq` | `off` | Asking a model service on the internet (groq, openrouter, openai, github, anthropic) with your own key, read from your account's environment and never stored. What the model reads is drawn from the inventories and leaves your network; nothing is removed from it first. Its output is checked as a local model's is, and changes nothing by itself. |
 
 **Built-in fixes.** Besides the protection switches above there are three
 targeted fixes: disable a service, a scheduled task or a startup entry that

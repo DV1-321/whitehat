@@ -196,3 +196,18 @@ func TestCloudRefusalHidesKey(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A redirect is not followed, so the key never reaches another host.
+func TestCloudNoRedirect(t *testing.T) {
+	var elsewhere int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&elsewhere, 1) }))
+	defer other.Close()
+	fakeProvider(t, "anthropic", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+	})
+	t.Setenv("ANTHROPIC_API_KEY", "k-ant")
+	_, err := Converse(context.Background(), Options{Host: "anthropic", Model: "c", CloudOK: true}, []Turn{{"user", "u"}})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 307") || elsewhere != 0 {
+		t.Fatalf("err = %v, requests elsewhere %d", err, elsewhere)
+	}
+}

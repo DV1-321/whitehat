@@ -72,8 +72,8 @@ func cmdSeal(args []string) error {
 		fmt.Println("The seal is broken: " + before.Why() + ".")
 		fmt.Println("Sealing now says that the charter as it is at this moment is yours. Read it first:")
 		fmt.Println("  " + filepath.Join(dir, "CHARTER.md"))
-		fmt.Printf("  auto_actions: %s, also: %s, emergency_isolation: %s, remote_fixes: %s, model_fixes: %s\n",
-			c.Rules.AutoActions, strings.Join(c.Rules.AutoAlso, ","), c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes)
+		fmt.Printf("  auto_actions: %s, also: %s, emergency_isolation: %s, remote_fixes: %s, model_fixes: %s, cloud_models: %s\n",
+			c.Rules.AutoActions, strings.Join(c.Rules.AutoAlso, ","), c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, cloudNames(c.Rules.CloudModels))
 	}
 	pass, err := readPassphrase("Passphrase for the seal: ")
 	if err != nil {

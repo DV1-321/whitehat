@@ -126,7 +126,11 @@ func cloudOnce(ctx context.Context, opt Options, p Provider, key string, msgs []
 	} else {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	resp, err := opt.Client.Do(req)
+	// A redirect is not followed: the key would go with it, and Go passes a
+	// header such as x-api-key on to another host.
+	client := *opt.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, fmt.Errorf("%s could not be reached: %w", p.Title, err)
 	}
