@@ -146,10 +146,19 @@ All commands from the repository folder in PowerShell unless noted. The examples
      a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
      Installed apps for removal. Removal also deletes whitehat's scheduled
      tasks; environments and threat data are left alone. It also adds
-     **whitehat** to the Start menu: that opens the page, and the first time
-     it makes your environment folder (`whitehat` in your own folder) with a
-     charter filled in for that computer, so steps 3 onwards need no folder
-     or file made by hand. The file is not
+     **whitehat** to the Start menu and a green shield, **Tenkai Security**,
+     to the desktop: both open the page, and the first time it makes your
+     environment folder (`whitehat` in your own folder) with a charter
+     filled in for that computer, so steps 3 onwards need no folder or file
+     made by hand. If your environment is somewhere else, set `WHITEHAT_ENV`
+     for your account to that folder once, and both open it instead:
+
+     ```powershell
+     [Environment]::SetEnvironmentVariable('WHITEHAT_ENV', '<your environment folder>', 'User')
+     ```
+
+     A desktop shield you have changed is left as it is by later updates.
+     The file is not
      code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
      `dist\SHA256SUMS.txt` first.
 
@@ -161,7 +170,10 @@ All commands from the repository folder in PowerShell unless noted. The examples
      ```
 
      **After an upgrade.** The setup program replaces the copy in
-     `Program Files\whitehat`. Scheduled tasks start whatever program they
+     `Program Files\whitehat`, and restarts the live watch and the threat
+     news so that they run the new copy. A page or a Fix this window left
+     open from before keeps the old copy until it is closed; the setup
+     program names any it finds. Scheduled tasks start whatever program they
      were registered with, so tasks that were registered for a copy somewhere
      else (a folder you unpacked a zip into, for example) go on starting that
      old copy. An old copy may not be able to read a charter with newer rules,

@@ -29,6 +29,7 @@ var (
 	pf64     string   // Program Files of 64-bit programs
 	folders  []string // both Program Files folders, the 64-bit one first
 	pdata    string   // ProgramData
+	public   string   // the Public folder, whose Desktop every account sees
 )
 
 func look() {
@@ -53,7 +54,9 @@ func look() {
 		// Windows keeps it as "%SystemDrive%\ProgramData". Windows' own
 		// lookup fills in SystemDrive from the environment, so whitehat
 		// fills in the drive of the Windows folder itself.
-		pdata = withDrive(regRaw(`SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`, "ProgramData", syscall.REG_EXPAND_SZ), filepath.VolumeName(system32))
+		const profiles = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`
+		pdata = withDrive(regRaw(profiles, "ProgramData", syscall.REG_EXPAND_SZ), filepath.VolumeName(system32))
+		public = withDrive(regRaw(profiles, "Public", syscall.REG_EXPAND_SZ), filepath.VolumeName(system32))
 	})
 }
 
@@ -126,6 +129,10 @@ func ProgramFolders() []string { look(); return append([]string(nil), folders...
 // ProgramData is the folder for every account's program data, such as
 // C:\ProgramData; "" when the registry does not say.
 func ProgramData() string { look(); return pdata }
+
+// Public is the folder every account shares, such as C:\Users\Public; its
+// Desktop shows on every account's desktop. "" when the registry does not say.
+func Public() string { look(); return public }
 
 // dotNetLoaders begin the names of the variables with which .NET loads code
 // that a variable names into every .NET program that starts: a profiler

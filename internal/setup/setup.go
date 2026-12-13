@@ -99,27 +99,103 @@ func OsqueryiFrom(archive []byte) ([]byte, error) {
 }
 
 // ReplaceFile puts data at dst. A program that is running cannot be
-// overwritten on Windows but can be renamed, so an existing file is moved to
-// dst+".old" first; the old copy is removed if nothing is using it.
+// overwritten or deleted on Windows but can be renamed, so an existing file
+// is moved aside to dst+".old" first. A copy from an earlier update that is
+// still running there (a page or a Fix this window left open since then)
+// cannot be deleted or replaced, so this one goes to dst+".old-2", ".old-3"
+// and so on instead. Every older copy that nothing uses any more is removed.
 func ReplaceFile(dst string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	old := dst + ".old"
-	os.Remove(old)
+	RemoveOld(dst)
+	old := ""
 	if _, err := os.Stat(dst); err == nil {
+		if old = freeOld(dst); old == "" {
+			return fmt.Errorf("cannot replace %s: too many older copies of it are still running", dst)
+		}
 		if err := os.Rename(dst, old); err != nil {
 			return fmt.Errorf("cannot replace %s: %w", dst, err)
 		}
 	}
+	// If the new file cannot be put in place, the one that was there goes back.
+	restore := func() {
+		if old != "" {
+			os.Rename(old, dst)
+		}
+	}
 	tmp := dst + ".new"
 	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		os.Remove(tmp)
+		restore()
 		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
+		restore()
 		return err
 	}
-	os.Remove(old) // fails while the old program is still running; harmless
+	if old != "" {
+		os.Remove(old) // fails while the old program is still running; harmless
+	}
 	return nil
+}
+
+// maxOld bounds the names tried for copies moved aside.
+const maxOld = 50
+
+// OldCopies lists the copies of dst that updates moved aside: dst+".old" and
+// dst+".old-N".
+func OldCopies(dst string) []string {
+	dir, base := filepath.Split(dst)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	prefix := strings.ToLower(base) + ".old"
+	var out []string
+	for _, e := range entries {
+		n := strings.ToLower(e.Name())
+		if n == prefix || (strings.HasPrefix(n, prefix+"-") && allDigits(n[len(prefix)+1:])) {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
+}
+
+// RemoveOld removes the older copies of dst that nothing uses any more and
+// returns those still in use.
+func RemoveOld(dst string) (inUse []string) {
+	for _, p := range OldCopies(dst) {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			inUse = append(inUse, p)
+		}
+	}
+	return inUse
+}
+
+// freeOld is the first of dst+".old", dst+".old-2", ... that does not exist.
+func freeOld(dst string) string {
+	for n := 1; n <= maxOld; n++ {
+		p := dst + ".old"
+		if n > 1 {
+			p = fmt.Sprintf("%s.old-%d", dst, n)
+		}
+		if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+			return p
+		}
+	}
+	return ""
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -100,6 +100,7 @@ func runInstall(skipOsquery bool) error {
 		return err
 	}
 	fmt.Printf("Installing whitehat %s to %s\n", Version, dest)
+	started := time.Now()
 
 	bin, err := payload.ReadFile("payload/whitehat.exe")
 	if err != nil {
@@ -179,11 +180,20 @@ func runInstall(skipOsquery bool) error {
 		}
 	}
 
-	restartWatch(dest)
-	if err := startMenu(filepath.Join(dest, "whitehat.exe")); err != nil {
+	restartLong(dest)
+	tellOpen(dest, started)
+	if _, err := shortcut(startMenuPath(), filepath.Join(dest, "whitehat.exe"), false); err != nil {
 		fmt.Printf("  Start menu        entry NOT added (%v); open whitehat from a terminal instead\n", err)
 	} else {
 		fmt.Println("  Start menu        entry added (whitehat)")
+	}
+	switch kept, err := shortcut(desktopPath(), filepath.Join(dest, "whitehat.exe"), true); {
+	case err != nil:
+		fmt.Printf("  desktop           shield NOT added (%v); use the Start menu entry\n", err)
+	case kept:
+		fmt.Println("  desktop           shield already there (Tenkai Security); left as it is")
+	default:
+		fmt.Println("  desktop           shield added (Tenkai Security)")
 	}
 
 	if out, err := exec.Command(filepath.Join(dest, "whitehat.exe"), "version").CombinedOutput(); err == nil {
@@ -284,44 +294,94 @@ func authenticode(file string) (status, signer string, err error) {
 	return status, signer, nil
 }
 
-// watchScript restarts the live watch when one is running from the install
-// folder. A running watch keeps the program it was started with (Windows
-// renames the file under it), so without this an update leaves the old
-// version watching until the next sign-in. The folder travels in an
-// environment variable, never in the command text. The setup program always
-// runs with administrator rights, so it can see the watch's command line.
-const watchScript = `$ErrorActionPreference = 'Stop'
-$name = 'whitehat live watch'
+// longTasks are the scheduled tasks whose whitehat keeps running: the live
+// watch and the threat news round every few minutes. Match picks out the
+// program by its command line.
+var longTasks = []struct{ task, match, label string }{
+	{"whitehat live watch", `\swatch(\s|$)`, "live watch"},
+	{"whitehat threat news", `\sagent\s.*-news(\s|$)`, "threat news"},
+}
+
+// restartScript restarts one of the longTasks when it is running from the
+// install folder. A running program keeps the copy it was started with
+// (Windows renames the file under it), so without this an update leaves the
+// old version running until the next sign-in, and that copy cannot be removed
+// by the next update. The folder, the task and the match travel in
+// environment variables, never in the command text. The setup program always
+// runs with administrator rights, so it can see the command lines.
+const restartScript = `$ErrorActionPreference = 'Stop'
+$name = $env:WHITEHAT_SETUP_TASK
+$match = $env:WHITEHAT_SETUP_MATCH
 if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { 'none'; exit 0 }
 $dir = $env:WHITEHAT_SETUP_DIR
-$old = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'whitehat.exe%'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir + '\', 'OrdinalIgnoreCase') -and $_.CommandLine -match '\swatch(\s|$)' })
+$old = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'whitehat.exe%'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir + '\', 'OrdinalIgnoreCase') -and $_.CommandLine -match $match })
 if (-not $old) { 'idle'; exit 0 }
+$ids = @($old | ForEach-Object { $_.ProcessId })
 Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-ScheduledTask -TaskName $name
 $new = $dir + '\whitehat.exe'
 foreach ($try in 1..15) {
-  if (Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.ExecutablePath -eq $new -and $_.CommandLine -match '\swatch(\s|$)' }) { 'restarted'; exit 0 }
+  if (Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.ExecutablePath -eq $new -and $_.CommandLine -match $match -and $ids -notcontains $_.ProcessId }) { 'restarted'; exit 0 }
   Start-Sleep -Seconds 1
 }
 'unconfirmed'`
 
-// restartWatch never fails the install: the new program is in place either way.
-func restartWatch(dest string) {
-	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+watchScript)
-	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_SETUP_DIR="+dest)
+// restartLong never fails the install: the new program is in place either way.
+func restartLong(dest string) {
+	for _, t := range longTasks {
+		cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+restartScript)
+		cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_SETUP_DIR="+dest, "WHITEHAT_SETUP_TASK="+t.task, "WHITEHAT_SETUP_MATCH="+t.match)
+		out, err := cmd.Output()
+		head := fmt.Sprintf("  %-17s ", t.label)
+		pad := strings.Repeat(" ", len(head))
+		switch last := lastLine(string(out)); {
+		case err == nil && last == "restarted":
+			fmt.Println(head + "restarted, so it runs this version")
+		case err == nil && (last == "none" || last == "idle"):
+			// Not registered, or not running from this folder: nothing to do.
+		case err == nil && last == "unconfirmed":
+			fmt.Println(head + "stopped and started again, but it was not seen running within 15 seconds.")
+			fmt.Printf("%sStart it: Start-ScheduledTask '%s'\n", pad, t.task)
+		default:
+			fmt.Println(head + "could NOT be restarted; it still runs the older version.")
+			fmt.Printf("%sRestart it: Stop-ScheduledTask '%s'; Start-ScheduledTask '%s'\n", pad, t.task, t.task)
+		}
+	}
+}
+
+// openScript lists the whitehat programs from the install folder that were
+// started before this install and so still run an older copy, such as a page
+// or a Fix this window left open. The setup does not close them: someone may
+// be using them.
+const openScript = `$dir = $env:WHITEHAT_SETUP_DIR
+$since = [DateTimeOffset]::FromUnixTimeSeconds([int64]$env:WHITEHAT_SETUP_SINCE).LocalDateTime
+Get-CimInstance Win32_Process -Filter "Name LIKE 'whitehat.exe%'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir + '\', 'OrdinalIgnoreCase') -and $_.CreationDate -lt $since } | ForEach-Object {
+  $kind = if ($_.CommandLine -match '\sui(\s|$)') { 'page' } elseif ($_.CommandLine -match '\sfix\s') { 'fix' } else { 'other' }
+  '{0}|{1}' -f $kind, $_.CreationDate.ToString('yyyy-MM-dd HH:mm')
+}`
+
+func tellOpen(dest string, since time.Time) {
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+openScript)
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_SETUP_DIR="+dest, fmt.Sprintf("WHITEHAT_SETUP_SINCE=%d", since.Unix()))
 	out, err := cmd.Output()
-	switch last := lastLine(string(out)); {
-	case err == nil && last == "restarted":
-		fmt.Println("  live watch        restarted, so it runs this version")
-	case err == nil && (last == "none" || last == "idle"):
-		// No watch registered, or none running from this folder: nothing to do.
-	case err == nil && last == "unconfirmed":
-		fmt.Println("  live watch        stopped and started again, but no new watch was seen within 15 seconds.")
-		fmt.Println("                    Check it: whitehat watch -status -env <folder>")
-	default:
-		fmt.Println("  live watch        could NOT be restarted; a watch that is running still uses the old version.")
-		fmt.Println("                    Restart it: Stop-ScheduledTask 'whitehat live watch'; Start-ScheduledTask 'whitehat live watch'")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n") {
+		kind, when, ok := strings.Cut(strings.TrimSpace(line), "|")
+		if !ok {
+			continue
+		}
+		switch kind {
+		case "page":
+			fmt.Printf("  still open        the whitehat page opened %s runs the older version.\n", when)
+			fmt.Println("                    Close its window, then open whitehat from the Start menu again.")
+		case "fix":
+			fmt.Printf("  still open        a Fix this window from %s; press Enter in it or close it.\n", when)
+		default:
+			fmt.Printf("  still running     a whitehat program started %s, on the older version until it ends.\n", when)
+		}
 	}
 }
 
@@ -342,8 +402,16 @@ func runUninstall() error {
 			fmt.Println("  removed the scheduled task:", t)
 		}
 	}
-	for _, name := range []string{"whitehat.exe", "whitehat.exe.old", "osqueryi.exe", "osqueryi.exe.old", setupName + ".old"} {
+	// This program is removed last, by cmd.exe below; its older copies here.
+	var files []string
+	for _, name := range []string{"whitehat.exe", "osqueryi.exe", setupName} {
 		p := filepath.Join(dest, name)
+		if name != setupName {
+			files = append(files, p)
+		}
+		files = append(files, setup.OldCopies(p)...)
+	}
+	for _, p := range files {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("could not remove %s (is whitehat still running?): %w", p, err)
 		}
@@ -351,6 +419,9 @@ func runUninstall() error {
 	fmt.Println("  removed whitehat.exe and osqueryi.exe")
 	if lnk := startMenuPath(); lnk != "" && os.Remove(lnk) == nil {
 		fmt.Println("  removed the Start menu entry")
+	}
+	if removeDesktop(filepath.Join(dest, "whitehat.exe")) {
+		fmt.Println("  removed the desktop shield (Tenkai Security)")
 	}
 	sys("reg.exe", "delete", uninstallKey, "/f", "/reg:64")
 	fmt.Println("  removed the Installed apps entry")
@@ -383,26 +454,68 @@ func startMenuPath() string {
 	return filepath.Join(pd, "Microsoft", "Windows", "Start Menu", "Programs", "whitehat.lnk")
 }
 
-// The paths reach the script through the environment, never through its text.
-const shortcutScript = `$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:WHITEHAT_LNK); $s.TargetPath = $env:WHITEHAT_EXE; $s.Arguments = 'ui'; $s.Description = 'Open whitehat on this computer'; $s.Save()`
+// desktopName is the shield on the desktop every account of the computer sees.
+const desktopName = "Tenkai Security.lnk"
 
-// startMenu adds the entry that opens the page: "whitehat ui" with no folder
-// named, which makes the person's own environment the first time. It runs as
-// whoever clicks it, not as an administrator.
-func startMenu(exe string) error {
-	lnk := startMenuPath()
+// desktopPath is that shortcut; "" when Windows does not name the Public folder.
+func desktopPath() string {
+	if pub := winps.Public(); pub != "" {
+		return filepath.Join(pub, "Desktop", desktopName)
+	}
+	return ""
+}
+
+// shieldIcon is Windows' own green shield with a tick.
+func shieldIcon() string { return filepath.Join(winps.System32(), "imageres.dll") + ",101" }
+
+// The paths reach the script through the environment, never through its
+// text. With WHITEHAT_LNK_KEEP, a shortcut that is already there is left as
+// it is, so whatever its owner changed in it survives updates.
+const shortcutScript = `if ($env:WHITEHAT_LNK_KEEP -and (Test-Path -LiteralPath $env:WHITEHAT_LNK)) { 'kept'; exit 0 }
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:WHITEHAT_LNK); $s.TargetPath = $env:WHITEHAT_EXE; $s.Arguments = 'ui'; $s.Description = 'Open whitehat on this computer'; $s.IconLocation = $env:WHITEHAT_ICON; $s.Save(); 'made'`
+
+// shortcut makes lnk open the page: "whitehat ui" with no folder named, which
+// opens the person's own environment (WHITEHAT_ENV, or "whitehat" in their
+// home folder, made the first time). It runs as whoever clicks it, not as an
+// administrator. kept reports a shortcut that was there and left alone.
+func shortcut(lnk, exe string, keep bool) (kept bool, err error) {
 	if lnk == "" {
-		return errors.New("the ProgramData folder was not found")
+		return false, errors.New("Windows did not say where the folder is")
+	}
+	if err := os.MkdirAll(filepath.Dir(lnk), 0o755); err != nil {
+		return false, err
 	}
 	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+shortcutScript)
-	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%v %s", err, lastLine(string(out)))
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe, "WHITEHAT_ICON="+shieldIcon())
+	if keep {
+		cmd.Env = append(cmd.Env, "WHITEHAT_LNK_KEEP=1")
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("%v %s", err, lastLine(string(out)))
 	}
 	if _, err := os.Stat(lnk); err != nil {
-		return errors.New("the shortcut was not written")
+		return false, errors.New("the shortcut was not written")
 	}
-	return nil
+	return lastLine(string(out)) == "kept", nil
+}
+
+// removeDesktop removes the desktop shield only when it opens the whitehat
+// of this install folder; a shortcut of the same name made for anything else
+// stays.
+const removeDesktopScript = `if (-not (Test-Path -LiteralPath $env:WHITEHAT_LNK)) { exit 0 }
+$t = (New-Object -ComObject WScript.Shell).CreateShortcut($env:WHITEHAT_LNK).TargetPath
+if ($t -and $t -ieq $env:WHITEHAT_EXE) { Remove-Item -LiteralPath $env:WHITEHAT_LNK -Force; 'removed' }`
+
+func removeDesktop(exe string) bool {
+	lnk := desktopPath()
+	if lnk == "" {
+		return false
+	}
+	cmd := exec.Command(winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+removeDesktopScript)
+	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_LNK="+lnk, "WHITEHAT_EXE="+exe)
+	out, err := cmd.Output()
+	return err == nil && lastLine(string(out)) == "removed"
 }
 
 func sys(tool string, args ...string) (string, error) {

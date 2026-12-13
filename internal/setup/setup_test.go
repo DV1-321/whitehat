@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -80,5 +81,63 @@ func TestReplaceFile(t *testing.T) {
 		if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 			t.Fatalf("%s was left behind", leftover)
 		}
+	}
+}
+
+// A page or a Fix this window left open since an earlier update keeps that
+// copy (now named .old) running; it can be neither deleted nor replaced, and
+// the update must go ahead anyway. An open file stands in for the running
+// program: on Windows it cannot be deleted either.
+func TestReplaceFileWhileAnOlderCopyRuns(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "whitehat.exe")
+	for name, content := range map[string]string{dst + ".old": "v0", dst: "v1", dst + ".old-x": "not an older copy"} {
+		if err := os.WriteFile(name, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, err := os.Open(dst + ".old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(dst, []byte("v2")); err != nil {
+		held.Close()
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "v2" {
+		t.Fatalf("got %q", b)
+	}
+	if runtime.GOOS == "windows" {
+		if b, _ := os.ReadFile(dst + ".old"); string(b) != "v0" {
+			t.Fatalf("the copy in use was touched: %q", b)
+		}
+	}
+	held.Close()
+
+	// Once nothing uses them, the next update removes every older copy.
+	if err := ReplaceFile(dst, []byte("v3")); err != nil {
+		t.Fatal(err)
+	}
+	if left := OldCopies(dst); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	if _, err := os.Stat(dst + ".old-x"); err != nil {
+		t.Fatal("a file that is not an older copy was removed")
+	}
+}
+
+func TestReplaceFilePutsTheInstalledOneBack(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "whitehat.exe")
+	if err := os.WriteFile(dst, []byte("v1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A folder with a file in it where the new copy must be written.
+	if err := os.MkdirAll(filepath.Join(dst+".new", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(dst, []byte("v2")); err == nil {
+		t.Fatal("want an error when the new copy cannot be written")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "v1" {
+		t.Fatalf("the installed copy was not put back: %q", b)
 	}
 }

@@ -22,5 +22,8 @@ func ProgramFolders() []string { return nil }
 // ProgramData is "" off Windows.
 func ProgramData() string { return "" }
 
+// Public is "" off Windows.
+func Public() string { return "" }
+
 // Env is environ as it is, off Windows.
 func Env(environ []string) []string { return environ }

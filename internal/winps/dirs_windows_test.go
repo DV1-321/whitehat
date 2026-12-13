@@ -33,6 +33,10 @@ func TestFoldersFromWindows(t *testing.T) {
 	if f := ProgramFolders(); len(f) == 0 || f[0] != pf {
 		t.Errorf("Program Files folders: %q", f)
 	}
+	t.Setenv("PUBLIC", fake)
+	if p := Public(); p == "" || strings.HasPrefix(p, fake) || !filepath.IsAbs(p) {
+		t.Errorf("Public: %q", p)
+	}
 
 	env := Env([]string{"SystemRoot=" + fake, "WINDIR=" + fake, "ProgramW6432=" + fake, "PSModulePath=" + fake, "KEEP=me", "comspec=" + fake})
 	seen := map[string]string{}

@@ -1091,7 +1091,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 // stopped. See internal/ui for the limits.
 func cmdUI(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("ui", flag.ExitOnError)
-	env := fs.String("env", "", "environment folder (without it: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder, made on first use)")
+	env := fs.String("env", "", "environment folder (without it: this folder if it holds a CHARTER.md, else the folder in WHITEHAT_ENV, else \"whitehat\" in your home folder, made on first use)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	port := fs.Int("port", 0, "port on 127.0.0.1 (0: any free port)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser; print the address only")
@@ -1105,7 +1105,10 @@ func cmdUI(ctx context.Context, args []string) error {
 	named := *env != ""
 	if !named {
 		*env = "."
-		if blankCharter(".") {
+		if own := chosenEnv(); blankCharter(".") && own != "" {
+			// Set by the person, so as good as named: never made here.
+			*env, named = own, true
+		} else if blankCharter(".") {
 			home, err := homeEnv()
 			if err != nil {
 				return err
@@ -1769,12 +1772,21 @@ func homeEnv() (string, error) {
 	return filepath.Join(home, "whitehat"), nil
 }
 
+// chosenEnv is the folder the person set in WHITEHAT_ENV as their own
+// environment, for when they name none (the Start menu entry and the desktop
+// shield name none). "" when it is not set.
+func chosenEnv() string { return strings.TrimSpace(os.Getenv("WHITEHAT_ENV")) }
+
 // pickEnv is the environment folder of a command that was given none: the
-// current folder if it holds a charter, else the person's own environment if
-// it has been made, else fallback. Nothing is made here.
+// current folder if it holds a charter, else WHITEHAT_ENV when it is set,
+// else the person's own environment if it has been made, else fallback.
+// Nothing is made here.
 func pickEnv(fallback string) string {
 	if !blankCharter(".") {
 		return "."
+	}
+	if own := chosenEnv(); own != "" {
+		return own
 	}
 	if home, err := homeEnv(); err == nil && !blankCharter(home) {
 		return home
