@@ -229,6 +229,11 @@ func Run(ctx context.Context, env string, due []assess.Finding, isNew map[string
 			if failed >= 2 && len(b.Items) == 0 {
 				b.Waiting = len(due)
 				b.Stopped = "The model gave nothing that could be used for the first findings, so the briefing stopped. Check that Ollama is running and the model is installed."
+				if modelReplied(reps) {
+					// It was there and replied, but not in the form asked for:
+					// Ollama is fine, the model is not up to it.
+					b.Stopped = "The model answered, but with nothing whitehat could use for the first findings, so the briefing stopped. Ollama and the model are there; a small model often does this. A larger model, or one of the models on the internet (see the README), does better."
+				}
 				if n := reps[0].Notes; len(n) > 0 {
 					b.Stopped += " (" + n[0] + ")"
 				}
@@ -245,6 +250,17 @@ func Run(ctx context.Context, env string, due []assess.Finding, isNew map[string
 		b.Items = append(b.Items, it)
 	}
 	return b
+}
+
+// modelReplied reports whether a model replied at all, even if whitehat could act
+// on none of its replies.
+func modelReplied(reps []*investigate.Report) bool {
+	for _, r := range reps {
+		if len(r.Refused) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Save writes the briefing to the environment folder.

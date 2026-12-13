@@ -98,8 +98,15 @@ func TestBriefing(t *testing.T) {
 	// A model that is not there: nothing is recorded as briefed.
 	gone := brief.Model{Name: "gone", Ask: func(context.Context, []llm.Turn) (string, error) { return "", errors.New("connection refused") }}
 	b := brief.Run(ctx, env, due, isNew, []brief.Model{gone}, 5, clock)
-	if len(b.Items) != 0 || b.Waiting != 3 || !strings.Contains(b.Stopped, "Ollama") {
+	if len(b.Items) != 0 || b.Waiting != 3 || !strings.Contains(b.Stopped, "Check that Ollama is running") {
 		t.Fatalf("no model: %+v", b)
+	}
+	// A model that is there but answers in no form whitehat can use: the
+	// briefing stops, and does not send the owner to look at Ollama.
+	babble := brief.Model{Name: "small", Ask: func(context.Context, []llm.Turn) (string, error) { return "This all looks fine to me.", nil }}
+	b = brief.Run(ctx, env, due, isNew, []brief.Model{babble}, 5, clock)
+	if len(b.Items) != 0 || b.Waiting != 3 || !strings.Contains(b.Stopped, "The model answered") || strings.Contains(b.Stopped, "Check that Ollama") {
+		t.Fatalf("a model that babbles: %+v", b)
 	}
 
 	// Two models that disagree, and room for two findings only.
