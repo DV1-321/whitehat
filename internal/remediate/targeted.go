@@ -23,6 +23,14 @@ import (
 //     folder. A false or forged finding that names something else (the
 //     antivirus service, say) gets the answer "skip" and nothing is changed;
 //   - a fix only disables. It deletes nothing, and Undo puts it back.
+//
+// One fix goes further, because its owner asked for it in one press: it
+// replaces a line of Python releases that gets no more Windows installers
+// with the newest Python, and removes the old line (python-line). It removes
+// only a Python installed for the person's own account, by that Python's own
+// uninstaller, and only after the new one is installed and starts. It runs
+// only as that person, without administrator rights (Kind.AsYou), and it
+// cannot be undone (Undo is nil).
 
 // Kind is one sort of targeted fix.
 type Kind struct {
@@ -31,9 +39,85 @@ type Kind struct {
 	Does  string // what the fix changes, in plain words
 	Valid *regexp.Regexp
 	Check string // prints ok, bad:<detail> or skip:<reason>; changes nothing
-	Fix   string // may print "was:<state>", which Undo is given back
-	Undo  func(was string) string
+	Fix   string // may print "was:<state>", which Undo is given back, and "now:<what it left>"
+	// Undo is nil for a fix whitehat cannot undo.
+	Undo func(was string) string
+	// AsYou: the fix works on what lives in the person's own folder, which
+	// any program running as them can change, so it runs only as them,
+	// without administrator rights: with them, such a program could take
+	// them. Its command refuses them itself, and only a person's press starts
+	// it, on the computer itself (fix.Plan.AsYou); a model never chooses it.
+	AsYou bool
+	// Minutes is how long the fix may take when it needs more than three
+	// minutes.
+	Minutes int
 }
+
+// AsYou reports whether a fix of that kind runs only as the person.
+func AsYou(kind string) bool {
+	k, ok := KindByID(kind)
+	return ok && k.AsYou
+}
+
+// pyBundles finds the Python of one line of releases (WHITEHAT_TARGET, such
+// as 3.12) that python.org's installer put there, by the installer's own entry
+// in Windows' list of programs ("Python 3.12.10 (64-bit)"): installed for
+// this account ($mine) and for every account ($all).
+const pyBundles = `$n = $env:WHITEHAT_TARGET; $pat = '^Python ' + [regex]::Escape($n) + '\.\d+ \((\d+-bit|ARM64)\)$'; ` +
+	`function Get-PyEntry($keys) { foreach ($k in $keys) { Get-ChildItem -LiteralPath $k -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { "$($_.DisplayName)" -match $pat } } }; ` +
+	`$mine = @(Get-PyEntry @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall')); ` +
+	`$all = @(Get-PyEntry @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')); `
+
+// pyFind returns the registration of an installed Python of a line ($t,
+// such as 3.15) whose program is there (PEP 514), for this account or every
+// account.
+const pyFind = `function Find-Py($t) { foreach ($s in @($t, ($t + '-arm64'), ($t + '-32'))) { foreach ($r in @('HKCU:\Software\Python\PythonCore\', 'HKLM:\SOFTWARE\Python\PythonCore\')) { ` +
+	`$ip = Get-ItemProperty -LiteralPath ($r + $s + '\InstallPath') -ErrorAction SilentlyContinue; if ($ip -and "$($ip.ExecutablePath)" -and (Test-Path -LiteralPath "$($ip.ExecutablePath)" -PathType Leaf)) { return $ip } } } }; `
+
+// pyPath reads the account's own Path as it is written ($pv), and $ek, the
+// key it is kept in.
+const pyPath = `$pv = "$($ek.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames))"; `
+
+// pythonLine replaces one line of Python releases with the newest one winget
+// offers. In order, and stopping at the first thing that is not as it should
+// be:
+//   - it refuses administrator rights (Kind.AsYou), and a Python installed
+//     for every account, which it leaves to the person;
+//   - it finds the newest line of plain releases (no alpha, beta or release
+//     candidate) in winget's community source, as program-updates does, and
+//     installs it for this account, unless it is there already;
+//   - it runs the new Python and sees it answer with its version;
+//   - only then it runs the old line's own uninstaller, quietly, from where
+//     Windows' list of programs says it is;
+//   - when the old Python was on the account's Path, the new one takes its
+//     place there.
+const pythonLine = `$ErrorActionPreference = 'Continue'; ` + isAdmin +
+	`if ($adm) { throw 'whitehat changes a Python installed for your account only as you, without administrator rights: with them, a program that changed its files could take them. Press Fix this on whitehat''s page, which starts it that way' }; ` +
+	pyBundles + pyFind +
+	`if ($all.Count) { throw ('Python ' + $n + ' was installed for every account on this computer, and whitehat removes only a Python installed for your own account. Nothing was changed') }; ` +
+	`if ($mine.Count) { ` +
+	`$wsay = @(` + winget + `else { 'go' }); if ("$wsay" -ne 'go') { throw (("$wsay" -replace '^skip:', '') + '. Nothing was changed') }; ` +
+	`$mn = [int]($n -split '\.')[1]; $best = 0; $seen = 0; ` +
+	`foreach ($l in @(& $w search --id 'Python.Python.3.' --source winget --disable-interactivity --accept-source-agreements 2>$null)) { if ("$l" -match 'Python\.Python\.3\.') { $seen++ }; ` +
+	`if ("$l" -match '(?<![\w.])Python\.Python\.3\.(\d{1,2})\s+3\.(\d{1,2})\.\d{1,3}(\s|$)' -and $Matches[1] -eq $Matches[2] -and [int]$Matches[1] -gt $best) { $best = [int]$Matches[1] } }; ` +
+	`if (-not $seen) { throw ('winget could not look up Python (it ended with ' + $LASTEXITCODE + '); is this computer online? Nothing was changed') }; ` +
+	`if ($best -le $mn) { throw ('winget offers no Python newer than ' + $n + '. Nothing was changed') }; $nl = '3.' + $best; ` +
+	`$od = @(foreach ($s in @($n, ($n + '-arm64'), ($n + '-32'))) { $ip = Get-ItemProperty -LiteralPath ('HKCU:\Software\Python\PythonCore\' + $s + '\InstallPath') -ErrorAction SilentlyContinue; if ($ip -and "$($ip.'(default)')") { "$($ip.'(default)')".TrimEnd('\') } }); ` +
+	`$want = @(foreach ($d in $od) { $d; ($d + '\Scripts') }); $ek = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true); ` + pyPath +
+	`$had = @($pv -split ';' | Where-Object { $want -contains [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }).Count -gt 0; ` +
+	`$np = Find-Py $nl; if (-not $np) { & $w install --id ('Python.Python.' + $nl) --exact --source winget --scope user --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null; $code = $LASTEXITCODE; $np = Find-Py $nl; ` +
+	`if (-not $np) { throw ('the newest Python, ' + $nl + ', did not install (winget ended with ' + $code + '). Python ' + $n + ' was left as it is') } }; ` +
+	`$px = "$($np.ExecutablePath)"; $ver = "$(& $px -c 'import sys; print(sys.version.split()[0])' 2>$null)".Trim(); ` +
+	`if ($ver -notmatch ('^3\.' + $best + '\.\d+$')) { throw ('Python ' + $nl + ' is installed but does not start. Python ' + $n + ' was left as it is') }; ` +
+	`foreach ($b in $mine) { $exe = "$($b.BundleCachePath)"; if (-not $exe -and "$($b.QuietUninstallString)" -match '^"([^"]+)"') { $exe = $Matches[1] }; ` +
+	`if (-not $exe -or (Split-Path -Leaf $exe) -notmatch '^python-3\.\d{1,2}\.\d{1,3}(-amd64|-arm64)?\.exe$' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw ('the uninstaller of ' + $b.DisplayName + ' is not where Windows says it is. Python ' + $ver + ' is installed; remove the old one in Settings, Apps, Installed apps') }; ` +
+	`$pr = Start-Process -FilePath $exe -ArgumentList '/uninstall', '/quiet' -Wait -PassThru -WindowStyle Hidden; ` +
+	`if (@(0, 1641, 3010) -notcontains $pr.ExitCode) { throw ('removing ' + $b.DisplayName + ' ended with ' + $pr.ExitCode + '. Python ' + $ver + ' is installed next to it; remove the old one in Settings, Apps, Installed apps') } }; ` +
+	`if ($had) { ` + pyPath + `$mp = [Environment]::GetEnvironmentVariable('Path', 'Machine'); $nd = "$($np.'(default)')".TrimEnd('\'); ` +
+	`$on = @(@($pv -split ';') + @("$mp" -split ';') | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }); $add = @(@(($nd + '\Scripts'), $nd) | Where-Object { $on -notcontains $_ }); ` +
+	`if ($add.Count) { $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString; if ($ek.GetValueNames() -contains 'Path') { $kind = $ek.GetValueKind('Path') }; ` +
+	`$ek.SetValue('Path', ((@($add | ForEach-Object { $_ + '\' }) + @($pv -split ';' | Where-Object { $_ })) -join ';'), $kind); [Environment]::SetEnvironmentVariable('WHITEHAT_PATH_CHANGED', $null, 'User') } }; ` +
+	`'now:Python ' + $ver + ' is installed in its place' }`
 
 // loose matches a program path in a folder any user can write to. It is the
 // PowerShell twin of assess.UserFolderService and assess.RunsFromTemp.
@@ -120,6 +204,19 @@ var Kinds = []Kind{
 		Undo: func(string) string {
 			return findNotice + `if ($now -ne '` + NoticeText + `') { throw 'the notice is not the one whitehat set; change it by hand' }; ` + fmt.Sprintf(setNotice, "", "")
 		},
+	},
+	{
+		// The target is a line of releases (3.12), never a name or a path:
+		// the command finds the Python of that line on the computer itself.
+		ID: "python-line", Title: "Install the newest Python and remove Python %s",
+		Does: "installs the newest Python for your account with winget, the package manager that comes with Windows, checks that it starts, and only then removes the old Python with its own uninstaller. " +
+			"If the old one was on your Path, the new one takes its place there. Projects set up with the old Python (virtual environments, packages installed with pip) need setting up again with the new one. whitehat cannot put the old Python back.",
+		Valid: regexp.MustCompile(`^3\.[0-9]{1,2}$`),
+		Check: pyBundles + `if ($all.Count) { 'skip:Python ' + $n + ' was installed for every account on this computer, and whitehat removes only a Python installed for your own account. Install the newest Python from python.org, then remove Python ' + $n + ' in Settings, Apps, Installed apps' } ` +
+			`elseif ($mine.Count) { 'bad:' + ((@($mine) | ForEach-Object { $_.DisplayName }) -join ', ') + ' is installed' } else { 'ok' }`,
+		Fix:     pythonLine,
+		AsYou:   true,
+		Minutes: 20,
 	},
 }
 
@@ -208,17 +305,16 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 		return r
 	}
 	was := r.Detail
-	out, err := run(ctx, k.Fix, target)
-	prior := ""
-	for _, l := range strings.Split(out, "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "was:"); ok {
-			prior = v
-		}
+	fctx := ctx
+	if k.Minutes > 0 {
+		fctx = context.WithValue(ctx, minutesKey{}, k.Minutes)
 	}
+	out, err := run(fctx, k.Fix, target)
+	prior, now := fixSaid(out)
 	if err != nil {
-		r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
+		r.State, r.Detail = "failed", was+"; the fix failed: "+failWords(err)
 	} else if again := check(ctx, run, c, target); again.State == "ok" {
-		r.State, r.Detail = "fixed", "was: "+was
+		r.State, r.Detail = "fixed", "was: "+was+now
 	} else {
 		r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 	}
@@ -232,6 +328,9 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	k, ok := KindByID(kind)
 	if !ok || !k.Valid.MatchString(target) {
 		return fmt.Errorf("whitehat has no fix %s for %q to undo", kind, target)
+	}
+	if k.Undo == nil {
+		return fmt.Errorf("whitehat cannot undo this: what it removed is gone. If something still needs it, install it again from its maker")
 	}
 	e, ok := lastTargeted(opt.LogDir, kind, target, where)
 	if !ok {
@@ -248,6 +347,35 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	}
 	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: opt.Mode})
 	return err
+}
+
+// fixSaid reads what a fix printed: how things were before it ("was:"), for
+// Undo, and what it left in their place ("now:"), for the person.
+func fixSaid(out string) (prior, now string) {
+	for _, l := range strings.Split(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "was:"); ok {
+			prior = v
+		}
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "now:"); ok {
+			now = "; now: " + oneLine(v)
+		}
+	}
+	return prior, now
+}
+
+// failWords is what a failed command said, without the exit status before it
+// and the place in the command PowerShell adds after a thrown message.
+func failWords(err error) string {
+	s := err.Error()
+	if rest, ok := strings.CutPrefix(s, "exit status "); ok {
+		if _, after, found := strings.Cut(rest, ": "); found {
+			s = after
+		}
+	}
+	if i := strings.Index(s, "At line:"); i > 0 {
+		s = s[:i]
+	}
+	return oneLine(s)
 }
 
 // Settled reports whether the log shows that one fix of a finding holds on

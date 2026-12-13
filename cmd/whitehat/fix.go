@@ -91,6 +91,12 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return nil
 	}
 	elevated := func(p *fix.Plan) error {
+		if p.AsYou {
+			if collect.Elevated() {
+				return fmt.Errorf("this fix runs only as you, without administrator rights: start it from a window that is not elevated, or press Fix this on whitehat's page")
+			}
+			return nil
+		}
 		if p.Local && !collect.Elevated() {
 			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
 		}
@@ -120,7 +126,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return
 		}
 		steps := []string{progress.Fix, progress.Check}
-		if p.Local {
+		switch {
+		case p.AsYou:
+			steps = []string{progress.Fix}
+		case p.Local:
 			steps = []string{progress.Approve, progress.Fix, progress.Check}
 		}
 		tr = progress.Open(dir, p.Finding.Title, p.Host.Name, p.Finding.Key, steps)
@@ -278,6 +287,14 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 	fmt.Print(fix.Lines(results))
 	tr.Log(fix.Lines(results))
+	if p.AsYou {
+		// Reading the computer again needs administrator rights, which this
+		// fix does not have; its step checked its own work, and the log
+		// shows the finding as fixed until the next collection confirms it.
+		fmt.Println("\nThe finding goes away the next time whitehat reads " + p.Host.Name + ".")
+		endAsYou(tr, p, results)
+		return nil
+	}
 	if failedAll(results) {
 		tr.End(progress.Failed, "This did not work on "+p.Host.Name+". Nothing was changed that whitehat could confirm; the details say what each step found.")
 	}
@@ -341,6 +358,30 @@ func finish(tr *progress.Tracker, dir string, p *fix.Plan, noCheck bool, checked
 			tr.End(progress.Fixed, "whitehat read "+p.Host.Name+" again and the problem is gone.")
 		}
 	}
+}
+
+// endAsYou says on the progress note how a fix that ran as the person ended:
+// by what its step found when it checked the computer afterwards.
+func endAsYou(tr *progress.Tracker, p *fix.Plan, results []remediate.Result) {
+	if tr == nil || tr.Ended() {
+		return
+	}
+	for _, r := range results {
+		switch r.State {
+		case "fixed", "ok":
+		case "skip":
+			tr.End(progress.Refused, "Nothing was changed: "+plainError(fmt.Errorf("%s", r.Detail)))
+			return
+		default:
+			why := r.Detail
+			if _, after, ok := strings.Cut(why, "the fix failed: "); ok {
+				why = after
+			}
+			tr.End(progress.Failed, "This did not work: "+plainError(fmt.Errorf("%s", why)))
+			return
+		}
+	}
+	tr.End(progress.Fixed, "whitehat checked "+p.Host.Name+" and the problem is gone. The finding goes away the next time whitehat reads "+p.Host.Name+".")
 }
 
 // plainError is an error as one sentence.

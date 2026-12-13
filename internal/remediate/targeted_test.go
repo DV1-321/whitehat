@@ -3,6 +3,7 @@ package remediate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -97,18 +98,118 @@ func TestTargeted(t *testing.T) {
 		}
 	}
 
-	// No fix removes, uninstalls or kills.
+	// No fix removes, uninstalls or kills, but the one its owner asked to
+	// replace an old Python in one press: that one runs only as the person,
+	// and cannot be undone.
 	for _, k := range Kinds {
-		for _, c := range []string{k.Check, k.Fix, k.Undo("Auto")} {
-			for _, word := range []string{"Remove-", "Uninstall", "Stop-Process", "taskkill", "del ", "Invoke-Expression", "DownloadString"} {
-				if strings.Contains(c, word) {
-					t.Errorf("%s contains %q", k.ID, word)
+		if k.ID == "python-line" {
+			if !k.AsYou || k.Undo != nil || !strings.Contains(k.Fix, "if ($adm) { throw") {
+				t.Errorf("python-line: as you %v, undo %v", k.AsYou, k.Undo != nil)
+			}
+		} else {
+			if k.AsYou || k.Undo == nil {
+				t.Errorf("%s: as you %v, undo %v", k.ID, k.AsYou, k.Undo != nil)
+				continue
+			}
+			for _, c := range []string{k.Check, k.Fix, k.Undo("Auto")} {
+				for _, word := range []string{"Remove-", "Uninstall", "Stop-Process", "taskkill", "del ", "Invoke-Expression", "DownloadString"} {
+					if strings.Contains(c, word) {
+						t.Errorf("%s contains %q", k.ID, word)
+					}
 				}
 			}
 		}
-		if strings.Contains(k.Check, "Set-") || strings.Contains(k.Check, "Disable-") || strings.Contains(k.Check, "New-Item") {
-			t.Errorf("the check of %s changes something", k.ID)
+		for _, word := range []string{"Set-", "Disable-", "New-Item", "Remove-", "Start-Process", ".SetValue", " install ", "/uninstall"} {
+			if strings.Contains(k.Check, word) {
+				t.Errorf("the check of %s changes something: %q", k.ID, word)
+			}
 		}
+	}
+}
+
+// The Python fix: a line of releases is the only target, and its command
+// installs the newer line before it removes the old one, never runs with
+// administrator rights, and takes a Python only from where Windows and
+// python.org's installer put it.
+func TestPythonLine(t *testing.T) {
+	for _, good := range []string{"3.12", "3.9"} {
+		if _, _, err := Describe("python-line", good); err != nil {
+			t.Errorf("%q refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"", "3", "2.7", "3.12.10", "3.12; calc", "../3.12", "3.123"} {
+		if _, _, err := Describe("python-line", bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	title, does, _ := Describe("python-line", "3.12")
+	if title != "Install the newest Python and remove Python 3.12" || !strings.Contains(does, "cannot put the old Python back") {
+		t.Errorf("%q: %s", title, does)
+	}
+	k, _ := KindByID("python-line")
+	fix := k.Fix
+	order := []string{"if ($adm) { throw", "if ($all.Count) { throw", "search --id 'Python.Python.3.'", "install --id ('Python.Python.' + $nl)", "--scope user", "sys.version.split()", "'/uninstall', '/quiet'", "'now:Python '"}
+	at := -1
+	for _, s := range order {
+		i := strings.Index(fix, s)
+		if i <= at {
+			t.Fatalf("%q is missing or out of order in the fix", s)
+		}
+		at = i
+	}
+	if strings.Contains(fix, "--accept-package-agreements") || strings.Contains(fix, "Invoke-Expression") || strings.Contains(fix, "QuietUninstallString)\" -split") {
+		t.Error("the fix accepts licence terms or runs a command line from the registry")
+	}
+	if !AsYou("python-line") || AsYou("service-disable") || AsYou("control") {
+		t.Error("AsYou")
+	}
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	var ran []string
+	run := func(ctx context.Context, command, target string) (string, error) {
+		if target != "3.12" {
+			t.Errorf("target %q", target)
+		}
+		switch command {
+		case k.Check:
+			if limit(ctx) != 3*time.Minute {
+				t.Errorf("the check may run for %v", limit(ctx))
+			}
+			if len(ran) == 0 {
+				ran = append(ran, "check")
+				return "bad:Python 3.12.10 (64-bit) is installed\n", nil
+			}
+			ran = append(ran, "check")
+			return "ok\n", nil
+		case k.Fix:
+			if limit(ctx) != 20*time.Minute {
+				t.Errorf("the fix may run for %v", limit(ctx))
+			}
+			ran = append(ran, "fix")
+			return "now:Python 3.15.2 is installed in its place\n", nil
+		}
+		t.Fatalf("unexpected command")
+		return "", nil
+	}
+	r := ApplyOne(ctx, run, "python-line", "3.12", "box", Options{LogDir: dir, Mode: "asked", Now: time.Now()})
+	if r.State != "fixed" || r.Detail != "was: Python 3.12.10 (64-bit) is installed; now: Python 3.15.2 is installed in its place" || strings.Join(ran, ",") != "check,fix,check" {
+		t.Errorf("%s: %s (%v)", r.State, r.Detail, ran)
+	}
+	if err := UndoOne(ctx, run, "python-line", "3.12", "box", Options{LogDir: dir, Now: time.Now()}); err == nil || !strings.Contains(err.Error(), "cannot undo") {
+		t.Errorf("undo: %v", err)
+	}
+
+	// A thrown message reaches the person without PowerShell's position.
+	failing := func(_ context.Context, command, _ string) (string, error) {
+		if command == k.Check {
+			return "bad:Python 3.12.10 (64-bit) is installed\n", nil
+		}
+		return "", fmt.Errorf("exit status 1: winget offers no Python newer than 3.12. Nothing was changed\r\nAt line:1 char:4021\r\n+ ... throw ('winget offers no Python newer than ' + $n")
+	}
+	r = ApplyOne(ctx, failing, "python-line", "3.12", "box", Options{LogDir: dir, Mode: "asked", Now: time.Now()})
+	if r.State != "failed" || !strings.HasSuffix(r.Detail, "the fix failed: winget offers no Python newer than 3.12. Nothing was changed") {
+		t.Errorf("%s: %q", r.State, r.Detail)
 	}
 }
 

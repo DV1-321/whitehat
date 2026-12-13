@@ -59,6 +59,11 @@ type Plan struct {
 	// list over (assess.IsDecoyReview). It has no steps: the person is shown
 	// the list, and "whitehat fix -sha" keeps exactly what they were shown.
 	DecoyList bool
+	// AsYou: the steps run as the person, without administrator rights, on
+	// the computer itself (remediate.Kind.AsYou). The page starts them
+	// without Windows' prompt, and whitehat does not read the computer again
+	// afterwards, which needs those rights: the step checks its own work.
+	AsYou bool
 }
 
 // Latest returns the findings of the newest assessment.
@@ -135,17 +140,32 @@ func For(env, key, local string) (*Plan, error) {
 		p.decoyList()
 		return p, nil
 	}
-	for _, fx := range p.Finding.Fixes {
-		if title, does, err := remediate.Describe(fx.Kind, fx.Target); err == nil {
-			p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: title, Does: does})
-		}
-	}
+	mixed := p.addSteps()
 	p.Blocked = p.blocked()
+	if p.Blocked == "" && mixed {
+		p.Blocked = "This finding mixes fixes that run as you with fixes that need administrator rights, which whitehat does not do in one go. Nothing was changed."
+	}
 	if p.Blocked == "" && len(p.Steps) == 0 {
 		p.NoFix = true
 		p.Blocked = "whitehat has no built-in fix for this finding. Follow the steps under \"What to do\" by hand."
 	}
 	return p, nil
+}
+
+// addSteps makes the finding's built-in fixes the plan's steps, and sets AsYou
+// when they run as the person. It reports whether only some of them do.
+func (p *Plan) addSteps() (mixed bool) {
+	mine := 0
+	for _, fx := range p.Finding.Fixes {
+		if title, does, err := remediate.Describe(fx.Kind, fx.Target); err == nil {
+			p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: title, Does: does})
+			if remediate.AsYou(fx.Kind) {
+				mine++
+			}
+		}
+	}
+	p.AsYou = mine > 0
+	return mine > 0 && mine < len(p.Steps)
 }
 
 // decoyList makes p the plan for looking the decoy list over. Keeping the
@@ -168,6 +188,8 @@ func (p *Plan) blocked() string {
 		return "whitehat can only fix Windows hosts so far, and " + p.Host.Name + " is " + p.Host.OS + "."
 	case p.Local:
 		return ""
+	case p.AsYou:
+		return "This fix runs as you, on " + p.Host.Name + " itself, because what it changes is in your own folder there. Open whitehat's page on " + p.Host.Name + " and press Fix this on this finding."
 	case p.Charter.Rules.RemoteFixes != "ssh":
 		return p.Host.Name + " is not this computer, and the charter does not allow fixes on other hosts.\nEither run whitehat on " + p.Host.Name + " itself, or allow it by adding this row to the Rules table of CHARTER.md (only you edit the charter):\n    | remote_fixes | ssh |"
 	case p.Dest == "":
@@ -197,6 +219,11 @@ func (p *Plan) Describe() string {
 	b.WriteString("whitehat would do this:\n")
 	for i, s := range p.Steps {
 		fmt.Fprintf(&b, "  %d. %s\n     %s\n", i+1, s.Title, s.Does)
+	}
+	if p.AsYou {
+		b.WriteString("\nIt first checks the computer itself and does nothing when the finding is already gone. It runs as you, without administrator rights.\n" +
+			"Every change is written to " + remediate.LogName + " in the environment folder.\n")
+		return b.String()
 	}
 	b.WriteString("\nEach step first checks the computer itself and is skipped when the thing is gone, already off, or not what the finding said.\n" +
 		"Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -env <this folder> -undo -key " + p.Finding.Key + "\n")
@@ -235,6 +262,8 @@ func (p *Plan) Minutes() int {
 					m = c.Minutes
 				}
 			}
+		} else if k, ok := remediate.KindByID(s.Kind); ok && k.Minutes > m {
+			m = k.Minutes
 		}
 		n += m
 	}

@@ -2,6 +2,7 @@ package assess
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -56,8 +57,6 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	}
 
 	var hits []programHit
-	var cves, kev []string
-	ev := []string{r.snapEv(s, "programs")}
 	for _, f := range found {
 		x := programHit{installed: f}
 		// An OpenJDK build that patches a release out of turn, as that release.
@@ -86,18 +85,18 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		if named = uniq(named); len(named) > 25 {
 			named = named[:25]
 		}
-		cves = append(cves, named...)
+		x.named = named
 		for _, c := range x.kev {
 			if id, ok := r.kevEv(c); ok {
-				kev = append(kev, c)
-				ev = append(ev, id)
+				x.kevSeen = append(x.kevSeen, c)
+				x.ev = append(x.ev, id)
 			}
 		}
 		if x.note != "" {
-			ev = append(ev, r.feedEv("ssvc", "cve:"+x.note, fmt.Sprintf("CVE record %s about %s: %s", x.note, f.p.Name, firstN(x.title, 160))))
+			x.ev = append(x.ev, r.feedEv("ssvc", "cve:"+x.note, fmt.Sprintf("CVE record %s about %s: %s", x.note, f.p.Name, firstN(x.title, 160))))
 		}
 		if x.ended != "" {
-			ev = append(ev, r.ruleEv(f.p.ID+"-"+first+"-ended", fmt.Sprintf("%s %s is a line of releases %s no longer updates; the last release of it was %s", f.p.Name, first, x.maker(), x.ended), f.p.EndedSource))
+			x.ev = append(x.ev, r.ruleEv(f.p.ID+"-"+first+"-ended", fmt.Sprintf("%s %s is a line of releases %s no longer updates; the last release of it was %s", f.p.Name, first, x.maker(), x.ended), f.p.EndedSource))
 		}
 		hits = append(hits, x)
 	}
@@ -106,12 +105,81 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		r.check(h.Name, name, "pass", checked+": no record names a version installed here.")
 		return
 	}
-	var lines, names, stuck []string
-	facts := map[string]string{}
-	sev := "low"
-	java, ended, recorded := false, false, false
+	var names []string
+	ended := false
 	for _, x := range hits {
-		recorded = recorded || len(x.cves) > 0
+		names = append(names, x.p.Name)
+		ended = ended || x.ended != ""
+	}
+	names = uniq(names)
+	what := "a version a record names as affected"
+	if ended {
+		what += ", or of a line of releases its maker no longer updates"
+	}
+	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %s installed in %s.", checked, listLimit(names, 6), what))
+
+	// A Python that only a newer line can fix is a finding of its own, with
+	// whitehat's own fix: install the newest Python, then remove that line
+	// (remediate, python-line). Everything else is one finding, which winget
+	// can update.
+	var rest []programHit
+	lines := map[string][]programHit{}
+	var order []string
+	for _, x := range hits {
+		l, ok := x.pythonLine()
+		if !ok {
+			rest = append(rest, x)
+			continue
+		}
+		if _, seen := lines[l]; !seen {
+			order = append(order, l)
+		}
+		lines[l] = append(lines[l], x)
+	}
+	for _, l := range order {
+		r.pythonLineFinding(h, s, l, lines[l])
+	}
+	if len(rest) > 0 {
+		r.programsFinding(h, s, rest)
+	}
+}
+
+// pythonLineRe is a line of Python releases whitehat's own fix replaces.
+var pythonLineRe = regexp.MustCompile(`^3\.[0-9]{1,2}$`)
+
+// pythonLine gives the line of releases (3.12 of 3.12.10) of a Python that
+// only a newer line can fix: python.org published no Windows installer of the
+// line with the fix, its maker no longer updates it, or a record says no
+// release of it is fixed.
+func (x programHit) pythonLine() (string, bool) {
+	if x.p.ID != "python" {
+		return "", false
+	}
+	if _, stuck := x.advice(); stuck == "" && x.noFix == 0 {
+		return "", false
+	}
+	f := strings.SplitN(x.v, ".", 3)
+	if len(f) < 2 {
+		return "", false
+	}
+	l := f[0] + "." + f[1]
+	return l, pythonLineRe.MatchString(l)
+}
+
+// described is what the findings about installed programs say of some of
+// them: a line each, the facts for the model's summary, and the CVEs, KEV
+// entries and evidence of all.
+type described struct {
+	lines, stuck, cves, kev, ev []string
+	facts                       map[string]string
+	sev                         string
+	java, ended, recorded       bool
+}
+
+func describe(hits []programHit) described {
+	d := described{facts: map[string]string{}, sev: "low"}
+	for _, x := range hits {
+		d.recorded = d.recorded || len(x.cves) > 0
 		fix, cannot := x.advice()
 		line := fmt.Sprintf("%s %s: %s, the newest %s (%s)", x.p.Name, x.v, plural(len(x.cves), "record names", "records name")+" this version", x.note, fix)
 		if len(x.cves) == 0 {
@@ -120,14 +188,13 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		if x.as != x.v && len(x.cves) > 0 {
 			line += fmt.Sprintf("; %s only undoes a regression of %s, out of turn, and carries none of the fixes after it, so it counts as %s", x.v, x.as, x.as)
 		}
-		ended = ended || x.ended != ""
+		d.ended = d.ended || x.ended != ""
 		if len(x.kev) > 0 {
 			line += "; CISA lists " + listLimit(x.kev, 3) + " as used in attacks"
 		}
-		lines = append(lines, line)
-		names = append(names, x.p.Name)
+		d.lines = append(d.lines, line)
 		if cannot != "" {
-			stuck = append(stuck, cannot)
+			d.stuck = append(d.stuck, cannot)
 		}
 		// The model's summary sees only the facts, so the fact says what the
 		// advice says: a release after the last affected one, or a newer line.
@@ -138,30 +205,64 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 		case x.after:
 			fact = feeds.LaterThan + x.fixed
 		}
-		facts["program_"+x.p.ID+"_"+x.v] = fact
+		d.facts["program_"+x.p.ID+"_"+x.v] = fact
 		if x.sev == "critical" || x.sev == "high" {
-			sev = maxSev(sev, "medium")
+			d.sev = maxSev(d.sev, "medium")
 		}
-		java = java || x.p.Java
+		d.java = d.java || x.p.Java
+		d.cves = append(d.cves, x.named...)
+		d.kev = append(d.kev, x.kevSeen...)
+		d.ev = append(d.ev, x.ev...)
 	}
-	if len(kev) > 0 {
-		sev = "high"
+	if len(d.kev) > 0 {
+		d.sev = "high"
+	}
+	return d
+}
+
+// closing is the last sentence of a finding's detail.
+func (d described) closing(host string) string {
+	switch {
+	case !d.recorded:
+		return "No record names a version listed here: each is of a line of releases no longer updated, and the weaknesses found since are recorded only for the lines still updated."
+	case d.ended:
+		return "Where a record names the version installed, this says only that; it does not say the weakness can be reached on " + host + ": that depends on how the program is used. A line no longer updated is named by no record of the weaknesses found since."
+	}
+	return "This says the version installed is one a record names. It does not say the weakness can be reached on " + host + ": that depends on how the program is used."
+}
+
+// pythonLineFinding is the finding about one line of Python releases that
+// only a newer line can fix, with whitehat's own fix for it. The fix runs as
+// the person, on the computer itself: a Python installed for one account
+// lives in that account's own folder.
+func (r *run) pythonLineFinding(h charter.Host, s *snapshot.Snapshot, line string, hits []programHit) {
+	d := describe(hits)
+	r.add(Finding{
+		Key: "programs/" + h.Name + "/python-" + line, Host: h.Name, Category: "package-vulns", Severity: bump(d.sev, h.Criticality, "high"),
+		Title:  fmt.Sprintf("Python %s on %s needs to be replaced by a newer Python", line, h.Name),
+		Detail: "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(d.lines, "\n- ") + "\n" + d.closing(h.Name),
+		Recommendation: "Press Fix this on whitehat's page on " + h.Name + ". whitehat installs the newest Python for your account, checks that it starts, and then removes Python " + line + ". " +
+			"Projects set up with Python " + line + " (virtual environments, packages installed with pip) need setting up again with the new one.",
+		Fixes:     []Fix{{"python-line", line}},
+		Evidence:  append([]string{r.snapEv(s, "programs")}, d.ev...),
+		CVEs:      uniq(d.cves),
+		KEV:       uniq(d.kev),
+		Facts:     d.facts,
+		Substance: []string{"Python " + line},
+	})
+}
+
+// programsFinding is the finding about the installed programs a record names
+// or whose line has ended, which winget can update.
+func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []programHit) {
+	d := describe(hits)
+	var names []string
+	for _, x := range hits {
+		names = append(names, x.p.Name)
 	}
 	names = uniq(names)
-	what := "a version a record names as affected"
-	if ended {
-		what += ", or of a line of releases its maker no longer updates"
-	}
-	r.check(h.Name, name, "fail", fmt.Sprintf("%s: %s installed in %s.", checked, listLimit(names, 6), what))
-	closing := "This says the version installed is one a record names. It does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used."
-	switch {
-	case !recorded:
-		closing = "No record names a version listed here: each is of a line of releases no longer updated, and the weaknesses found since are recorded only for the lines still updated."
-	case ended:
-		closing = "Where a record names the version installed, this says only that; it does not say the weakness can be reached on " + h.Name + ": that depends on how the program is used. A line no longer updated is named by no record of the weaknesses found since."
-	}
-	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(lines, "\n- ") + "\n" + closing
-	if java {
+	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(d.lines, "\n- ") + "\n" + d.closing(h.Name)
+	if d.java {
 		detail += " For Java, the records are Oracle's and name Oracle's releases; other builds of the same version (OpenJDK, Temurin, Microsoft's) carry the same code as a rule, and are counted the same. Builds of OpenJDK number each Java 8 update one above Oracle's (8u442 is Oracle's 8u441) and are compared that way; a build that patches a release out of turn (17.0.8.1, 8u265) is compared as the release it patches."
 	}
 	is := map[bool]string{true: "is", false: "are"}[len(names) == 1]
@@ -175,24 +276,24 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	// update cannot move a program off a line no longer updated, so a finding
 	// of such lines alone carries no fix of whitehat's.
 	fixes := []Fix{{"control", "program-updates"}}
-	if !recorded {
+	if !d.recorded {
 		title = fmt.Sprintf("%s on %s %s of a line of releases no longer updated", plural(len(names), "program", "programs"), h.Name, is)
 		rec, fixes = "", nil
 	}
-	for _, s := range stuck {
-		rec += s + " "
+	for _, st := range d.stuck {
+		rec += st + " "
 	}
 	r.add(Finding{
-		Key: "programs/" + h.Name + "/versions", Host: h.Name, Category: "package-vulns", Severity: bump(sev, h.Criticality, "high"),
+		Key: "programs/" + h.Name + "/versions", Host: h.Name, Category: "package-vulns", Severity: bump(d.sev, h.Criticality, "high"),
 		Title:          title,
 		Detail:         detail,
 		Recommendation: rec + "A program you no longer use is better removed than updated.",
 		Fixes:          fixes,
 		FixesPartial:   len(fixes) > 0,
-		Evidence:       ev,
-		CVEs:           uniq(cves),
-		KEV:            uniq(kev),
-		Facts:          facts,
+		Evidence:       append([]string{r.snapEv(s, "programs")}, d.ev...),
+		CVEs:           uniq(d.cves),
+		KEV:            uniq(d.kev),
+		Facts:          d.facts,
 		Substance:      names,
 	})
 }
@@ -226,6 +327,9 @@ type programHit struct {
 	ended string
 	// as is the version compared with the records (feeds.Products.Compared).
 	as string
+	// named: the CVEs the finding names for it; kevSeen: those of them CISA
+	// lists, as far as its list is at hand; ev: the evidence about it.
+	named, kevSeen, ev []string
 }
 
 // maker is who the stated tables speak of (feeds.Product.Maker).

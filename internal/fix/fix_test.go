@@ -411,3 +411,38 @@ func readFile(t *testing.T, p string) string {
 	}
 	return string(b)
 }
+
+// The Python fix runs as the person, on the computer itself: a plan for this
+// computer goes ahead, one for another host does not even where the charter
+// allows fixes over SSH, and a model may not choose it.
+func TestPlanAsYou(t *testing.T) {
+	py := func(host string) assess.Finding {
+		return assess.Finding{Key: "programs/" + host + "/python-3.12", Host: host, Severity: "medium", Title: "Python 3.12 on " + host,
+			Fixes: []assess.Fix{{Kind: "python-line", Target: "3.12"}}}
+	}
+	mixed := assess.Finding{Key: "programs/here/mixed", Host: "here", Severity: "medium", Title: "mixed",
+		Fixes: []assess.Fix{{Kind: "python-line", Target: "3.12"}, {Kind: "control", Target: "program-updates"}}}
+	env := environment(t, "| auto_actions | approve |\n| remote_fixes | ssh |\n", py("here"), py("there"), mixed)
+	p, err := For(env, "programs/here/python-3.12", "here")
+	if err != nil || p.Blocked != "" || !p.AsYou || !p.Local || len(p.Steps) != 1 || p.Minutes() != 20 {
+		t.Fatalf("local: %v %+v", err, p)
+	}
+	if d := p.Describe(); !strings.Contains(d, "runs as you, without administrator rights") || strings.Contains(d, "Nothing is deleted") || strings.Contains(d, "-undo") {
+		t.Errorf("describe:\n%s", d)
+	}
+	if p, _ := For(env, "programs/there/python-3.12", "here"); !p.AsYou || !strings.Contains(p.Blocked, "on there itself") {
+		t.Errorf("another host: %+v", p)
+	}
+	if p, _ := For(env, "programs/here/mixed", "here"); !strings.Contains(p.Blocked, "mixes fixes") {
+		t.Errorf("mixed: %q", p.Blocked)
+	}
+	if err := p.checkChoice(env, "python-line", "3.12", now); err == nil || !strings.Contains(err.Error(), "presses Fix this") {
+		t.Errorf("a model may choose it: %v", err)
+	}
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now, Run: func(context.Context, string, string) (string, error) {
+		t.Error("undo ran a command")
+		return "", nil
+	}}); len(lines) != 1 || !strings.Contains(lines[0], "cannot undo") {
+		t.Errorf("undo: %v", lines)
+	}
+}

@@ -142,26 +142,49 @@ func TestInstalledProgramAdviceByLine(t *testing.T) {
 
 // A fix that exists only as source code is no advice to update: python.org
 // published no Windows installer of 3.12 after 3.12.10, so the advice is a
-// newer line, and the recommendation says winget cannot clear it.
+// newer line. That Python is a finding of its own, whose fix installs the
+// newest Python and removes 3.12; the other programs stay in the finding that
+// winget updates.
 func TestInstalledProgramWithoutInstaller(t *testing.T) {
 	fd := fixtureFeeds(t)
 	fd.Products = productRecords(t,
 		`{"cve":"CVE-2026-40021","product":"python","ranges":[{"from":"3.12.0","lt":"3.12.16"}]}`,
-		`{"cve":"CVE-2026-40022","product":"python","ranges":[{"lt":"3.16.0"}]}`)
+		`{"cve":"CVE-2026-40022","product":"python","ranges":[{"lt":"3.16.0"}]}`,
+		`{"cve":"CVE-2026-40001","product":"tailscale","severity":"high","ranges":[{"lt":"1.90.4"}]}`)
 	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
-		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}})
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}, {"name": "Tailscale", "version": "1.90.0"}})
 	})
-	f := find(t, r, "programs/winbox/versions")
+	f := find(t, r, "programs/winbox/python-3.12")
 	want := "Python 3.12.10: 2 records name this version, the newest CVE-2026-40022 (fixed in 3.12.16 or later, but its maker published no public Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases; 1 record names only a newer line of releases as fixed, up to 3.16.0)"
 	if !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
-	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.10: its maker published no public Windows installer of the 3.12 line after 3.12.10, so install a newer line of Python, then remove Python 3.12 once nothing needs it.") {
+	if f.Title != "Python 3.12 on winbox needs to be replaced by a newer Python" || len(f.Fixes) != 1 || f.Fixes[0] != (Fix{"python-line", "3.12"}) || f.FixesPartial {
+		t.Errorf("title %q, fixes %+v partial %v", f.Title, f.Fixes, f.FixesPartial)
+	}
+	if !strings.Contains(f.Recommendation, "Press Fix this on whitehat's page on winbox") || !strings.Contains(f.Recommendation, "then removes Python 3.12") {
 		t.Errorf("recommendation: %s", f.Recommendation)
 	}
 	if got := f.Facts["program_python_3.12.10"]; got != "a newer line of releases" {
 		t.Errorf("fact: %q", got)
 	}
+	if strings.Join(f.CVEs, " ") != "CVE-2026-40022 CVE-2026-40021" || f.Category != "package-vulns" {
+		t.Errorf("CVEs %v, category %q", f.CVEs, f.Category)
+	}
+	rest := find(t, r, "programs/winbox/versions")
+	if strings.Contains(rest.Detail, "Python") || strings.Contains(rest.Recommendation, "Python") || !strings.Contains(rest.Detail, "Tailscale 1.90.0") || strings.Join(rest.CVEs, " ") != "CVE-2026-40001" {
+		t.Errorf("the winget finding speaks of Python too:\n%s\n%s\n%v", rest.Detail, rest.Recommendation, rest.CVEs)
+	}
+	if c := programCheck(t, r); c.Status != "fail" || !strings.Contains(c.Note, "Python") || !strings.Contains(c.Note, "Tailscale") {
+		t.Errorf("check: %+v", c)
+	}
+
+	// Python alone: no finding for winget at all.
+	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
+		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.10 (64-bit)", "version": "3.12.10150.0"}, {"name": "Python 3.12.10 (32-bit)", "version": "3.12.10150.0"}})
+	})
+	find(t, r, "programs/winbox/python-3.12")
+	absent(t, r, "programs/winbox/versions")
 }
 
 // Node.js records name the last affected release of each line, or a whole line
@@ -303,13 +326,11 @@ func TestInstalledProgramLastAffectedWithoutInstaller(t *testing.T) {
 	r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
 		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Python 3.12.9 (64-bit)", "version": "3.12.9150.0"}})
 	})
-	f := find(t, r, "programs/winbox/versions")
+	f := find(t, r, "programs/winbox/python-3.12")
 	if want := "Python 3.12.9: 1 record names this version, the newest CVE-2026-40023 (fixed in a release later than 3.12.10, but its maker published no public Windows installer of the 3.12 line after 3.12.10: move to a newer line of releases)"; !strings.Contains(f.Detail, want) {
 		t.Errorf("detail lacks %q:\n%s", want, f.Detail)
 	}
-	if !strings.Contains(f.Recommendation, "No update can clear Python 3.12.9: its maker published no public Windows installer of the 3.12 line after 3.12.10") {
-		t.Errorf("recommendation: %s", f.Recommendation)
-	}
+	absent(t, r, "programs/winbox/versions")
 	// Last affected before the last installer: an update of the line still clears it.
 	fd.Products = productRecords(t,
 		`{"cve":"CVE-2026-40024","product":"python","ranges":[{"from":"3.12.0","le":"3.12.9"}]}`)

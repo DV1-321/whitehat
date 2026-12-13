@@ -197,6 +197,9 @@ func prompt(key string, withFixes bool) string {
 	}
 	var fx strings.Builder
 	for _, k := range remediate.Kinds {
+		if k.AsYou {
+			continue // only a person's press starts it (remediate.Kind.AsYou)
+		}
 		target := "the exact name"
 		switch k.ID {
 		case "task-disable":

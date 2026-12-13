@@ -184,3 +184,69 @@ func TestDecoyListButton(t *testing.T) {
 		t.Errorf("another host's list was kept: %v", elevated)
 	}
 }
+
+// The Python fix runs as the person: the page starts "whitehat fix" here,
+// without Windows' prompt, shows one step, and offers no fix of another
+// host's Python, which is changed on that host's own page.
+func TestPythonLineButton(t *testing.T) {
+	self, err := os.Hostname()
+	if err != nil || self == "" {
+		t.Skip("no computer name")
+	}
+	name := strings.ToLower(self)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| " + name + " | windows | high | |\n| other | windows | high | me@10.0.0.2 |\n\n" +
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | approve |\n| remote_fixes | ssh |\n"
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(charter), 0o640)
+	key := "programs/" + name + "/python-3.12"
+	findings := `{"environment":"lab","generated_at":"2026-12-02T12:00:00Z","findings":[` +
+		`{"key":"` + key + `","host":"` + name + `","severity":"medium","title":"Python 3.12 needs to be replaced","fixes":[{"kind":"python-line","target":"3.12"}]},` +
+		`{"key":"programs/other/python-3.13","host":"other","severity":"medium","title":"Python 3.13 on other","fixes":[{"kind":"python-line","target":"3.13"}]}]}`
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), []byte(findings), 0o640)
+
+	var ran [][]string
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host,
+		Run: func(_ context.Context, args []string) (string, error) {
+			ran = append(ran, args)
+			return "[fixed] Install the newest Python and remove Python 3.12", nil
+		},
+		Elevate: func([]string) error {
+			t.Error("the Python fix asked for administrator rights")
+			return nil
+		},
+		Async: func(f func()) { f() }}
+
+	_, page, _ := do(t, s, "POST", "/run/fix/"+key, nil)
+	for _, want := range []string{"Install the newest Python and remove Python 3.12", "It runs as you, without administrator rights.", "This runs as you and takes a few minutes", `action="/run/fix-go/` + key + `"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("confirm: page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "Windows will ask for administrator approval") || strings.Contains(page, "can be undone with") {
+		t.Error("the confirmation promises a prompt or an undo")
+	}
+	n := progress.Note{}
+	s.Async = func(f func()) {
+		n, _ = progress.Load(env)
+		f()
+	}
+	code, _, _ := do(t, s, "POST", "/run/fix-go/"+key, nil)
+	if code != http.StatusSeeOther || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -key "+key+" -yes -progress" {
+		t.Fatalf("start: %d %v", code, ran)
+	}
+	if strings.Join(n.Steps, ",") != progress.Fix || n.Act != "" || n.Doing != "Fixing on "+name+"." {
+		t.Errorf("note while it runs: %+v", n)
+	}
+	progress.Clear(env)
+
+	// Another host's Python: only on that host.
+	_, page, _ = do(t, s, "POST", "/run/fix/programs/other/python-3.13", nil)
+	if !strings.Contains(page, "This fix runs as you, on other itself") || strings.Contains(page, "/run/fix-go/") {
+		t.Error("another host's Python is offered here")
+	}
+	do(t, s, "POST", "/run/fix-go/programs/other/python-3.13", nil)
+	if len(ran) != 1 {
+		t.Errorf("another host's Python was changed: %v", ran)
+	}
+}

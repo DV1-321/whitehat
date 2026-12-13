@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/fix"
 	"whitehat/internal/progress"
 	"whitehat/internal/report"
 )
@@ -40,14 +41,36 @@ func (s *Server) fixRunning() (string, bool) {
 	return "", false
 }
 
+// runAt is how "whitehat fix" is started.
+type runAt int
+
+const (
+	atElevated runAt = iota // on this computer, through Windows' administrator prompt
+	atAsYou                 // on this computer, here, as the person (fix.Plan.AsYou)
+	atSSH                   // here, reaching another host over the person's SSH access
+)
+
+// runAtFor is how a plan's fix is started.
+func runAtFor(p *fix.Plan) runAt {
+	switch {
+	case p.AsYou:
+		return atAsYou
+	case p.Local:
+		return atElevated
+	}
+	return atSSH
+}
+
 // start runs "whitehat fix" with args in the background and shows its
 // progress: elevated in a window of its own when it changes this computer,
-// here when it reaches another host over SSH. title and key name the finding.
-func (s *Server) start(local bool, host, title, key string, minutes int, args []string, res *report.ActionResult) {
+// here when it runs as the person or reaches another host over SSH. title
+// and key name the finding.
+func (s *Server) start(at runAt, host, title, key string, minutes int, args []string, res *report.ActionResult) {
 	if why, busy := s.fixRunning(); busy {
 		res.Output, res.Failed = why, true
 		return
 	}
+	local := at == atElevated
 	if !local && !s.busy.TryLock() {
 		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
 		return
@@ -55,9 +78,12 @@ func (s *Server) start(local bool, host, title, key string, minutes int, args []
 	now := s.now()
 	n := progress.Note{Title: title, Host: host, Key: key, Steps: []string{progress.Fix, progress.Check}, Started: now, Updated: now,
 		Doing: "Fixing on " + host + " over your SSH access."}
-	if local {
+	switch at {
+	case atElevated:
 		n.Steps = []string{progress.Approve, progress.Fix, progress.Check}
 		n.Doing, n.Act = "", approveText
+	case atAsYou:
+		n.Steps, n.Doing = []string{progress.Fix}, "Fixing on "+host+"."
 	}
 	if err := progress.Save(s.Env, n); err != nil {
 		if !local {

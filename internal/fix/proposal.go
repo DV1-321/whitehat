@@ -125,6 +125,9 @@ func (p *Plan) checkChoice(env, kind, target string, now time.Time) error {
 	if _, _, err := remediate.Describe(kind, target); err != nil {
 		return err
 	}
+	if remediate.AsYou(kind) {
+		return fmt.Errorf("that fix runs only when a person presses Fix this on the finding")
+	}
 	if kind == "control" {
 		for _, c := range remediate.Controls {
 			if c.ID == target && c.Manual {

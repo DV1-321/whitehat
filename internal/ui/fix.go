@@ -84,7 +84,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output = p.Describe() + "\nNothing has been done yet."
 			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
 		default:
-			s.start(p.Local, p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
+			s.start(runAtFor(p), p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
 		}
 		return true
 
@@ -101,7 +101,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		case !p.DecoyList || p.Blocked != "":
 			res.Output, res.Refused = "This is not a decoy list whitehat can keep from this page. "+p.Blocked, true
 		default:
-			s.start(true, p.Host.Name, p.Finding.Title, key, 0, []string{"fix", "-env", s.Env, "-key", key, "-sha", sum, "-yes"}, res)
+			s.start(atElevated, p.Host.Name, p.Finding.Title, key, 0, []string{"fix", "-env", s.Env, "-key", key, "-sha", sum, "-yes"}, res)
 		}
 		return true
 
@@ -192,7 +192,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
-		s.start(p.Local, p.Host.Name, p.Finding.Title, pr.Key, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
+		s.start(runAtFor(p), p.Host.Name, p.Finding.Title, pr.Key, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
 		return true
 	}
 	return false
@@ -296,6 +296,9 @@ func sentence(s string) string {
 }
 
 func howItRuns(p *fix.Plan) string {
+	if p.AsYou {
+		return "This runs as you and takes a few minutes; this page shows how far it is, and closing the page does not stop it. Every change is logged in this environment folder."
+	}
 	if p.Local {
 		return "Windows will ask for administrator approval. Every change is logged in this environment folder."
 	}
