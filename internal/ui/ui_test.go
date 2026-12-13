@@ -219,7 +219,8 @@ func TestFixButtons(t *testing.T) {
 			ran = append(ran, args)
 			return "[fixed] x", nil
 		},
-		Elevate: func(args []string) error { elevated = append(elevated, args); return nil }}
+		Elevate: func(args []string) error { elevated = append(elevated, args); return nil },
+		Async:   func(f func()) { f() }}
 
 	// A finding with a built-in fix gets the button; without a model the
 	// other one gets none.
@@ -234,10 +235,15 @@ func TestFixButtons(t *testing.T) {
 		t.Fatalf("plan: %d ran %v elevated %v", code, ran, elevated)
 	}
 	// The second press starts "whitehat fix" with a fixed argument list. The
-	// host is not this computer, so it runs here (over SSH), not elevated.
-	if code, page, _ := do(t, s, "POST", "/run/fix-go/events/there/service-path", nil); code != 200 || !strings.Contains(page, "[fixed] x") ||
-		len(elevated) != 0 || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -key events/there/service-path -yes" {
+	// host is not this computer, so it runs here (over SSH), not elevated, in
+	// the background; the browser is sent to the page, which shows how it went.
+	if code, _, hdr := do(t, s, "POST", "/run/fix-go/events/there/service-path", nil); code != http.StatusSeeOther || hdr.Get("Location") != "/" ||
+		len(elevated) != 0 || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -key events/there/service-path -yes -progress" {
 		t.Errorf("apply: %d ran %v elevated %v", code, ran, elevated)
+	}
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, `<progress max="100" value="100">`) || !strings.Contains(page, "[fixed] x") ||
+		!strings.Contains(page, `action="/run/progress-close"`) || strings.Contains(page, `http-equiv="refresh"`) {
+		t.Errorf("the page does not show how the fix ended")
 	}
 	// Nothing but a finding's key gets that far, and a press from another
 	// site gets nowhere.
@@ -289,8 +295,8 @@ func TestFixButtons(t *testing.T) {
 	if len(ran) != 1 || len(asked) != 2 {
 		t.Errorf("investigating ran something: %v, asked %v", ran, asked)
 	}
-	if code, _, _ := do(t, s, "POST", "/run/propose-go/00000000000000aa", nil); code != 200 || len(ran) != 2 ||
-		strings.Join(ran[1], " ") != "fix -env "+env+" -proposal 00000000000000aa -sha abc -yes" {
+	if code, _, _ := do(t, s, "POST", "/run/propose-go/00000000000000aa", nil); code != http.StatusSeeOther || len(ran) != 2 ||
+		strings.Join(ran[1], " ") != "fix -env "+env+" -proposal 00000000000000aa -sha abc -yes -progress" {
 		t.Errorf("apply a choice: %d ran %v", code, ran)
 	}
 	// One approval, one run.

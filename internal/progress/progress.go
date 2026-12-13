@@ -1,0 +1,224 @@
+// Package progress keeps the note of one fix while it runs, so the overview
+// page can show a progress bar: which step it is on, whether the person has
+// to do something (approve the Windows prompt), and how it ended.
+//
+// The page writes the note when a fix is asked for; "whitehat fix" moves it
+// on as it works, also when it runs elevated in a window of its own. The note
+// only reports. Nothing reads it to decide what to do.
+package progress
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"whitehat/internal/safefile"
+)
+
+// Name is the file in the environment folder.
+const Name = "progress.json"
+
+// Stale is how long a note may go without news before the page takes the fix
+// for stopped. Installing updates on a slow computer can take long, so this
+// is generous.
+const Stale = 3 * time.Hour
+
+// Shown is how long the page shows how a fix ended, unless closed earlier.
+const Shown = 30 * time.Minute
+
+// The steps, in words. A fix on this computer starts with Approve; one on
+// another host over SSH does not.
+const (
+	Approve = "Approve"
+	Fix     = "Fix"
+	Check   = "Check"
+)
+
+// How a fix ended.
+const (
+	Fixed     = "fixed"     // checked again: the problem is gone
+	Part      = "part"      // the change was made, and the problem is still there
+	Unchecked = "unchecked" // the change was made; checking again did not happen
+	Failed    = "failed"    // the change did not work, or the run broke off
+	Refused   = "refused"   // nothing was done: the Windows prompt was refused
+)
+
+// Note is one fix.
+type Note struct {
+	Title   string    `json:"title"`         // the problem being fixed, in words
+	Host    string    `json:"host"`          // where
+	Key     string    `json:"key,omitempty"` // the finding
+	Steps   []string  `json:"steps"`
+	Step    int       `json:"step"`           // the current one, from 0
+	Part    int       `json:"part,omitempty"` // within Fix: how many items are done
+	Parts   int       `json:"parts,omitempty"`
+	Doing   string    `json:"doing,omitempty"` // what happens now, in one line
+	Act     string    `json:"act,omitempty"`   // what the person has to do now
+	Started time.Time `json:"started"`
+	Updated time.Time `json:"updated"`
+	Ended   time.Time `json:"ended,omitempty"`
+	Outcome string    `json:"outcome,omitempty"`
+	Result  string    `json:"result,omitempty"` // how it ended, in one line
+	Log     string    `json:"log,omitempty"`    // the details, shown only on request
+}
+
+// Load reads the note; false when there is none.
+func Load(env string) (Note, bool) {
+	var n Note
+	b, err := os.ReadFile(filepath.Join(env, Name))
+	if err != nil || json.Unmarshal(b, &n) != nil || n.Started.IsZero() || len(n.Steps) == 0 {
+		return Note{}, false
+	}
+	return n, true
+}
+
+// Save writes the note.
+func Save(env string, n Note) error {
+	b, err := json.MarshalIndent(n, "", " ")
+	if err != nil {
+		return err
+	}
+	return safefile.Write(filepath.Join(env, Name), b, 0o640)
+}
+
+// Clear removes the note.
+func Clear(env string) error {
+	err := os.Remove(filepath.Join(env, Name))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+// Running reports whether the fix has not ended and was heard from lately.
+func (n Note) Running(now time.Time) bool {
+	return n.Ended.IsZero() && now.Sub(n.Updated) < Stale
+}
+
+// Stopped reports whether the fix went quiet without ending.
+func (n Note) Stopped(now time.Time) bool {
+	return n.Ended.IsZero() && now.Sub(n.Updated) >= Stale
+}
+
+// Shows reports whether the page still shows the note.
+func (n Note) Shows(now time.Time) bool {
+	return n.Ended.IsZero() || now.Sub(n.Ended) < Shown
+}
+
+// Percent is how far the fix has come, for the bar.
+func (n Note) Percent() int {
+	if !n.Ended.IsZero() {
+		return 100
+	}
+	steps := len(n.Steps)
+	if steps == 0 {
+		return 0
+	}
+	// The middle of the current step, or how far its items have come.
+	within := 0.5
+	if n.Parts > 0 {
+		within = (float64(n.Part) + 0.5) / float64(n.Parts)
+	}
+	p := int((float64(n.Step) + within) / float64(steps) * 100)
+	switch {
+	case p < 5:
+		return 5
+	case p > 95:
+		return 95
+	}
+	return p
+}
+
+// Tracker moves one note on. A nil Tracker does nothing, so a fix started
+// from a terminal without a note runs the same way.
+type Tracker struct {
+	env string
+	n   Note
+	now func() time.Time
+}
+
+// Open takes up the note the page wrote for this fix. Without one (a fix
+// started from a terminal) it starts a note of its own.
+func Open(env, title, host, key string, steps []string) *Tracker {
+	t := &Tracker{env: env, now: func() time.Time { return time.Now().UTC() }}
+	if n, ok := Load(env); ok && n.Ended.IsZero() && n.Key == key {
+		t.n = n
+		return t
+	}
+	now := t.now()
+	t.n = Note{Title: title, Host: host, Key: key, Steps: steps, Started: now, Updated: now}
+	t.save()
+	return t
+}
+
+func (t *Tracker) save() {
+	t.n.Updated = t.now()
+	if err := Save(t.env, t.n); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note the progress:", err)
+	}
+}
+
+// At moves to a step by name and says what happens now. The person has
+// nothing more to do.
+func (t *Tracker) At(step, doing string) {
+	if t == nil || !t.n.Ended.IsZero() {
+		return
+	}
+	for i, s := range t.n.Steps {
+		if s == step {
+			t.n.Step = i
+		}
+	}
+	t.n.Doing, t.n.Act, t.n.Part, t.n.Parts = doing, "", 0, 0
+	t.save()
+}
+
+// Item says which of several items of the current step is under way.
+func (t *Tracker) Item(i, of int, doing string) {
+	if t == nil || !t.n.Ended.IsZero() {
+		return
+	}
+	t.n.Part, t.n.Parts, t.n.Doing = i, of, doing
+	t.save()
+}
+
+// Log adds to the details.
+func (t *Tracker) Log(text string) {
+	if t == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	if t.n.Log != "" && !strings.HasSuffix(t.n.Log, "\n") {
+		t.n.Log += "\n"
+	}
+	t.n.Log += strings.TrimRight(text, "\n") + "\n"
+	t.save()
+}
+
+// End says how the fix ended.
+func (t *Tracker) End(outcome, result string) {
+	if t == nil || !t.n.Ended.IsZero() {
+		return
+	}
+	t.n.Ended, t.n.Outcome, t.n.Result, t.n.Act = t.now(), outcome, result, ""
+	t.save()
+}
+
+// Fail ends the note the page wrote, for a fix that broke off before it knew
+// which finding it was about.
+func Fail(env, result string) {
+	n, ok := Load(env)
+	if !ok || !n.Ended.IsZero() {
+		return
+	}
+	now := time.Now().UTC()
+	n.Ended, n.Updated, n.Outcome, n.Result, n.Act = now, now, Failed, result, ""
+	if err := Save(env, n); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note the progress:", err)
+	}
+}
+
+// Ended reports whether End was called.
+func (t *Tracker) Ended() bool { return t != nil && !t.n.Ended.IsZero() }

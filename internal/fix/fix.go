@@ -189,6 +189,9 @@ type Options struct {
 	LogDir string
 	Now    time.Time
 	Run    remediate.Runner // nil: this computer, or SSH for another host
+	// Step, when set, is told before each step of Apply starts: the i-th
+	// (from 0) of n.
+	Step func(i, n int, s Step)
 }
 
 func (p *Plan) runner(opt Options) remediate.Runner {
@@ -226,7 +229,10 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 	}
 	run := p.runner(opt)
 	var out []remediate.Result
-	for _, s := range p.Steps {
+	for i, s := range p.Steps {
+		if opt.Step != nil {
+			opt.Step(i, len(p.Steps), s)
+		}
 		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now}))
 	}
 	return out, nil

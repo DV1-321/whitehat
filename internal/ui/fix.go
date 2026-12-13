@@ -35,7 +35,8 @@ import (
 // fixed argument list: the finding's key (checked against a strict pattern)
 // or a proposal's ID and hash. On this computer that program is started
 // elevated, so Windows asks too; for another host it runs here and uses the
-// person's own SSH access, if the charter allows that.
+// person's own SSH access, if the charter allows that. Either way it runs in
+// the background and the page shows its progress (see progress.go).
 
 // localHost names the charter host that this computer is.
 func (s *Server) localHost() string {
@@ -51,43 +52,6 @@ func (s *Server) elevate(args []string) error {
 		return s.Elevate(args)
 	}
 	return isolate.Elevate(s.Exe, args)
-}
-
-// start runs "whitehat fix" with args: elevated in its own window when it
-// changes this computer, here when it reaches another host over SSH.
-func (s *Server) start(ctx context.Context, local bool, host string, minutes int, args []string, res *report.ActionResult) {
-	if local {
-		if err := s.elevate(append(args, "-pause")); err != nil {
-			res.Output, res.Failed = sentence(err.Error()), true
-			return
-		}
-		res.Output = "Approve the Windows prompt. A window will show what was done.\n" +
-			"whitehat then reads " + host + " again and assesses, which takes a few minutes. This page loads again by itself until that is done.\n" +
-			"A finding whose fix worked leaves the list and the score; one that is still there stays, and the page says so."
-		res.Reload = 20
-		return
-	}
-	if !s.busy.TryLock() {
-		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
-		return
-	}
-	defer s.busy.Unlock()
-	// Ten minutes, or what the fix itself is allowed and the reading of the
-	// host afterwards. A fix that installs updates is not cut off because the
-	// page was closed: half an installation is worse than a late answer.
-	limit := 10 * time.Minute
-	if minutes > 7 {
-		limit = time.Duration(minutes+10) * time.Minute
-		ctx = context.WithoutCancel(ctx)
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	out, err := s.exec(ctx, args)
-	res.Output = out
-	if err != nil {
-		res.Failed = true
-		res.Output += "\n" + err.Error()
-	}
 }
 
 // fixPress handles the four kinds of press. It reports false for an address
@@ -116,7 +80,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output = p.Describe() + "\nNothing has been done yet."
 			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
 		default:
-			s.start(ctx, p.Local, p.Host.Name, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
+			s.start(p.Local, p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
 		}
 		return true
 
@@ -207,7 +171,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Output, res.Failed = sentence(err.Error()), true
 			return true
 		}
-		s.start(ctx, p.Local, p.Host.Name, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
+		s.start(p.Local, p.Host.Name, p.Finding.Title, pr.Key, 0, []string{"fix", "-env", s.Env, "-proposal", pr.ID, "-sha", pr.SHA256, "-yes"}, res)
 		return true
 	}
 	return false

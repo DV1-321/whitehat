@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
+	"whitehat/internal/progress"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 )
@@ -36,7 +37,21 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows a fix on this computer")
 	noCheck := fs.Bool("no-recheck", false, "after a fix, do not read the host again and assess; the finding then stays as it was until the next collection")
+	prog := fs.Bool("progress", false, "keep the note the button page shows as a progress bar (used when started from the page)")
 	fs.Parse(args)
+	// tr is the progress note, once the fix is known; nil without -progress.
+	// noteDir is where the page's note is, once known.
+	var tr *progress.Tracker
+	noteDir := ""
+	defer func() {
+		switch {
+		case err == nil:
+		case tr != nil:
+			tr.End(progress.Failed, "This did not work: "+plainError(err))
+		case *prog && noteDir != "":
+			progress.Fail(noteDir, "This did not work: "+plainError(err))
+		}
+	}()
 	if *pause {
 		defer func() {
 			if err != nil {
@@ -54,6 +69,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	noteDir = dir
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil {
 		return err
@@ -86,14 +102,28 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	// A fix made on another host over SSH is followed by reading that host
 	// again over the same access.
 	after := func(p *fix.Plan) {
+		var err error
 		switch {
 		case *noCheck:
 			fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
 		case p.Local:
-			recheckAfter(ctx, dir, *data)
+			err = recheckAfter(ctx, dir, *data, tr)
 		default:
-			recheckOtherAfter(ctx, dir, *data, p.Host.Name)
+			err = recheckOtherAfter(ctx, dir, *data, p.Host.Name, tr)
 		}
+		finish(tr, dir, p, *noCheck, err)
+	}
+	track := func(p *fix.Plan) {
+		if !*prog {
+			return
+		}
+		steps := []string{progress.Fix, progress.Check}
+		if p.Local {
+			steps = []string{progress.Approve, progress.Fix, progress.Check}
+		}
+		tr = progress.Open(dir, p.Finding.Title, p.Host.Name, p.Finding.Key, steps)
+		tr.At(progress.Fix, "Fixing on "+p.Host.Name+".")
+		opt.Step = func(i, n int, s fix.Step) { tr.Item(i, n, s.Title) }
 	}
 
 	switch {
@@ -156,6 +186,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if err != nil {
 			return err
 		}
+		track(p)
 		if err := elevated(p); err != nil {
 			return err
 		}
@@ -164,6 +195,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		}
 		out, err := pr.Run(ctx, dir, local, opt)
 		fmt.Print(out)
+		tr.Log(out)
 		if pr.Kind != "" {
 			if err != nil {
 				return err
@@ -204,6 +236,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
 	}
+	if !*undo {
+		track(p)
+	}
 	if err := elevated(p); err != nil {
 		return err
 	}
@@ -221,6 +256,51 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	fmt.Print(fix.Lines(results))
+	tr.Log(fix.Lines(results))
+	if failedAll(results) {
+		tr.End(progress.Failed, "This did not work on "+p.Host.Name+". Nothing was changed that whitehat could confirm; the details say what each step found.")
+	}
 	after(p)
 	return nil
+}
+
+// failedAll reports whether no step of a fix got anywhere.
+func failedAll(results []remediate.Result) bool {
+	for _, r := range results {
+		switch r.State {
+		case "fixed", "ok", "skip":
+			return false
+		}
+	}
+	return len(results) > 0
+}
+
+// finish says on the progress note how a fix ended, in one plain line. A
+// note that already ended (the fix itself failed) is left as it is.
+func finish(tr *progress.Tracker, dir string, p *fix.Plan, noCheck bool, checked error) {
+	switch {
+	case tr == nil || tr.Ended():
+	case noCheck:
+		tr.End(progress.Unchecked, "The change was made. whitehat sees whether it worked the next time it reads "+p.Host.Name+".")
+	case checked != nil:
+		tr.End(progress.Unchecked, "The change was made, but whitehat could not read "+p.Host.Name+" again to see whether it worked: "+plainError(checked))
+	default:
+		if _, still := hostFindings(dir, p.Host.Name)[p.Finding.Key]; still {
+			tr.End(progress.Part, "whitehat made the change, but "+p.Host.Name+" still shows the problem. The details say what each step found.")
+		} else {
+			tr.End(progress.Fixed, "whitehat read "+p.Host.Name+" again and the problem is gone.")
+		}
+	}
+}
+
+// plainError is an error as one sentence.
+func plainError(err error) string {
+	s := strings.Join(strings.Fields(err.Error()), " ")
+	if s != "" {
+		s = strings.ToUpper(s[:1]) + s[1:]
+	}
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
 }

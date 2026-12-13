@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
+	"whitehat/internal/progress"
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
@@ -48,7 +49,7 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return recheckNow(ctx, dir, *data, "you asked", strings.ToLower(strings.TrimSpace(*other)))
+	return recheckNow(ctx, dir, *data, "you asked", strings.ToLower(strings.TrimSpace(*other)), nil)
 }
 
 // recheckHost names the charter host this computer is, if whitehat can
@@ -150,7 +151,7 @@ func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv
 // step of a fix they asked for. (A run alone may call it too, for this
 // computer only and only when the charter allows unattended collection; see
 // cmdRemediate.) It reads; it changes nothing on the host.
-func recheckNow(ctx context.Context, dir, data, why, other string) error {
+func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.Tracker) error {
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil {
 		return err
@@ -189,6 +190,8 @@ func recheckNow(ctx context.Context, dir, data, why, other string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "\nReading %s again, so that the findings show how it stands now (read-only; this can take a few minutes)...\n", host)
+	tr.At(progress.Check, "Reading "+host+" again to see that it worked. This takes a few minutes.")
+	tr.Item(0, 2, "Reading "+host+" again to see that it worked. This takes a few minutes.")
 	inv := filepath.Join(dir, "inventory")
 	if err := os.MkdirAll(inv, 0o750); err != nil {
 		return fail(err)
@@ -208,6 +211,7 @@ func recheckNow(ctx context.Context, dir, data, why, other string) error {
 			return fail(fmt.Errorf("the collection did not finish: %w", err))
 		}
 	}
+	tr.Item(1, 2, "Comparing what was read with what whitehat knows.")
 	if err := cmdAssess(ctx, []string{"-env", dir, "-data", data, "-pdf"}); err != nil {
 		return fail(fmt.Errorf("the assessment did not finish: %w", err))
 	}
@@ -244,6 +248,7 @@ func recheckNow(ctx context.Context, dir, data, why, other string) error {
 	}
 	fmt.Println()
 	fmt.Println(st.Text())
+	tr.Log(st.Text())
 	for _, t := range st.Gone {
 		fmt.Println("  gone:  " + t)
 	}
@@ -263,19 +268,24 @@ func recheckNow(ctx context.Context, dir, data, why, other string) error {
 var remoteRun = func(dest string) remediate.Runner { return remediate.SSHFor(dest, recheck.RemoteLimit) }
 
 // recheckAfter is the last step of a fix on this computer. A check that
-// cannot run is said and is not an error of the fix.
-func recheckAfter(ctx context.Context, dir, data string) {
-	if err := recheckNow(ctx, dir, data, "after a fix", ""); err != nil {
+// cannot run is said and is not an error of the fix; it is returned so the
+// progress note can say it.
+func recheckAfter(ctx context.Context, dir, data string, tr *progress.Tracker) error {
+	err := recheckNow(ctx, dir, data, "after a fix", "", tr)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read this computer again by itself:", err)
 		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+"  (elevated)")
 	}
+	return err
 }
 
 // recheckOtherAfter is the last step of a fix made on another host over SSH:
 // the same access reads that host again.
-func recheckOtherAfter(ctx context.Context, dir, data, host string) {
-	if err := recheckNow(ctx, dir, data, "after a fix", host); err != nil {
+func recheckOtherAfter(ctx context.Context, dir, data, host string, tr *progress.Tracker) error {
+	err := recheckNow(ctx, dir, data, "after a fix", host, tr)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read "+host+" again by itself:", err)
 		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+" -host "+host)
 	}
+	return err
 }

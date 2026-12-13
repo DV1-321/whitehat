@@ -121,6 +121,9 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .alone.quiet-run{border-left-color:var(--warn)}
 .alone li{margin:6px 0}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
+.fixing{margin-top:14px;border-left:5px solid var(--c)}.fixing h2{margin:0 0 2px}
+.fixing progress{width:100%;height:14px;margin:10px 0 8px;accent-color:var(--c)}
+.fixing .act{color:var(--warn);font-weight:700;font-size:1.05rem}.fixing form{margin-top:8px}
 .signs{margin-top:14px;border-left:5px solid var(--warn)}
 details.alert{border:0;padding:0;margin-top:14px}
 details.alert>summary{list-style:none;padding:10px 16px;border-radius:12px;background:var(--bad);color:var(--side);font-weight:700}
@@ -159,6 +162,11 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <li>Do not sign in to bank, mail or password-manager accounts from it.</li>
 <li>From another device, change the passwords you used on it.</li>
 <li>Leave it switched on and follow the incident-response skill; the findings below say where to look.</li></ul></div></details>{{end}}
+{{with .Live}}{{with .Progress}}<div class="card fixing {{.Class}}" role="status"><h2>{{.Head}}</h2><p class="muted">{{.Title}}</p>
+<progress max="100" value="{{.Percent}}">{{.Percent}}%</progress>
+{{if .Line}}<p><b>{{.Line}}</b> {{.Doing}}</p>{{end}}{{if .Act}}<p class="act">Your turn: {{.Act}}</p>{{end}}{{if .Result}}<p>{{.Result}}</p>{{end}}{{if .Since}}<p class="muted">{{.Since}}</p>{{end}}
+{{if .Log}}<details><summary>Details</summary><pre>{{.Log}}</pre></details>{{end}}
+{{if .CanClose}}<form method="post" action="/run/progress-close"><button>Close</button></form>{{end}}</div>{{end}}{{end}}
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
 {{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}

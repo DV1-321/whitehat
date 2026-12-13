@@ -937,7 +937,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// A run as you does not: reading this computer needs administrator
 		// rights it does not have.
 		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && n["fixed"] > 0)) {
-			recheckAfter(ctx, target, *data)
+			recheckAfter(ctx, target, *data, nil)
 		}
 	case n["bad"] > 0:
 		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (elevated)")

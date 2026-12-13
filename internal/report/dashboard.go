@@ -61,6 +61,23 @@ type ActionResult struct {
 	// Reload: the page asks the browser to load the overview again after this
 	// many seconds, for work that finishes in another window. 0: no reload.
 	Reload int
+	// Redirect: the press started work in the background; the server sends
+	// the browser to the overview, which shows its progress.
+	Redirect bool
+}
+
+// Progress is the bar of a fix under way, or how it ended, in words.
+type Progress struct {
+	Head, Title string // what is happening, and the problem being fixed
+	Line, Doing string // the step, and what happens now
+	Act         string // what the person has to do now
+	Since       string
+	Result      string // how it ended
+	Log         string // the details, shown on request
+	Percent     int
+	Class       string // good, warn, bad or note
+	Running     bool
+	CanClose    bool
 }
 
 // Live turns the overview into the page "whitehat ui" serves: the same
@@ -82,8 +99,10 @@ type Live struct {
 	// many seconds, while such a check runs and no result is being read.
 	Checked string
 	Reload  int
-	Search  *Search
-	Feeds   *FeedsAuto
+	// Progress is the bar of a fix started from the page.
+	Progress *Progress
+	Search   *Search
+	Feeds    *FeedsAuto
 	// CanFix puts a Fix button on findings that name a built-in fix; CanDraft
 	// puts a "Draft a fix" button on the others (a local model is set up).
 	CanFix, CanDraft bool

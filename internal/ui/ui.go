@@ -58,6 +58,7 @@ import (
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
 	"whitehat/internal/pool"
+	"whitehat/internal/progress"
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
@@ -122,6 +123,10 @@ type Server struct {
 	poolMu   sync.Mutex // guards the two fields below (see settings.go)
 	poolAt   time.Time  // when the page last shared
 	poolNote string
+
+	// Async runs a fix apart from the request that started it; nil: a
+	// goroutine. Tests run it at once.
+	Async func(func())
 
 	// Self reads whitehat's own scheduled tasks on this computer and returns
 	// what is wrong with them, one line each (see selfcheck.go). Nil: the
@@ -442,7 +447,16 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
 		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
 	}
-	if st, ok := recheck.Load(s.Env); ok && (st.Running(s.now()) || st.Recent(s.now())) {
+	n, fixing := progress.Load(s.Env)
+	fixing = fixing && n.Shows(s.now())
+	if fixing {
+		// The bar says how the fix went, the reading of the host included.
+		live.Progress = progressView(n, s.now())
+		if n.Running(s.now()) && res == nil && search == nil {
+			live.Reload = progressReload(n)
+		}
+	}
+	if st, ok := recheck.Load(s.Env); ok && !fixing && (st.Running(s.now()) || st.Recent(s.now())) {
 		live.Checked = st.Text()
 		// A result on the page is being read, and may carry a second button:
 		// it is not replaced by a reload.
@@ -503,10 +517,20 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 			http.NotFound(w, r)
 			return
 		}
+		if res.Redirect {
+			// The fix runs; the page shows its progress. A reload then asks
+			// for the page, not for the fix again.
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 		if len(res.Output) > maxOutput {
 			res.Output = res.Output[:maxOutput] + "\n... (output cut here)"
 		}
 		s.page(w, res, nil)
+		return
+	}
+	if id == "progress-close" {
+		s.closeProgress(w, r)
 		return
 	}
 	var a *action

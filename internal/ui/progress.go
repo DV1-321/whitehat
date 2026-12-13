@@ -1,0 +1,205 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"whitehat/internal/progress"
+	"whitehat/internal/report"
+)
+
+// A fix runs in the background, and the page shows a progress bar for it
+// (internal/progress): which step it is on, when the person has to do
+// something, and how it ended. The page loads again by itself every few
+// seconds while it runs; there is still no script.
+//
+// On this computer the fix needs Windows' administrator prompt. The page asks
+// for it in the background, so it can say "click Yes" while the prompt is up,
+// and say so plainly when the prompt was refused.
+
+// approveText is what the person has to do while Windows asks.
+const approveText = "Click Yes on the Windows prompt. If you do not see it, look for a flashing shield on the taskbar."
+
+// background runs f apart from the request; tests make it run at once.
+func (s *Server) background(f func()) {
+	if s.Async != nil {
+		s.Async(f)
+		return
+	}
+	go f()
+}
+
+// fixRunning reports, with what to say, whether a fix is still under way.
+func (s *Server) fixRunning() (string, bool) {
+	if n, ok := progress.Load(s.Env); ok && n.Running(s.now()) {
+		return "A fix is still running (" + n.Title + "). Wait for it to finish; the bar at the top shows how far it is.", true
+	}
+	return "", false
+}
+
+// start runs "whitehat fix" with args in the background and shows its
+// progress: elevated in a window of its own when it changes this computer,
+// here when it reaches another host over SSH. title and key name the finding.
+func (s *Server) start(local bool, host, title, key string, minutes int, args []string, res *report.ActionResult) {
+	if why, busy := s.fixRunning(); busy {
+		res.Output, res.Failed = why, true
+		return
+	}
+	if !local && !s.busy.TryLock() {
+		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+		return
+	}
+	now := s.now()
+	n := progress.Note{Title: title, Host: host, Key: key, Steps: []string{progress.Fix, progress.Check}, Started: now, Updated: now,
+		Doing: "Fixing on " + host + " over your SSH access."}
+	if local {
+		n.Steps = []string{progress.Approve, progress.Fix, progress.Check}
+		n.Doing, n.Act = "", approveText
+	}
+	if err := progress.Save(s.Env, n); err != nil {
+		if !local {
+			s.busy.Unlock()
+		}
+		res.Output, res.Failed = sentence(err.Error()), true
+		return
+	}
+	args = append(args, "-progress")
+	res.Redirect = true
+	if local {
+		s.background(func() {
+			if err := s.elevate(args); err != nil {
+				s.settle(key, "", fmt.Errorf("refused"))
+			}
+		})
+		return
+	}
+	// Ten minutes, or what the fix itself is allowed and the reading of the
+	// host afterwards. The fix is not cut off because the page was closed:
+	// half an installation is worse than a late answer.
+	limit := 10 * time.Minute
+	if minutes > 7 {
+		limit = time.Duration(minutes+10) * time.Minute
+	}
+	s.background(func() {
+		defer s.busy.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		defer cancel()
+		out, err := s.exec(ctx, args)
+		s.settle(key, out, err)
+	})
+}
+
+// settle ends the note of a fix whose program has finished, when the program
+// did not end it itself (it broke off, or never started), and keeps its
+// output as the details.
+func (s *Server) settle(key, out string, err error) {
+	n, ok := progress.Load(s.Env)
+	if !ok || n.Key != key {
+		return
+	}
+	if strings.TrimSpace(out) != "" {
+		if len(out) > maxOutput {
+			out = out[:maxOutput] + "\n... (output cut here)"
+		}
+		n.Log = out
+	}
+	if n.Ended.IsZero() {
+		now := s.now()
+		n.Ended, n.Updated, n.Act = now, now, ""
+		switch {
+		case err != nil && out == "" && n.Steps[0] == progress.Approve:
+			n.Outcome, n.Result = progress.Refused, "Nothing was changed: the Windows prompt was refused or closed."
+		case err != nil:
+			n.Outcome, n.Result = progress.Failed, "This did not work: "+sentence(err.Error())
+		default:
+			n.Outcome, n.Result = progress.Unchecked, "The fix ran. The details say what it did."
+		}
+	}
+	progress.Save(s.Env, n)
+}
+
+// closeProgress takes the bar off the page once the fix has ended, or when it
+// went quiet, or when the Windows prompt was left unanswered.
+func (s *Server) closeProgress(w http.ResponseWriter, r *http.Request) {
+	now := s.now()
+	if n, ok := progress.Load(s.Env); ok && n.Running(now) && !waitedLong(n, now) {
+		res := &report.ActionResult{Title: "Close the progress bar", Failed: true,
+			Output: "The fix is still running. The bar closes by itself 30 minutes after it ends, or press Close then."}
+		s.page(w, res, nil)
+		return
+	}
+	progress.Clear(s.Env)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// waitedLong reports whether the Windows prompt was left unanswered for some
+// minutes: Windows closes it by itself after a while.
+func waitedLong(n progress.Note, now time.Time) bool {
+	return n.Steps[n.Step] == progress.Approve && now.Sub(n.Started) > 3*time.Minute
+}
+
+// progressReload is how often, in seconds, the page loads again while a fix
+// runs: soon while it waits for the person, then a little slower.
+func progressReload(n progress.Note) int {
+	if n.Steps[n.Step] == progress.Approve {
+		return 3
+	}
+	return 5
+}
+
+// progressView puts the note in words for the page.
+func progressView(n progress.Note, now time.Time) *report.Progress {
+	v := &report.Progress{Title: n.Title, Percent: n.Percent(), Act: n.Act, Result: n.Result, Log: n.Log}
+	step := n.Steps[n.Step]
+	switch {
+	case !n.Ended.IsZero():
+		v.CanClose = true
+		switch n.Outcome {
+		case progress.Fixed:
+			v.Head, v.Class = "Fixed", "good"
+		case progress.Part:
+			v.Head, v.Class = "Done, but the problem is still there", "warn"
+		case progress.Unchecked:
+			v.Head, v.Class = "Done", "good"
+		case progress.Refused:
+			v.Head, v.Class = "Nothing was changed", "warn"
+		default:
+			v.Head, v.Class = "This did not work", "bad"
+		}
+		return v
+	case n.Stopped(now):
+		v.Head, v.Class, v.CanClose, v.Act = "This stopped without finishing", "bad", true, ""
+		v.Result = "whitehat heard nothing from the fix for " + ago(now.Sub(n.Updated)) + ". The details say how far it got."
+		return v
+	}
+	v.Running, v.Class = true, "note"
+	v.Head = "Fixing a problem on " + n.Host
+	words := map[string]string{progress.Approve: "Waiting for you", progress.Fix: "Fixing", progress.Check: "Checking that it worked"}[step]
+	v.Line = fmt.Sprintf("Step %d of %d: %s.", n.Step+1, len(n.Steps), words)
+	v.Doing = n.Doing
+	if n.Parts > 1 && step == progress.Fix {
+		v.Doing = fmt.Sprintf("%s (%d of %d)", n.Doing, n.Part+1, n.Parts)
+	}
+	v.Since = "Started " + ago(now.Sub(n.Started)) + " ago. This page updates by itself."
+	if waitedLong(n, now) {
+		v.Act = "Still waiting for the Windows prompt. If you closed it or clicked No, nothing was changed: press Close."
+		v.CanClose = true
+	}
+	return v
+}
+
+func ago(d time.Duration) string {
+	switch m := int(d.Minutes()); {
+	case m < 1:
+		return "less than a minute"
+	case m == 1:
+		return "1 minute"
+	case m < 120:
+		return fmt.Sprintf("%d minutes", m)
+	default:
+		return fmt.Sprintf("%d hours", m/60)
+	}
+}
