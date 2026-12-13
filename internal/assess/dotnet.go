@@ -23,7 +23,7 @@ var dotnetName = regexp.MustCompile(`(?i)^Microsoft \.NET Framework (.+?) on (Wi
 
 // dotnetCoverage is said once when any computer's .NET Framework updates were
 // judged.
-const dotnetCoverage = "whitehat does not read which .NET Framework 4.x is installed or whether .NET Framework 3.5 is turned on. It goes by the .NET Framework updates in a computer's list of installed updates: where Microsoft lists more than one .NET Framework package for a Windows version, the packages the computer has updates for are the ones judged, and one of them brought up to date counts."
+const dotnetCoverage = "whitehat does not read which .NET Framework 4.x is installed or whether .NET Framework 3.5 is turned on. It goes by the .NET Framework updates in a computer's list of installed updates: where Microsoft lists alternative packages for a Windows version (3.5 AND 4.8, or 3.5 AND 4.8.1), the one the computer has an update for is judged; separate packages (3.5, and 4.8.1, on Windows 11 version 26H1) are judged each, and 4.8.1 on Windows 11 always."
 
 // dotnetKB is one .NET Framework update.
 type dotnetKB struct {
@@ -215,43 +215,50 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 	}
 	r.cover(dotnetCoverage)
 
-	// The .NET Framework packages this computer shows it has are those with
-	// one of their updates installed. Only those are judged, so an update for
-	// a package it does not have (4.8 beside 4.8.1) is not asked for.
-	owned := map[string]bool{}
-	var have []string
-	for p, kbs := range cat {
-		for _, k := range kbs {
-			if _, ok := inst[k.kb]; ok {
-				owned[p] = true
-				have = append(have, "KB"+k.kb)
-			}
-		}
+	newest := newestDotnetDoc(docs, osName)
+	j := newDotnetJudge(docs, osName, cat, inst, newest)
+	miss := r.dotnetMisses(h, docs, osName, j)
+	unsure := ""
+	if len(j.unsure) > 0 {
+		unsure = listLimit(j.unknown, 3) + ", installed after Microsoft's " + newest + " release and named in none of the downloaded releases, may be a newer .NET Framework update"
 	}
-	have = uniq(sortedCopy(have))
-	done := func(n dotnetNeed) bool {
-		if _, ok := inst[n.kb]; ok {
-			return true
+	switch {
+	case len(miss) > 0:
+		r.dotnetFinding(h, s, osName, docs, j, miss, unsure)
+	case unsure != "":
+		r.check(h.Name, check, "skip", "none of the .NET Framework updates the releases name is installed, and "+unsure+"; whitehat judges again once a release names it")
+		r.cover(".NET Framework updates on " + h.Name + " were not judged: " + unsure + ". Download Microsoft's newest release data (whitehat feeds) and assess again.")
+	default:
+		note := "every .NET Framework fix through " + newest + " is installed"
+		if have := j.have(); len(have) > 0 {
+			note += " (" + strings.Join(have, ", ") + ")"
 		}
-		for _, k := range cat[n.product] {
-			if _, ok := inst[k.kb]; ok && sameOrNewer(k.fixed, n.fixed) {
-				return true
-			}
-		}
-		return false
+		r.check(h.Name, check, "pass", note)
 	}
+}
 
+// newestDotnetDoc names the newest release that lists a .NET Framework
+// product of the Windows version. The releases come newest first.
+func newestDotnetDoc(docs []*feeds.MSRCDoc, osName string) string {
+	for _, d := range docs {
+		if len(dotnetProducts(d, osName)) > 0 {
+			return d.ID
+		}
+	}
+	return ""
+}
+
+// dotnetMisses returns, per release, the CVEs whose .NET Framework fix the
+// computer does not have.
+func (r *run) dotnetMisses(h charter.Host, docs []*feeds.MSRCDoc, osName string, j *dotnetJudge) []dotnetMissing {
 	seen := map[string]bool{}
 	var miss []dotnetMissing
-	var newest *feeds.MSRCDoc
 	for _, d := range docs {
 		prods := dotnetProducts(d, osName)
 		if len(prods) == 0 {
 			continue
 		}
-		if newest == nil {
-			newest = d
-		}
+		listed := dotnetNamed(d, prods)
 		m := dotnetMissing{doc: d}
 		for _, vu := range d.Vulns {
 			needs := dotnetNeeds(vu, prods, d.ID)
@@ -261,83 +268,40 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 				continue
 			}
 			seen[vu.CVE] = true
-			judged := needs
-			if len(owned) > 0 {
-				judged = nil
-				for _, n := range needs {
-					if owned[n.product] {
-						judged = append(judged, n)
-					}
-				}
-				if len(judged) == 0 {
-					continue
-				}
+			if open := j.open(needs, listed); len(open) > 0 {
+				r.dotnetMiss(&m, h, vu, open)
 			}
-			fixed := false
-			for _, n := range judged {
-				if done(n) {
-					fixed = true
-					break
-				}
-			}
-			if fixed {
-				continue
-			}
-			m.cves = append(m.cves, vu.CVE)
-			m.needs = append(m.needs, judged...)
-			_, inKEV := r.in.Feeds.KEV.Get(vu.CVE)
-			if vu.Exploited || inKEV {
-				m.exploited = append(m.exploited, vu.CVE)
-			}
-			if strings.EqualFold(vu.Severity, "Critical") {
-				m.critical++
-			}
-			n := r.note(vu.CVE)
-			n.addHost(h.Name)
-			n.MSRC = appendMSRC(n.MSRC, MSRCRef{Month: d.ID, Title: vu.Title, Severity: vu.Severity, KB: judged[0].kb, Exploited: vu.Exploited})
 		}
 		if len(m.cves) > 0 {
 			miss = append(miss, m)
 		}
 	}
-	if len(miss) == 0 {
-		note := "every .NET Framework fix through " + newest.ID + " is installed"
-		if len(have) > 0 {
-			note += " (" + strings.Join(have, ", ") + ")"
-		}
-		r.check(h.Name, check, "pass", note)
-		return
-	}
+	return miss
+}
 
-	// .NET Framework updates are cumulative too: per package, the newest
-	// update missing brings every fix. The package named first is one the
-	// computer has, then the one with 4.8.1 (what current Windows ships).
-	byProduct := map[string][]dotnetNeed{}
-	for _, m := range miss {
-		for _, n := range m.needs {
-			byProduct[n.product] = append(byProduct[n.product], n)
-		}
+func (r *run) dotnetMiss(m *dotnetMissing, h charter.Host, vu feeds.MSRCVuln, open []dotnetNeed) {
+	m.cves = append(m.cves, vu.CVE)
+	m.needs = append(m.needs, open...)
+	if _, inKEV := r.in.Feeds.KEV.Get(vu.CVE); vu.Exploited || inKEV {
+		m.exploited = append(m.exploited, vu.CVE)
 	}
-	var picks []dotnetNeed
-	for _, needs := range byProduct {
-		picks = append(picks, newestNeed(needs))
+	if strings.EqualFold(vu.Severity, "Critical") {
+		m.critical++
 	}
-	rank := func(n dotnetNeed) int {
-		switch {
-		case owned[n.product]:
-			return 0
-		case strings.Contains(n.product, "4.8.1"):
-			return 1
-		}
-		return 2
+	n := r.note(vu.CVE)
+	n.addHost(h.Name)
+	n.MSRC = appendMSRC(n.MSRC, MSRCRef{Month: m.doc.ID, Title: vu.Title, Severity: vu.Severity, KB: open[0].kb, Exploited: vu.Exploited})
+}
+
+// dotnetFinding reports the .NET Framework updates a computer is missing.
+func (r *run) dotnetFinding(h charter.Host, s *snapshot.Snapshot, osName string, docs []*feeds.MSRCDoc, j *dotnetJudge, miss []dotnetMissing, unsure string) {
+	picks, alts := j.choose(miss)
+	var kbs, kbWords, prodWords []string
+	for _, p := range picks {
+		kbs = append(kbs, "KB"+p.kb)
+		kbWords = append(kbWords, "KB"+p.kb+" for "+p.product)
+		prodWords = append(prodWords, p.product)
 	}
-	sort.Slice(picks, func(i, j int) bool {
-		if a, b := rank(picks[i]), rank(picks[j]); a != b {
-			return a < b
-		}
-		return picks[i].product < picks[j].product
-	})
-	act := picks[0]
 
 	var all, exploited, months []string
 	crit := 0
@@ -350,15 +314,7 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 		exploited = append(exploited, m.exploited...)
 		crit += m.critical
 		months = append(months, m.doc.ID)
-		kbs := map[string]bool{}
-		for _, n := range m.needs {
-			if kbs[n.kb] {
-				continue
-			}
-			kbs[n.kb] = true
-			ev = append(ev, r.feedEv("msrc/"+m.doc.ID, "msrc:"+m.doc.ID+":KB"+n.kb,
-				fmt.Sprintf("%s: KB%s brings %s to %s", m.doc.ID, n.kb, n.product, strings.Join(n.fixed, " and "))))
-		}
+		ev = append(ev, r.dotnetEvidence(m)...)
 	}
 	all, exploited = uniq(sortedCopy(all)), uniq(sortedCopy(exploited))
 	var kevList []string
@@ -384,36 +340,36 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 	if len(exploited) > 0 {
 		detail += fmt.Sprintf(" Already exploited in the wild (marked by Microsoft or listed by CISA): %s.", strings.Join(exploited, ", "))
 	}
+	have := j.have()
 	if len(have) > 0 {
-		detail += " Installed .NET Framework updates of these releases: " + strings.Join(have, ", ") + ", but not KB" + act.kb + " or a later one for " + act.product + "."
+		detail += " Installed .NET Framework updates of these releases: " + strings.Join(have, ", ") + ", but not " + strings.Join(kbWords, " and ") + ", or a later one."
 	} else {
 		detail += " None of the .NET Framework updates these releases name is installed."
 	}
 	if len(picks) > 1 {
+		detail += " Microsoft ships the .NET Framework for " + osName + " as separate packages, and each needs its own update."
+	}
+	if len(alts) > 0 {
 		var alt []string
-		for _, p := range picks {
+		for _, p := range alts {
 			alt = append(alt, "KB"+p.kb+" for "+p.product)
 		}
-		detail += " Microsoft lists more than one .NET Framework package for " + osName + "; the update needed is the one for the package " + h.Name + " has: " + strings.Join(alt, ", or ") + "."
+		detail += " If " + h.Name + " has another .NET Framework version than the one named, its update is " + strings.Join(alt, ", or ") + "."
 	}
-	if extra := unknownRecentUpdates(docs, inst, act.month); len(extra) > 0 {
-		detail += " Installed since Microsoft's " + act.month + " release, and not named in its security releases: " + listLimit(extra, 3) + ". If one of them is a newer .NET Framework update (a preview, for example), this finding clears once a later release names it."
+	if unsure != "" {
+		detail += " Not judged: " + unsure + "."
 	}
 
-	where := "the Microsoft Update Catalog"
-	if act.url != "" {
-		where += " (" + act.url + ")"
-	}
-	rec := fmt.Sprintf("On %s, open Settings, Windows Update and choose Check for updates, then install the .NET Framework update KB%s it offers. If it is not offered, download KB%s for %s from %s. Afterwards KB%s, or a later .NET Framework update, is in the list of installed updates (Settings, Windows Update, Update history), and whitehat sees it at the next collection.",
-		h.Name, act.kb, act.kb, act.product, where, act.kb)
-	facts := map[string]string{"product": act.product, "kb": "KB" + act.kb, "month": act.month, "installed": "none"}
+	month := newestMonth(docs, picks)
+	rec := dotnetRecommendation(h.Name, picks)
+	facts := map[string]string{"product": strings.Join(prodWords, " and "), "kb": strings.Join(kbs, ", "), "month": month, "installed": "none"}
 	if len(have) > 0 {
 		facts["installed"] = strings.Join(have, ", ")
 	}
-	if act.url != "" {
-		facts["url"] = act.url
+	if picks[0].url != "" {
+		facts["url"] = picks[0].url
 	}
-	note := fmt.Sprintf("needs KB%s (%s) for %s", act.kb, act.month, act.product)
+	note := fmt.Sprintf("needs %s (%s)", strings.Join(kbWords, " and "), month)
 	if until, ok := updatesPausedUntil(s); ok {
 		day := until.Format("2006-01-02")
 		detail += " Windows Update is paused on " + h.Name + " until " + day + ", which is why the update has not been installed."
@@ -422,10 +378,10 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 		note += "; Windows Update is paused until " + day
 		ev = append(ev, r.snapEv(s, "windows_update_pause"))
 	}
-	r.check(h.Name, check, "fail", note)
+	r.check(h.Name, ".NET Framework updates", "fail", note)
 	r.add(Finding{
 		Key: "windows/" + h.Name + "/dotnet", Host: h.Name, Category: "windows-updates", Severity: bump(sev, h.Criticality, "critical"),
-		Title:          fmt.Sprintf("%s is missing Microsoft's %s .NET Framework security update (KB%s)", h.Name, act.month, act.kb),
+		Title:          dotnetTitle(h.Name, month, kbs),
 		Detail:         detail,
 		Recommendation: rec,
 		Skill:          "windows-cumulative-update",
@@ -436,17 +392,85 @@ func (r *run) windowsDotNet(h charter.Host, s *snapshot.Snapshot) {
 	})
 }
 
+// dotnetEvidence cites, once each, the updates one release names for what is
+// missing.
+func (r *run) dotnetEvidence(m dotnetMissing) []string {
+	var ev []string
+	seen := map[string]bool{}
+	for _, n := range m.needs {
+		if seen[n.kb] {
+			continue
+		}
+		seen[n.kb] = true
+		ev = append(ev, r.feedEv("msrc/"+m.doc.ID, "msrc:"+m.doc.ID+":KB"+n.kb,
+			fmt.Sprintf("%s: KB%s brings %s to %s", m.doc.ID, n.kb, n.product, strings.Join(n.fixed, " and "))))
+	}
+	return ev
+}
+
+// newestMonth names the newest release among the updates picked. The releases
+// come newest first.
+func newestMonth(docs []*feeds.MSRCDoc, picks []dotnetNeed) string {
+	for _, d := range docs {
+		for _, p := range picks {
+			if p.month == d.ID {
+				return d.ID
+			}
+		}
+	}
+	return picks[0].month
+}
+
+func dotnetRecommendation(host string, picks []dotnetNeed) string {
+	var kbs, where []string
+	for _, p := range picks {
+		kbs = append(kbs, "KB"+p.kb)
+		w := "KB" + p.kb + " for " + p.product
+		if p.url != "" {
+			w += " (" + p.url + ")"
+		}
+		where = append(where, w)
+	}
+	what, subj, obj, later := "the .NET Framework update", "it is", "it", "a later .NET Framework update, is"
+	if len(picks) > 1 {
+		what, subj, obj, later = "the .NET Framework updates", "they are", "them", "later .NET Framework updates, are"
+	}
+	named := strings.Join(kbs, " and ")
+	return fmt.Sprintf("On %s, open Settings, Windows Update and choose Check for updates, then install %s %s it offers. If %s not offered, download %s from the Microsoft Update Catalog: %s. Afterwards %s, or %s in the list of installed updates (Settings, Windows Update, Update history), and whitehat sees it at the next collection.",
+		host, what, named, subj, obj, strings.Join(where, "; "), named, later)
+}
+
+func dotnetTitle(host, month string, kbs []string) string {
+	if len(kbs) == 1 {
+		return fmt.Sprintf("%s is missing Microsoft's %s .NET Framework security update (%s)", host, month, kbs[0])
+	}
+	return fmt.Sprintf("%s is missing Microsoft's %s .NET Framework security updates (%s)", host, month, strings.Join(kbs, " and "))
+}
+
+// msrcTime reads a release date. Microsoft writes it without a time zone
+// ("2026-12-08T08:00:00"), which is read as UTC.
+func msrcTime(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse("2006-01-02T15:04:05", s); err == nil {
+		return t, true
+	}
+	return time.Time{}, false
+}
+
 // unknownRecentUpdates names the installed updates of type "Update" that no
 // downloaded release names and that were installed on or after the day the
 // given release came out. Windows keeps only the newest .NET Framework update
-// in its list, so a preview installed after a security update takes its
-// place there.
+// in its list, so a newer one (next month's, or a preview) takes the place
+// of the one a release names.
 func unknownRecentUpdates(docs []*feeds.MSRCDoc, inst map[string]installedUpdate, month string) []string {
 	var since time.Time
 	known := map[string]bool{}
 	for _, d := range docs {
 		if d.ID == month {
-			since, _ = time.Parse(time.RFC3339, strings.TrimSpace(d.Released))
+			since, _ = msrcTime(d.Released)
 		}
 		for _, vu := range d.Vulns {
 			for _, f := range vu.Fixes {
