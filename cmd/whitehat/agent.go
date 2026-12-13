@@ -252,7 +252,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	opt := modelIn(dir, *ollama, *model)
 	if do, why := agent.NeedBrief(st, *model != ""); do {
 		step("brief", why, func() error {
-			text, err := briefNow(ctx, dir, opt, *second, brief.Max, 10*time.Minute)
+			text, err := briefNow(ctx, dir, opt, modelIn(dir, *ollama, *second), brief.Max, 10*time.Minute)
 			if err == nil {
 				fmt.Fprintln(os.Stderr, text)
 			}

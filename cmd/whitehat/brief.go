@@ -17,7 +17,7 @@ import (
 // briefNow writes a briefing about the newest assessment (see internal/brief)
 // and returns it as text. It reads the environment folder and asks the local
 // model; it reaches no host and changes no finding.
-func briefNow(ctx context.Context, env string, opt llm.Options, second string, max int, limit time.Duration) (string, error) {
+func briefNow(ctx context.Context, env string, opt, second llm.Options, max int, limit time.Duration) (string, error) {
 	now := func() time.Time { return time.Now().UTC() }
 	open, isNew, at, err := report.Open(env, now())
 	if err != nil {
@@ -30,10 +30,10 @@ func briefNow(ctx context.Context, env string, opt llm.Options, second string, m
 	}
 	opt.JSON = true
 	models := []brief.Model{{Name: opt.Model, Ask: func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt, turns) }}}
-	if second != "" && second != opt.Model {
-		opt2 := opt
-		opt2.Model = second
-		models = append(models, brief.Model{Name: second, Ask: func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt2, turns) }})
+	if second.Model != "" && second.Model != opt.Model {
+		opt2 := second
+		opt2.JSON = true
+		models = append(models, brief.Model{Name: second.Model, Ask: func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt2, turns) }})
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -82,7 +82,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 	if *model == "" {
 		return fmt.Errorf("brief needs -model (or WHITEHAT_MODEL): the local model that does the looking. One investigation may make %d lookups", investigate.MaxLookups)
 	}
-	text, err := briefNow(ctx, dir, modelIn(dir, *ollama, *model), *second, *max, *limit)
+	text, err := briefNow(ctx, dir, modelIn(dir, *ollama, *model), modelIn(dir, *ollama, *second), *max, *limit)
 	if err != nil {
 		return err
 	}

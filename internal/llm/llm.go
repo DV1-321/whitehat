@@ -52,6 +52,12 @@ type Options struct {
 	// only when the charter's cloud_models rule names that provider; left
 	// false, a provider is refused before anything is sent.
 	CloudOK bool
+	// Backups are asked in turn when this model does not answer (Chain).
+	// Each keeps its own Host, Model and CloudOK and takes the rest from here.
+	Backups []Options
+	// Private are names that a service on the internet does not see: they
+	// are swapped for stand-ins before sending and back in the reply (hide.go).
+	Private Private
 }
 
 // Summary is the outcome of asking the model.
@@ -209,10 +215,34 @@ func Ungrounded(text, corpus string) []string {
 	return dedupe(problems)
 }
 
+// chat asks the model, and when it does not answer, each backup in turn,
+// saying so each time. The error, when none answers, names every refusal.
 func chat(ctx context.Context, opt Options, msgs []message) (string, error) {
 	if opt.Client == nil {
 		opt.Client = &http.Client{Timeout: 5 * time.Minute}
 	}
+	reply, err := chatOne(ctx, opt, msgs)
+	if err == nil || len(opt.Backups) == 0 {
+		return reply, err
+	}
+	why := []string{label(opt) + ": " + err.Error()}
+	from := opt
+	for _, b := range opt.Backups {
+		if ctx.Err() != nil {
+			break
+		}
+		b.Client, b.JSON, b.Private, b.Backups = opt.Client, opt.JSON, opt.Private, nil
+		fmt.Fprintf(Warn, "whitehat: note: %s did not answer (%s); asking %s instead.\n", label(from), clip(err.Error(), 200), label(b))
+		if reply, err = chatOne(ctx, b, msgs); err == nil {
+			return reply, nil
+		}
+		why = append(why, label(b)+": "+err.Error())
+		from = b
+	}
+	return "", fmt.Errorf("no model answered. %s", strings.Join(why, "; "))
+}
+
+func chatOne(ctx context.Context, opt Options, msgs []message) (string, error) {
 	if p, ok := ProviderFor(opt.Host); ok {
 		return cloudChat(ctx, opt, p, msgs)
 	}

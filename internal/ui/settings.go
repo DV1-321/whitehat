@@ -367,17 +367,28 @@ func (s *Server) shareView() *shareView {
 	return v
 }
 
-// cloudOff names the service on the internet this page's model is at when
-// the charter's cloud_models rule does not name it yet; "" otherwise.
+// cloudOff names the services on the internet in this page's model list
+// that the charter's cloud_models rule does not name yet; "" when none.
 func (s *Server) cloudOff() string {
-	p, ok := llm.ProviderFor(s.Ollama)
-	if !ok || s.Model == "" {
-		return ""
+	var c *charter.Charter
+	if got, err := charter.Load(filepath.Join(s.Env, "CHARTER.md")); err == nil {
+		c = got
 	}
-	if c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md")); err == nil && c.Rules.AllowsCloud(p.Name) {
-		return ""
+	var off []string
+	for _, o := range llm.Chain(s.Ollama, s.Model) {
+		if p, ok := llm.ProviderFor(o.Host); ok && (c == nil || !c.Rules.AllowsCloud(p.Name)) {
+			off = append(off, p.Name)
+		}
 	}
-	return p.Name
+	return strings.Join(off, " and ")
+}
+
+// modelName is the first model in this page's model list.
+func (s *Server) modelName() string {
+	if c := llm.Chain(s.Ollama, s.Model); len(c) > 0 {
+		return c[0].Model
+	}
+	return s.Model
 }
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State, res *result) {

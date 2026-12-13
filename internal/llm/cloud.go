@@ -17,10 +17,11 @@ import (
 // the person's environment when a request is made, is sent only to that
 // service, and is never written down or printed.
 //
-// What the model reads is drawn from the inventories (host names, programs,
-// addresses, findings), so using a provider sends that to the provider. That
-// is why no provider is used unless the charter's cloud_models rule names it
-// (internal/charter), and why every run says where the findings went.
+// What the model reads is drawn from the inventories (programs, settings,
+// findings), so using a provider sends that to the provider. Computer names,
+// account names and addresses are swapped for stand-ins first (hide.go).
+// No provider is used unless the charter's cloud_models rule names it
+// (internal/charter), and every run says where the findings went.
 type Provider struct {
 	Name   string // as written in -ollama and in the charter, e.g. groq
 	Title  string // as shown to people, e.g. Groq
@@ -102,11 +103,13 @@ func cloudChat(ctx context.Context, opt Options, p Provider, msgs []message) (st
 		return "", fmt.Errorf("name the %s model to ask with -model", p.Title)
 	}
 	warnCloud(p)
-	reply, status, err := cloudOnce(ctx, opt, p, key, msgs, true)
+	h := newHider(opt.Private, msgs)
+	sent := h.hideAll(msgs)
+	reply, status, err := cloudOnce(ctx, opt, p, key, sent, true)
 	if status == http.StatusBadRequest {
-		reply, _, err = cloudOnce(ctx, opt, p, key, msgs, false)
+		reply, _, err = cloudOnce(ctx, opt, p, key, sent, false)
 	}
-	return reply, err
+	return h.show(reply), err
 }
 
 func cloudOnce(ctx context.Context, opt Options, p Provider, key string, msgs []message, tuned bool) (string, int, error) {
@@ -249,5 +252,5 @@ func warnCloud(p Provider) {
 	if _, done := warned.LoadOrStore("cloud:"+p.Name, true); done {
 		return
 	}
-	fmt.Fprintf(Warn, "whitehat: note: the model is at %s, on the internet. Findings drawn from your inventories are sent there under your own key; what %s keeps is set by its terms.\n", p.Title, p.Title)
+	fmt.Fprintf(Warn, "whitehat: note: the model is at %s, on the internet. Findings drawn from your inventories are sent there under your own key, with computer names, account names and addresses swapped for stand-ins; what %s keeps is set by its terms.\n", p.Title, p.Title)
 }

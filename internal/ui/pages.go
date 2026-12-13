@@ -274,7 +274,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <tr><td>Version</td><td>{{.Version}}</td></tr>
 <tr><td>Environment folder</td><td>{{.Env}}</td></tr>
 <tr><td>Threat data folder</td><td>{{.Data}}</td></tr>
-<tr><td>Model</td><td>{{if .Model}}{{.Model}}{{if .ModelWhere}}, on {{.ModelWhere}}{{end}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{if .CloudOff}}. Asking it is off: it would read findings drawn from your inventories, so your charter's cloud_models rule must name {{.CloudOff}} first{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
+<tr><td>Model</td><td>{{if .Model}}{{if .ModelWhere}}{{.ModelWhere}}{{else}}{{.Model}}{{end}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{if .CloudOff}}. Asking it is off: it would read findings drawn from your inventories, so your charter's cloud_models rule must name {{.CloudOff}} first. Names and addresses are swapped for stand-ins before anything is sent{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
 <tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the three rows this page writes are share_decisions, notifications and auto_actions_also, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
 </table></div>
 </main>

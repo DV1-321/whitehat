@@ -22,7 +22,7 @@ import (
 // With a second model the same finding is looked into twice, separately, and
 // the text begins with whether the two agree. A fix is then offered only when
 // both models named the same one.
-func investigateOne(ctx context.Context, env, key, local string, opt llm.Options, second string) (string, *fix.Proposal, *fix.Plan, error) {
+func investigateOne(ctx context.Context, env, key, local string, opt, second llm.Options) (string, *fix.Proposal, *fix.Plan, error) {
 	now := time.Now().UTC()
 	c, err := investigate.Load(env, key, now)
 	if err != nil {
@@ -39,11 +39,11 @@ func investigateOne(ctx context.Context, env, key, local string, opt llm.Options
 	ask := func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt, turns) }
 	rep := investigate.Run(ctx, c, opt.Model, canChoose, ask, now)
 	reps := []*investigate.Report{rep}
-	if second != "" && second != opt.Model {
-		opt2 := opt
-		opt2.Model = second
+	if second.Model != "" && second.Model != opt.Model {
+		opt2 := second
+		opt2.JSON = true
 		ask2 := func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt2, turns) }
-		rep2 := investigate.Run(ctx, c, second, canChoose, ask2, now)
+		rep2 := investigate.Run(ctx, c, second.Model, canChoose, ask2, now)
 		rep.Pair, rep2.Pair = rep2.ID, rep.ID
 		reps = append(reps, rep2)
 	}
@@ -124,7 +124,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), modelAt(cs.Charter, *ollama, *model), *second)
+	text, pr, _, err := investigateOne(ctx, dir, *key, fix.LocalHost(dir, cs.Charter, time.Now().UTC()), modelFor(dir, cs.Charter, *ollama, *model), modelFor(dir, cs.Charter, *ollama, *second))
 	if err != nil {
 		return err
 	}

@@ -560,7 +560,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	if *model != "" {
 		fmt.Fprintf(os.Stderr, "asking %s for the plain-English summary (checked against the evidence)...\n", *model)
 		mctx, cancel := context.WithTimeout(ctx, *timeout)
-		sum = llm.Summarize(mctx, modelAt(c, *host, *model), res)
+		sum = llm.Summarize(mctx, modelFor(*env, c, *host, *model), res)
 		cancel()
 	}
 	skillDirs := splitList(*skills)
@@ -604,7 +604,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	// on. It only reads, and a failure here never fails the assessment.
 	if *briefModel != "" && *now == "" {
 		fmt.Fprintf(os.Stderr, "writing the briefing with %s (reads the collected inventories only; changes nothing)...\n", *briefModel)
-		if text, err := briefNow(ctx, *env, modelAt(c, *host, *briefModel), *briefSecond, brief.Max, 10*time.Minute); err != nil {
+		if text, err := briefNow(ctx, *env, modelFor(*env, c, *host, *briefModel), modelFor(*env, c, *host, *briefSecond), brief.Max, 10*time.Minute); err != nil {
 			fmt.Fprintln(os.Stderr, "briefing not written:", err)
 		} else {
 			fmt.Fprintln(os.Stderr, text)
@@ -1095,7 +1095,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	port := fs.Int("port", 0, "port on 127.0.0.1 (0: any free port)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser; print the address only")
-	model := fs.String("model", "", "Ollama model that helps the search box pick buttons, investigates findings and drafts fixes (empty: none of that)")
+	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the model that helps the search box pick buttons, investigates findings and drafts fixes, with any backups after it (empty: none of that)")
 	second := fs.String("second", "", "a second Ollama model: Investigate then asks both, separately, and says whether they agree")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	fs.Parse(args)
@@ -1175,7 +1175,7 @@ func cmdUI(ctx context.Context, args []string) error {
 			return fix.Draft(ctx, s.Env, key, local, *model, ask, time.Now().UTC())
 		}
 		s.Investigate = func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error) {
-			return investigateOne(ctx, s.Env, key, local, opt(), *second)
+			return investigateOne(ctx, s.Env, key, local, opt(), modelIn(envAbs, *ollama, *second))
 		}
 		s.Second, s.Ollama = *second, *ollama
 	}

@@ -349,10 +349,18 @@ otherwise. It can also ask a model service on the internet, with your own key:
 | `anthropic` (or `claude`) | Anthropic | `ANTHROPIC_API_KEY` |
 
 This is off until you switch it on, because the model reads what whitehat
-draws from your inventories: host names, programs, addresses and findings.
-whitehat does not remove those first. What the service keeps is set by its
-terms, not by whitehat. Model output is checked exactly as a local model's is,
-and nothing it suggests runs without you.
+draws from your inventories: programs, settings and findings. Before anything
+is sent, whitehat swaps computer names, account names, addresses (IPv4, IPv6
+and network cards), Windows account IDs and private domain names for
+stand-ins such as `host-1`, `user-1` or `lan-address-1`, and swaps them back
+in the answer, so the model can still tell them apart but not what they are.
+The names come from your charter, your latest inventories and this computer.
+Programs, versions, ports and the findings themselves are sent as they are. A
+four-part version number that is not written after a word such as "version"
+may be taken for an address and hidden; the answer still comes back right.
+What the service keeps is set by its terms, not by whitehat. Model output is
+checked exactly as a local model's is, and nothing it suggests runs without
+you.
 
 To switch one on:
 
@@ -367,9 +375,20 @@ To switch one on:
    `whitehat ui -ollama groq -model <model name>`. Settings shows where the
    model is, and says so when the charter does not name the service yet.
 
-whitehat's scheduled tasks run under another account, which does not have
-your key, so they keep to the local model.
+### Backups
 
+`-model` takes a list, best first. When a model does not answer (the service
+is down, refuses the key, is too busy, or the charter does not name it), the
+next one is asked, and whitehat says so. After `@` comes where each answers: a
+name from the table above, an Ollama address, or `local` for the Ollama on
+this computer:
+
+    whitehat ui -model "claude-sonnet-5-5@anthropic, mistral@local, <groq model>@groq"
+
+To make that the default without typing it, set `WHITEHAT_MODEL` for your
+account the same way as the key. The page from the Start menu and every
+command that takes `-model` read it, including scheduled tasks that run as
+your account; any that cannot reach a service go on down the list.
 ## Containers and Kubernetes
 
 `deploy/docker/Dockerfile` builds a distroless, non-root image (the tests run
