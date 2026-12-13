@@ -121,6 +121,7 @@ button:disabled{cursor:default;background:var(--note);color:var(--side)}
 .alone.quiet-run{border-left-color:var(--warn)}
 .alone li{margin:6px 0}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
+.checked{margin-top:14px;border-left:5px solid var(--c)}.checked p{font-weight:600}.checked li{margin:4px 0}
 .fixing{margin-top:14px;border-left:5px solid var(--c)}.fixing h2{margin:0 0 2px}
 .fixing progress{width:100%;height:14px;margin:10px 0 8px;accent-color:var(--c)}
 .fixing .act{color:var(--warn);font-weight:700;font-size:1.05rem}.fixing form{margin-top:8px}
@@ -173,7 +174,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Self}}<div class="card signs">{{if .SelfWeak}}<b>whitehat's own scheduled tasks on this computer should be registered again.</b> They run; until they are registered again, a program running as your account could use them to gain administrator rights.{{else}}<b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.{{end}}
 <ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul>
 <p class="muted">To put it right: {{.SelfFix}}. Run doctor shows the same list.</p></div>{{end}}
-{{if .Checked}}<div class="card notice">{{.Checked}}</div>{{end}}
+{{if .Checked}}<div class="card checked {{or .CheckedTone "note"}}"><p>{{.Checked}}</p>{{with .CheckedLines}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
 {{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
 {{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
 {{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</div>{{end}}
@@ -299,10 +300,11 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
 {{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
 {{end}}{{if .Peers}}<p class="muted">{{.Peers}}</p>
+{{end}}{{if .Waiting}}<p class="muted"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>
 {{end}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button> <span class="muted">whitehat remembers your answer and shows it to the model. &ldquo;I expect this&rdquo; also takes the finding out of the open ones and out of the score while it stays about the same things. Nothing on any computer changes.</span></form>
 {{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
-{{end}}{{if and .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
-{{else if $.Live.CanDraft}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
+{{end}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
+{{else if and $.Live.CanDraft (not .Waiting)}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Draft a fix</button> <span class="muted">whitehat has no built-in fix for this. The local model drafts a command; you read it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
 {{if .Settled}}<h2>Fixed by whitehat, to be confirmed</h2>

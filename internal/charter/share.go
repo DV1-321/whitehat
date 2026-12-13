@@ -55,7 +55,7 @@ var AlsoList = []struct{ ID, What string }{
 	{"windows-updates", "Windows: install the security updates Windows Update offers"},
 	{"program-updates", "Windows: update installed programs through winget"},
 	{"choco-updates", "Windows: update the programs Chocolatey installed"},
-	{"maker-updates", "Windows: have Tailscale and Docker Desktop install their makers' newest builds"},
+	{"maker-updates", "Windows: have Tailscale, Docker Desktop and Google Chrome install their makers' newest builds"},
 	{"scoop-updates", "Windows: update the programs scoop installed, as you, without administrator rights"},
 	{"npm-updates", "Windows: update the programs installed with npm install -g, as you, within the major version each has"},
 	{"linux-updates", "Linux: install the security updates the system's package manager offers"},

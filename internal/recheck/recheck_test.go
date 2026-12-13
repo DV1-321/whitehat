@@ -51,6 +51,38 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// A check that changed nothing is no alarm: only one that failed or found
+// something new is, and one where a finding went away is good. The findings
+// still there are listed, each with why where whitehat can say it.
+func TestToneAndLines(t *testing.T) {
+	start := time.Date(2026, 12, 13, 21, 48, 0, 0, time.UTC)
+	s := Status{Started: start, Host: "pc"}
+	if s.Tone() != "" || s.Lines() != nil {
+		t.Errorf("running: %q %v", s.Tone(), s.Lines())
+	}
+	s.Ended = start.Add(time.Minute)
+	s.Still = []string{"a (medium)", "b (medium)"}
+	s.Stayed = map[string]string{"a (medium)": "nothing newer to install yet; it waits on the makers"}
+	if s.Tone() != "" {
+		t.Errorf("nothing changed: %q", s.Tone())
+	}
+	if got := strings.Join(s.Lines(), "|"); got != "Still there: a (medium): nothing newer to install yet; it waits on the makers|Still there: b (medium)" {
+		t.Errorf("lines: %s", got)
+	}
+	s.Gone = []string{"c (high)"}
+	if s.Tone() != "good" {
+		t.Errorf("one gone: %q", s.Tone())
+	}
+	s.New = []string{"d (low)"}
+	if s.Tone() != "bad" {
+		t.Errorf("one new: %q", s.Tone())
+	}
+	s.New, s.Error = nil, "it failed."
+	if s.Tone() != "bad" || s.Lines() != nil {
+		t.Errorf("failed: %q %v", s.Tone(), s.Lines())
+	}
+}
+
 func TestTextNamesExpected(t *testing.T) {
 	s := Status{Started: time.Unix(1, 0), Ended: time.Unix(2, 0), Host: "pc", Expected: []string{"a (high)", "b (low)"}}
 	got := s.Text()

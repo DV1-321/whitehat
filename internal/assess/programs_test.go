@@ -140,6 +140,48 @@ func TestInstalledProgramAdviceByLine(t *testing.T) {
 	}
 }
 
+// A Python whose records name only the first release of the next line as
+// fixed has nothing to install yet: it waits on its maker, is not among what
+// to update, and alone carries no fix. A Chrome in the same finding brings
+// Google's own updater (maker-updates) along with winget. A line further
+// back, with newer lines out, is still told to update.
+func TestInstalledProgramWaitsOnItsMaker(t *testing.T) {
+	fd := fixtureFeeds(t)
+	fd.Products = productRecords(t,
+		`{"cve":"CVE-2026-147483","product":"python","ranges":[{"lt":"3.16.0"}]}`,
+		`{"cve":"CVE-2026-148125","product":"chrome","ranges":[{"lt":"159.0.8154.58"}]}`)
+	with := func(rows ...map[string]string) Finding {
+		r := runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) { setRows(snaps["winbox"], "programs", rows) })
+		return find(t, r, "programs/winbox/versions")
+	}
+	py := map[string]string{"name": "Python 3.15.3 (64-bit)", "version": "3.15.3150.0"}
+	f := with(py)
+	if len(f.Fixes) != 0 || f.FixesPartial || strings.Contains(f.Recommendation, "Update Python") ||
+		!strings.Contains(f.Recommendation, "There is nothing to install for Python 3.15.3 yet") || !strings.Contains(f.Recommendation, "or Python 3.16 once it is out") {
+		t.Errorf("alone: fixes %+v partial %v\n%s", f.Fixes, f.FixesPartial, f.Recommendation)
+	}
+	if !strings.Contains(f.Detail, "no release of the 3.15 line is fixed yet; the records name only 3.16.0, the first release of the next line, as fixed") {
+		t.Errorf("detail:\n%s", f.Detail)
+	}
+	if got := f.Facts["program_python_3.15.3"]; got != "no fixed release of its line yet" {
+		t.Errorf("fact: %q", got)
+	}
+
+	f = with(py, map[string]string{"name": "Google Chrome", "version": "158.0.8127.108"})
+	if len(f.Fixes) != 2 || f.Fixes[0] != (Fix{"control", "program-updates"}) || f.Fixes[1] != (Fix{"control", "maker-updates"}) || !f.FixesPartial {
+		t.Errorf("with Chrome: fixes %+v partial %v", f.Fixes, f.FixesPartial)
+	}
+	if !strings.HasPrefix(f.Recommendation, "Update Google Chrome. ") || !strings.Contains(f.Recommendation, "has Google's own updater update Google Chrome") ||
+		!strings.Contains(f.Recommendation, "There is nothing to install for Python 3.15.3 yet") || !strings.HasPrefix(f.Title, "2 programs on winbox are") {
+		t.Errorf("with Chrome: %s\n%s", f.Title, f.Recommendation)
+	}
+
+	f = with(map[string]string{"name": "Python 3.14.2 (64-bit)", "version": "3.14.2150.0"})
+	if !strings.HasPrefix(f.Recommendation, "Update Python. ") || len(f.Fixes) != 1 || strings.Contains(f.Recommendation, "nothing to install") {
+		t.Errorf("3.14 with 3.15 out: fixes %+v\n%s", f.Fixes, f.Recommendation)
+	}
+}
+
 // A fix that exists only as source code is no advice to update: python.org
 // published no Windows installer of 3.12 after 3.12.10, so the advice is a
 // newer line. That Python is a finding of its own, whose fix installs the

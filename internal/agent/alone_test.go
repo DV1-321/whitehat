@@ -14,7 +14,7 @@ func TestNeedsFromTheRecordOfActingAlone(t *testing.T) {
 		{Host: "den", Kind: "silent", AsOf: now.Add(-time.Hour)},
 		{Host: "den", Kind: "something else"},
 		{Host: "desk", Kind: "update-failed", Titles: []string{"The programs Chocolatey installed are up to date"}},
-		{Host: "den", Kind: "update-down", Titles: []string{"Tailscale and Docker Desktop run their makers' newest builds"}},
+		{Host: "den", Kind: "update-down", Titles: []string{"Tailscale, Docker Desktop and Google Chrome run their makers' newest builds"}},
 	}}
 	got := map[string]Need{}
 	for _, n := range Needs(s, true) {

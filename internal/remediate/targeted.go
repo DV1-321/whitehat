@@ -479,6 +479,41 @@ func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool)
 	return at, ok
 }
 
+// NothingNewer reports whether each of these updaters (controls, by ID), the
+// last time the log speaks of it on that host, found nothing to install: its
+// own check said everything was up to date, so nothing ran. Every one of those
+// entries must be later than since. It gives the newest of their times. An
+// updater that installed something, failed, was stuck or was undone after
+// that, or that the log does not name since then, makes it false: then
+// nothing says that there is nothing newer.
+func NothingNewer(dir, where string, ids []string, since time.Time) (time.Time, bool) {
+	if len(ids) == 0 {
+		return time.Time{}, false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	if err != nil {
+		return time.Time{}, false
+	}
+	last := map[string]logEntry{}
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.Target == "" && (e.Where == where || (e.Action == "undo" && e.Where == "")) {
+			last[e.ID] = e
+		}
+	}
+	var newest time.Time
+	for _, id := range ids {
+		e, ok := last[id]
+		if !ok || e.Action != "fix" || e.Outcome != "already" || !e.At.After(since) {
+			return time.Time{}, false
+		}
+		if e.At.After(newest) {
+			newest = e.At
+		}
+	}
+	return newest, true
+}
+
 func lastTargeted(dir, kind, target, where string) (logEntry, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, LogName))
 	if err != nil {

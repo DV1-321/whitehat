@@ -130,6 +130,19 @@ func TestUpdatersAreUpdaters(t *testing.T) {
 	if strings.Contains(maker.Check+maker.Fix, ".docker") || strings.Contains(maker.Check, "--yes") || strings.Contains(maker.Check, "--quiet") {
 		t.Error("maker-updates uses the account's Docker plugins, or its check installs")
 	}
+	// Google Chrome: Google's updater is asked by the class's number, not by a
+	// name, never while the account registers that number itself, and only
+	// when the computer hands the class to Google's updater service. The
+	// check only asks; the fix installs.
+	for _, want := range []string{"GetTypeFromCLSID($gc)", `HKCU:\Software\Classes\CLSID\$gc`, `HKCU:\Software\Classes\WOW6432Node\CLSID\$gc`, `HKCU:\Software\Classes\AppID\$gc`,
+		"'^GoogleUpdaterService[0-9.]+$'", "'{8A69D345-D564-463C-AFF1-A69D9E530F96}'", `Google\Chrome\Application\chrome.exe`, "GoogleAsk $false"} {
+		if !strings.Contains(maker.Check, want) {
+			t.Errorf("maker-updates' check lacks %q", want)
+		}
+	}
+	if strings.Contains(maker.Check, "GoogleAsk $true") || !strings.Contains(maker.Fix, "GoogleAsk $true") || strings.Contains(maker.Check+maker.Fix, "-ComObject") {
+		t.Error("maker-updates' check installs Chrome, its fix does not, or a class is made by name")
+	}
 	// Over SSH, what the connection may run on is left, and the result says so.
 	if !strings.Contains(maker.Fix, "$env:SSH_CONNECTION") || !strings.Contains(maker.Fix, "'left:'") || !strings.Contains(choco.Fix, "$env:SSH_CONNECTION") {
 		t.Error("an updater does not leave the carrier of an SSH session")

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"whitehat/internal/charter"
@@ -200,6 +201,8 @@ func describe(hits []programHit) described {
 		// advice says: a release after the last affected one, or a newer line.
 		fact := x.fixed
 		switch {
+		case x.waiting():
+			fact = "no fixed release of its line yet"
 		case cannot != "" || x.noFix > 0 || x.fixed == "" && x.others > 0:
 			fact = "a newer line of releases"
 		case x.after:
@@ -256,18 +259,29 @@ func (r *run) pythonLineFinding(h charter.Host, s *snapshot.Snapshot, line strin
 // or whose line has ended, which winget can update.
 func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []programHit) {
 	d := describe(hits)
-	var names []string
+	// The programs an update can help now, and those that wait on their
+	// makers (programHit.waiting): no update is out for those, so they are
+	// not among what to update, and alone they carry no fix.
+	var names, now []string
+	var waits []programHit
+	chrome := false
 	for _, x := range hits {
 		names = append(names, x.p.Name)
+		if x.waiting() {
+			waits = append(waits, x)
+			continue
+		}
+		now = append(now, x.p.Name)
+		chrome = chrome || x.p.ID == "chrome"
 	}
-	names = uniq(names)
+	names, now = uniq(names), uniq(now)
 	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(d.lines, "\n- ") + "\n" + d.closing(h.Name)
 	if d.java {
 		detail += " For Java, the records are Oracle's and name Oracle's releases; other builds of the same version (OpenJDK, Temurin, Microsoft's) carry the same code as a rule, and are counted the same. Builds of OpenJDK number each Java 8 update one above Oracle's (8u442 is Oracle's 8u441) and are compared that way; a build that patches a release out of turn (17.0.8.1, 8u265) is compared as the release it patches."
 	}
 	is := map[bool]string{true: "is", false: "are"}[len(names) == 1]
 	title := fmt.Sprintf("%s on %s %s a version with published weaknesses", plural(len(names), "program", "programs"), h.Name, is)
-	rec := "Update " + listLimit(names, 6) + ". whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key programs/" + h.Name + "/versions`. " +
+	rec := "Update " + listLimit(now, 6) + ". whitehat can do it for you with winget, the package manager that comes with Windows: \"Fix this\" on the page, or `whitehat fix -key programs/" + h.Name + "/versions`. " +
 		"It updates every program winget has a newer version of, then reads " + h.Name + " again; a program that is open, or that winget has no newer version of, is left and stays in this finding: update that one from its maker's site. " +
 		"To have whitehat keep programs up to date every day by itself, tick \"Windows: update installed programs through winget\" under Settings of whitehat on " + h.Name + " (there, the same: `whitehat alone -allow program-updates`). "
 	// whitehat's own fix (internal/remediate, program-updates): winget, which
@@ -276,9 +290,22 @@ func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []progr
 	// update cannot move a program off a line no longer updated, so a finding
 	// of such lines alone carries no fix of whitehat's.
 	fixes := []Fix{{"control", "program-updates"}}
-	if !d.recorded {
+	if chrome {
+		// winget can take Chrome for another channel of it and leave it, so
+		// Google's own updater is asked too (maker-updates), as Chrome's About
+		// page asks it.
+		rec = strings.Replace(rec, "It updates every program winget has a newer version of,", "It updates every program winget has a newer version of, has Google's own updater update Google Chrome (as Chrome's About page does),", 1)
+		fixes = append(fixes, Fix{"control", "maker-updates"})
+	}
+	switch {
+	case !d.recorded:
 		title = fmt.Sprintf("%s on %s %s of a line of releases no longer updated", plural(len(names), "program", "programs"), h.Name, is)
 		rec, fixes = "", nil
+	case len(now) == 0:
+		rec, fixes = "", nil
+	}
+	for _, x := range waits {
+		rec += x.waitText() + " "
 	}
 	for _, st := range d.stuck {
 		rec += st + " "
@@ -418,6 +445,8 @@ func (x programHit) advice() (fix, stuck string) {
 	switch {
 	case x.others > 0 && len(parts) > 0:
 		parts = append(parts, fmt.Sprintf("%s only a newer line of releases as fixed, up to %s", plural(x.others, "record names", "records name"), other))
+	case x.waiting():
+		parts = append(parts, fmt.Sprintf("no release of the %s line is fixed yet; the records name only %s, the first release of the next line, as fixed", x.line(), other))
 	case x.others > 0:
 		parts = append(parts, "the records name only a newer line of releases as fixed, up to "+other)
 	}
@@ -425,6 +454,69 @@ func (x programHit) advice() (fix, stuck string) {
 		return "the records name no fixed version", stuck
 	}
 	return strings.Join(parts, "; "), stuck
+}
+
+// line is the line of releases of the installed version: 3.15 of 3.15.3, or
+// 24 of 24.1.0 for a program numbered by its first number alone.
+func (x programHit) line() string {
+	f := strings.SplitN(x.v, ".", 3)
+	if x.p.Line == 1 || len(f) < 2 {
+		return f[0]
+	}
+	return f[0] + "." + f[1]
+}
+
+// waiting reports whether there is nothing to install for this program yet:
+// its line is still updated, no record names a release of that line as fixed
+// and none says none will be, and the only fix the records name is the first
+// release of the very next line (3.16.0 for 3.15.3): the line its maker is
+// working on, which is the newest line or not out at all. The fix comes with
+// a later release of the installed line, or with that next line; an update
+// through winget would change nothing now. A fix named only in a line further
+// on, or later in one, is no such case: newer lines are out, and the
+// installed one may never be fixed (the advice then stays "a newer line").
+func (x programHit) waiting() bool {
+	if x.ended != "" || x.fixed != "" || x.noFix > 0 || x.others == 0 || x.otherAfter {
+		return false
+	}
+	v, o := strings.Split(x.v, "."), strings.Split(x.other, ".")
+	n := 2 // the line is the first two numbers (3.15)
+	if x.p.Line == 1 {
+		n = 1 // or the first (24)
+	}
+	if len(v) < n || len(o) < n {
+		return false
+	}
+	last, err1 := strconv.Atoi(v[n-1])
+	next, err2 := strconv.Atoi(o[n-1])
+	if err1 != nil || err2 != nil || next != last+1 {
+		return false
+	}
+	for i := 0; i < n-1; i++ {
+		if v[i] != o[i] {
+			return false
+		}
+	}
+	for _, z := range o[n:] {
+		if z != "0" {
+			return false
+		}
+	}
+	return true
+}
+
+// waitText says that of a program for the recommendation.
+func (x programHit) waitText() string {
+	n := 2
+	if x.p.Line == 1 {
+		n = 1
+	}
+	o := strings.Split(x.other, ".")
+	if len(o) > n {
+		o = o[:n]
+	}
+	next := strings.Join(o, ".")
+	return fmt.Sprintf("There is nothing to install for %s %s yet: no release of the %s line is fixed, and the records name only %s, the first release of the next line, as fixed. That waits on %s: a fixed %s release, or %s %s once it is out. whitehat compares again at each assessment.", x.p.Name, x.v, x.line(), x.other, x.maker(), x.line(), x.p.Name, next)
 }
 
 // newerCVE orders CVE numbers by year, then by number; anything is newer

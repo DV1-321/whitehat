@@ -46,6 +46,9 @@ type Status struct {
 	// Expected are findings still seen that the owner said they expect. They
 	// are not counted as open, so they are not in Still or New.
 	Expected []string `json:"expected,omitempty"`
+	// Stayed says, by title, why a finding in Still is still there, where
+	// whitehat can say it in a few words (report.Stays).
+	Stayed map[string]string `json:"stayed,omitempty"`
 }
 
 // Save writes the note.
@@ -123,4 +126,36 @@ func (s Status) Text() string {
 		b.WriteString(" " + count(len(s.Expected), "more is one", "more are ones") + " you said you expect, and not counted as open.")
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// Tone is how the page colours the note: "bad" when the check did not finish
+// or found something new, "good" when a finding went away and nothing is new,
+// and "" while it runs or when nothing changed: a finding still there after a
+// fix is no alarm, and the lines say why it stayed.
+func (s Status) Tone() string {
+	switch {
+	case s.Ended.IsZero():
+		return ""
+	case s.Error != "" || len(s.New) > 0:
+		return "bad"
+	case len(s.Gone) > 0:
+		return "good"
+	}
+	return ""
+}
+
+// Lines are the findings still there after the check, each with why it
+// stayed where whitehat can say it.
+func (s Status) Lines() []string {
+	if s.Ended.IsZero() || s.Error != "" {
+		return nil
+	}
+	var out []string
+	for _, t := range s.Still {
+		if why := s.Stayed[t]; why != "" {
+			t += ": " + why
+		}
+		out = append(out, "Still there: "+t)
+	}
+	return out
 }

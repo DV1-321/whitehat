@@ -99,6 +99,12 @@ type Live struct {
 	// many seconds, while such a check runs and no result is being read.
 	Checked string
 	Reload  int
+	// CheckedTone colours that note: "bad" (it did not finish, or found
+	// something new), "good" (something went away, nothing is new), or ""
+	// (nothing changed). CheckedLines are the findings still there, each with
+	// why, when whitehat can say.
+	CheckedTone  string
+	CheckedLines []string
 	// Progress is the bar of a fix started from the page.
 	Progress *Progress
 	Search   *Search
@@ -237,6 +243,20 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			}
 		}
 		v.MoreQuestions = more
+		// A finding whose updaters found nothing newer says so, in place of a
+		// Fix this that would only look again.
+		byKey := map[string]assess.Finding{}
+		for _, f := range latest.Findings {
+			byKey[f.Key] = f
+		}
+		for i := range v.First {
+			v.First[i].Waiting = Waiting(env, byKey[v.First[i].Key], now)
+		}
+		for i := range v.Hosts {
+			for j := range v.Hosts[i].Findings {
+				v.Hosts[i].Findings[j].Waiting = Waiting(env, byKey[v.Hosts[i].Findings[j].Key], now)
+			}
+		}
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
 			if _, err := os.Stat(filepath.Join(env, "reports", stem+ext)); err == nil {
@@ -437,6 +457,9 @@ type dashFinding struct {
 	// ReadAgo and AsOf are set when the finding's host was last read more than
 	// a day ago: "4 days ago", and the full note (see asof.go).
 	ReadAgo, AsOf string
+	// Waiting says that whitehat's updaters found nothing newer to install for
+	// it (see Waiting); the page then shows that in place of Fix this.
+	Waiting string
 }
 
 type dashHost struct {

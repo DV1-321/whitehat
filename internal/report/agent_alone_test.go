@@ -59,7 +59,7 @@ func TestAgentStateReadsOtherHostsRecord(t *testing.T) {
 		t.Fatalf("notes: %v", got)
 	}
 	if got["there again"][0] != "Microsoft Defender real-time protection is on" || got["there failed"][0] != "Windows Firewall is on for every network type" ||
-		got["there update-failed"][0] != "The programs Chocolatey installed are up to date" || got["there update-down"][0] != "Tailscale and Docker Desktop run their makers' newest builds" {
+		got["there update-failed"][0] != "The programs Chocolatey installed are up to date" || got["there update-down"][0] != "Tailscale, Docker Desktop and Google Chrome run their makers' newest builds" {
 		t.Errorf("titles: %v", got)
 	}
 	if _, ok := got["quiet silent"]; !ok {

@@ -86,11 +86,14 @@ func hostFindings(dir, host string) map[string]assess.Finding {
 func titles(m map[string]assess.Finding) []string {
 	out := make([]string, 0, len(m))
 	for _, f := range m {
-		out = append(out, f.Title+" ("+f.Severity+")")
+		out = append(out, title(f))
 	}
 	sort.Strings(out)
 	return out
 }
+
+// title is how the note names a finding: its title and severity.
+func title(f assess.Finding) string { return f.Title + " (" + f.Severity + ")" }
 
 // recheckOther names the charter host to read again over SSH, and how to
 // reach it. Only a Windows host with collector osquery and an ssh value can
@@ -243,6 +246,16 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 	}
 	st.Ended, st.Gone, st.Still, st.New = time.Now().UTC(), titles(gone), titles(still), titles(added)
 	st.Expected = titles(expected)
+	// Why each finding still there stayed, where whitehat can say it: its
+	// updaters found nothing newer, or it has no fix and needs the owner.
+	for _, f := range still {
+		if why := report.Stays(dir, f, st.Ended); why != "" {
+			if st.Stayed == nil {
+				st.Stayed = map[string]string{}
+			}
+			st.Stayed[title(f)] = why
+		}
+	}
 	if err := recheck.Save(dir, st); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: could not note the check:", err)
 	}
@@ -256,6 +269,9 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 		fmt.Println("  new:   " + t)
 	}
 	for _, t := range st.Still {
+		if why := st.Stayed[t]; why != "" {
+			t += ": " + why
+		}
 		fmt.Println("  still: " + t)
 	}
 	for _, t := range st.Expected {

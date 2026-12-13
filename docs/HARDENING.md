@@ -406,8 +406,8 @@ charter row:
 - `program-updates` has winget update the other programs on a Windows
   computer. See below.
 - `choco-updates` has Chocolatey update the programs it installed. See below.
-- `maker-updates` has Tailscale and Docker Desktop install their makers'
-  newest builds with their own updaters. See below.
+- `maker-updates` has Tailscale, Docker Desktop and Google Chrome install
+  their makers' newest builds with their own updaters. See below.
 - `scoop-updates` has scoop update the programs it installed, as you,
   without administrator rights. See below.
 - `npm-updates` updates the programs installed with `npm install -g`, as
@@ -515,7 +515,7 @@ Windows.
   signed-in account, and the task may not find it. The check then says so
   and nothing is changed. The same is not yet proven for `choco-updates` and
   `maker-updates`: their checks have run on a real computer, their installs
-  only in tests.
+  only in tests (Chrome's install through Google's updater included).
 - **Where winget is found.** In the folder Windows installed it to, under
   `Program Files\WindowsApps`, as Windows' own list of your apps names it.
   Before it runs, whitehat reads who may change that folder and the program,
@@ -631,12 +631,25 @@ updates; whitehat installs nothing on a phone.
 #### `maker-updates`
 
 Programs whose makers ship their own updater, for the days between the
-maker's release and winget taking it in: Tailscale (`tailscale update`) and
-Docker Desktop (`docker desktop update`). The list is fixed in whitehat.
+maker's release and winget taking it in: Tailscale (`tailscale update`),
+Docker Desktop (`docker desktop update`) and Google Chrome installed for the
+whole computer (Google's updater). The list is fixed in whitehat.
 
 - **Who downloads.** Each program's own updater, from its maker: Tailscale
   fetches its signed installer from its own server; Docker Desktop updates
-  itself.
+  itself; Google's updater fetches Chrome's.
+- **Google Chrome.** winget can take an installed Chrome for another channel
+  of it (Chrome Dev) and then leaves it, and Google's updater checks by
+  itself only from a scheduled task it sets up, which can go missing. So
+  whitehat asks Google's updater the way Chrome's About page does: through
+  the COM class its Windows service serves, made by its number, never by a
+  name. The check only asks whether a newer build is out; the fix has the
+  updater install it. whitehat does not ask while your account registers a
+  program of its own under that number (HKCU), which could otherwise receive
+  a command that runs with administrator rights, nor when the computer's
+  registration does not hand the class to Google's updater service. An open
+  Chrome finishes its update when it is closed and opened again, and the
+  result says so. A Chrome installed for one account only is not covered.
 - **Where they are run from.** Their install folders under Program Files,
   which only administrators can change. Docker's plugins in your own folder
   are not used, and every `TS_` and `DOCKER_` setting in your account's

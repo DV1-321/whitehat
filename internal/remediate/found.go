@@ -42,6 +42,7 @@ var Updaters = []Updater{
 	{ID: "chocolatey", Name: "Chocolatey", OS: "windows", Control: "choco-updates"},
 	{ID: "tailscale", Name: "Tailscale's own updater", OS: "windows", Control: "maker-updates"},
 	{ID: "docker-desktop", Name: "Docker Desktop's own updater", OS: "windows", Control: "maker-updates"},
+	{ID: "google-updater", Name: "Google's updater (Google Chrome)", OS: "windows", Control: "maker-updates"},
 	{ID: "scoop", Name: "scoop", OS: "windows", You: true, Control: "scoop-updates"},
 	{ID: "npm", Name: "npm (programs installed with npm install -g)", OS: "windows", You: true, Control: "npm-updates"},
 	{ID: "store", Name: "Microsoft Store", OS: "windows", Note: "The Store updates the apps it installed by itself."},
@@ -135,6 +136,7 @@ const findWindows = winget + `else { }; ` +
 	scoopAt + `if (Test-Path -LiteralPath $s) { Say 'scoop' $sh '' }; ` +
 	`if (Test-Path -LiteralPath (Join-Path $pf 'Tailscale\tailscale.exe')) { Say 'tailscale' (Join-Path $pf 'Tailscale') '' }; ` +
 	`if (Test-Path -LiteralPath (Join-Path $pf 'Docker\cli-plugins\docker-desktop.exe')) { Say 'docker-desktop' (Join-Path $pf 'Docker') '' }; ` +
+	`foreach ($q in @($pf, [Environment]::GetFolderPath('ProgramFilesX86'))) { $gd = Join-Path $q 'Google\Chrome\Application'; if ($q -and (Test-Path -LiteralPath (Join-Path $gd 'chrome.exe'))) { Say 'google-updater' $gd ''; break } }; ` +
 	`$np = Join-Path $ad 'npm'; if ((Test-Path -LiteralPath (Join-Path $pf 'nodejs\node.exe')) -or (Test-Path -LiteralPath (Join-Path $np 'node_modules'))) { Say 'npm' $np '' }; ` +
 	`if (Get-AppxPackage -Name Microsoft.WindowsStore -ErrorAction SilentlyContinue) { Say 'store' '' '' }; ` +
 	`$py = @(@((Join-Path $la 'Programs\Python'), $pf) | ForEach-Object { Get-ChildItem -LiteralPath $_ -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue } | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'python.exe') } | ForEach-Object { $_.FullName }); ` +

@@ -143,13 +143,45 @@ const npmPlan = `$pk = @(); foreach ($q in $ol) { $to = ''; if (-not $q.big) { $
 	`$vv = @($vv | ForEach-Object { "$_" } | Where-Object { $_ -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_ } -Descending); if ($vv.Count) { $to = $vv[0] } } }; ` +
 	`if ($to -and $to -match '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' -and (Newer $to $q.cu)) { $pk += [pscustomobject]@{ n = $q.n; to = $to } } }; `
 
+// googleAsk defines GoogleAsk, which asks Google's own updater about Google
+// Chrome installed for the whole computer, through what Chrome's About page
+// uses: the "Update3Web" COM class that Google's updater serves from its
+// Windows service, which runs as the system. GoogleAsk $false only asks
+// whether a newer build is out (checkForUpdate). GoogleAsk $true has the
+// updater fetch and install it (install, on a request of its own, which
+// checks again first), with the signature checks it always makes; an open
+// Chrome finishes the update when it is next started. It answers with the
+// state the updater ended in (4 a newer build, 14 installed, 16 nothing
+// newer, 17 an error, 0 no answer in time), the newer version, and on an
+// error the updater's code and words.
+//
+// The class is made by its number, never by a name, and only while this
+// account registers nothing of that number of its own (HKCU): such a
+// registration could send this command, which may run with administrator
+// rights, to a program of the account's choosing. The computer's own
+// registration must hand the class to Google's updater service. $gs says why
+// Google's updater is not asked, or is "".
+const googleAsk = `$gc = '{8A1D4361-2C08-4700-A351-3EAA9CBFF5E4}'; $gs = ''; ` +
+	`foreach ($k in @("HKCU:\Software\Classes\CLSID\$gc", "HKCU:\Software\Classes\WOW6432Node\CLSID\$gc", "HKCU:\Software\Classes\AppID\$gc", "HKCU:\Software\Classes\WOW6432Node\AppID\$gc")) { ` +
+	`if (Test-Path -LiteralPath $k) { $gs = 'your account registers its own program under the number of Google''s updater, so whitehat does not ask it' } }; ` +
+	`if (-not $gs) { $ls = "$((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Classes\AppID\$gc" -Name LocalService -ErrorAction SilentlyContinue).LocalService)"; ` +
+	`if ($ls -notmatch '^GoogleUpdaterService[0-9.]+$') { $gs = 'Google''s updater is not set up as a service on this computer' } }; ` +
+	`function GoogleAsk([bool]$install) { $r = [pscustomobject]@{ v = 0; to = ''; err = '' }; ` +
+	`$b = [Activator]::CreateInstance([type]::GetTypeFromCLSID($gc)).createAppBundleWeb(); [void]$b.initialize(); [void]$b.createInstalledApp('{8A69D345-D564-463C-AFF1-A69D9E530F96}'); ` +
+	`if ($install) { [void]$b.install(); $end = (Get-Date).AddMinutes(12); $stop = @(14, 16, 17) } else { [void]$b.checkForUpdate(); $end = (Get-Date).AddMinutes(2); $stop = @(4, 16, 17) }; ` +
+	`do { Start-Sleep -Seconds 1; $s = $b.appWeb(0).currentState; $v = [int]$s.stateValue } until ($stop -contains $v -or (Get-Date) -gt $end); ` +
+	`if ($stop -contains $v) { $r.v = $v }; if ($v -eq 4) { $r.to = "$($s.availableVersion)" }; if ($v -eq 17) { $r.err = ("$($s.errorCode) $($s.completionMessage)").Trim() }; ` +
+	`[void][Runtime.InteropServices.Marshal]::ReleaseComObject($b); $r }; `
+
 // makerLook asks Tailscale's and Docker Desktop's own updaters, run from
-// their folders under Program Files, whether their makers have a newer
-// build. It sets $hasTs and $hasDd (installed), $tsNew and $ddNew (a newer
-// build is out), $tsTo (Tailscale's newer version), $new (what is newer, in
-// words), $ans (which of them answered), $not (what could not be asked, and
-// why) and $off (Docker Desktop could not be asked because it is not
-// running, which is no failure to ask: it is updated when it runs).
+// their folders under Program Files, and Google's updater (googleAsk) about
+// a Google Chrome installed for the whole computer, whether their makers
+// have a newer build. It sets $hasTs, $hasDd and $hasCh (installed), $tsNew,
+// $ddNew and $chNew (a newer build is out), $tsTo (Tailscale's newer
+// version), $new (what is newer, in words), $ans (which of them answered),
+// $not (what could not be asked, and why) and $off (Docker Desktop could not
+// be asked because it is not running, which is no failure to ask: it is
+// updated when it runs).
 //
 // Both read settings from the environment, which under the scheduled task is
 // the account's own: Tailscale's Windows updater installs the file a
@@ -177,4 +209,10 @@ const makerLook = `$ErrorActionPreference = 'Continue'; ` +
 	`elseif ($o -match 'not running|not started|cannot connect') { $off = $true } ` +
 	`elseif ($o -match 'error|fail|unable|could not|cannot|denied') { $not += 'Docker Desktop (it said: ' + $dl[0] + ')' } ` +
 	`else { $v = @([regex]::Matches($o, '\d+\.\d+\.\d+') | ForEach-Object { $_.Value }); ` +
-	`if ($v.Count) { $ddNew = $true; $new += 'Docker Desktop ' + $v[-1]; $ans += 'Docker Desktop' } else { $not += 'Docker Desktop (it said: ' + $(if ($dl.Count) { $dl[0] } else { 'nothing' }) + ')' } } }; `
+	`if ($v.Count) { $ddNew = $true; $new += 'Docker Desktop ' + $v[-1]; $ans += 'Docker Desktop' } else { $not += 'Docker Desktop (it said: ' + $(if ($dl.Count) { $dl[0] } else { 'nothing' }) + ')' } } }; ` +
+	googleAsk + `$hasCh = $false; $chNew = $false; ` +
+	`foreach ($q in @($pf, [Environment]::GetFolderPath('ProgramFilesX86'))) { if ($q -and (Test-Path -LiteralPath (Join-Path $q 'Google\Chrome\Application\chrome.exe'))) { $hasCh = $true; break } }; ` +
+	`if ($hasCh) { if ($gs) { $not += 'Google Chrome (' + $gs + ')' } else { try { $g = GoogleAsk $false; ` +
+	`if ($g.v -eq 4) { $chNew = $true; $new += 'Google Chrome ' + $g.to; $ans += 'Google Chrome' } elseif ($g.v -eq 16) { $ans += 'Google Chrome' } ` +
+	`elseif ($g.v -eq 17) { $not += 'Google Chrome (Google''s updater answered with error ' + $g.err + ')' } else { $not += 'Google Chrome (Google''s updater did not answer in time)' } } ` +
+	`catch { $not += 'Google Chrome (Google''s updater could not be asked: ' + $_.Exception.Message + ')' } } }; `

@@ -463,7 +463,7 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 		}
 	}
 	if st, ok := recheck.Load(s.Env); ok && !fixing && (st.Running(s.now()) || st.Recent(s.now())) {
-		live.Checked = st.Text()
+		live.Checked, live.CheckedTone, live.CheckedLines = st.Text(), st.Tone(), st.Lines()
 		// A result on the page is being read, and may carry a second button:
 		// it is not replaced by a reload.
 		if st.Running(s.now()) && res == nil && search == nil {

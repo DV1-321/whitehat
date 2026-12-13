@@ -375,13 +375,22 @@ var Controls = []Control{
 		// The check is "ok" when nothing that answered has a newer build, also
 		// when Docker Desktop could not be asked because it is not running;
 		// anything else that could not be asked makes it "could not be checked".
-		ID: "maker-updates", Title: "Tailscale and Docker Desktop run their makers' newest builds",
+		//
+		// Google Chrome, installed for the whole computer, is asked through
+		// Google's own updater (googleAsk), as Chrome's About page asks it:
+		// winget can take an installed Chrome for another channel of it and
+		// leave it, and Google's updater runs on its own only from a task it
+		// set up, which may be gone. Chrome goes first: its install is quick
+		// and leaves the most time to the others. An open Chrome finishes its
+		// update when it is next started, and the result says so.
+		ID: "maker-updates", Title: "Tailscale, Docker Desktop and Google Chrome run their makers' newest builds",
 		Why: "A maker's fixed build is out before package managers take it in; until it is installed the weakness it fixes stays.",
 		Ref: "CIS Controls v8 7.4 (automated application patch management)",
-		Check: makerLook + `if (-not $hasTs -and -not $hasDd) { 'skip:neither Tailscale nor Docker Desktop is installed here' } ` +
+		Check: makerLook + `if (-not $hasTs -and -not $hasDd -and -not $hasCh) { 'skip:none of Tailscale, Docker Desktop and Google Chrome (for the whole computer) is installed here' } ` +
 			`elseif ($new.Count) { 'bad:' + $new.Count + $(if ($new.Count -eq 1) { ' program has' } else { ' programs have' }) + ' a newer build from its maker: ' + ($new -join '; ') } ` +
 			`elseif ($not.Count) { 'skip:could not ask ' + ($not -join '; ') } elseif ($ans.Count) { 'ok' } else { 'skip:Docker Desktop is not running, so it could not be asked' }`,
 		Fix: makerLook + `$end = (Get-Date).AddMinutes(27); $left = @(); $down = @(); ` +
+			`if ($chNew) { try { $g = GoogleAsk $true; if ($g.v -eq 14 -and @(Get-Process -Name chrome -ErrorAction SilentlyContinue).Count) { $left += 'Google Chrome (it is open: its update finishes when Chrome is closed and opened again)' } } catch { } }; ` +
 			`if ($tsNew) { if ($env:SSH_CONNECTION) { $left += 'Tailscale (this connection may run on it; it is updated when whitehat runs on this computer itself)' } else { ` +
 			`& $ts update --yes 2>&1 | Out-Null; $t5 = (Get-Date).AddMinutes(5); ` +
 			`do { Start-Sleep -Seconds 15; $sv = Get-Service -Name Tailscale -ErrorAction SilentlyContinue; $tv = "$(@(& $ts version 2>$null)[0])".Trim() } until (($sv -and $sv.Status -eq 'Running' -and $tv -eq $tsTo) -or (Get-Date) -gt $t5); ` +
@@ -390,7 +399,7 @@ var Controls = []Control{
 			`do { Start-Sleep -Seconds 30; $o = (@(& $dd desktop update --check-only 2>&1) | ForEach-Object { "$_" }) -join ' ' } until ($o -match 'already the latest' -or (Get-Date) -gt $end); ` +
 			`if ($o -match 'not running|not started|cannot connect') { $down += 'Docker Desktop (it has not started again; the containers it runs are stopped with it)' } }; ` +
 			`$global:LASTEXITCODE = 0; if ($down.Count) { 'down:' + ($down -join '; ') + $(if ($left.Count) { '; left alone: ' + ($left -join ', ') } else { '' }) } elseif ($left.Count) { 'left:' + ($left -join ', ') }`,
-		Does:    "If Tailscale or Docker Desktop has a newer build from its maker, it has that program install it. Each restarts: Tailscale's connections drop for a moment, and Docker Desktop's containers stop until it is back. Docker Desktop is asked only while it is running.",
+		Does:    "If Tailscale, Docker Desktop or Google Chrome has a newer build from its maker, it has that maker's own updater install it. Tailscale and Docker Desktop restart: Tailscale's connections drop for a moment, and Docker Desktop's containers stop until it is back. Docker Desktop is asked only while it is running. Google Chrome is updated by Google's updater, as Chrome's About page does; an open Chrome finishes the update when you close it and open it again.",
 		Also:    true,
 		Minutes: 30,
 		Repeats: true,
