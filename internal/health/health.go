@@ -162,6 +162,48 @@ func (t Task) viaDotNet() bool {
 	return strings.EqualFold(t.Level, "Highest") && how == viaPowerShell
 }
 
+// Pieces of the commands whitehat's own scripts give its tasks
+// (scripts/Schedule-Reports.ps1, scripts/Schedule-Collect.ps1 and
+// remediate.RegisterUserTask): what whitehat is asked to do, and the
+// model and host names as the scripts allow them.
+const (
+	ownWork  = `(?:remediate -apply -auto -user|assess -popup|report -period (?:daily|weekly|monthly)|agent(?: -news -every 5m)? -popup)`
+	ownModel = `(?: -model '[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}')?`
+	ownHost  = `(?: -host [a-z0-9][a-z0-9._-]{0,62})?`
+)
+
+// trailingSlashes are the backslashes at the end of a path, which the scripts
+// double when the path goes in double quotes (Format-Arg).
+var trailingSlashes = regexp.MustCompile(`(\\+)$`)
+
+// Own reports whether the task's whole command is one that whitehat's own
+// scripts write for the program want and the environment folder env: the
+// program named as they name it, and nothing before, after or between
+// whitehat's own commands. Such a task runs only that whitehat, for that
+// folder. The look-back for an intruder who moves slowly (internal/hunt)
+// leaves these tasks out of its signs; any other command, however close,
+// is not whitehat's own.
+func (t Task) Own(want, env string) bool {
+	if want == "" || env == "" {
+		return false
+	}
+	w, e := regexp.QuoteMeta(want), regexp.QuoteMeta(env)
+	quoted := regexp.QuoteMeta(trailingSlashes.ReplaceAllString(env, `$1$1`))
+	var pattern string
+	switch program := strings.Trim(t.Program, `"`); {
+	case strings.EqualFold(program, "powershell.exe"):
+		one := `& '` + w + `' ` + ownWork + ` -env '` + e + `'(?: -pdf)?` + ownModel
+		pattern = `-NoProfile -NonInteractive -WindowStyle Hidden -Command "(?:` + one + `(?:; ` + one + `)*|if \(\(Get-Date\)\.Day -eq 1\) \{ ` + one + ` \})"`
+	case consoleHost(program):
+		pattern = `--headless "` + w + `" watch -popup -env "` + quoted + `"` + ownHost
+	case samePath(program, want):
+		pattern = `(?:remediate -apply -auto -env "` + quoted + `"|collect -scheduled -env "` + quoted + `"` + ownHost + `)`
+	default:
+		return false
+	}
+	return regexp.MustCompile(`(?i)^` + pattern + `$`).MatchString(t.Arguments)
+}
+
 // fine are results of a last run that are not a failure: done, the scheduler's
 // own "ready", "running", "disabled", "has not run", "stopped by a person",
 // ended by a sign-out or a shutdown, and "refused": what the scheduler
@@ -343,12 +385,18 @@ const stamp = time.RFC3339
 
 // Rows builds that table: the version, each task with its problems, and when
 // the agent's round and the live watch of this environment folder last ran.
-// tasks may be nil (not Windows, or the list could not be read).
-func Rows(env, version string, tasks []Task, problems []Problem) []map[string]string {
+// A task whose whole command is one whitehat's scripts write for want and env
+// (Own) has "own" 1. tasks may be nil (not Windows, or the list could not be
+// read).
+func Rows(env, version, want string, tasks []Task, problems []Problem) []map[string]string {
 	rows := []map[string]string{{"kind": "version", "value": version}}
 	for _, t := range tasks {
 		if t.Exe() != "" {
-			rows = append(rows, map[string]string{"kind": "task", "task": t.Name})
+			row := map[string]string{"kind": "task", "task": t.Name}
+			if t.Own(want, env) {
+				row["own"] = "1"
+			}
+			rows = append(rows, row)
 		}
 	}
 	for _, p := range problems {

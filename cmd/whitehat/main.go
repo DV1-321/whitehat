@@ -433,8 +433,16 @@ func cmdCollect(ctx context.Context, args []string) error {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat's own scheduled tasks could not be read:", err)
 		}
-		self := health.Rows(*env, Version, tasks, problems)
-		s.Tables[health.Table] = snapshot.Table{Source: "whitehat-self", Query: "whitehat's version, its own scheduled tasks on this computer (name, and what is wrong with one), and when the agent's round and the live watch of the environment folder last ran", Rows: self}
+		// Whether a task's whole command is one whitehat's scripts write is
+		// judged for the installed program and this folder as the scripts
+		// write it: a full path.
+		exe, _ := os.Executable()
+		dir, derr := filepath.Abs(*env)
+		if derr != nil {
+			dir = *env
+		}
+		self := health.Rows(dir, Version, health.Want(exe), tasks, problems)
+		s.Tables[health.Table] = snapshot.Table{Source: "whitehat-self", Query: "whitehat's version, its own scheduled tasks on this computer (name, whether its whole command is one whitehat's scripts write, and what is wrong with one), and when the agent's round and the live watch of the environment folder last ran", Rows: self}
 		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", health.Table, len(self))
 		// And which package managers and updaters this computer has, so that
 		// the owner's other computers can show them too. Folders and the

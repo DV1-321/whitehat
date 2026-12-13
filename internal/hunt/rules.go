@@ -20,7 +20,10 @@ import (
 //   - a Store app's firewall rule that came with an update of the app, and a
 //     built-in Windows task that Windows switched on or off, are not new;
 //   - what launches nothing (Windows' note that it told the user about a new
-//     startup program, an entry switched off) is not a program set to start.
+//     startup program, an entry switched off) is not a program set to start;
+//   - whitehat's own scheduled tasks, each exactly as its scripts register it
+//     for the installed whitehat (ownTask), are not programs set to start.
+//     Registering them again, as every install does, changes them.
 // Signs that mean a way to keep access, weaker protection that is not a
 // handover, accounts, keys and decoys are not touched here.
 
@@ -234,6 +237,8 @@ func (p *pass) autostart(c drift.Change) {
 		return // established before, and back with the same program
 	case c.Kind == "added" && p.updaterRunOnce(c):
 		return
+	case c.Table == "scheduled_tasks" && ownTask(p.cur, c.Row):
+		return
 	case c.Kind == "changed" && windowsTaskFlip(c) && p.seen.FromStart(c.Table, c.ID):
 		return
 	}
@@ -242,6 +247,64 @@ func (p *pass) autostart(c drift.Change) {
 		return
 	}
 	p.put("new-autostart", c.Subject+" runs "+prog)
+}
+
+// SelfTable is the inventory table in which whitehat says how its own
+// scheduled tasks stand (health.Table; health imports this package, so the
+// name is written here too, and a test keeps the two the same).
+const SelfTable = "whitehat_self"
+
+// ownTask reports whether a scheduled task is one of whitehat's own, exactly
+// as its scripts register it. All of these must hold, because anyone may name
+// a task "whitehat ...":
+//   - whitehat's table in the same snapshot marks the task's whole command as
+//     one its scripts write for the installed whitehat and this environment
+//     folder (health.Own), and says nothing wrong with the task but a failed
+//     last run;
+//   - the task is in the root folder, and no other task on the computer has
+//     its name (whitehat reads its tasks by name, in any folder);
+//   - the program the inventory names for it is one such a command starts:
+//     PowerShell as the scripts name it, Windows' own console host, or a
+//     whitehat program where only an administrator can write.
+//
+// A snapshot from a whitehat older than this rule has no such mark, so its
+// tasks still count.
+func ownTask(snap *snapshot.Snapshot, row map[string]string) bool {
+	name := row["name"]
+	if !strings.HasPrefix(strings.ToLower(name), "whitehat ") || !strings.EqualFold(row["path"], `\`+name) {
+		return false
+	}
+	same := 0
+	for _, r := range snap.Rows("scheduled_tasks") {
+		if strings.EqualFold(r["name"], name) {
+			same++
+		}
+	}
+	if same != 1 || !markedOwn(snap, name) {
+		return false
+	}
+	action := strings.ToLower(strings.Trim(row["action"], `"`))
+	file := action[strings.LastIndex(action, `\`)+1:]
+	return action == "powershell.exe" ||
+		SystemPath(action) && (strings.HasSuffix(action, `\system32\conhost.exe`) || strings.Contains(file, "whitehat") && strings.HasSuffix(file, ".exe"))
+}
+
+// markedOwn reports whether whitehat's table in a snapshot marks the task
+// name as its own (health.Own), with nothing wrong but a failed last run.
+func markedOwn(snap *snapshot.Snapshot, name string) bool {
+	own := false
+	for _, r := range snap.Rows(SelfTable) {
+		if !strings.EqualFold(r["task"], name) {
+			continue
+		}
+		switch {
+		case r["kind"] == "task" && r["own"] == "1":
+			own = true
+		case r["kind"] == "problem" && r["code"] != "failed":
+			return false
+		}
+	}
+	return own
 }
 
 // windowsTaskFlip reports whether a change is one of Windows' own tasks,

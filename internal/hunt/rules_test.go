@@ -174,6 +174,89 @@ func TestAutostartNoise(t *testing.T) {
 	}
 }
 
+// whitehat's own tasks, registered again by an install, are not programs set
+// to start; a task that only looks like one of them still is.
+func TestWhitehatOwnTasks(t *testing.T) {
+	const pf = `C:\Program Files\whitehat\whitehat.exe`
+	tasks := rows{
+		{"name": "whitehat live watch", "path": `\whitehat live watch`, "action": `C:\WINDOWS\system32\conhost.exe`, "enabled": "1", "hidden": "1"},
+		{"name": "whitehat auto remediation", "path": `\whitehat auto remediation`, "action": pf, "enabled": "1", "hidden": "1"},
+		{"name": "whitehat threat news", "path": `\whitehat threat news`, "action": "powershell.exe", "enabled": "1", "hidden": "1"},
+	}
+	marks := rows{
+		{"kind": "version", "value": "0.3.56"},
+		{"kind": "task", "task": "whitehat live watch", "own": "1"},
+		{"kind": "task", "task": "whitehat auto remediation", "own": "1"},
+		{"kind": "task", "task": "whitehat threat news", "own": "1"},
+		{"kind": "problem", "task": "whitehat threat news", "code": "failed", "detail": "its last run ended with code 1"},
+	}
+	none := with(func(t map[string]rows) { t["scheduled_tasks"] = rows{} })
+	state := func(change func(tasks, marks rows) (rows, rows)) map[string]rows {
+		return with(func(t map[string]rows) {
+			ts, ms := rows{}, rows{}
+			for _, r := range tasks {
+				ts = append(ts, copyRow(r))
+			}
+			for _, r := range marks {
+				ms = append(ms, copyRow(r))
+			}
+			if change != nil {
+				ts, ms = change(ts, ms)
+			}
+			t["scheduled_tasks"], t[SelfTable] = ts, ms
+		})
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, none), snap(1, state(nil)))); got != "" {
+		t.Errorf("whitehat's own tasks counted:\n%s", got)
+	}
+	for name, c := range map[string]struct {
+		change func(tasks, marks rows) (rows, rows)
+		want   string
+	}{
+		"from an older whitehat, unmarked": {func(ts, ms rows) (rows, rows) {
+			for _, m := range ms {
+				delete(m, "own")
+			}
+			return ts, ms
+		}, "whitehat threat news"},
+		"no table at all": {func(ts, ms rows) (rows, rows) { return ts, nil }, "whitehat live watch"},
+		"another copy": {func(ts, ms rows) (rows, rows) {
+			return ts, append(ms, map[string]string{"kind": "problem", "task": "whitehat auto remediation", "code": "other-copy"})
+		}, "whitehat auto remediation"},
+		"a place anyone can write": {func(ts, ms rows) (rows, rows) {
+			ts[1]["action"] = `C:\Users\pat\whitehat.exe`
+			return ts, ms
+		}, "whitehat auto remediation"},
+		"another program": {func(ts, ms rows) (rows, rows) {
+			ts[2]["action"] = `C:\ProgramData\x\run.exe`
+			return ts, ms
+		}, "whitehat threat news"},
+		"a folder of its own": {func(ts, ms rows) (rows, rows) {
+			ts[0]["path"] = `\Microsoft\whitehat live watch`
+			return ts, ms
+		}, "whitehat live watch"},
+		"a second task of the name": {func(ts, ms rows) (rows, rows) {
+			return append(ts, map[string]string{"name": "whitehat live watch", "path": `\Sub\whitehat live watch`, "action": "powershell.exe", "enabled": "1"}), ms
+		}, "whitehat live watch"},
+		"a task the table does not mark": {func(ts, ms rows) (rows, rows) {
+			return append(ts, map[string]string{"name": "whitehat helper", "path": `\whitehat helper`, "action": "powershell.exe", "enabled": "1"}), ms
+		}, "whitehat helper"},
+	} {
+		got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, none), snap(1, state(c.change))))
+		if !strings.Contains(got, "new-autostart") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: want %q counted, got:\n%s", name, c.want, got)
+		}
+	}
+}
+
+func copyRow(r map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range r {
+		out[k] = v
+	}
+	return out
+}
+
 // A Store app's rule that came with its update is not new; the rule of a
 // newly installed app is.
 func TestStoreRuleWithUpdate(t *testing.T) {
