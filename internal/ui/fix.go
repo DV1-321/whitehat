@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -11,6 +12,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/decoy"
 	"whitehat/internal/fix"
 	"whitehat/internal/investigate"
 	"whitehat/internal/isolate"
@@ -71,6 +73,8 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		}
 		res.Title = "Fix: " + p.Finding.Title
 		switch {
+		case p.DecoyList && p.Blocked == "":
+			s.decoyLook(p, res)
 		case p.Blocked != "":
 			res.Output, res.Refused = p.Describe(), true
 			if p.NoFix && s.Draft != nil {
@@ -81,6 +85,23 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
 		default:
 			s.start(p.Local, p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
+		}
+		return true
+
+	case "decoy-go":
+		sum, key, _ := strings.Cut(rest, "/")
+		if !sumRe.MatchString(sum) || !fix.ValidKey(key) {
+			return false
+		}
+		res.Title = "Keep the decoy list"
+		p, err := fix.For(s.Env, key, s.localHost())
+		switch {
+		case err != nil:
+			res.Output, res.Failed = sentence(err.Error()), true
+		case !p.DecoyList || p.Blocked != "":
+			res.Output, res.Refused = "This is not a decoy list whitehat can keep from this page. "+p.Blocked, true
+		default:
+			s.start(true, p.Host.Name, p.Finding.Title, key, 0, []string{"fix", "-env", s.Env, "-key", key, "-sha", sum, "-yes"}, res)
 		}
 		return true
 
@@ -175,6 +196,47 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		return true
 	}
 	return false
+}
+
+// sumRe is a SHA-256 as hex, the only part of a decoy list that travels in an
+// address.
+var sumRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// decoyList is the decoy list of this computer, as "whitehat fix" reads it.
+func (s *Server) decoyList() string {
+	if s.DecoyList != "" {
+		return s.DecoyList
+	}
+	return decoy.ListPath()
+}
+
+// decoyLook shows the decoy list in plain words, for the person to say
+// whether they set those decoys up. The button carries the SHA-256 of what
+// was shown, so the list is kept only while it is still exactly that.
+func (s *Server) decoyLook(p *fix.Plan, res *report.ActionResult) {
+	recs, sum, err := decoy.Shown(s.decoyList())
+	switch {
+	case err != nil:
+		res.Output, res.Failed = "whitehat could not read the decoy list: "+err.Error()+"\nLeave it as it is; something may have changed it.", true
+		return
+	case sum == "":
+		res.Output = "There is no decoy list on this computer any more, so there is nothing to look over. whitehat checks again the next time it reads " + p.Host.Name + "."
+		return
+	}
+	var b strings.Builder
+	b.WriteString("whitehat keeps a list of the decoys set up on this computer: bait files and accounts that nothing should ever touch. " +
+		"An older version kept the list where any program running as you could change it, so whitehat asks you once whether it is still yours.\n\nThe list holds:\n")
+	if len(recs) == 0 {
+		b.WriteString("  nothing (it is empty)\n")
+	}
+	for _, l := range decoy.Describe(recs) {
+		b.WriteString("  - " + l + "\n")
+	}
+	b.WriteString("\nDid you set these up? Then press the button: whitehat keeps exactly this list, where only administrators can change it.\n" +
+		"If you did not, press nothing and leave the list as it is: something on this computer changed it, and it is evidence.")
+	res.Output = b.String()
+	res.Confirm = &report.Action{ID: "decoy-go/" + sum + "/" + p.Finding.Key, Label: "Yes, I set these up",
+		Hint: "Windows will ask for administrator approval. If the list changes before then, nothing is changed."}
 }
 
 // decidePress records the person's own answer about a finding: rest is

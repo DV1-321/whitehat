@@ -104,3 +104,32 @@ func TestListLimit(t *testing.T) {
 		t.Error("a broken list was accepted")
 	}
 }
+
+// What a person was shown is what is kept: the list is taken only while its
+// bytes still have the SHA-256 they approved.
+func TestShownAndLoadShown(t *testing.T) {
+	dir := t.TempDir()
+	list := filepath.Join(t.TempDir(), ListName)
+	if recs, sum, err := Shown(list); recs != nil || sum != "" || err != nil {
+		t.Fatalf("no list: %v %q %v", recs, sum, err)
+	}
+	if _, err := LoadShown(list, strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "no decoy list") {
+		t.Errorf("no list: %v", err)
+	}
+	if _, _, err := Plant(list, dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	recs, sum, err := Shown(list)
+	if err != nil || len(recs) == 0 || len(sum) != 64 {
+		t.Fatalf("shown: %d %q %v", len(recs), sum, err)
+	}
+	if got, err := LoadShown(list, strings.ToUpper(sum)); err != nil || len(got) != len(recs) {
+		t.Errorf("same list: %d %v", len(got), err)
+	}
+	// Changed after it was shown: refused.
+	b, _ := os.ReadFile(list)
+	os.WriteFile(list, append(b, ' '), 0o644)
+	if got, err := LoadShown(list, sum); got != nil || err == nil || !strings.Contains(err.Error(), "changed after you looked") {
+		t.Errorf("changed list: %v %v", got, err)
+	}
+}

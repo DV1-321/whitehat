@@ -90,6 +90,14 @@ func sortedUniq(list []string) []string {
 	return out
 }
 
+// IsDecoyReview reports whether key is the finding that asks the person to
+// look the decoy list over (decoyListTrust). Its fix is no command: on the
+// computer itself, the person is shown the list and keeps it if they set
+// those decoys up (whitehat fix with the list's SHA-256).
+func IsDecoyReview(key string) bool {
+	return strings.HasPrefix(key, "decoy/") && strings.HasSuffix(key, "/list-review")
+}
+
 // decoyListTrust reports a decoy list the collector could not take for
 // whitehat's own (decoy.Untrusted): one a program running as the person
 // could have changed, to hide a touched decoy or to have "decoy remove"
@@ -109,7 +117,7 @@ func (r *run) decoyListTrust(h charter.Host, s *snapshot.Snapshot) {
 			Title: "The decoy list on " + h.Name + " waits for you to look it over",
 			Detail: "whitehat could not take the list of decoys on " + h.Name + " for its own: " + why + ". A program running as you could have changed it, to hide a decoy it touched or to have `whitehat decoy remove` delete a file of its choosing. " +
 				"Until you look it over, the decoy checks of " + h.Name + " rest on it. Lists written by whitehat before 0.3.52 are all asked about once.",
-			Recommendation: "On " + h.Name + ", in an elevated PowerShell, run `whitehat decoy review`. It shows what the list records; type TRUST if those are the decoys you set up. If they are not, do not type it: delete the list it names, find out what changed it, and plant the decoys again.",
+			Recommendation: "On " + h.Name + "'s own whitehat page, press Fix this. It shows the decoys the list records. If you set those up, press Yes and approve the Windows prompt. If you did not, press nothing and leave the list as it is: something changed it, and it is evidence.",
 			Evidence:       []string{r.snapEv(s, ev)},
 		})
 		return

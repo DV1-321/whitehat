@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"whitehat/internal/decoy"
 	"whitehat/internal/progress"
 )
 
@@ -110,5 +111,76 @@ func TestProgressView(t *testing.T) {
 	n.Updated = now.Add(-progress.Stale - time.Minute)
 	if v := progressView(n, now); v.Running || !v.CanClose || v.Class != "bad" || !strings.Contains(v.Result, "heard nothing") {
 		t.Errorf("stopped: %+v", v)
+	}
+}
+
+// The decoy list is looked over on the page: the first press shows what it
+// holds, and "Yes, I set these up" starts "whitehat fix" elevated with the
+// SHA-256 of exactly what was shown.
+func TestDecoyListButton(t *testing.T) {
+	self, err := os.Hostname()
+	if err != nil || self == "" {
+		t.Skip("no computer name")
+	}
+	name := strings.ToLower(self)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| " + name + " | windows | high |\n| other | windows | high |\n\n" +
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | none |\n"
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(charter), 0o640)
+	key := "decoy/" + name + "/list-review"
+	findings := `{"environment":"lab","generated_at":"2026-12-02T12:00:00Z","findings":[` +
+		`{"key":"` + key + `","host":"` + name + `","severity":"medium","title":"The decoy list waits for you"},` +
+		`{"key":"decoy/other/list-review","host":"other","severity":"medium","title":"The decoy list of other waits for you"}]}`
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), []byte(findings), 0o640)
+	list := filepath.Join(t.TempDir(), decoy.ListName)
+	if _, _, err := decoy.Plant(list, t.TempDir(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_, sum, _ := decoy.Shown(list)
+
+	var elevated [][]string
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host, DecoyList: list,
+		Run: func(context.Context, []string) (string, error) {
+			t.Error("ran without elevation")
+			return "", nil
+		},
+		Elevate: func(args []string) error { elevated = append(elevated, args); return nil },
+		Async:   func(f func()) { f() }}
+
+	// The finding carries Fix this even though the charter says none: keeping
+	// the list changes nothing on the computer.
+	_, page, _ := do(t, s, "GET", "/", nil)
+	if !strings.Contains(page, `action="/run/fix/`+key) {
+		t.Error("the decoy finding has no Fix this")
+	}
+	_, page, _ = do(t, s, "POST", "/run/fix/"+key, nil)
+	for _, want := range []string{"The list holds:", "decoy file ", "Did you set these up?", `action="/run/decoy-go/` + sum + `/` + key + `"`, "Yes, I set these up"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("look: page lacks %q", want)
+		}
+	}
+	if len(elevated) != 0 {
+		t.Fatal("looking started something")
+	}
+	code, _, _ := do(t, s, "POST", "/run/decoy-go/"+sum+"/"+key, nil)
+	if code != http.StatusSeeOther || len(elevated) != 1 || strings.Join(elevated[0], " ") != "fix -env "+env+" -key "+key+" -sha "+sum+" -yes -progress" {
+		t.Fatalf("keep: %d %v", code, elevated)
+	}
+	progress.Clear(env)
+	// Only a SHA-256 and a key get that far.
+	for _, path := range []string{"/run/decoy-go/" + key, "/run/decoy-go/zz/" + key, "/run/decoy-go/" + sum + "/..%2Fx"} {
+		if code, _, _ := do(t, s, "POST", path, nil); code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, code)
+		}
+	}
+	// Another host's list is looked over on that host.
+	_, page, _ = do(t, s, "POST", "/run/fix/decoy/other/list-review", nil)
+	if !strings.Contains(page, "can only be looked over on other itself") || strings.Contains(page, "/run/decoy-go/") {
+		t.Error("another host's list is offered here")
+	}
+	_, page, _ = do(t, s, "POST", "/run/decoy-go/"+sum+"/decoy/other/list-review", nil)
+	if !strings.Contains(page, "not a decoy list whitehat can keep from this page") || len(elevated) != 1 {
+		t.Errorf("another host's list was kept: %v", elevated)
 	}
 }

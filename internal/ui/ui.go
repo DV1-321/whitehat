@@ -97,6 +97,9 @@ type Server struct {
 	// Model set, an assessment started from this page is followed by a
 	// briefing (see auto.go).
 	Second, Ollama string
+	// DecoyList is the decoy list "Fix this" shows for the finding that asks
+	// about it; "" is this computer's (decoy.ListPath).
+	DecoyList string
 
 	autoMu   sync.Mutex // guards autoNote
 	autoNote string     // what the last assessment the page started by itself did

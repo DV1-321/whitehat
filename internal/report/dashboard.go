@@ -591,7 +591,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 			Title: f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
 			Detail: f.Detail, Todo: f.Recommendation, Evidence: strings.Join(f.Evidence, ", "),
 			Since: first.UTC().Format(day), Days: int(now.Sub(first).Hours() / 24), Exploited: len(f.KEV) > 0,
-			Key: f.Key, Fixable: len(f.Fixes) > 0,
+			Key: f.Key, Fixable: len(f.Fixes) > 0 || assess.IsDecoyReview(f.Key),
 		}
 	}
 	var open, done, expected []assess.Finding

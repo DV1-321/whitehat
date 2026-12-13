@@ -208,13 +208,47 @@ func accountName(name string) bool {
 // account name that is not in AccountNames or a kind this version does not
 // know is refused whole.
 func Load(list string) ([]Record, error) {
+	recs, _, err := Shown(list)
+	return recs, err
+}
+
+// Shown is Load that also returns the SHA-256 of the bytes the records came
+// from ("" when there is no list). A person who looks the list over on the
+// page approves that sum, and LoadShown takes the list only while it is
+// still exactly what they were shown.
+func Shown(list string) ([]Record, string, error) {
 	b, err := os.ReadFile(list)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, "", nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	recs, err := parse(list, b)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(b)
+	return recs, hex.EncodeToString(sum[:]), nil
+}
+
+// LoadShown reads the list once and returns its records only when its bytes
+// still have the SHA-256 a person approved (see Shown).
+func LoadShown(list, sum string) ([]Record, error) {
+	recs, got, err := Shown(list)
+	switch {
+	case err != nil:
+		return nil, err
+	case got == "":
+		return nil, fmt.Errorf("there is no decoy list on this computer any more; nothing was changed")
+	case !strings.EqualFold(got, sum):
+		return nil, fmt.Errorf("the decoy list changed after you looked at it, so nothing was changed. Look at it again before you keep it")
+	}
+	return recs, nil
+}
+
+// parse checks the bytes of a list (see Load).
+func parse(list string, b []byte) ([]Record, error) {
 	var recs []Record
 	if err := json.Unmarshal(b, &recs); err != nil {
 		return nil, fmt.Errorf("%s: %w", list, err)

@@ -55,6 +55,10 @@ type Plan struct {
 	Blocked string
 	NoFix   bool
 	Charter *charter.Charter
+	// DecoyList is set for the finding that asks the person to look the decoy
+	// list over (assess.IsDecoyReview). It has no steps: the person is shown
+	// the list, and "whitehat fix -sha" keeps exactly what they were shown.
+	DecoyList bool
 }
 
 // Latest returns the findings of the newest assessment.
@@ -127,6 +131,10 @@ func For(env, key, local string) (*Plan, error) {
 		return nil, fmt.Errorf("finding %q is about %q, which is not a host of the charter", key, p.Finding.Host)
 	}
 	p.Host, p.Local, p.Dest = h, h.Name == local, h.SSH
+	if assess.IsDecoyReview(key) {
+		p.decoyList()
+		return p, nil
+	}
 	for _, fx := range p.Finding.Fixes {
 		if title, does, err := remediate.Describe(fx.Kind, fx.Target); err == nil {
 			p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: title, Does: does})
@@ -138,6 +146,17 @@ func For(env, key, local string) (*Plan, error) {
 		p.Blocked = "whitehat has no built-in fix for this finding. Follow the steps under \"What to do\" by hand."
 	}
 	return p, nil
+}
+
+// decoyList makes p the plan for looking the decoy list over. Keeping the
+// list as the person set it up changes nothing on the computer but
+// whitehat's own list, so the charter's rules about changes do not come into
+// it. It is done where the list is.
+func (p *Plan) decoyList() {
+	p.DecoyList = true
+	if !p.Local {
+		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself. Open whitehat's page there and press Fix this on this finding."
+	}
 }
 
 // blocked gives the charter's or the host's reason against changing anything.
@@ -226,6 +245,9 @@ func (p *Plan) Minutes() int {
 func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, error) {
 	if p.Blocked != "" {
 		return nil, fmt.Errorf("%s", p.Blocked)
+	}
+	if p.DecoyList {
+		return nil, fmt.Errorf("the decoy list is kept by looking it over, not by a command: press Fix this on the finding, or run whitehat decoy review from an elevated prompt")
 	}
 	run := p.runner(opt)
 	var out []remediate.Result

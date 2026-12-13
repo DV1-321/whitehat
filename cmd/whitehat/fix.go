@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
+	"whitehat/internal/decoy"
 	"whitehat/internal/fix"
 	"whitehat/internal/llm"
 	"whitehat/internal/progress"
@@ -30,7 +32,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding; with -proposal: reverse a built-in fix a model chose")
 	propose := fs.Bool("propose", false, "with -key: ask the local model to draft a command for a finding with no built-in fix; nothing runs")
 	proposal := fs.String("proposal", "", "run what a model suggested (a drafted command, or a built-in fix it chose), by its ID")
-	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read")
+	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read; with -key of the finding about the decoy list: the SHA-256 of the list as the page showed it")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "with -propose: the local model")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), "with -propose: where the local model answers")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
@@ -151,6 +153,8 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 				fmt.Println("  the built-in fix covers part of this finding; the rest is by hand")
 			}
 			switch {
+			case p.DecoyList && p.Blocked == "":
+				fmt.Println("  can do: show the decoy list, and keep it if you set those decoys up")
 			case p.NoFix:
 				fmt.Println("  no built-in fix; by hand, or: whitehat fix -env " + *env + " -propose -key " + f.Key)
 			case p.Blocked != "":
@@ -236,6 +240,23 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
 	}
+	if p.DecoyList {
+		if *undo {
+			return fmt.Errorf("there is nothing to undo: keeping the decoy list changed nothing on the computer. To take the decoys away: whitehat decoy remove")
+		}
+		track(p)
+		if err := elevated(p); err != nil {
+			return err
+		}
+		tr.At(progress.Fix, "Keeping the decoy list you looked over.")
+		if err := keepDecoyList(decoy.ListPath(), *sha); err != nil {
+			return err
+		}
+		fmt.Println("The decoy list is whitehat's own now, and only administrators can change it.")
+		tr.Log("The decoy list was kept as you saw it, where only administrators can change it.")
+		after(p)
+		return nil
+	}
 	if !*undo {
 		track(p)
 	}
@@ -261,6 +282,35 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		tr.End(progress.Failed, "This did not work on "+p.Host.Name+". Nothing was changed that whitehat could confirm; the details say what each step found.")
 	}
 	after(p)
+	return nil
+}
+
+// keepDecoyList keeps the decoy list of this computer as whitehat's own. With
+// sum (the page) the person was shown the list there, and it is kept only
+// while it is still exactly that; without, it is shown here and TRUST asked
+// for, as "whitehat decoy review" does.
+func keepDecoyList(list, sum string) error {
+	if sum == "" {
+		return trustDecoyList(list, bufio.NewReader(os.Stdin))
+	}
+	if err := admindir.Ensure(filepath.Dir(list)); err != nil {
+		return err
+	}
+	if decoy.Untrusted(list) == "" {
+		return nil
+	}
+	// What the person was shown is what is written: the records come from
+	// the one read whose sum matched, and the file is not read again.
+	recs, err := decoy.LoadShown(list, sum)
+	if err != nil {
+		return err
+	}
+	if err := decoy.Adopt(list, recs); err != nil {
+		return err
+	}
+	if why := decoy.Untrusted(list); why != "" {
+		return fmt.Errorf("%s was written again, and still %s", list, why)
+	}
 	return nil
 }
 

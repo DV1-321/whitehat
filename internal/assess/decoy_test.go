@@ -252,7 +252,7 @@ func TestDecoyListReview(t *testing.T) {
 		setRows(s, "decoys", decoyRows("false", false))
 	})
 	f := find(t, r, "decoy/winbox/list-review")
-	if f.Severity != "medium" || !strings.Contains(f.Detail, "no note of writing it") || !strings.Contains(f.Recommendation, "whitehat decoy review") || len(f.Evidence) != 1 {
+	if f.Severity != "medium" || !strings.Contains(f.Detail, "no note of writing it") || !strings.Contains(f.Recommendation, "press Fix this") || len(f.Evidence) != 1 {
 		t.Errorf("finding: %s %q %q %v", f.Severity, f.Detail, f.Recommendation, f.Evidence)
 	}
 	if c := checkOf(t, r, "winbox", "decoys"); c.Status != "pass" {
