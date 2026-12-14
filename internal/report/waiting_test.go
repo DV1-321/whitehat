@@ -18,9 +18,9 @@ import (
 func TestWaitingInPlaceOfFixThis(t *testing.T) {
 	env := t.TempDir()
 	now := time.Date(2026, 12, 13, 22, 0, 0, 0, time.UTC)
-	libs := assess.Finding{Key: "built/h1/modules", Host: "h1", Severity: "medium", Title: "Libraries inside",
+	libs := assess.Finding{Key: "built/h1/modules", Host: "h1", Severity: "medium", Title: "Libraries inside", Recommendation: "Update the programs around them.",
 		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}, {Kind: "control", Target: "maker-updates"}}, FixesPartial: true}
-	versions := assess.Finding{Key: "programs/h1/versions", Host: "h1", Severity: "medium", Title: "Old versions",
+	versions := assess.Finding{Key: "programs/h1/versions", Host: "h1", Severity: "medium", Title: "Old versions", Recommendation: "Update the old versions with Fix this.",
 		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}}, FixesPartial: true}
 	signs := assess.Finding{Key: "pattern/h1/slow", Host: "h1", Severity: "medium", Title: "Small signs"}
 	whole := assess.Finding{Key: "firewall/h1", Host: "h1", Severity: "high", Title: "Firewall off",
@@ -70,6 +70,19 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 	}
 	if strings.Contains(page, `/run/fix/programs/h1/versions`) {
 		t.Error("the versions finding still offers Fix this")
+	}
+	// What to do answers with the wait; the steps for when a fixed version is
+	// out, which name Fix this, are folded away. Other findings keep theirs.
+	wait := strings.Index(page, "<p><b>What to do</b></p><p class=\"text\"><b>Nothing newer to install yet.</b>")
+	later := strings.Index(page, `<details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">Update the old versions with Fix this.</p></details>`)
+	if wait < 0 || later < wait {
+		t.Error("What to do of the waiting finding does not lead with the wait, or its steps are not folded after it")
+	}
+	if n := strings.Count(page, `<details class="later">`); n != 1 {
+		t.Errorf("%d findings fold their steps away, want 1", n)
+	}
+	if !strings.Contains(page, `<p><b>What to do</b></p><p class="text">Update the programs around them.</p>`) {
+		t.Error("the libraries finding lost its steps")
 	}
 }
 

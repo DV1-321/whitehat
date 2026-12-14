@@ -87,6 +87,7 @@ p{margin:0 0 8px}
 details{border-top:1px solid var(--line);padding:8px 0}
 summary{cursor:pointer;overflow-wrap:anywhere}
 details .body{padding:8px 0 4px 4px}
+details.later{border:0;padding:0 0 8px}
 ul{margin:0;padding-left:20px}
 li{overflow-wrap:anywhere}
 a{color:var(--note)}
@@ -283,7 +284,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}{{if .First}}<h2>What to do first</h2>
 {{range .First}}<details class="card first"><summary><b>{{.Title}}</b>
 <span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .ReadAgo}} · as {{.Host}} stood {{.ReadAgo}}{{end}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
-<div class="body">{{if .AsOf}}<p class="muted">{{.AsOf}}</p>{{end}}<p class="text">{{.Todo}}</p></div></details>
+<div class="body">{{if .AsOf}}<p class="muted">{{.AsOf}}</p>{{end}}{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>{{else}}<p class="text">{{.Todo}}</p>{{end}}</div></details>
 {{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under <a href="#findings">Findings</a>.</p>{{end}}{{end}}
 </section>
 
@@ -296,11 +297,12 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .AsOf}}<p class="muted"><b>Not read today.</b> {{.AsOf}}</p>{{end}}
 {{range .Findings}}<details><summary><span class="pill {{.Class}}">{{.Severity}}</span> {{.Title}}</summary>
 <div class="body"><p class="text">{{.Detail}}</p>
-<p><b>What to do</b></p><p class="text">{{.Todo}}</p>
-<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
+<p><b>What to do</b></p>{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>
+<details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">{{.Todo}}</p></details>
+{{else}}<p class="text">{{.Todo}}</p>
+{{end}}<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
 {{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
 {{end}}{{if .Peers}}<p class="muted">{{.Peers}}</p>
-{{end}}{{if .Waiting}}<p class="muted"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>
 {{end}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button> <span class="muted">whitehat remembers your answer and shows it to the model. &ldquo;I expect this&rdquo; also takes the finding out of the open ones and out of the score while it stays about the same things. Nothing on any computer changes.</span></form>
 {{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
 {{end}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
