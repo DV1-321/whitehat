@@ -72,3 +72,54 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 		t.Error("the versions finding still offers Fix this")
 	}
 }
+
+// A finding whose programs all wait on their makers carries no fix. It is
+// not one that needs the owner: the page says nothing is out yet in place of
+// Draft a fix, and the recheck says it waits.
+func TestOnlyWaitingNeedsNobody(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 13, 23, 40, 0, 0, time.UTC)
+	waits := assess.Finding{Key: "programs/h1/versions", Host: "h1", Severity: "low", Title: "Python waits",
+		Facts: map[string]string{"program_python_3.15.3": assess.FactWaiting}}
+	mixed := assess.Finding{Key: "programs/h2/versions", Host: "h2", Severity: "low", Title: "Old lines",
+		Facts: map[string]string{"program_python_3.15.3": assess.FactWaiting, "program_java_8u1": "a newer line of releases"}}
+	signs := assess.Finding{Key: "pattern/h1/slow", Host: "h1", Severity: "medium", Title: "Small signs"}
+	run := pastRun{Environment: "lab", At: now.Add(-10 * time.Minute), Findings: []assess.Finding{waits, mixed, signs}}
+	b, _ := json.Marshal(run)
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "reports", run.At.Format("2006-01-02T1504Z")+"-findings.json"), b, 0o640)
+
+	if !assess.OnlyWaiting(waits) {
+		t.Error("the Python finding does not count as waiting")
+	}
+	if assess.OnlyWaiting(mixed) {
+		t.Error("a finding with a program on an ended line counts as waiting")
+	}
+	if assess.OnlyWaiting(signs) {
+		t.Error("a finding without programs counts as waiting")
+	}
+	if w := Waiting(env, waits, now); !strings.Contains(w, "nothing for you to do now") {
+		t.Errorf("waiting: %q", w)
+	}
+	if s := Stays(env, waits, now); !strings.Contains(s, "waits on the makers") {
+		t.Errorf("stays, waits: %q", s)
+	}
+	if s := Stays(env, mixed, now); !strings.Contains(s, "needs you") {
+		t.Errorf("stays, mixed: %q", s)
+	}
+
+	raw, err := DashboardHTML(env, now, &Live{CanFix: true, CanDraft: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(raw)
+	if strings.Contains(page, `/run/propose/programs/h1/versions`) {
+		t.Error("the page offers Draft a fix for programs that wait on their makers")
+	}
+	if !strings.Contains(page, `/run/propose/programs/h2/versions`) || !strings.Contains(page, `/run/propose/pattern/h1/slow`) {
+		t.Error("the other findings lost Draft a fix")
+	}
+	if !strings.Contains(page, "Nothing newer to install yet.") {
+		t.Error("the page does not say nothing is out yet")
+	}
+}

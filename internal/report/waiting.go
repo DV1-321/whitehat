@@ -17,8 +17,12 @@ const waitFor = 24 * time.Hour
 // newer to install: every fix it names is an updater whose last word on that
 // host, in the last day, was that everything was up to date. What is still
 // there then waits on the programs' makers, and a Fix this would only do the
-// same again. "" when that is not so.
+// same again. A finding of programs that all wait on their makers carries no
+// fix at all, and says the same without looking. "" when neither is so.
 func Waiting(env string, f assess.Finding, now time.Time) string {
+	if len(f.Fixes) == 0 && assess.OnlyWaiting(f) {
+		return "No release with the fix is out yet for what is listed here. It waits on the programs' makers to publish one; there is nothing for you to do now. whitehat compares again at each assessment."
+	}
 	if !f.FixesPartial || len(f.Fixes) == 0 {
 		return ""
 	}

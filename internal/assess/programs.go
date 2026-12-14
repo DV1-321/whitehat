@@ -202,7 +202,7 @@ func describe(hits []programHit) described {
 		fact := x.fixed
 		switch {
 		case x.waiting():
-			fact = "no fixed release of its line yet"
+			fact = FactWaiting
 		case cannot != "" || x.noFix > 0 || x.fixed == "" && x.others > 0:
 			fact = "a newer line of releases"
 		case x.after:
@@ -221,6 +221,27 @@ func describe(hits []programHit) described {
 		d.sev = "high"
 	}
 	return d
+}
+
+// FactWaiting is the fact of a program that waits on its maker: no release
+// of its line is fixed yet (programHit.waiting).
+const FactWaiting = "no fixed release of its line yet"
+
+// OnlyWaiting says that every program a finding names waits on its maker,
+// so there is nothing to install for it yet. Such a finding carries no fix,
+// and it does not need its owner either.
+func OnlyWaiting(f Finding) bool {
+	n := 0
+	for k, v := range f.Facts {
+		if !strings.HasPrefix(k, "program_") {
+			continue
+		}
+		if v != FactWaiting {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // closing is the last sentence of a finding's detail.
