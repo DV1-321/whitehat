@@ -1024,6 +1024,14 @@ for a few words. whitehat keeps your answer in `decisions/decisions.jsonl`.
     more different signs. That alert stays whole whatever was answered.
   - An answer given on the phone view sets nothing aside; it is kept and
     shown, and the finding stays open.
+  - **"Always expect this here."** When you have answered "I expect this"
+    about the same finding twice in a row at this computer and it opens again
+    because it lists one more thing, the finding offers this button
+    (`whitehat decisions -key <finding> -always`). The finding then stays set
+    aside whatever it lists, on that host, until it gets more severe. What it
+    lists stays on the page under "You said you expect these". It is never
+    offered for a critical finding or for a sign of compromise, it is never
+    given on the phone view, and whitehat never gives it for you.
   - To open it again: "I do not expect this after all" on the page,
     `whitehat decisions -key <finding> -verdict unexpected`, or `-forget`.
   - **What can go wrong.** Someone at your keyboard, or a page that tricks

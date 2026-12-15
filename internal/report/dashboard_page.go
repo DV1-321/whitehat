@@ -304,6 +304,8 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{else}}<p class="text">{{.Todo}}</p>
 {{end}}<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
 {{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
+{{if .Always}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/always/{{.Key}}#findings"><button>Always expect this here</button> <span class="muted">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times. With this, whitehat stops asking when it lists something more, unless it gets more severe. What it lists stays on this page.</span></form>
+{{else}}<p class="muted">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times. To stop being asked when it lists something more: <code>whitehat decisions -key {{.Key}} -always</code></p>{{end}}{{end}}
 {{end}}{{if .Peers}}<p class="muted">{{.Peers}}</p>
 {{end}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button> <span class="muted">whitehat remembers your answer and shows it to the model. &ldquo;I expect this&rdquo; also takes the finding out of the open ones and out of the score while it stays about the same things. Nothing on any computer changes.</span></form>
 {{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
@@ -325,7 +327,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}</div>{{end}}
 {{if .Expected}}<h2>You said you expect these</h2>
 <div class="card"><p class="muted">You answered &ldquo;I expect this&rdquo; about each of these at this computer. They no longer count in the score, the lists above or the warning signs. One comes back as open when it is about something more than when you answered, or becomes more severe.</p>
-{{range .Expected}}<details><summary><span class="pill note">expected {{.DecidedAt}}</span> {{.Host}}: {{.Title}} <span class="muted">({{.Severity}})</span></summary>
+{{range .Expected}}<details><summary><span class="pill note">{{if .Standing}}always expected, since{{else}}expected{{end}} {{.DecidedAt}}</span> {{.Host}}: {{.Title}} <span class="muted">({{.Severity}})</span></summary>
 <div class="body">{{if .DecisionNote}}<p class="muted">Your words: &ldquo;{{.DecisionNote}}&rdquo;</p>{{end}}<p class="text">{{.Detail}}</p>
 {{if $.Live}}<form class="fixit" method="post" action="/run/decide/unexpected/{{.Key}}#findings"><button>I do not expect this after all</button> <span class="muted">Opens the finding again.</span></form>
 {{else}}<p class="muted">To open it again: <code>whitehat decisions -key {{.Key}} -verdict unexpected</code>, or forget the answer with <code>whitehat decisions -forget</code>.</p>{{end}}</div></details>

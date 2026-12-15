@@ -41,6 +41,7 @@ func cmdDecisions(args []string) error {
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	key := fs.String("key", "", "the finding you are answering about, by its key (see: whitehat fix -list)")
 	verdict := fs.String("verdict", "", "your answer: expected or unexpected")
+	always := fs.Bool("always", false, "with -key: always expect this finding on that host, also when it lists something more (offered after you answered expected several times in a row; never for a critical finding or a warning sign)")
 	note := fs.String("note", "", "why, in your own words (optional, one line)")
 	export := fs.String("export", "", "write the decisions that have a model's lookups as training examples (JSON lines) to this file")
 	part := fs.String("part", "all", "with -export: all, train (about four findings in five) or test (the rest, kept for \"whitehat eval -part test\")")
@@ -68,6 +69,20 @@ func cmdDecisions(args []string) error {
 			return fmt.Errorf("there is no decision %s", *forget)
 		}
 		fmt.Println("Forgotten.")
+		return nil
+	case *always:
+		if *key == "" || (*verdict != "" && *verdict != "expected") {
+			return fmt.Errorf("-always needs -key <finding>, and goes only with the answer expected")
+		}
+		if ok, why := report.Always(dir, *key, time.Now().UTC()); !ok {
+			return fmt.Errorf("whitehat did not keep that: %s", why)
+		}
+		d, err := investigate.DecideAlways(dir, *key, *note, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Remembered: you always expect %q on %s. %s\n", d.Title, d.Host, report.Effect(dir, d.Key, time.Now().UTC()))
+		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", *env, d.ID)
 		return nil
 	case *key != "" || *verdict != "":
 		if *key == "" || *verdict == "" {

@@ -105,6 +105,18 @@ func Decide(env, key, verdict, note, asked string, now time.Time) (*decide.Decis
 // DecideVia is Decide for an answer given somewhere else than this computer;
 // via says where, in whitehat's own words.
 func DecideVia(env, key, verdict, note, asked, via string, now time.Time) (*decide.Decision, error) {
+	return record(env, key, verdict, note, asked, via, false, now)
+}
+
+// DecideAlways is Decide for "always expect this here": an "expected" answer
+// that keeps speaking for the finding when it lists something more
+// (decide.Stands). Whether it may be given is the caller's to check
+// (report.Always).
+func DecideAlways(env, key, note string, now time.Time) (*decide.Decision, error) {
+	return record(env, key, "expected", note, "", "", true, now)
+}
+
+func record(env, key, verdict, note, asked, via string, standing bool, now time.Time) (*decide.Decision, error) {
 	if !decide.ValidVerdict(verdict) {
 		return nil, fmt.Errorf("a decision is \"expected\" or \"unexpected\", not %q", verdict)
 	}
@@ -114,7 +126,7 @@ func DecideVia(env, key, verdict, note, asked, via string, now time.Time) (*deci
 	}
 	f := c.Finding
 	d := decide.Decision{Key: f.Key, Title: f.Title, Host: c.Host, Severity: f.Severity, Category: f.Category,
-		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Substance: decide.Substance(f.Substance, f.Title, f.Detail), Verdict: verdict, Note: note, Asked: asked, Via: via}
+		Detail: llm.Clip(f.Detail, 2500), Evidence: f.Evidence, Substance: decide.Substance(f.Substance, f.Title, f.Detail), Verdict: verdict, Note: note, Asked: asked, Via: via, Standing: standing}
 	for _, r := range Newest(env, key) {
 		o := decide.Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why}
 		for _, s := range r.Steps {

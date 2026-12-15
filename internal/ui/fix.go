@@ -362,6 +362,23 @@ func (s *Server) remote(dest string) remediate.Runner {
 // can be changed by pressing the other button.
 func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 	verdict, key, _ := strings.Cut(rest, "/")
+	if verdict == "always" && fix.ValidKey(key) {
+		// "Always expect this here": offered after several answers in a row.
+		res.Title = "Remember your answer"
+		if ok, why := report.Always(s.Env, key, s.now()); !ok {
+			res.Output, res.Failed = "whitehat did not keep that: "+why+".", true
+			return true
+		}
+		d, err := investigate.DecideAlways(s.Env, key, note, s.now())
+		if err != nil {
+			res.Output, res.Failed = sentence(err.Error()), true
+			return true
+		}
+		res.Title = "Remembered: " + d.Title
+		res.Output = "whitehat will remember that you always expect this on " + d.Host + ".\n" + report.Effect(s.Env, d.Key, s.now()) +
+			"\nTo take it back, press \"I do not expect this after all\" on the finding.\n"
+		return true
+	}
 	if !decide.ValidVerdict(verdict) || !fix.ValidKey(key) {
 		return false
 	}

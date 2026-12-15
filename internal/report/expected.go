@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"time"
 
 	"whitehat/internal/assess"
@@ -22,6 +23,49 @@ import (
 //     signs. That is the alert "likely compromise", and it stays whole;
 //   - count when it was given somewhere else than this computer (the phone
 //     view). Such an answer is kept and shown, and the finding stays open.
+
+// covers reports whether the owner's answer d speaks for the finding as it is
+// now: it is about the same things (decide.Covers), or the owner said "always
+// expect this here" and it is no more severe (decide.Stands). The second
+// never holds for a sign of compromise: each of those is answered on what it
+// shows.
+func covers(d *decide.Decision, f assess.Finding) bool {
+	return d.Covers(f.Severity, f.Substance, f.Title, f.Detail) || (signOf(f) == "" && d.Stands(f.Severity))
+}
+
+// Always says whether the owner may answer "always expect this here" about
+// the finding with that key now, and when not, why not. whitehat offers it
+// when the owner has answered "I expect this" about the same finding at this
+// computer several times in a row (decide.Several) and it is open again
+// because it lists something more. It is never offered for a critical finding
+// or a sign of compromise.
+func Always(env, key string, now time.Time) (ok bool, why string) {
+	runs, _ := loadRuns(env, now)
+	if len(runs) == 0 {
+		return false, "there is no assessment yet"
+	}
+	decided, _ := decide.Load(env)
+	for _, f := range runs[len(runs)-1].Findings {
+		if f.Key == key {
+			return always(f, decided)
+		}
+	}
+	return false, "the newest assessment has no such finding"
+}
+
+func always(f assess.Finding, decided []decide.Decision) (bool, string) {
+	switch d := decide.Latest(decided, f.Key); {
+	case f.Severity == "critical":
+		return false, "a critical finding is answered each time it changes"
+	case signOf(f) != "":
+		return false, "this finding is a warning sign, and those are answered each time they change"
+	case d != nil && d.Standing && d.Stands(f.Severity):
+		return false, "you already said so"
+	case decide.Repeats(decided, f.Key, f.Host) < decide.Several:
+		return false, fmt.Sprintf("whitehat offers this once you have answered \"I expect this\" about it %d times in a row at this computer", decide.Several)
+	}
+	return true, ""
+}
 
 // quiet marks the findings of a run that the owner expects (see above). It
 // reads the answers given; it writes nothing.
@@ -49,7 +93,7 @@ func quiet(run *pastRun, decided []decide.Decision) {
 		if alarm[f.Host] && signOf(f) != "" {
 			continue
 		}
-		if !d.Covers(f.Severity, f.Substance, f.Title, f.Detail) {
+		if !covers(d, f) {
 			continue
 		}
 		if run.expected == nil {
@@ -117,6 +161,9 @@ func Effect(env, key string, now time.Time) string {
 	if d == nil {
 		return ""
 	}
+	if _, ok := latest.expected[key]; ok && d.Standing {
+		return "The finding is no longer counted as open or in the score, also when it lists something more, for as long as it gets no more severe. It is listed under \"You said you expect these\", with what it lists now."
+	}
 	if _, ok := latest.expected[key]; ok {
 		return "The finding is no longer counted as open or in the score, for as long as it stays about the same things and gets no more severe. It is listed under \"You said you expect these\"."
 	}
@@ -127,7 +174,7 @@ func Effect(env, key string, now time.Time) string {
 		return "The finding stays open: only an answer given at the computer whitehat runs on takes a finding out of the open ones."
 	}
 	for _, f := range latest.Findings {
-		if f.Key == key && signOf(f) != "" && d.Covers(f.Severity, f.Substance, f.Title, f.Detail) {
+		if f.Key == key && signOf(f) != "" && covers(d, f) {
 			return "The finding stays open: " + hostLabel(f.Host) + " shows two or more warning signs, and an answer never sets those aside."
 		}
 	}

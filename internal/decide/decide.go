@@ -81,8 +81,44 @@ type Decision struct {
 	Asked string `json:"asked,omitempty"`
 	// Via says where the answer was given when that was not this computer:
 	// "phone view" (see internal/view). Empty: the page here or the command.
-	Via      string    `json:"via,omitempty"`
+	Via string `json:"via,omitempty"`
+	// Standing: the owner said "always expect this here" (see Stands). Only
+	// an "expected" answer given at this computer can be standing.
+	Standing bool      `json:"standing,omitempty"`
 	Opinions []Opinion `json:"opinions,omitempty"`
+}
+
+// Several is how many times in a row the owner must have answered "I expect
+// this" about one finding before whitehat offers to stop asking about it.
+const Several = 2
+
+// Repeats counts the owner's answers "I expect this" about one finding of
+// one host, given at this computer, since they last said anything else about
+// it. An answer given on another device is not counted.
+func Repeats(ds []Decision, key, host string) int {
+	n := 0
+	for i := len(ds) - 1; i >= 0; i-- {
+		d := ds[i]
+		if d.Key != key || d.Host != host || d.Via != "" {
+			continue
+		}
+		if d.Verdict != "expected" {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// Stands reports whether d is a standing answer that speaks for the finding
+// at this severity: "always expect this here" covers the finding whatever it
+// lists, for as long as it is no more severe than when the owner said so. It
+// never speaks for a critical finding. What else it never speaks for (a sign
+// of compromise) is the caller's to check.
+func (d Decision) Stands(severity string) bool {
+	was, ok1 := severities[d.Severity]
+	is, ok2 := severities[severity]
+	return d.Standing && d.Verdict == "expected" && d.Via == "" && ok1 && ok2 && is >= was && severity != "critical"
 }
 
 var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -106,6 +142,9 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 	}
 	if d.Key == "" || d.Host == "" {
 		return nil, fmt.Errorf("a decision needs a finding")
+	}
+	if d.Standing && (d.Verdict != "expected" || d.Via != "" || d.Severity == "critical") {
+		return nil, fmt.Errorf("only \"I expect this\", given at this computer about a finding that is not critical, can be kept for good")
 	}
 	nb := make([]byte, 8)
 	if _, err := rand.Read(nb); err != nil {

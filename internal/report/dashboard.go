@@ -472,6 +472,11 @@ type dashFinding struct {
 	// StillOpen says why a finding the owner marked expected is open all the
 	// same; "" when it was not marked expected.
 	StillOpen string
+	// Always is set when the owner may answer "always expect this here" about
+	// this open finding (see Always): how many times in a row they answered
+	// "I expect this" about it. Standing: they have said so.
+	Always   int
+	Standing bool
 	// Peers is what people the owner shares decisions with answered about
 	// this kind of finding on their own networks, in words; "" when nobody did.
 	Peers string
@@ -647,16 +652,20 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 				switch {
 				case d.Via != "":
 					own.StillOpen = "the answer was given on another device, and only an answer at this computer takes a finding out of the open ones."
-				case !d.Covers(f.Severity, f.Substance, f.Title, f.Detail):
+				case !covers(d, f):
 					own.StillOpen = "it is about something more than when you answered, or it is more severe now. Look again."
+					if ok, _ := always(f, decided); ok {
+						own.Always = decide.Repeats(decided, f.Key, f.Host)
+					}
 				default:
 					own.StillOpen = "this computer shows two or more warning signs, and an answer never sets those aside."
 				}
 			}
 		}
 		return dashFinding{
-			Decided: own.Decided, DecidedAt: own.DecidedAt, DecisionNote: own.DecisionNote, Stale: own.Stale, StillOpen: own.StillOpen,
-			Title: f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
+			Decided: own.Decided, DecidedAt: own.DecidedAt, DecisionNote: own.DecisionNote, Stale: own.Stale, StillOpen: own.StillOpen, Always: own.Always,
+			Standing: own.Decided == "expected" && decide.Latest(decided, f.Key).Standing,
+			Title:    f.Title, Host: hostLabel(f.Host), Severity: f.Severity, Class: sevClass(f.Severity),
 			Detail: f.Detail, Todo: f.Recommendation, Evidence: strings.Join(f.Evidence, ", "),
 			Since: first.UTC().Format(day), Days: int(now.Sub(first).Hours() / 24), Exploited: len(f.KEV) > 0,
 			Key: f.Key, Fixable: len(f.Fixes) > 0 || assess.IsDecoyReview(f.Key),
