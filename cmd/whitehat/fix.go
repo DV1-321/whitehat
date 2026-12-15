@@ -40,6 +40,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	noCheck := fs.Bool("no-recheck", false, "after a fix, do not read the host again and assess; the finding then stays as it was until the next collection")
 	prog := fs.Bool("progress", false, "keep the note the button page shows as a progress bar (used when started from the page)")
 	commands := fs.Bool("commands", false, "with -key: print the exact commands the fix would run, and change nothing")
+	all := fs.Bool("all", false, "fix every open finding whose built-in fix can start without a further question, one after the other, then read each host again and say what is left")
+	part := fs.String("part", "", "with -all: admin (only what needs administrator rights on this computer) or here (only what runs as you, or on other hosts over SSH); used by the button page")
+	more := fs.Bool("more", false, "with -all -progress: another part follows, so the page's note is left open (used by the button page)")
 	fs.Parse(args)
 	// tr is the progress note, once the fix is known; nil without -progress.
 	// noteDir is where the page's note is, once known.
@@ -138,6 +141,12 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 
 	switch {
+	case *all:
+		if *key != "" || *proposal != "" || *undo || *list || *propose {
+			return fmt.Errorf("-all goes by itself: it takes no -key, -proposal, -undo, -list or -propose")
+		}
+		return fixAll(ctx, dir, *data, allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
+
 	case *list:
 		findings, err := fix.Latest(dir)
 		if err != nil {

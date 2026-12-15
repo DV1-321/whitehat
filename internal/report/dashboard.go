@@ -268,6 +268,9 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 				}
 			}
 		}
+		if live != nil && live.CanFix {
+			v.FixAll = fixAllView(env, now)
+		}
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
 		for ext, dst := range map[string]*string{".md": &v.Report, ".pdf": &v.PDF} {
 			if _, err := os.Stat(filepath.Join(env, "reports", stem+ext)); err == nil {
@@ -549,6 +552,9 @@ type dashView struct {
 	// yet: they wait on the programs' makers (waiting.go). They are left out of
 	// the score, the counts and the lists above until there is.
 	Waiting []dashFinding
+	// FixAll is the live page's button that fixes every open problem whitehat
+	// can fix by itself; nil when fewer than two could go at one press.
+	FixAll *dashFixAll
 	// The score gauge. HasScore is false before the first assessment.
 	HasScore               bool
 	Score, ScoreDash       int

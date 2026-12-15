@@ -148,16 +148,22 @@ func For(env, key, local string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{Charter: c}
-	found := false
-	for _, f := range findings {
-		if f.Key == key {
-			p.Finding, found = f, true
+	var of *assess.Finding
+	for i := range findings {
+		if findings[i].Key == key {
+			of = &findings[i]
 		}
 	}
-	if !found {
+	if of == nil {
 		return nil, fmt.Errorf("the newest assessment has no finding %q; it may be resolved already. Re-assess and look again", key)
 	}
+	return planFor(c, *of, local)
+}
+
+// planFor builds the plan for one finding under the charter c.
+func planFor(c *charter.Charter, f assess.Finding, local string) (*Plan, error) {
+	p := &Plan{Charter: c, Finding: f}
+	key := f.Key
 	h, ok := c.Host(p.Finding.Host)
 	if !ok {
 		return nil, fmt.Errorf("finding %q is about %q, which is not a host of the charter", key, p.Finding.Host)

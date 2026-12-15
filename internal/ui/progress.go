@@ -124,6 +124,91 @@ func (s *Server) start(at runAt, host, title, key string, minutes int, args []st
 	})
 }
 
+// fixAll starts "whitehat fix -all" in the background: every open finding
+// whose built-in fix may start at one press (fix.All). What changes this
+// computer runs first, elevated, behind one Windows prompt; what runs as the
+// person or reaches another host over SSH runs here afterwards. Both keep the
+// same progress note, and the second says how the whole run ended.
+func (s *Server) fixAll(res *report.ActionResult) {
+	b, err := report.FixAll(s.Env, s.now())
+	if err != nil {
+		res.Output, res.Failed = sentence(err.Error()), true
+		return
+	}
+	if len(b.Do) == 0 {
+		res.Output, res.Refused = "There is nothing whitehat can fix by itself right now.", true
+		for _, l := range b.Left {
+			res.Output += "\n  " + l.Finding.Host + ": " + l.Finding.Title + " (" + l.Why + ")"
+		}
+		return
+	}
+	if why, busy := s.fixRunning(); busy {
+		res.Output, res.Failed = why, true
+		return
+	}
+	admin, here := b.Admin(), b.Here()
+	if len(here) > 0 && !s.busy.TryLock() {
+		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+		return
+	}
+	now := s.now()
+	hosts := strings.Join(fix.Hosts(b.Do), ", ")
+	n := progress.Note{Title: fmt.Sprintf("Everything whitehat can fix (%d problems)", len(b.Do)), Host: hosts, Key: fix.AllKey,
+		Steps: []string{progress.Fix, progress.Check}, Started: now, Updated: now, Doing: "Fixing on " + hosts + "."}
+	if len(admin) > 0 {
+		n.Steps = []string{progress.Approve, progress.Fix, progress.Check}
+		n.Doing, n.Act = "", approveText
+	}
+	if err := progress.Save(s.Env, n); err != nil {
+		if len(here) > 0 {
+			s.busy.Unlock()
+		}
+		res.Output, res.Failed = sentence(err.Error()), true
+		return
+	}
+	args := []string{"fix", "-env", s.Env, "-data", s.Data, "-all", "-yes", "-progress"}
+	// The fixes themselves, and one reading of each other host afterwards.
+	limit := time.Duration(fix.Minutes(here)+10*len(fix.Hosts(here))+10) * time.Minute
+	res.Redirect = true
+	s.background(func() {
+		if len(here) > 0 {
+			defer s.busy.Unlock()
+		}
+		if len(admin) > 0 {
+			first := append(append([]string{}, args...), "-part", "admin")
+			if len(here) > 0 {
+				first = append(first, "-more")
+			}
+			wait, err := s.elevateWait(first)
+			if err != nil {
+				s.settle(fix.AllKey, "", fmt.Errorf("refused"))
+				return
+			}
+			if wait != nil {
+				wait()
+			}
+			if len(here) == 0 {
+				if wait != nil {
+					s.gone(fix.AllKey)
+				}
+				return
+			}
+			// A first part that ended the note broke off, and said so. One
+			// that never took the note up was closed before it began.
+			if n, ok := progress.Load(s.Env); !ok || n.Key != fix.AllKey || !n.Ended.IsZero() {
+				return
+			} else if wait != nil && n.Steps[n.Step] == progress.Approve {
+				s.gone(fix.AllKey)
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		defer cancel()
+		out, err := s.exec(ctx, append(append([]string{}, args...), "-part", "here"))
+		s.settle(fix.AllKey, out, err)
+	})
+}
+
 // settle ends the note of a fix whose program has finished, when the program
 // did not end it itself (it broke off, or never started), and keeps its
 // output as the details.
@@ -215,6 +300,9 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 		default:
 			v.Head, v.Class = "This did not work", "bad"
 		}
+		if n.Key == fix.AllKey && n.Outcome == progress.Part {
+			v.Head = "Done, and some problems are still there"
+		}
 		return v
 	case n.Stopped(now):
 		v.Head, v.Class, v.CanClose, v.Act = "This stopped without finishing", "bad", true, ""
@@ -223,6 +311,9 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 	}
 	v.Running, v.Class = true, "note"
 	v.Head = "Fixing a problem on " + n.Host
+	if n.Key == fix.AllKey {
+		v.Head = "Fixing everything whitehat can, on " + n.Host
+	}
 	words := map[string]string{progress.Approve: "Waiting for you", progress.Fix: "Fixing", progress.Check: "Checking that it worked"}[step]
 	v.Line = fmt.Sprintf("Step %d of %d: %s.", n.Step+1, len(n.Steps), words)
 	v.Doing = n.Doing

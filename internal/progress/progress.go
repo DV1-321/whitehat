@@ -63,6 +63,10 @@ type Note struct {
 	Outcome string    `json:"outcome,omitempty"`
 	Result  string    `json:"result,omitempty"` // how it ended, in one line
 	Log     string    `json:"log,omitempty"`    // the details, shown only on request
+	// Gone and Still count the problems of a run that fixes several at once
+	// (whitehat fix -all), which may be carried out by two programs in turn.
+	Gone  int `json:"gone,omitempty"`
+	Still int `json:"still,omitempty"`
 }
 
 // Load reads the note; false when there is none.
@@ -195,6 +199,20 @@ func (t *Tracker) Log(text string) {
 	}
 	t.n.Log += strings.TrimRight(text, "\n") + "\n"
 	t.save()
+}
+
+// Tally adds to the count of problems that went away and that are still
+// there, and returns the counts so far. A nil Tracker counts from nothing.
+func (t *Tracker) Tally(gone, still int) (int, int) {
+	if t == nil {
+		return gone, still
+	}
+	t.n.Gone += gone
+	t.n.Still += still
+	if gone+still > 0 && t.n.Ended.IsZero() {
+		t.save()
+	}
+	return t.n.Gone, t.n.Still
 }
 
 // End says how the fix ended.

@@ -743,6 +743,19 @@ The command without `-yes` shows the plan in words and asks for APPLY.
 `whitehat fix -env <dir> -key <finding> -commands` prints the exact commands
 instead, and runs none.
 
+`whitehat fix -env <dir> -all`, and the button "Fix all" above the findings
+(shown when two or more can go), does every one of those one-press fixes in
+turn: this computer first, then each other host, the quick fixes before the
+ones that install updates. A fix two findings name runs once. Each host is
+read again once after its fixes, and the end says how many problems went
+away and which are still there, with why. It adds no permission: each fix
+is the one `-key` would run for that finding, under the same three rules
+below. A fix that takes a second press, the decoy list and a finding with
+no built-in fix are left alone and listed. On the page, what changes this
+computer runs behind one Windows prompt; from a terminal, an elevated
+window does that part and the other hosts, and a window that is not
+elevated does the fixes that run as you.
+
 | Charter rule | Default | What it allows |
 |---|---|---|
 | `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |

@@ -290,7 +290,9 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 
 <section class="page" id="findings">
 <h2>Findings by host</h2>
-<div class="grid hosts">
+{{if and $.Live .FixAll}}{{with .FixAll}}<div class="card"><form class="fixit" method="post" action="/run/fix-all/go#findings"><button>Fix all {{.N}} now</button> <span class="muted">whitehat can fix {{.N}} of the open problems on {{.Where}} by itself. It does them one after the other, reads each computer again and says what is left.{{if .Prompt}} Windows asks for administrator approval once; nothing else is asked.{{else}} Nothing else is asked.{{end}}</span></form>
+<details class="later"><summary class="muted">What it will fix</summary><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul><p class="muted">Each is the same fix as the Fix this button on that finding. A finding that needs a look from you first keeps its own button and is left alone here.</p></details></div>
+{{end}}{{end}}<div class="grid hosts">
 {{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
 <p><span class="pill {{.Class}}">{{.Status}}</span></p>
 <p class="muted">{{.Urgent}} urgent · {{.Plan}} to plan · {{.Minor}} minor<br>Checks: {{.Passed}} passed, {{.Failed}} failed, {{.Skips}} not possible</p>

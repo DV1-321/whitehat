@@ -106,6 +106,14 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		}
 		return true
 
+	case "fix-all":
+		if rest != "go" {
+			return false
+		}
+		res.Title = "Fix everything whitehat can"
+		s.fixAll(res)
+		return true
+
 	case "reread":
 		// Reading another host again: the same read-only collection a person
 		// starts with "whitehat recheck -host", over their own SSH access.

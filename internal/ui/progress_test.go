@@ -101,6 +101,66 @@ func TestProgressLocalFix(t *testing.T) {
 	}
 }
 
+// "Fix all" starts what changes this computer behind one Windows prompt, then
+// what reaches the other host here, and both keep one note.
+func TestFixAllButton(t *testing.T) {
+	self, err := os.Hostname()
+	if err != nil || self == "" {
+		t.Skip("no computer name")
+	}
+	name := strings.ToLower(self)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| " + name + " | windows | high | |\n| other | windows | high | me@other.example |\n\n" +
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | approve |\n| remote_fixes | ssh |\n"
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(charter), 0o640)
+	finding := func(host, title string) string {
+		return `{"key":"events/` + host + `/service-path","host":"` + host + `","severity":"high","title":"` + title + `","fixes":[{"kind":"service-disable","target":"Odd Service"}]}`
+	}
+	write := func(findings ...string) {
+		os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"),
+			[]byte(`{"environment":"lab","generated_at":"2026-12-02T12:00:00Z","findings":[`+strings.Join(findings, ",")+`]}`), 0o640)
+	}
+	var elevated, ran [][]string
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host,
+		Run:     func(_ context.Context, args []string) (string, error) { ran = append(ran, args); return "done", nil },
+		Elevate: func(args []string) error { elevated = append(elevated, args); return nil },
+		Async:   func(f func()) { f() }}
+
+	// One problem alone has its own button.
+	write(finding(name, "odd here"))
+	if _, page, _ := do(t, s, "GET", "/", nil); strings.Contains(page, "/run/fix-all/go") {
+		t.Error("Fix all is offered for one problem")
+	}
+	write(finding(name, "odd here"), finding("other", "odd there"))
+	_, page, _ := do(t, s, "GET", "/", nil)
+	for _, want := range []string{`action="/run/fix-all/go#findings"`, "Fix all 2 now", "<li>" + name + ": odd here</li>", "<li>other: odd there</li>", "Windows asks for administrator approval once"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if code, _, _ := do(t, s, "POST", "/run/fix-all/now", nil); code != http.StatusNotFound {
+		t.Errorf("another address was taken: %d", code)
+	}
+	code, _, _ := do(t, s, "POST", "/run/fix-all/go", nil)
+	base := "fix -env " + env + " -data D -all -yes -progress"
+	if code != http.StatusSeeOther || len(elevated) != 1 || strings.Join(elevated[0], " ") != base+" -part admin -more" ||
+		len(ran) != 1 || strings.Join(ran[0], " ") != base+" -part here" {
+		t.Fatalf("start: %d, elevated %v, here %v", code, elevated, ran)
+	}
+	n, ok := progress.Load(env)
+	if !ok || n.Key != "all" || n.Ended.IsZero() || n.Log != "done" {
+		t.Errorf("note: %+v", n)
+	}
+	// While it runs, the page says what it is doing.
+	n.Ended, n.Step = time.Time{}, 1
+	n.Updated = time.Now().UTC()
+	progress.Save(env, n)
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "Fixing everything whitehat can, on "+name+", other") {
+		t.Error("the bar does not say that everything is being fixed")
+	}
+}
+
 func TestProgressView(t *testing.T) {
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	n := progress.Note{Title: "odd", Host: "h", Steps: []string{progress.Approve, progress.Fix, progress.Check}, Started: now.Add(-5 * time.Minute), Updated: now.Add(-5 * time.Minute), Act: approveText}

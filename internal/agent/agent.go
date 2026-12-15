@@ -427,7 +427,7 @@ func Needs(s State, model bool) []Need {
 	if s.Fixable > 0 {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
-			"\"Fix this\" on the finding, or: whitehat fix -env "+env+" -list")
+			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+env+" -all   (-list shows what it would do)")
 	}
 	hosts := make([]string, 0, len(waiting))
 	for h := range waiting {
