@@ -41,6 +41,34 @@ func Waiting(env string, f assess.Finding, now time.Time) string {
 		" and found nothing newer to install. What is still listed here waits on the programs' makers to publish fixed versions; there is nothing for you to do now. Fix this is offered again a day after that look."
 }
 
+// await marks the findings of a run that wait on a maker: Waiting has words
+// for them, so there is nothing to install and nothing for the owner to do.
+// They are left out of the open findings, the score and the questions, and
+// shown in a list of their own until that changes. Two kinds never are: a
+// weakness CISA lists as used in attacks, which the owner should know is
+// open even when no update is out, and a sign of compromise. It reads the
+// log of fixes; it writes nothing.
+func await(env string, run *pastRun, now time.Time) {
+	run.waiting = nil
+	for _, f := range run.Findings {
+		if _, done := run.settled[f.Key]; done {
+			continue
+		}
+		if _, exp := run.expected[f.Key]; exp {
+			continue
+		}
+		if len(f.KEV) > 0 || signOf(f) != "" {
+			continue
+		}
+		if w := Waiting(env, f, now); w != "" {
+			if run.waiting == nil {
+				run.waiting = map[string]string{}
+			}
+			run.waiting[f.Key] = w
+		}
+	}
+}
+
 // Stays says in a few words why a finding is still there after whitehat read
 // its host again: its updaters found nothing newer, or whitehat has no fix
 // for it and it needs the owner. "" when neither says it.

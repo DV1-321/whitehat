@@ -62,18 +62,24 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 	if !strings.Contains(page, "Nothing newer to install yet.") {
 		t.Error("the page does not say nothing newer is there to install")
 	}
-	if n := strings.Count(page, `action="/run/fix/`); n != 2 {
+	if n := strings.Count(page, "<button>Fix this</button>"); n != 2 {
 		t.Errorf("the page offers Fix this %d times, want 2", n)
 	}
 	if !strings.Contains(page, `/run/fix/built/h1/modules`) {
 		t.Error("the libraries finding lost its Fix this")
 	}
-	if strings.Contains(page, `/run/fix/programs/h1/versions`) {
-		t.Error("the versions finding still offers Fix this")
+	// The waiting finding is out of the open ones, in a list of its own, where
+	// the same press is offered as a look for updates.
+	list := strings.Index(page, "<h2>Waiting on the maker</h2>")
+	if list < 0 || strings.Index(page, "Old versions") < list || !strings.Contains(page, `action="/run/fix/programs/h1/versions#findings"><button>Look for updates again now</button>`) {
+		t.Error("the versions finding is not in the list of what waits, with a look for updates")
+	}
+	if !strings.Contains(page, "0 urgent · 1 to plan") && !strings.Contains(page, "1 urgent · 2 to plan") {
+		t.Error("the waiting finding still counts among those to plan")
 	}
 	// What to do answers with the wait; the steps for when a fixed version is
 	// out, which name Fix this, are folded away. Other findings keep theirs.
-	wait := strings.Index(page, "<p><b>What to do</b></p><p class=\"text\"><b>Nothing newer to install yet.</b>")
+	wait := strings.Index(page, "<p class=\"text\"><b>Nothing newer to install yet.</b>")
 	later := strings.Index(page, `<details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">Update the old versions with Fix this.</p></details>`)
 	if wait < 0 || later < wait {
 		t.Error("What to do of the waiting finding does not lead with the wait, or its steps are not folded after it")
@@ -97,7 +103,11 @@ func TestOnlyWaitingNeedsNobody(t *testing.T) {
 	mixed := assess.Finding{Key: "programs/h2/versions", Host: "h2", Severity: "low", Title: "Old lines",
 		Facts: map[string]string{"program_python_3.15.3": assess.FactWaiting, "program_java_8u1": "a newer line of releases"}}
 	signs := assess.Finding{Key: "pattern/h1/slow", Host: "h1", Severity: "medium", Title: "Small signs"}
-	run := pastRun{Environment: "lab", At: now.Add(-10 * time.Minute), Findings: []assess.Finding{waits, mixed, signs}}
+	// Used in attacks: it waits on its maker too, and stays among the open
+	// ones, because the owner should know.
+	attacked := assess.Finding{Key: "programs/h3/versions", Host: "h3", Severity: "high", Title: "Browser waits", KEV: []string{"CVE-2026-0001"},
+		Facts: map[string]string{"program_chrome_1.2": assess.FactWaiting}}
+	run := pastRun{Environment: "lab", At: now.Add(-10 * time.Minute), Findings: []assess.Finding{waits, mixed, signs, attacked}}
 	b, _ := json.Marshal(run)
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	os.WriteFile(filepath.Join(env, "reports", run.At.Format("2006-01-02T1504Z")+"-findings.json"), b, 0o640)
@@ -134,5 +144,20 @@ func TestOnlyWaitingNeedsNobody(t *testing.T) {
 	}
 	if !strings.Contains(page, "Nothing newer to install yet.") {
 		t.Error("the page does not say nothing is out yet")
+	}
+	open, _, _, err := Open(env, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := ""
+	for _, f := range open {
+		keys += f.Key + " "
+	}
+	if strings.Contains(keys, "programs/h1/") || !strings.Contains(keys, "programs/h3/") || !strings.Contains(keys, "programs/h2/") {
+		t.Errorf("open findings: %s; want the waiting one left out and the one used in attacks kept", keys)
+	}
+	list := strings.Index(page, "<h2>Waiting on the maker</h2>")
+	if list < 0 || strings.Index(page, "Python waits") < list || strings.Index(page, "Browser waits") > list {
+		t.Error("the list of what waits does not hold the Python finding alone")
 	}
 }

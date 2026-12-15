@@ -312,6 +312,14 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Settled}}<h2>Fixed by whitehat, to be confirmed</h2>
 <div class="card"><p class="muted">whitehat applied the fix for these and its own check afterwards found the problem gone. They no longer count in the score or the lists above. The next collection of the host confirms it, or opens the finding again.</p>
 <ul>{{range .Settled}}<li><span class="pill good">fixed {{.FixedAt}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul></div>{{end}}
+{{if .Waiting}}<h2>Waiting on the maker</h2>
+<div class="card"><p class="muted">There is nothing to install for these yet, so they do not count in the score or the lists above. whitehat compares again at each assessment; one comes back as open when a fixed version is out.</p>
+{{range .Waiting}}<details><summary><span class="pill note">waiting</span> {{.Host}}: {{.Title}} <span class="muted">({{.Severity}})</span></summary>
+<div class="body"><p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p><p class="text">{{.Detail}}</p>
+{{if .Todo}}<details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">{{.Todo}}</p></details>
+{{end}}
+{{if and $.Live .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Look for updates again now</button> <span class="muted">Has whitehat's updaters look again, then reads the computer again.</span></form>{{end}}</div></details>
+{{end}}</div>{{end}}
 {{if .Expected}}<h2>You said you expect these</h2>
 <div class="card"><p class="muted">You answered &ldquo;I expect this&rdquo; about each of these at this computer. They no longer count in the score, the lists above or the warning signs. One comes back as open when it is about something more than when you answered, or becomes more severe.</p>
 {{range .Expected}}<details><summary><span class="pill note">expected {{.DecidedAt}}</span> {{.Host}}: {{.Title}} <span class="muted">({{.Severity}})</span></summary>

@@ -35,6 +35,9 @@ type pastRun struct {
 	// expected: findings of this run the owner said they expect, by key, with
 	// that answer (see quiet in expected.go).
 	expected map[string]decide.Decision
+	// waiting: the findings that wait on a maker, with what the page says of
+	// each (see await).
+	waiting map[string]string
 }
 
 func loadRuns(env string, now time.Time) (runs []pastRun, unread []string) {
@@ -90,6 +93,7 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	settle(env, &runs[len(runs)-1])
 	decided, _ := decide.Load(env)
 	quiet(&runs[len(runs)-1], decided)
+	await(env, &runs[len(runs)-1], now)
 	text := digestMarkdown(runs, unread, period, days, now)
 	base := filepath.Join(env, "reports", now.UTC().Format("2006-01-02")+"-"+period)
 	if err := writeFile(base+".md", text); err != nil {
@@ -167,10 +171,20 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		}
 	}
 	sortFindings(fixed)
+	// What waits on a maker has nothing to do in it yet: its own list as well.
+	var waiting []assess.Finding
+	for k, f := range nowOpen {
+		if _, ok := latest.waiting[k]; ok {
+			waiting = append(waiting, f)
+			delete(nowOpen, k)
+		}
+	}
+	sortFindings(waiting)
 	set := func(k string) bool {
 		_, exp := latest.expected[k]
 		_, done := latest.settled[k]
-		return exp || done
+		_, waits := latest.waiting[k]
+		return exp || done || waits
 	}
 	// Seen at any time in the period, so a finding that came and went still shows as resolved.
 	seen := keys(baseline)
@@ -305,6 +319,13 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		w("## You said you expect these\n\nNot counted as open above. One comes back as open when it is about something more than when you answered, or becomes more severe.\n\n| Severity | Host | Finding | Your answer |\n|---|---|---|---|\n")
 		for _, f := range expected {
 			w("| %s | %s | %s | %s |\n", f.Severity, cell(f.Host), cell(f.Title), latest.expected[f.Key].At.UTC().Format(day))
+		}
+		w("\n")
+	}
+	if len(waiting) > 0 {
+		w("## Waiting on the maker\n\nNot counted as open above: there is nothing to install for these yet. One comes back as open when a fixed version is out, or when it is about something more.\n\n| Severity | Host | Finding |\n|---|---|---|\n")
+		for _, f := range waiting {
+			w("| %s | %s | %s |\n", f.Severity, cell(f.Host), cell(f.Title))
 		}
 		w("\n")
 	}

@@ -83,8 +83,8 @@ func Unexpected(env string, findings []assess.Finding) []assess.Finding {
 	return out
 }
 
-// stillOpen returns the findings of a run that are neither fixed by whitehat
-// since nor expected by the owner.
+// stillOpen returns the findings of a run that are not fixed by whitehat
+// since, not expected by the owner and not waiting on a maker.
 func (r *pastRun) stillOpen() []assess.Finding {
 	var out []assess.Finding
 	for _, f := range r.Findings {
@@ -92,6 +92,9 @@ func (r *pastRun) stillOpen() []assess.Finding {
 			continue
 		}
 		if _, exp := r.expected[f.Key]; exp {
+			continue
+		}
+		if _, waits := r.waiting[f.Key]; waits {
 			continue
 		}
 		out = append(out, f)

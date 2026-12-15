@@ -209,6 +209,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		settle(env, &runs[len(runs)-1])
 		decided, _ := decide.Load(env)
 		quiet(&runs[len(runs)-1], decided)
+		await(env, &runs[len(runs)-1], now)
 		v = dashboardView(runs, unread, now, decided)
 		v.markAsOf(hostsAsOf(env, now))
 		v.Brief = briefView(env, runs[len(runs)-1].At)
@@ -313,6 +314,7 @@ func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bo
 	settle(env, latest)
 	decided, _ := decide.Load(env)
 	quiet(latest, decided)
+	await(env, latest, now)
 	was := map[string]bool{}
 	if len(runs) > 1 {
 		for _, f := range runs[len(runs)-2].Findings {
@@ -530,6 +532,10 @@ type dashView struct {
 	// expect. They are left out of the score, the counts and the lists above
 	// for as long as they are about the same things (expected.go).
 	Expected []dashFinding
+	// Waiting are findings of the last assessment with nothing to install
+	// yet: they wait on the programs' makers (waiting.go). They are left out of
+	// the score, the counts and the lists above until there is.
+	Waiting []dashFinding
 	// The score gauge. HasScore is false before the first assessment.
 	HasScore               bool
 	Score, ScoreDash       int
@@ -628,12 +634,14 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 			Key: f.Key, Fixable: len(f.Fixes) > 0 || assess.IsDecoyReview(f.Key),
 		}
 	}
-	var open, done, expected []assess.Finding
+	var open, done, expected, waiting []assess.Finding
 	for _, f := range latest.Findings {
 		if _, ok := latest.settled[f.Key]; ok {
 			done = append(done, f)
 		} else if _, ok := latest.expected[f.Key]; ok {
 			expected = append(expected, f)
+		} else if _, ok := latest.waiting[f.Key]; ok {
+			waiting = append(waiting, f)
 		} else {
 			open = append(open, f)
 		}
@@ -641,6 +649,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	sortFindings(open)
 	sortFindings(done)
 	sortFindings(expected)
+	sortFindings(waiting)
 
 	v := dashView{
 		Environment: latest.Environment,
@@ -668,6 +677,11 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	}
 	for _, f := range expected {
 		v.Expected = append(v.Expected, item(f))
+	}
+	for _, f := range waiting {
+		d := item(f)
+		d.Waiting = latest.waiting[f.Key]
+		v.Waiting = append(v.Waiting, d)
 	}
 
 	v.HasScore = true
@@ -765,6 +779,9 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		}
 		for _, f := range expected {
 			is[f.Key] = true // set aside by the owner, which is not resolved
+		}
+		for _, f := range waiting {
+			is[f.Key] = true // nothing to install yet, which is not resolved
 		}
 		for _, f := range done {
 			is[f.Key] = true // fixed by whitehat and not yet confirmed: shown as that, once

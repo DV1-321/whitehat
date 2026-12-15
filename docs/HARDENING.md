@@ -915,6 +915,20 @@ decide is small.
   you. Two models can still be wrong together: both read the same inventory,
   and a host that plants text in it plants it for both.
 
+## Findings that wait on a maker
+
+Some findings have nothing to install yet: the records name no fixed release
+of the installed line, or whitehat's updaters looked within the last day and
+found nothing newer. whitehat lists these under "Waiting on the maker" on the
+overview and in the digests, and leaves them out of the score, the open lists
+and the questions, because there is nothing for you to do. Nothing is hidden,
+and nothing on any computer changes.
+
+- One comes back as open by itself when a fixed version is out, or a day
+  after the updaters' last look, when they may find something again.
+- A weakness CISA lists as used in attacks always stays open, even when no
+  update is out: you may want to stop using that program meanwhile.
+- A sign of compromise is never put in this list.
 ## Remembering your decisions (`whitehat decisions`)
 
 Each finding carries "I expect this" and "I do not expect this", with room

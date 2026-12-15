@@ -111,11 +111,13 @@ func History(env string, now time.Time) *HistoryView {
 	}
 
 	// Open means what the overview counts as open: not what whitehat fixed
-	// since the host was last read, and not what the owner said they expect.
+	// since the host was last read, not what the owner said they expect, and
+	// not what waits on a maker.
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
 	decided, _ := decide.Load(env)
 	quiet(latest, decided)
+	await(env, latest, now)
 	open := latest.stillOpen()
 	sort.SliceStable(open, func(i, j int) bool { return firstSeen[open[i].Key].Before(firstSeen[open[j].Key]) })
 	for i, f := range open {
