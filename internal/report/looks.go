@@ -65,7 +65,16 @@ func SyncLooks(env string, now time.Time) (asked, answered int, err error) {
 	for _, h := range c.Hosts {
 		names[h.Name] = true
 	}
-	if host, gaps := watchGaps(env, names, now); len(gaps) > 0 && can(host, "power") {
+	// A stretch a round already explained from Windows' own log needs no look.
+	host, gaps := watchGaps(env, names, now)
+	agent.FillCauses(env, gaps)
+	open := gaps[:0:0]
+	for _, g := range gaps {
+		if g.Cause == "" {
+			open = append(open, g)
+		}
+	}
+	if gaps = open; len(gaps) > 0 && can(host, "power") {
 		want = append(want, agent.Want{Host: host, Look: "power", Why: "its live watch ran no check " + plural(len(gaps), "time", "times") + " in a day, and its own log says whether it slept"})
 	}
 	return agent.SyncLooks(env, want, func(host, look string) (time.Time, []map[string]string, bool) { return lookRows(snaps, host, look) }, now)

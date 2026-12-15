@@ -129,6 +129,9 @@ type State struct {
 	// zero when there is no answer.
 	Slept   int
 	SleptAt time.Time
+	// SleepOff: by what a round read there, that computer is set never to sleep
+	// by itself on mains power (gaps.go).
+	SleepOff bool
 	// Looks are the closer looks a round asked for that no inventory has
 	// answered yet (looks.go).
 	Looks []AskedLook
@@ -364,24 +367,53 @@ func Needs(s State, model bool) []Need {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
 			"scripts\\Schedule-Reports.ps1 -Watch, from an elevated PowerShell, or: whitehat watch -env "+env)
 	}
-	if n := len(s.WatchGaps); n > 0 && !s.WatchStopped {
+	// A stretch in which the computer was switched off or restarted properly
+	// is not said: nothing is wrong, and nothing is the owner's to do.
+	var gaps []Span
+	for _, g := range s.WatchGaps {
+		if g.Cause != "off" {
+			gaps = append(gaps, g)
+		}
+	}
+	if n := len(gaps); n > 0 && !s.WatchStopped {
 		var all time.Duration
-		long := s.WatchGaps[0]
-		for _, g := range s.WatchGaps {
+		long := gaps[0]
+		// The cause that is said is the worst among them: a crash before a
+		// watch that was held up, that before sleep.
+		worst := map[string]int{"crash": 3, "awake": 2, "sleep": 1}
+		kind := ""
+		for _, g := range gaps {
 			all += g.To.Sub(g.From)
 			if g.To.Sub(g.From) > long.To.Sub(long.From) {
 				long = g
 			}
+			if g.Cause == "" {
+				kind = "?"
+			} else if kind != "?" && worst[g.Cause] > worst[kind] {
+				kind = g.Cause
+			}
 		}
 		cause := "The computer was asleep or off, or the watch was held up."
-		if !s.SleptAt.IsZero() && s.Slept > 0 {
+		how := "If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there."
+		switch {
+		case kind == "crash":
+			cause = "Windows' own log shows that the computer lost power or crashed: it started again without having been shut down."
+			how = "If it happens again, Windows' Reliability Monitor on that computer shows what failed: perfmon /rel"
+		case kind == "awake":
+			cause = "Windows' own log shows the computer on and awake the whole time, so the watch itself was held up."
+			how = "whitehat watch -env " + env + " -status   and: whitehat doctor -env " + env
+		case kind == "sleep" && s.SleepOff:
+			cause = "Windows' own log shows that the computer was asleep. It is already set never to sleep by itself on mains power, so it was put to sleep: by the power button, the lid or the Start menu, or because it ran on battery."
+			how = "If that was you, nothing needs changing."
+		case kind == "sleep":
+			cause = "Windows' own log shows that the computer was asleep."
+		case !s.SleptAt.IsZero() && s.Slept > 0:
 			cause = "Its own log, read on " + s.SleptAt.UTC().Format(stamp) + ", shows that it went to sleep " + plural(s.Slept, "time", "times") + " in the 7 days before: that is the likely cause."
-		} else if !s.SleptAt.IsZero() {
+		case !s.SleptAt.IsZero():
 			cause = "Its own log, read on " + s.SleptAt.UTC().Format(stamp) + ", shows no sleep in the 7 days before, so the watch was held up or the computer was off."
 		}
 		add(9, "watch-gap", s.WatchGapHost, "The live watch on "+s.WatchGapHost+" ran no check "+plural(n, "time", "times")+" in the last day, for "+plural(int(all.Round(time.Minute)/time.Minute), "minute", "minutes")+" in all; the longest from "+
-			long.From.UTC().Format(stamp)+" to "+long.To.UTC().Format(stamp)+". "+cause+" Nothing looked at it then, and nothing whitehat does by itself ran there.",
-			"If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there.")
+			long.From.UTC().Format(stamp)+" to "+long.To.UTC().Format(stamp)+". "+cause+" Nothing looked at it then, and nothing whitehat does by itself ran there.", how)
 	}
 	for _, h := range s.Likely {
 		if hasCase[h] {
@@ -605,6 +637,7 @@ var stepWords = map[string]string{
 	"read":     "read another host again over your SSH access (read-only; the whitehat installed there did the reading)",
 	"away":     "looked at the protections of another host over your SSH access, and put right what the charter lets it put right alone",
 	"revive":   "started one of its own scheduled tasks that had stopped",
+	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
@@ -665,5 +698,9 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-// Span is a stretch of time.
-type Span struct{ From, To time.Time }
+// Span is a stretch of time. Cause is why the live watch ran no check in it,
+// once a round has looked that up (gaps.go); "" when it has not.
+type Span struct {
+	From, To time.Time
+	Cause    string
+}

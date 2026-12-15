@@ -275,6 +275,15 @@ func cmdAgent(ctx context.Context, args []string) error {
 			st = st2
 		}
 	}
+	// Why the live watch here ran no check for a while is looked up before
+	// anything is said about it.
+	if s, did := explainGaps(ctx, dir, st, *dry, now); did {
+		fmt.Fprintf(os.Stderr, "whitehat agent: %s (%s)\n", s.Did(), s.Note)
+		round.Steps = append(round.Steps, s)
+		if st2, err := look(); err == nil {
+			st = st2
+		}
+	}
 	if do, why := agent.NeedFeeds(st); do && !*noFeeds {
 		step("feeds", why, func() error { return cmdFeeds(ctx, []string{"update", "-data", *data}) })
 	}
