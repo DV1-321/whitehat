@@ -85,6 +85,11 @@ type Host struct {
 	// whitehat runs on, and its own task reads it again after a fix.
 	Unconfirmed time.Time
 	Confirms    bool
+	// ReadBy is the version of the whitehat that made its newest inventory.
+	// Behind: that is older than this whitehat, and no read was tried since
+	// this whitehat was installed here (the round sets it; reach.go).
+	ReadBy string
+	Behind bool
 }
 
 // Follow is one fix whitehat is following (see internal/report, follow.go).
@@ -646,11 +651,12 @@ var stepWords = map[string]string{
 	"read":     "read another host again over your SSH access (read-only; the whitehat installed there did the reading)",
 	"away":     "looked at the protections of another host over your SSH access, and put right what the charter lets it put right alone",
 	"revive":   "started one of its own scheduled tasks that had stopped",
+	"cluster":  "moved its own collector inside a cluster to the image of this version of whitehat",
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
-var reaches = map[string]bool{"read": true, "away": true, "revive": true}
+var reaches = map[string]bool{"read": true, "away": true, "revive": true, "cluster": true}
 
 // Did says what a step was, and how it went.
 func (s Step) Did() string {

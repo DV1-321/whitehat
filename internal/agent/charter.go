@@ -29,7 +29,7 @@ const seenFile = "charter-seen.json"
 // termKeys are the parts of the charter a round remembers, in the order they
 // are reported: every rule that allows whitehat something, how long records
 // are kept, and which hosts there are and how they are reached.
-var termKeys = []string{"auto_actions", "auto_actions_also", "emergency_isolation", "scheduled_collection", "remote_fixes", "model_fixes",
+var termKeys = []string{"auto_actions", "auto_actions_also", "emergency_isolation", "scheduled_collection", "remote_fixes", "cluster_collector", "model_fixes",
 	"cloud_models", "share_decisions", "remote_view", "remote_answers", "mcp", "notifications", "log_retention_days", "hosts", "ssh"}
 
 // Terms is those parts of one charter, by name.
@@ -57,7 +57,7 @@ func TermsOf(c *charter.Charter) Terms {
 	}
 	return Terms{
 		"auto_actions": r.AutoActions, "auto_actions_also": none(also), "emergency_isolation": r.EmergencyIsolation,
-		"scheduled_collection": r.ScheduledCollection, "remote_fixes": r.RemoteFixes, "model_fixes": r.ModelFixes,
+		"scheduled_collection": r.ScheduledCollection, "remote_fixes": r.RemoteFixes, "cluster_collector": r.ClusterCollector, "model_fixes": r.ModelFixes,
 		"cloud_models": none(r.CloudModels), "share_decisions": r.ShareDecisions, "remote_view": r.RemoteView, "remote_answers": r.RemoteAnswers, "mcp": r.MCP, "notifications": r.Notifications,
 		"log_retention_days": strconv.Itoa(r.LogRetentionDays), "hosts": none(hosts), "ssh": none(ssh),
 	}

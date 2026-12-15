@@ -10,6 +10,7 @@ import (
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/health"
 	"whitehat/internal/isolate"
@@ -40,7 +41,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 			ah.Reads, ah.Fixes = c.Rules.ReadsHosts(), c.Rules.RemoteAlone()
 		}
 		if sn := snaps[h.Name]; sn != nil {
-			ah.Collected = sn.CollectedAt
+			ah.Collected, ah.ReadBy = sn.CollectedAt, feeds.Clean(sn.Collector.Version)
 		}
 		s.Hosts = append(s.Hosts, ah)
 	}

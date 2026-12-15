@@ -239,6 +239,11 @@ func (s *Store) updateMSRC(ctx context.Context, opt UpdateOptions, run func(Sour
 		meta, ok := s.ReadMeta(src.File)
 		if _, statErr := os.Stat(s.path(src.File)); ok && statErr == nil && meta.Extra["current_release_date"] == m.Current && m.Current != "" {
 			fmt.Fprintf(opt.Log, "  %-22s unchanged (revised %s)\n", src.Key, m.Current)
+			// Microsoft's list says this month was not revised, so the copy is
+			// current as of now: noted, or it would be called old for the age
+			// of a download nobody needed to repeat.
+			meta.CheckedAt, meta.LastError = s.Now(), ""
+			_ = s.writeMeta(src.File, meta)
 			continue
 		}
 		run(src)

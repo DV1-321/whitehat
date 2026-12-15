@@ -33,6 +33,9 @@ func TestReadDue(t *testing.T) {
 		{"read since the fix", Host{Name: "pc2", Reads: true, Collected: fresh, Unconfirmed: now.Add(-time.Hour), Reach: Reached{ReadTried: now.Add(-30 * time.Minute)}}, false},
 		{"read since the fix, seven hours ago", Host{Name: "pc2", Reads: true, Collected: fresh, Unconfirmed: now.Add(-8 * time.Hour), Reach: Reached{ReadTried: now.Add(-7 * time.Hour)}}, true},
 		{"a fix not confirmed, not allowed", Host{Name: "pc2", Collected: fresh, Unconfirmed: now.Add(-time.Hour)}, false},
+		// An inventory an older whitehat made is read again after an upgrade.
+		{"fresh, read by an older version", Host{Name: "pc2", Reads: true, Collected: fresh, ReadBy: "0.1", Behind: true}, true},
+		{"read by an older version, not allowed", Host{Name: "pc2", Collected: fresh, ReadBy: "0.1", Behind: true}, false},
 	} {
 		if got, why := ReadDue(c.h, now); got != c.want || (got && !strings.Contains(why, c.h.Name)) {
 			t.Errorf("%s: %v %q", c.name, got, why)

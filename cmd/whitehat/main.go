@@ -950,6 +950,12 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// read again, not when the fix said it worked.
 		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && (n["fixed"] > 0 || confirmDue(target, local, now)))) {
 			recheckAfter(ctx, target, *data, nil)
+		} else if *auto && unattended && target != "" && local != "" && !*noCheck && !*user && upgradeDue(target, local, now) {
+			// After an upgrade the computer is read again with the new
+			// version's checks, and not first at the next daily collection.
+			if err := recheckNow(ctx, target, *data, "by itself: this whitehat is newer than the one that read this computer last", "", nil); err != nil {
+				fmt.Fprintln(os.Stderr, "whitehat could not read this computer again after the upgrade:", err)
+			}
 		}
 	case n["bad"] > 0:
 		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (elevated)")

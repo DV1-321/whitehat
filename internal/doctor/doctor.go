@@ -132,8 +132,14 @@ func Run(ctx context.Context, opt Options) []Item {
 			if m.FetchedAt.After(newest) {
 				newest = m.FetchedAt
 			}
-			if days(opt.Now, m.FetchedAt) >= FeedDays {
-				old = append(old, fmt.Sprintf("%s (%d days)", n, days(opt.Now, m.FetchedAt)))
+			// A source that was asked and had nothing newer is as current as
+			// one that was downloaded.
+			at := m.FetchedAt
+			if m.CheckedAt.After(at) {
+				at = m.CheckedAt
+			}
+			if days(opt.Now, at) >= FeedDays {
+				old = append(old, fmt.Sprintf("%s (%d days)", n, days(opt.Now, at)))
 			}
 			if m.LastError != "" {
 				failed = append(failed, n)

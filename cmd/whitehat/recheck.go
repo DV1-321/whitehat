@@ -295,6 +295,20 @@ func confirmDue(dir, local string, now time.Time) bool {
 	return !ok || st.Host != local || st.Started.Before(at) || now.Sub(st.Started) >= agent.ReachRetry
 }
 
+// upgradeDue says whether this computer's newest inventory was read by an
+// older whitehat than this one, and no reading was tried in the last six
+// hours. A new version brings new checks; until the computer is read again
+// with them, the findings are those of the old one.
+func upgradeDue(dir, local string, now time.Time) bool {
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(dir, "inventory"), now)
+	s := snaps[local]
+	if s == nil || s.Collector.Version == "" || collect.CompareDotted(s.Collector.Version, Version) >= 0 {
+		return false
+	}
+	st, ok := recheck.Load(dir)
+	return !ok || st.Host != local || now.Sub(st.Started) >= agent.ReachRetry
+}
+
 // remoteRun is the SSH access a host is read over; a test puts its own here.
 var remoteRun = func(dest string) remediate.Runner { return remediate.SSHFor(dest, recheck.RemoteLimit) }
 

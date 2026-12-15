@@ -44,7 +44,7 @@ const adminProbe = `if (([Security.Principal.WindowsPrincipal][Security.Principa
 func readAway(ctx context.Context, dir, data, host, why string, now time.Time) error {
 	err := recheckNow(ctx, dir, data, "by itself: "+why, host, nil)
 	if nerr := agent.NoteReach(dir, host, func(r *agent.Reached) {
-		r.ReadTried = now
+		r.ReadTried, r.ReadAs = now, Version
 		switch {
 		case err == nil:
 			r.ReadFailed = time.Time{}

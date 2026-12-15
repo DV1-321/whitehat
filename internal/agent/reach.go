@@ -49,6 +49,8 @@ type Reached struct {
 	// ReadFailed is since when reading has failed; zero when the last one
 	// worked or none was tried.
 	ReadFailed time.Time `json:"read_failed,omitzero"`
+	// ReadAs is the version of this whitehat when it last tried to read.
+	ReadAs string `json:"read_as,omitempty"`
 	// FixTried is when the protections there were last looked at, and
 	// UpdatesTried the updaters.
 	FixTried     time.Time `json:"fix_tried,omitzero"`
@@ -123,6 +125,10 @@ func ReadDue(h Host, now time.Time) (bool, string) {
 		// A fix is confirmed by reading the host again, not by the fix's own
 		// word: once after the fix, and every six hours while it stays open.
 		return true, "a fix made on " + h.Name + " at " + h.Unconfirmed.UTC().Format("2006-01-02 15:04 UTC") + " is not confirmed by an inventory yet"
+	case h.Behind:
+		// Once for each version of this whitehat: if the one installed there
+		// is still the older one, reading again changes nothing.
+		return true, "the inventory of " + h.Name + " was made by whitehat " + h.ReadBy + ", before this version; a newer one there brings new checks"
 	case now.Sub(h.Collected) > ReadAfter:
 		return true, "the inventory of " + h.Name + " is from " + h.Collected.UTC().Format("2006-01-02 15:04 UTC") + ", more than a day ago"
 	}

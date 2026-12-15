@@ -12,6 +12,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
+	"whitehat/internal/collect"
 	"whitehat/internal/decide"
 	"whitehat/internal/drill"
 	"whitehat/internal/feeds"
@@ -281,6 +282,11 @@ func cmdAgent(ctx context.Context, args []string) error {
 		st, err := report.AgentState(dir, time.Now().UTC())
 		st.Self = append(self, st.Self...)
 		st.Env, st.FeedsAt, st.FeedsNew = *env, feedsAge(*data), feeds.NewStore(*data).Changed()
+		// A host whose inventory an older whitehat made is read again, once
+		// for each version of this one.
+		for i, h := range st.Hosts {
+			st.Hosts[i].Behind = h.ReadBy != "" && collect.CompareDotted(h.ReadBy, Version) < 0 && h.Reach.ReadAs != Version
+		}
 		return st, err
 	}
 	st, err := look()
@@ -353,6 +359,13 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if reach {
 		if did := revive(ctx, dir, tasks, problems, st, *dry, now); len(did) > 0 {
 			round.Steps = append(round.Steps, did...)
+		}
+	}
+	// whitehat's own collector inside a cluster is moved to this version,
+	// where the charter says cluster_collector: update (cluster.go).
+	if reach {
+		if s, did := updateCluster(ctx, dir, c, st.Hosts, *noFeeds, *dry, now); did {
+			round.Steps = append(round.Steps, s)
 		}
 	}
 	opt := modelIn(dir, *ollama, *model)
