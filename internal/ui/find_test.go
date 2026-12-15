@@ -59,7 +59,7 @@ func post(s *Server, q string, change func(*http.Request)) (int, string) {
 	r := httptest.NewRequest(http.MethodPost, "http://"+host+"/find", strings.NewReader(url.Values{"q": {q}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://"+host)
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
 	if change != nil {
 		change(r)
 	}

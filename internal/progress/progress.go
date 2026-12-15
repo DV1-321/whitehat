@@ -69,7 +69,7 @@ type Note struct {
 func Load(env string) (Note, bool) {
 	var n Note
 	b, err := os.ReadFile(filepath.Join(env, Name))
-	if err != nil || json.Unmarshal(b, &n) != nil || n.Started.IsZero() || len(n.Steps) == 0 {
+	if err != nil || json.Unmarshal(b, &n) != nil || n.Started.IsZero() || len(n.Steps) == 0 || n.Step < 0 || n.Step >= len(n.Steps) {
 		return Note{}, false
 	}
 	return n, true

@@ -37,7 +37,7 @@ func ask(s *Server, jar map[string]string, method, path string, form url.Values)
 	} else {
 		r = httptest.NewRequest(method, "http://"+host+path, nil)
 	}
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
 	for k, v := range jar {
 		r.AddCookie(&http.Cookie{Name: k, Value: v})
 	}
@@ -84,7 +84,7 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	if _, page, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"other"}}); !strings.Contains(page, "not the same") {
 		t.Error("two different passphrases were taken")
 	}
-	if code, _, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"correct horse"}}); code != http.StatusSeeOther || jar[sessionCookie] == "" {
+	if code, _, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"correct horse"}}); code != http.StatusSeeOther || jar[s.cookie(sessionCookie)] == "" {
 		t.Fatalf("setting the passphrase: %d", code)
 	}
 	// The browser that set it is signed in; the overview has no script.
@@ -109,10 +109,10 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	if _, page, _ := ask(s, other, "GET", "/signin", nil); !strings.Contains(page, "With your passphrase") {
 		t.Error("the sign-in page after a refused button")
 	}
-	if _, page, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"wrong"}}); !strings.Contains(page, "That did not match.") || other[sessionCookie] != "" {
+	if _, page, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"wrong"}}); !strings.Contains(page, "That did not match.") || other[s.cookie(sessionCookie)] != "" {
 		t.Error("a wrong passphrase")
 	}
-	if code, _, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}}); code != http.StatusSeeOther || other[sessionCookie] == "" {
+	if code, _, _ := ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}}); code != http.StatusSeeOther || other[s.cookie(sessionCookie)] == "" {
 		t.Fatalf("the right passphrase: %d", code)
 	}
 	// A signed-in page loads again by itself just after the idle time.
@@ -129,7 +129,7 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 		t.Errorf("a button after the idle time: %d, ran %d", code, ran)
 	}
 	ask(s, other, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}})
-	if code, _, _ := ask(s, other, "POST", "/signout", nil); code != http.StatusSeeOther || other[sessionCookie] != "" {
+	if code, _, _ := ask(s, other, "POST", "/signout", nil); code != http.StatusSeeOther || other[s.cookie(sessionCookie)] != "" {
 		t.Errorf("sign out: %d", code)
 	}
 	if code, _, _ := ask(s, other, "GET", "/", nil); code != http.StatusSeeOther {
@@ -139,7 +139,7 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	r := httptest.NewRequest("POST", "http://"+host+"/signin/passphrase", strings.NewReader("pass=correct+horse"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://evil.example")
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
@@ -201,7 +201,7 @@ func TestPasskeySignIn(t *testing.T) {
 	}
 	ch = challenge(other, "/signin")
 	good := answer(ch, 1)
-	if code, page, _ := ask(s, other, "POST", "/signin/passkey", good); code != http.StatusSeeOther || other[sessionCookie] == "" {
+	if code, page, _ := ask(s, other, "POST", "/signin/passkey", good); code != http.StatusSeeOther || other[s.cookie(sessionCookie)] == "" {
 		t.Fatalf("passkey sign-in: %d %s", code, page)
 	}
 	// The same answer a second time is refused: a challenge is used once.

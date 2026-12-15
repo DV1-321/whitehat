@@ -17,3 +17,6 @@ func (local) Enable(context.Context, []int) error   { return errManual }
 
 // Elevate is not available here; run the command with sudo.
 func Elevate(string, []string) error { return errManual }
+
+// ElevateWait is not available here either.
+func ElevateWait(string, []string) (func(), error) { return nil, errManual }

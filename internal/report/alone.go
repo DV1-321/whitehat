@@ -162,10 +162,3 @@ func lastLook(r remediate.Run, withHost bool) string {
 	}
 	return s + ", " + strconv.Itoa(r.Checked) + " checked; " + found + "."
 }
-
-func countOf(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
-}

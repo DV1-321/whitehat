@@ -205,15 +205,14 @@ func cmdRules(ctx context.Context, args []string) error {
 			return fmt.Errorf("%s is not one JSON object in the form of a check (see docs/RULES.md)", *add)
 		}
 		r.Author, r.From = "you", ""
-		sum, err := rules.SaveDraft(dir, r, now)
+		if _, err := rules.SaveDraft(dir, r, now); err != nil {
+			return err
+		}
+		saved, sum, err := rules.Draft(dir, r.ID)
 		if err != nil {
 			return err
 		}
-		r, sum, err = rules.Draft(dir, r.ID)
-		if err != nil {
-			return err
-		}
-		shown(r, sum, true)
+		shown(saved, sum, true)
 		return nil
 	case *approve != "":
 		r, err := rules.Approve(dir, *approve, strings.ToLower(strings.TrimSpace(*sha)), now)

@@ -420,7 +420,8 @@ func (s *Server) poolRun(ctx context.Context, args ...string) (string, error) {
 		return "", fmt.Errorf("another action is still running. Wait for it to finish, then try again")
 	}
 	defer s.busy.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	// Sharing is not cut off because the tab was closed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
 	out, err := s.exec(ctx, args)
 	if len(out) > maxOutput {
@@ -443,8 +444,12 @@ func (s *Server) shareNow(ctx context.Context) (string, error) {
 	if err != nil {
 		note = "The last try, " + s.now().Format("2006-01-02 15:04 UTC") + ", did not work."
 	}
+	at := s.now()
+	if err != nil { // try again in an hour, not in a day
+		at = at.Add(-23 * time.Hour)
+	}
 	s.poolMu.Lock()
-	s.poolAt, s.poolNote = s.now(), note
+	s.poolAt, s.poolNote = at, note
 	s.poolMu.Unlock()
 	return out, err
 }
@@ -486,8 +491,6 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 	charterPath := filepath.Join(s.Env, "CHARTER.md")
 	switch {
 	case what == "passphrase":
-		st, _ := auth.Load(s.Env)
-		was := st != nil && st.Required()
 		p, err := newPassphrase(r)
 		if err == nil {
 			err = auth.SetPassphrase(s.Env, p)
@@ -497,14 +500,17 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			break
 		}
 		res.Msg = "The passphrase is set. The page asks for it from now on."
-		if !was { // this browser just set it up: it stays signed in
-			s.signIn(w)
-		}
+		// This browser stays signed in. Every other one is signed out: a
+		// passphrase is often changed because someone else saw it.
+		s.signOutAll()
+		s.signIn(w)
 	case what == "passphrase/remove":
 		if err := auth.RemovePassphrase(s.Env); err != nil {
 			fail(err)
 			break
 		}
+		s.signOutAll()
+		s.signIn(w)
 		res.Msg = "The passphrase is removed. Your passkeys still sign you in."
 	case what == "passkey/add":
 		st, _ := auth.Load(s.Env)
@@ -526,6 +532,8 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			fail(err)
 			break
 		}
+		s.signOutAll()
+		s.signIn(w)
 		res.Msg = "The passkey is removed."
 	case what == "signin/off":
 		if r.PostFormValue("sure") != "yes" {

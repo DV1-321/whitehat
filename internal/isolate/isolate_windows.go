@@ -80,3 +80,67 @@ func Elevate(exe string, args []string) error {
 	}
 	return nil
 }
+
+// ElevateWait is Elevate for a caller that wants to know when the elevated
+// program has ended: the returned function waits for that. It is nil when
+// Windows gave no process to wait for.
+func ElevateWait(exe string, args []string) (func(), error) {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
+	}
+	h, err := shellRun("runas", exe, strings.Join(quoted, " "), 1)
+	if err != nil {
+		return nil, fmt.Errorf("Windows did not start the elevated command; it was refused or cancelled")
+	}
+	if h == 0 {
+		return nil, nil
+	}
+	return func() {
+		syscall.WaitForSingleObject(h, syscall.INFINITE)
+		syscall.CloseHandle(h)
+	}, nil
+}
+
+// shellExecuteInfo is Windows' SHELLEXECUTEINFOW.
+type shellExecuteInfo struct {
+	size      uint32
+	mask      uint32
+	hwnd      uintptr
+	verb      *uint16
+	file      *uint16
+	params    *uint16
+	dir       *uint16
+	show      int32
+	instApp   uintptr
+	idList    uintptr
+	class     *uint16
+	keyClass  uintptr
+	hotKey    uint32
+	iconOrMon uintptr
+	process   syscall.Handle
+}
+
+// shellRun starts a program through the shell and returns its process handle.
+func shellRun(verb, exe, params string, show int32) (syscall.Handle, error) {
+	const noCloseProcess = 0x40 // SEE_MASK_NOCLOSEPROCESS
+	v, err := syscall.UTF16PtrFromString(verb)
+	if err != nil {
+		return 0, err
+	}
+	f, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return 0, err
+	}
+	p, err := syscall.UTF16PtrFromString(params)
+	if err != nil {
+		return 0, err
+	}
+	info := shellExecuteInfo{mask: noCloseProcess, verb: v, file: f, params: p, show: show}
+	info.size = uint32(unsafe.Sizeof(info))
+	r, _, e := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
+	if r == 0 {
+		return 0, e
+	}
+	return info.process, nil
+}

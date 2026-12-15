@@ -31,7 +31,7 @@ func do(t *testing.T, s *Server, method, path string, change func(r *http.Reques
 	t.Helper()
 	noSignin(s)
 	r := httptest.NewRequest(method, "http://"+host+path, nil)
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
 	if method == http.MethodPost {
 		r.Header.Set("Origin", "http://"+host)
 	}

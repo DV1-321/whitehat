@@ -96,8 +96,14 @@ func (s *Server) start(at runAt, host, title, key string, minutes int, args []st
 	res.Redirect = true
 	if local {
 		s.background(func() {
-			if err := s.elevate(args); err != nil {
+			wait, err := s.elevateWait(args)
+			if err != nil {
 				s.settle(key, "", fmt.Errorf("refused"))
+				return
+			}
+			if wait != nil {
+				wait()
+				s.gone(key)
 			}
 		})
 		return
@@ -144,6 +150,20 @@ func (s *Server) settle(key, out string, err error) {
 			n.Outcome, n.Result = progress.Unchecked, "The fix ran. The details say what it did."
 		}
 	}
+	progress.Save(s.Env, n)
+}
+
+// gone ends the note of an elevated fix whose program has ended without
+// saying how: its window was closed, or it broke off. Without this the page
+// would take the fix for still running, and refuse every other fix, for hours.
+func (s *Server) gone(key string) {
+	n, ok := progress.Load(s.Env)
+	if !ok || n.Key != key || !n.Ended.IsZero() {
+		return
+	}
+	now := s.now()
+	n.Ended, n.Updated, n.Act = now, now, ""
+	n.Outcome, n.Result = progress.Failed, "The fix stopped before it finished: its window was closed, or it broke off. The details say how far it got."
 	progress.Save(s.Env, n)
 }
 

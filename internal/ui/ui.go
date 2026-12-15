@@ -67,6 +67,16 @@ import (
 
 const cookieName = "whitehat_ui"
 
+// A browser keeps cookies per name of the computer, not per port. So each
+// page's cookies carry its port: a second page on this computer (another
+// environment, a trial build) then does not overwrite this one's.
+func (s *Server) cookie(name string) string {
+	if _, port, ok := strings.Cut(s.Host, ":"); ok && port != "" {
+		return name + "_" + port
+	}
+	return name
+}
+
 // maxOutput caps how much of a command's output is shown.
 const maxOutput = 256 << 10
 
@@ -379,11 +389,11 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, "wrong token", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.Token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: s.cookie(cookieName), Value: s.Token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		if c, err := r.Cookie(cookieName); err != nil || !same(c.Value, s.Token) {
+		if c, err := r.Cookie(s.cookie(cookieName)); err != nil || !same(c.Value, s.Token) {
 			http.Error(w, "Open the address that \"whitehat ui\" printed; it carries the token for this session.", http.StatusForbidden)
 			return
 		}
@@ -573,7 +583,9 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
 	default:
 		defer s.busy.Unlock()
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+		// Not ended because the tab was closed or another link was pressed: an
+		// assessment cut off half-way leaves nothing to show.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
 		defer cancel()
 		out, err := s.exec(ctx, a.args(s))
 		if len(out) > maxOutput {

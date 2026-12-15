@@ -39,7 +39,7 @@ type session struct{ seen, start time.Time }
 func (s *Server) origin() string { return "http://" + s.Host }
 
 func (s *Server) signedIn(r *http.Request) bool {
-	c, err := r.Cookie(sessionCookie)
+	c, err := r.Cookie(s.cookie(sessionCookie))
 	if err != nil || c.Value == "" {
 		return false
 	}
@@ -77,7 +77,7 @@ func (s *Server) signIn(w http.ResponseWriter) error {
 	}
 	s.sessions[id] = session{seen: now, start: now}
 	s.sessMu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: s.cookie(sessionCookie), Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 	return nil
 }
 
@@ -290,12 +290,12 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return true
 	case post && path == "/signout":
-		if c, err := r.Cookie(sessionCookie); err == nil {
+		if c, err := r.Cookie(s.cookie(sessionCookie)); err == nil {
 			s.sessMu.Lock()
 			delete(s.sessions, c.Value)
 			s.sessMu.Unlock()
 		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+		http.SetCookie(w, &http.Cookie{Name: s.cookie(sessionCookie), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return true
 	case path == "/settings" && !post:

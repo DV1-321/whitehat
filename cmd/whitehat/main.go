@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"whitehat/internal/admindir"
@@ -1153,17 +1154,16 @@ func cmdUI(ctx context.Context, args []string) error {
 	if _, err := rand.Read(tok); err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
+	// The page is addressed as "localhost": a passkey is bound to a name,
+	// and browsers accept that one and no IP address. Some browsers try
+	// localhost over IPv6 first, so that side listens too when it can.
+	ln, ln6, err := listenLocal(*port)
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	// The page is addressed as "localhost": a passkey is bound to a name,
-	// and browsers accept that one and no IP address. Some browsers try
-	// localhost over IPv6 first, so that side listens too when it can.
 	tcp := ln.Addr().(*net.TCPAddr)
-	ln6, _ := net.Listen("tcp", fmt.Sprintf("[::1]:%d", tcp.Port))
 	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: hex.EncodeToString(tok), Host: fmt.Sprintf("localhost:%d", tcp.Port), Stop: stop}
 	s.PoolBundle = func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
 		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
@@ -1245,6 +1245,42 @@ func cmdUI(ctx context.Context, args []string) error {
 		return err
 	}
 	return nil
+}
+
+// listenLocal opens the page's port on both loopback addresses. The address
+// the browser is sent to carries the session's token, and "localhost" may
+// reach either side. So when another program already holds the IPv6 side of
+// the port, the page does not start there: that program would be handed the
+// token. A computer without IPv6 gets the IPv4 side alone.
+func listenLocal(port int) (net.Listener, net.Listener, error) {
+	for try := 0; ; try++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			return nil, nil, err
+		}
+		got := ln.Addr().(*net.TCPAddr).Port
+		ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", got))
+		if err == nil {
+			return ln, ln6, nil
+		}
+		if !addrInUse(err) {
+			return ln, nil, nil
+		}
+		ln.Close()
+		if port != 0 || try >= 4 {
+			return nil, nil, fmt.Errorf("another program on this computer already uses port %d; start the page with another -port", got)
+		}
+	}
+}
+
+// addrInUse reports whether a listen failed because another program holds
+// the address. Windows has its own numbers for that.
+func addrInUse(err error) bool {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	var e syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &e) && (e == 10048 || e == 10013)
 }
 
 // cmdReport writes a digest over the assessments already saved in an

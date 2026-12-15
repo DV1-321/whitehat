@@ -56,6 +56,15 @@ func (s *Server) elevate(args []string) error {
 	return isolate.Elevate(s.Exe, args)
 }
 
+// elevateWait is elevate for a fix: the function it returns waits until the
+// elevated program has ended. It is nil when there is nothing to wait for.
+func (s *Server) elevateWait(args []string) (func(), error) {
+	if s.Elevate != nil {
+		return nil, s.Elevate(args)
+	}
+	return isolate.ElevateWait(s.Exe, args)
+}
+
 // fixPress handles the four kinds of press. It reports false for an address
 // that is none of them.
 func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResult) bool {
