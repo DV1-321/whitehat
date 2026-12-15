@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"time"
 )
 
 // Temp writes data to a new file next to path and returns its name. The
@@ -44,7 +46,17 @@ func Write(path string, data []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	// On Windows a rename onto a file that another program has open fails,
+	// and a file written a moment ago often is open: an antivirus scans it,
+	// or whitehat's own page is reading it. That passes in well under a
+	// second, so the rename is tried again for a short while before the
+	// write counts as failed.
+	err = os.Rename(tmp, path)
+	for wait := 20 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 640*time.Millisecond; wait *= 2 {
+		time.Sleep(wait)
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		os.Remove(tmp)
 		return err
 	}

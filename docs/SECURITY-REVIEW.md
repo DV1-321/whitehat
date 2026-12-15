@@ -63,8 +63,8 @@ to keep from gaining administrator rights.
 newest `reports/*-findings.json`, `proposals/*.json` and `isolation.json`
 from the environment folder. Whoever can write there decides what those
 elevated runs do, within the catalogue: for example by changing a finding's
-fix target between the first press (which shows the plan) and the second
-(which runs a fresh copy of it), or by turning on `model_fixes`. HARDENING.md
+fix target before the press (the elevated run reads a fresh copy of the
+plan), or by turning on `model_fixes`. HARDENING.md
 says to protect the folder, and the `env-acl` control checks it, but nothing
 stops an elevated run when the check fails. Folders on a data drive such as
 `D:\` let every signed-in user modify them by default, so this will be the

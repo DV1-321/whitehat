@@ -16,6 +16,8 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/investigate"
 	"whitehat/internal/isolate"
+	"whitehat/internal/recheck"
+	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 )
 
@@ -33,8 +35,11 @@ import (
 // Those record the person's own answer (internal/decide) and change nothing
 // else, so they take one press.
 //
-// For a fix, the first press only shows what would happen, and a second
-// press is needed. The work itself is done by "whitehat fix", started with a
+// A built-in fix takes one press: the finding says what it does, and on this
+// computer Windows asks before anything changes. A fix that removes
+// something whitehat cannot put back (fix.Plan.AsksFirst), a fix a model
+// picked, and the decoy list are shown first and take a second press. The work itself is
+// done by "whitehat fix", started with a
 // fixed argument list: the finding's key (checked against a strict pattern)
 // or a proposal's ID and hash. On this computer that program is started
 // elevated, so Windows asks too; for another host it runs here and uses the
@@ -90,12 +95,25 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			if p.NoFix && s.Draft != nil {
 				res.Output += "\nOr press \"Suggest a fix\" on the finding: the local model picks one of whitehat's built-in fixes, and you approve it before anything runs."
 			}
-		case verb == "fix":
+		case verb == "fix" && p.AsksFirst():
 			res.Output = p.Describe() + "\nNothing has been done yet."
 			res.Confirm = &report.Action{ID: "fix-go/" + rest, Label: "Yes, do this on " + p.Host.Name, Hint: howItRuns(p)}
 		default:
+			// One press: a built-in fix is a fixed command that checks the
+			// computer before it acts, and the finding says what it does. On
+			// this computer Windows' own prompt is the question that is left.
 			s.start(runAtFor(p), p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
 		}
+		return true
+
+	case "reread":
+		// Reading another host again: the same read-only collection a person
+		// starts with "whitehat recheck -host", over their own SSH access.
+		if !hostRe.MatchString(rest) {
+			return false
+		}
+		res.Title = "Read " + rest + " again"
+		s.reread(rest, res)
 		return true
 
 	case "decoy-go":
@@ -203,6 +221,66 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		return true
 	}
 	return false
+}
+
+// hostRe is what a host's name in an address may look like; the charter then
+// says whether there is such a host.
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+
+// reread starts "whitehat recheck -host" for another Windows host of the
+// charter, in the background. The note of the check (internal/recheck) is
+// what the page shows while it runs and when it is done.
+func (s *Server) reread(name string, res *report.ActionResult) {
+	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
+	if err != nil {
+		res.Output, res.Failed = sentence(err.Error()), true
+		return
+	}
+	h, ok := c.Host(name)
+	switch {
+	case !ok:
+		res.Output, res.Refused = name+" is not one of the hosts in the charter.", true
+		return
+	case h.Name == s.localHost():
+		s.recheck(res)
+		return
+	case h.Collector != "osquery" || h.OS != "windows" || !remediate.ValidDest(h.SSH):
+		res.Output, res.Refused = "whitehat can read another host again from here only when it is a Windows computer with collector osquery and an ssh value in the charter, and "+h.Name+" is not. Collect from it as you usually do, then press \"Re-assess now\".", true
+		return
+	}
+	now := s.now()
+	if st, ok := recheck.Load(s.Env); ok && st.Running(now) {
+		res.Output, res.Reload = st.Text(), recheckReload
+		return
+	}
+	if why, busy := s.fixRunning(); busy {
+		res.Output, res.Failed = why, true
+		return
+	}
+	if !s.busy.TryLock() {
+		res.Output, res.Failed = "Another action is still running. Wait for it to finish, then try again.", true
+		return
+	}
+	// The page says at once that the check runs; the program then keeps the
+	// note itself.
+	if err := recheck.Save(s.Env, recheck.Status{Started: now, Host: h.Name, Why: "you asked"}); err != nil {
+		s.busy.Unlock()
+		res.Output, res.Failed = sentence(err.Error()), true
+		return
+	}
+	res.Redirect = true
+	s.background(func() {
+		defer s.busy.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), recheck.Limit)
+		defer cancel()
+		s.exec(ctx, []string{"recheck", "-env", s.Env, "-data", s.Data, "-host", h.Name})
+		// A program that broke off before it could say so leaves the note
+		// running; end it here, so the page does not wait for nothing.
+		if st, ok := recheck.Load(s.Env); ok && st.Host == h.Name && st.Ended.IsZero() {
+			st.Ended, st.Error = s.now(), "The reading stopped before it said how it went."
+			recheck.Save(s.Env, st)
+		}
+	})
 }
 
 // sumRe is a SHA-256 as hex, the only part of a decoy list that travels in an

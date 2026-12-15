@@ -468,7 +468,10 @@ type dashHost struct {
 	Passed, Failed, Skips int
 	Findings              []dashFinding
 	// AsOf is set when the host was last read more than a day ago (asof.go).
-	AsOf string
+	// Again is then the press of the live page that reads it again, when
+	// whitehat can from here: "recheck" for this computer, "reread/<host>"
+	// for another Windows host over the person's SSH access.
+	AsOf, Again string
 }
 
 type dashTile struct {

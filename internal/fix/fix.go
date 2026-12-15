@@ -277,6 +277,19 @@ func (p *Plan) Describe() string {
 	return b.String()
 }
 
+// AsksFirst reports whether the page shows the plan and waits for a second
+// press: when a step removes something whitehat cannot put back (the old
+// Python of python-line). Switching a protection on, installing an update or
+// disabling something that Undo enables again takes one press.
+func (p *Plan) AsksFirst() bool {
+	for _, s := range p.Steps {
+		if s.Kind != "control" && !remediate.Undoable(s.Kind, s.Target) {
+			return true
+		}
+	}
+	return false
+}
+
 // Commands lists the exact command of each step, for a person who wants to
 // read them before agreeing (whitehat fix -commands). Describe leaves them
 // out.

@@ -734,9 +734,14 @@ updates, has not been seen yet.
 
 `whitehat fix -env <dir> -list` shows, for every open finding, what whitehat
 could do about it. The Findings page has the same as a button on each finding.
-The first press (or the command without `-yes`) only shows the plan, in
-words; nothing changes until you confirm. `whitehat fix -env <dir> -key
-<finding> -commands` prints the exact commands instead, and runs none.
+On the page, a built-in fix takes one press: the finding says what the fix
+does, each step checks the computer before it acts, and on the computer
+itself Windows asks for administrator approval before anything changes. A
+fix that removes something whitehat cannot put back (the old Python), a fix
+a model picked, and the decoy list are shown first and take a second press.
+The command without `-yes` shows the plan in words and asks for APPLY.
+`whitehat fix -env <dir> -key <finding> -commands` prints the exact commands
+instead, and runs none.
 
 | Charter rule | Default | What it allows |
 |---|---|---|
@@ -823,8 +828,9 @@ controls whitehat on this computer, as you, can then change those hosts.
   you do not use for everyday work there.
 - Only the built-in commands travel, encoded so that no shell on either side
   interprets them.
-- There is no Windows prompt on the other host. The second press on the page,
-  or typing APPLY, is the only confirmation. Leave the rule off if that is not
+- There is no Windows prompt on the other host. The press on the page, or
+  typing APPLY, is the only confirmation: one press on a finding of another
+  host starts its built-in fix there. Leave the rule off if that is not
   enough for you, and run whitehat on the other host instead.
 
 **A fix a model picks (`model_fixes | approve`).** For a finding that has no

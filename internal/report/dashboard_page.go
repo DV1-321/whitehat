@@ -294,7 +294,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
 <p><span class="pill {{.Class}}">{{.Status}}</span></p>
 <p class="muted">{{.Urgent}} urgent · {{.Plan}} to plan · {{.Minor}} minor<br>Checks: {{.Passed}} passed, {{.Failed}} failed, {{.Skips}} not possible</p>
-{{if .AsOf}}<p class="muted"><b>Not read today.</b> {{.AsOf}}</p>{{end}}
+{{if .AsOf}}<p class="muted"><b>Not read today.</b> {{.AsOf}}</p>{{if and $.Live .Again}}<form class="fixit" method="post" action="/run/{{.Again}}#findings"><button>Read {{.Name}} again now</button> <span class="muted">Read-only; takes a few minutes. The findings then show how it stands now.</span></form>{{end}}{{end}}
 {{range .Findings}}<details><summary><span class="pill {{.Class}}">{{.Severity}}</span> {{.Title}}</summary>
 <div class="body"><p class="text">{{.Detail}}</p>
 <p><b>What to do</b></p>{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>
@@ -305,7 +305,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}{{if .Peers}}<p class="muted">{{.Peers}}</p>
 {{end}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button> <span class="muted">whitehat remembers your answer and shows it to the model. &ldquo;I expect this&rdquo; also takes the finding out of the open ones and out of the score while it stays about the same things. Nothing on any computer changes.</span></form>
 {{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
-{{end}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Shows what would change first; nothing happens until you confirm.</span></form>
+{{end}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Starts at once and does what is said above. On this computer Windows asks for administrator approval first; nothing else is asked.</span></form>
 {{else if and $.Live.CanDraft (not .Waiting)}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Suggest a fix</button> <span class="muted">Nothing is set up for this finding yet. The local model picks one of whitehat's built-in fixes; you approve it before anything runs.</span></form>{{end}}{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
