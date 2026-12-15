@@ -4,13 +4,13 @@
 // It adds no way of changing a computer of its own. A fix is either
 //   - built in: a control or targeted fix from internal/remediate, which is a
 //     compiled-in command that checks the computer before it acts; or
-//   - drafted by a local model for a finding with no built-in fix (see
-//     proposal.go). A draft never runs by itself: a person reads the exact
-//     command and approves it.
+//   - picked by a local model, for a finding with no built-in fix, from a
+//     list of those same built-in fixes (see proposal.go). The model writes
+//     no command, and its pick never runs by itself: a person approves it.
 //
 // The charter decides how far this goes: auto_actions must not be none; a fix
 // on another host needs remote_fixes: ssh and that host's ssh column; a
-// model's draft needs model_fixes: approve.
+// model's pick needs model_fixes: approve.
 package fix
 
 import (

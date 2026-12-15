@@ -108,7 +108,7 @@ type Rules struct {
 	// off, whitehat only ever changes the computer it runs on.
 	RemoteFixes string
 	// ModelFixes is "off" (the default) or "approve". With approve, a local
-	// model may draft a command for a finding that has no built-in fix; it
+	// model may pick a built-in fix for a finding that has none of its own; it
 	// runs only after a person has read that exact command and approved it.
 	ModelFixes string
 	// CloudModels names the model services on the internet that whitehat may

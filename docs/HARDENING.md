@@ -334,7 +334,7 @@ pressing or typing something at that moment. It is off until you write
   the build if that list changes without the test changing with it.
 - **What it never does alone.** It disables nothing (not SMBv1, not the Guest
   account, not a service or task), removes nothing, downloads nothing, runs
-  no command a model drafted or chose, and reaches no other host. Those stay
+  nothing a model chose, and reaches no other host. Those stay
   fixes you ask for.
 - **Who starts it.** A scheduled task you register from an elevated
   PowerShell (`scripts\Schedule-Reports.ps1 -AutoRemediate`), once an hour. No
@@ -742,7 +742,7 @@ words; nothing changes until you confirm. `whitehat fix -env <dir> -key
 |---|---|---|
 | `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
-| `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes, or draft one command. Either runs only after you have read it and approved it. |
+| `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes. It writes no command, and its pick runs only after you have read it and approved it. |
 | `cloud_models \| groq` | `off` | Asking a model service on the internet (groq, openrouter, openai, github, anthropic) with your own key, read from your account's environment and never stored. What the model reads is drawn from the inventories and leaves your network; computer and account names, addresses, Windows account IDs and private domain names are swapped for stand-ins first (see "Models on the internet" in the README), and programs, versions, ports and the findings are sent as they are. Its output is checked as a local model's is, and changes nothing by itself. |
 
 **Built-in fixes.** Besides the protection switches above there are three
@@ -821,35 +821,33 @@ controls whitehat on this computer, as you, can then change those hosts.
   that runs with them at the next SSH sign-in, whether whitehat or you start
   it. whitehat cannot prevent that from this side. Use an account for SSH that
   you do not use for everyday work there.
-- Only the built-in commands travel (and approved drafts, if you allowed
-  those), encoded so that no shell on either side interprets them.
+- Only the built-in commands travel, encoded so that no shell on either side
+  interprets them.
 - There is no Windows prompt on the other host. The second press on the page,
   or typing APPLY, is the only confirmation. Leave the rule off if that is not
   enough for you, and run whitehat on the other host instead.
 
-**Model drafts (`model_fixes | approve`).** This is the weakest of the three
-and should be read as a convenience for an experienced owner, not a safeguard.
+**A fix a model picks (`model_fixes | approve`).** For a finding that has no
+built-in fix, press "Suggest a fix" (or `whitehat fix -propose`). whitehat no
+longer runs a command a model wrote: a screen of known bad shapes cannot prove
+a command safe, and a refused draft was once run by hand.
 
-- The model reads the finding, which was built from what a host reported. A
-  host can lie, and text in a finding can try to steer the model.
-- whitehat screens the draft: one plain command of at most 300 characters,
-  and nothing that deletes, downloads, starts another program, creates an
-  account or weakens a protection. The screen is a list of known bad shapes.
-  It cannot prove a command safe, and it also refuses many harmless ones.
-- A refused draft is named by its reason only; the command is not shown, so
-  that nobody takes it for advice and runs it by hand.
+- whitehat makes the list, not the model: a service, scheduled task or
+  startup entry is on it only when the host's newest inventory lists it, the
+  finding names it, and it runs from a folder any user can write to (the
+  only sort those fixes act on). Services that protect or record are never
+  on it. When the list is empty, no model is asked and the page says so.
+- The model answers with one item of that list, or with none. Its answer is
+  read as an item's number and nothing else, so it cannot name a thing or
+  write a command.
 - No model is asked about a finding that is fixed by a newer version of some
-  software (missing updates, an installed program a CVE record names). The
-  program's own updater is the fix, and a model asked anyway invents a
-  download or edits the version Windows shows.
-- You are shown the exact command and the model's reason. What runs is that
-  text: it is stored with its SHA-256 and the run names the hash, so a file
-  changed in between is refused. A draft is good for one run within a day.
-- The command and its outcome are logged. whitehat cannot undo a drafted
-  command; the model's own undo line is shown and logged, never run.
-- If you cannot say what every part of the command does, do not approve it.
+  software. The program's own updater is the fix, and the finding carries it
+  when whitehat has one.
+- What this does not protect against: text in a finding can still steer the
+  model to the wrong item of the list. You are shown the fix before anything
+  runs, and the fix's own check is the last word. Read the name.
 
-**A model's choice of a built-in fix (also `model_fixes | approve`).** When
+**A fix a model names while investigating (also `model_fixes | approve`).** When
 you press Investigate on a finding that has no built-in fix, the model may
 end by naming one: a kind from the catalogue and a target.
 
@@ -861,7 +859,7 @@ end by naming one: a kind from the catalogue and a target.
   exactly that name, and it is not a service that protects or records
   (antivirus, firewall, event log, Windows Update, osquery, SSH, Tailscale).
 - You are shown the fix and the model's reason. It is stored with a SHA-256
-  like a draft, is good for one run within a day, is logged with the model's
+  and the run names that hash, is good for one run within a day, is logged with the model's
   name, and `whitehat fix -undo -proposal <id>` puts it back.
 - What this does not protect against: a model that is steered, or simply
   wrong, can point at a real service you want. The fix's own check (does it

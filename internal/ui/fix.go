@@ -21,12 +21,13 @@ import (
 
 // The Fix buttons. Each finding on the page can carry one of two:
 //   - "Fix this", when the finding names built-in fixes (internal/remediate);
-//   - "Draft a fix", when it names none and a local model is configured.
+//   - "Suggest a fix", when it names none and a local model is configured:
+//     the model picks one of whitehat's built-in fixes from a list.
 //
 // With a local model each finding also carries "Investigate", which changes
 // nothing: the model looks things up in the collected inventories and gives
 // an opinion. If it names a built-in fix and that choice passes every check,
-// the result carries a button to apply it, which works like a draft's.
+// the result carries a button to apply it, which works like a suggestion's.
 //
 // Every finding also carries "I expect this" and "I do not expect this".
 // Those record the person's own answer (internal/decide) and change nothing
@@ -87,7 +88,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		case p.Blocked != "":
 			res.Output, res.Refused = p.Describe(), true
 			if p.NoFix && s.Draft != nil {
-				res.Output += "\nOr press \"Draft a fix\" on the finding to ask the local model for a command you can read first."
+				res.Output += "\nOr press \"Suggest a fix\" on the finding: the local model picks one of whitehat's built-in fixes, and you approve it before anything runs."
 			}
 		case verb == "fix":
 			res.Output = p.Describe() + "\nNothing has been done yet."
@@ -118,9 +119,9 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		if !fix.ValidKey(rest) {
 			return false
 		}
-		res.Title = "Draft a fix"
+		res.Title = "Suggest a fix"
 		if s.Draft == nil {
-			res.Output, res.Refused = "No local model is configured, so there is nothing to draft with. Start the page with -model <name>.", true
+			res.Output, res.Refused = "No local model is configured, so there is nothing to suggest with. Start the page with -model <name>.", true
 			return true
 		}
 		if !s.busy.TryLock() {
@@ -132,7 +133,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		defer cancel()
 		pr, p, err := s.Draft(ctx, rest, s.localHost())
 		if p != nil {
-			res.Title = "Draft a fix: " + p.Finding.Title
+			res.Title = "Suggest a fix: " + p.Finding.Title
 		}
 		if err != nil {
 			res.Output, res.Refused = sentence(err.Error()), true
@@ -145,7 +146,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		s.proposals[pr.ID] = pr
 		s.propMu.Unlock()
 		res.Output = pr.Describe(p)
-		res.Confirm = &report.Action{ID: "propose-go/" + pr.ID, Label: "I have read it. Run this command on " + p.Host.Name, Hint: howItRuns(p)}
+		res.Confirm = &report.Action{ID: "propose-go/" + pr.ID, Label: "Apply this built-in fix on " + p.Host.Name, Hint: howItRuns(p)}
 		return true
 
 	case "investigate":
@@ -192,10 +193,7 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		if pr == nil {
 			return false
 		}
-		res.Title = "Run a drafted fix"
-		if pr.Kind != "" {
-			res.Title = "Apply a suggested fix"
-		}
+		res.Title = "Apply a suggested fix"
 		p, err := fix.For(s.Env, pr.Key, s.localHost())
 		if err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true

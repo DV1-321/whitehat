@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"whitehat/internal/admindir"
-	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/decoy"
@@ -22,16 +21,16 @@ import (
 	"whitehat/internal/report"
 )
 
-// cmdFix applies what one finding offers: its built-in fixes, or a command a
-// local model drafted and a person approved. See internal/fix for the rules.
+// cmdFix applies what one finding offers: its built-in fixes, or the built-in
+// fix a local model picked and a person approved. See internal/fix for the rules.
 func cmdFix(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("fix", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder): its charter decides what is allowed, and the log is kept there")
 	key := fs.String("key", "", "the finding to fix, by its key (see -list)")
 	list := fs.Bool("list", false, "list the open findings and what whitehat could do about each")
 	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding; with -proposal: reverse a built-in fix a model chose")
-	propose := fs.Bool("propose", false, "with -key: ask the local model to draft a command for a finding with no built-in fix; nothing runs")
-	proposal := fs.String("proposal", "", "run what a model suggested (a drafted command, or a built-in fix it chose), by its ID")
+	propose := fs.Bool("propose", false, "with -key: for a finding with no built-in fix, ask the local model to pick one of whitehat's built-in fixes; nothing runs")
+	proposal := fs.String("proposal", "", "apply the built-in fix a model picked, by its ID")
 	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read; with -key of the finding about the decoy list: the SHA-256 of the list as the page showed it")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "with -propose: the local model")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
@@ -210,18 +209,12 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		out, err := pr.Run(ctx, dir, local, opt)
 		fmt.Print(out)
 		tr.Log(out)
-		if pr.Kind != "" {
-			if err != nil {
-				return err
-			}
-			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\n", *env, pr.ID)
-			after(p)
-			return nil
-		}
 		if err != nil {
-			return fmt.Errorf("the command failed: %v", err)
+			return err
 		}
-		fmt.Println("The command ran without an error. That alone does not show the finding is fixed: a new collection and assessment does.")
+		if remediate.Undoable(pr.Kind, pr.Target) {
+			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\n", *env, pr.ID)
+		}
 		after(p)
 		return nil
 
@@ -233,13 +226,15 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("-propose needs -model (or WHITEHAT_MODEL)")
 		}
 		lopt := modelIn(dir, *ollama, *model)
-		ask := func(ctx context.Context, f assess.Finding) (llm.Draft, error) { return llm.Propose(ctx, lopt, f) }
-		pr, p, err := fix.Draft(ctx, dir, *key, local, *model, ask, now)
+		pick := func(ctx context.Context, request string, choices []llm.Choice) ([]string, error) {
+			return llm.Pick(ctx, lopt, request, choices, 1)
+		}
+		pr, p, err := fix.Suggest(ctx, dir, *key, local, *model, pick, now)
 		if err != nil {
 			return err
 		}
 		fmt.Print(pr.Describe(p))
-		fmt.Printf("\nTo run exactly this command: whitehat fix -env %s -proposal %s -sha %s\n", *env, pr.ID, pr.SHA256)
+		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", *env, pr.ID, pr.SHA256)
 		return nil
 	}
 

@@ -81,7 +81,7 @@ Usage:
   whitehat recheck  [-env dir] [-data dir] [-host name]     elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one. With -host: another Windows host of the charter, over your own SSH access to it
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
-  whitehat fix      -env dir -propose -key finding           ask the local model to draft a command; it runs only after you read and approve it (charter: model_fixes)
+  whitehat fix      -env dir -propose -key finding           ask the local model to pick one of the built-in fixes; it runs only after you approve it (charter: model_fixes)
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
@@ -1182,8 +1182,10 @@ func cmdUI(ctx context.Context, args []string) error {
 		}
 		s.Draft = func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error) {
 			o := opt()
-			ask := func(ctx context.Context, f assess.Finding) (llm.Draft, error) { return llm.Propose(ctx, o, f) }
-			return fix.Draft(ctx, s.Env, key, local, *model, ask, time.Now().UTC())
+			pick := func(ctx context.Context, request string, choices []llm.Choice) ([]string, error) {
+				return llm.Pick(ctx, o, request, choices, 1)
+			}
+			return fix.Suggest(ctx, s.Env, key, local, *model, pick, time.Now().UTC())
 		}
 		s.Investigate = func(ctx context.Context, key, local string) (string, *fix.Proposal, *fix.Plan, error) {
 			return investigateOne(ctx, s.Env, key, local, opt(), modelIn(envAbs, *ollama, *second))

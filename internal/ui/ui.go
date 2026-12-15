@@ -97,8 +97,8 @@ type Server struct {
 	// ModelWhere says where Model runs, in words (llm.Where): "this
 	// computer", or a service on the internet.
 	ModelWhere string
-	// Draft asks a local model for a command that would fix one finding (see
-	// fix.go); nil: no "Draft a fix" buttons.
+	// Draft has a local model pick a built-in fix for one finding (see
+	// fix.go); nil: no "Suggest a fix" buttons.
 	Draft func(ctx context.Context, key, local string) (*fix.Proposal, *fix.Plan, error)
 	// Investigate lets a local model look into one finding through read-only
 	// lookups in the collected inventories (see internal/investigate). It
@@ -120,7 +120,7 @@ type Server struct {
 	busy sync.Mutex
 
 	propMu    sync.Mutex
-	proposals map[string]*fix.Proposal // drafts shown and not yet approved
+	proposals map[string]*fix.Proposal // suggestions shown and not yet approved
 
 	// PoolBundle builds what this environment would share (see settings.go);
 	// nil: Settings shows the sharing switch without the list.

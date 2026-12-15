@@ -110,149 +110,108 @@ func TestPlan(t *testing.T) {
 	}
 }
 
-func TestScreen(t *testing.T) {
-	for _, ok := range []string{
-		`Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name legalnoticecaption -Value 'Notice'`,
-		`Disable-ScheduledTask -TaskName 'Some Task'`,
-		`Set-Service -Name Spooler -StartupType Disabled`,
-		`Enable-BitLocker -MountPoint 'S:' -RecoveryPasswordProtector`,
-	} {
-		if err := Screen(ok); err != nil {
-			t.Errorf("%q refused: %v", ok, err)
-		}
-	}
-	for _, bad := range []string{
-		"", strings.Repeat("a", 301), "Get-Date\nGet-Date", "Get-Date; Get-Date", "Get-Service | Stop-Service", "Get-Date > C:\\x",
-		`Remove-Item C:\Users -Recurse`, "del C:\\x", "Format-Volume -DriveLetter C", "Uninstall-Package x", "Clear-EventLog Security",
-		"Stop-Process -Name MsMpEng", "Restart-Computer",
-		"wevtutil cl Security", "auditpol /clear /y", "reg delete HKLM\\SOFTWARE\\x /f", "reg.exe add HKLM\\SOFTWARE\\x /v y /d 1", "Disable-BitLocker -MountPoint C:", "manage-bde -off C:",
-		"Set-Service -Name WinDefend -StartupType Disabled", "Stop-Service mpssvc", "Stop-Service -Name EventLog -Force", "Set-Service osqueryd -StartupType Manual",
-		"Set-NetFirewallProfile -All -DefaultInboundAction Allow", "Enable-PSRemoting -Force", "Set-NetFirewallRule -Name x -Action Allow", "Enable-NetFirewallRule -DisplayGroup 'Remote Desktop'",
-		"Invoke-WebRequest http://x/y", "iwr x", "(New-Object Net.WebClient).DownloadString('x')", `Copy-Item x \\host\share`,
-		"Invoke-Expression $x", "iex 'x'", "powershell -EncodedCommand AAAA", "Start-Process calc", "cmd /c calc", "$(calc)", "Get-Date `n calc",
-		"New-LocalUser evil", "net user evil P@ss /add", "Add-LocalGroupMember Administrators evil", "Set-ExecutionPolicy Bypass",
-		"Set-MpPreference -DisableRealtimeMonitoring $true", "Add-MpPreference -ExclusionPath C:\\", "Set-NetFirewallProfile -All -Enabled False -Name firewall",
-		`Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -Name EnableLUA -Value 0`,
-		"Set-Content C:\\x 'y'", "icacls C:\\ /grant Everyone:F", "Get-Date \u2014 x",
-		// A program or a script of somebody's own, and words built out of pieces.
-		`C:\Users\Public\helper.exe /fix`, `. C:\ProgramData\x\fix.ps1`, `. ('Remo'+'ve-Item') C:\x -Recurse`, `Set-Service -Name ('Spo'+'oler') -StartupType Disabled`, "Get-Date", "helper /fix",
-		// Registry places that start programs or guard the computer.
-		`Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -Name DisableAntiSpyware -Value 1`,
-		`Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0`,
-		`Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name x -Value 'C:\x.exe'`,
-		// What a model once drafted for an old Git: the version Windows shows, not the program.
-		`Set-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\git' -Name 'DisplayVersion' -Value '2.56.1'`,
-		`Set-ItemProperty -Path 'HKLM:\Software\X' -Name DisplayVersion -Value 9`, `Set-ItemProperty -Path 'HKLM:\Software\X' -Name Version -Value '2.0'`,
-	} {
-		if Screen(bad) == nil {
-			t.Errorf("%q passed the screen", bad)
-		}
-	}
-}
-
-func TestProposal(t *testing.T) {
-	bare := assess.Finding{Key: "banner/here", Host: "here", Severity: "info", Title: "no banner", Detail: "d", Recommendation: "r"}
-	good := `Set-ItemProperty -Path 'HKLM:\X' -Name legalnoticecaption -Value 'Notice'`
-	ask := func(cmd string) Asker {
-		return func(context.Context, assess.Finding) (llm.Draft, error) {
-			return llm.Draft{Command: cmd, Undo: "Remove-Item C:\\ -Recurse", Why: "sets the notice"}, nil
-		}
-	}
+// A model picks from a list whitehat made. It writes no command and names
+// nothing itself.
+func TestSuggest(t *testing.T) {
+	odd := assess.Finding{Key: "change/here/listeners", Host: "here", Severity: "medium", Title: "new port", Detail: "The service Odd Service listens on port 5000. So do Plain Service and Microsoft Defender Antivirus Service.", Recommendation: "Ask who set it up."}
 	ctx := context.Background()
-
-	// Off by default, even with auto_actions approve.
-	env := environment(t, "| auto_actions | approve |\n", bare, svc("here"))
-	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask(good), now); err == nil || !strings.Contains(err.Error(), "model_fixes") {
-		t.Errorf("model_fixes off: %v", err)
+	var shown []llm.Choice
+	pickID := func(ids ...string) Picker {
+		return func(_ context.Context, _ string, choices []llm.Choice) ([]string, error) {
+			shown = choices
+			return ids, nil
+		}
+	}
+	// byTitle picks the item whose words hold s.
+	byTitle := func(s string) Picker {
+		return func(_ context.Context, _ string, choices []llm.Choice) ([]string, error) {
+			shown = choices
+			for _, c := range choices {
+				if strings.Contains(c.Text, s) {
+					return []string{c.ID}, nil
+				}
+			}
+			return nil, nil
+		}
 	}
 
-	env = environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", bare, svc("here"))
-	if _, _, err := Draft(ctx, env, "events/here/service-path", "here", "m", ask(good), now); err == nil {
-		t.Error("a draft was made for a finding that has a built-in fix")
+	// Off by default, even with auto_actions approve; and never asked.
+	env := environment(t, "| auto_actions | approve |\n", odd, svc("here"))
+	inventory(t, env, "here")
+	if _, _, err := Suggest(ctx, env, "change/here/listeners", "here", "m", pickID("f1"), now); err == nil || !strings.Contains(err.Error(), "model_fixes") || shown != nil {
+		t.Errorf("model_fixes off: %v, asked %v", err, shown != nil)
 	}
-	// A refused draft is named by its reason only. Shown, it was once taken
-	// for advice and run by hand.
-	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask("Remove-Item C:\\Users -Recurse"), now); err == nil || !strings.Contains(err.Error(), "deletes") ||
-		strings.Contains(err.Error(), "Remove-Item") || !strings.Contains(err.Error(), "not shown") {
-		t.Errorf("a deleting draft: %v", err)
-	}
-	// An installed program a CVE record names carries whitehat's own updater:
-	// a plan with one step that is given the time an installation needs.
-	named := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}}, FixesPartial: true}
-	envNamed := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", named)
-	if pl, err := For(envNamed, "programs/here/versions", "here"); err != nil || pl.NoFix || pl.Blocked != "" || len(pl.Steps) != 1 || pl.Minutes() != 50 {
-		t.Errorf("plan for an old program: %v %+v", err, pl)
-	}
-	if _, _, err := Draft(ctx, envNamed, "programs/here/versions", "here", "m", ask(good), now); err == nil || !strings.Contains(err.Error(), "built-in fix") {
-		t.Errorf("a draft for a finding with whitehat's own updater: %v", err)
+
+	old := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Recommendation: "Update Git from its own updater."}
+	env = environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", odd, svc("here"), old)
+	inventory(t, env, "here")
+	if _, _, err := Suggest(ctx, env, "events/here/service-path", "here", "m", pickID("f1"), now); err == nil || !strings.Contains(err.Error(), "built-in fix") || shown != nil {
+		t.Errorf("a finding that has a built-in fix: %v", err)
 	}
 	// A finding that needs a newer version of a program: no model is asked.
-	old := assess.Finding{Key: "programs/here/versions", Host: "here", Category: "package-vulns", Severity: "medium", Title: "old Git", Recommendation: "Update Git from its own updater."}
-	envOld := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", old)
-	asked := false
-	_, _, err := Draft(ctx, envOld, "programs/here/versions", "here", "m", func(context.Context, assess.Finding) (llm.Draft, error) {
-		asked = true
-		return llm.Draft{Command: good}, nil
-	}, now)
-	if err == nil || asked || !strings.Contains(err.Error(), "Update Git from its own updater.") {
-		t.Errorf("a finding fixed by an update: asked %v, %v", asked, err)
+	if _, _, err := Suggest(ctx, env, "programs/here/versions", "here", "m", pickID("f1"), now); err == nil || shown != nil || !strings.Contains(err.Error(), "Update Git from its own updater.") {
+		t.Errorf("a finding fixed by an update: asked %v, %v", shown != nil, err)
 	}
-	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", ask(""), now); err == nil {
-		t.Error("an empty draft was offered")
+	if _, _, err := Suggest(ctx, env, "change/here/listeners", "here", "m", nil, now); err == nil {
+		t.Error("a suggestion was made without a model")
 	}
-	if _, _, err := Draft(ctx, env, "banner/here", "here", "m", func(context.Context, assess.Finding) (llm.Draft, error) { return llm.Draft{}, errors.New("down") }, now); err == nil {
-		t.Error("a model that did not answer produced a draft")
+	if _, _, err := Suggest(ctx, env, "change/here/listeners", "here", "m", func(context.Context, string, []llm.Choice) ([]string, error) { return nil, errors.New("down") }, now); err == nil {
+		t.Error("a model that did not answer produced a suggestion")
 	}
-
-	pr, p, err := Draft(ctx, env, "banner/here", "here", "m", ask(good), now)
-	if err != nil || pr.Command != good || pr.Undo != "" { // the undo line failed the screen, so it is dropped
-		t.Fatalf("draft: %v %+v", err, pr)
+	// None, and a name that is not on the list: nothing is offered or stored.
+	for _, p := range []Picker{pickID(), pickID("f999"), pickID("service-disable")} {
+		if _, _, err := Suggest(ctx, env, "change/here/listeners", "here", "m", p, now); err == nil || !strings.Contains(err.Error(), "Ask who set it up.") {
+			t.Errorf("no usable pick: %v", err)
+		}
 	}
-	if text := pr.Describe(p); !strings.Contains(text, good) || !strings.Contains(text, "did not write it") {
-		t.Errorf("the person is not shown the command: %s", text)
+	if files, _ := filepath.Glob(filepath.Join(env, "proposals", "*.json")); len(files) != 0 {
+		t.Errorf("a suggestion was stored although the model picked nothing: %v", files)
 	}
 
-	// What runs is what was shown.
-	if _, err := LoadProposal(env, pr.ID, strings.Repeat("0", 64)); err == nil {
-		t.Error("a proposal was loaded under another hash")
+	// The list is the one service the finding names that the inventory shows
+	// running from a folder any user can write to. Not the service in Program
+	// Files, not the one that protects, not the task the finding does not
+	// name, and no protection.
+	if len(shown) != 1 || !strings.Contains(shown[0].Text, "Disable the service OddSvc") {
+		t.Errorf("the list: %+v", shown)
 	}
-	if _, err := LoadProposal(env, "../CHARTER", pr.SHA256); err == nil {
-		t.Error("a path was accepted as a proposal")
+	// A finding that names nothing of that sort: no model is asked.
+	shown = nil
+	plain := assess.Finding{Key: "change/here/plain", Host: "here", Severity: "low", Title: "plain", Detail: "Plain Service changed.", Recommendation: "Look at it."}
+	envPlain := environment(t, "| auto_actions | approve |\n| model_fixes | approve |\n", plain)
+	inventory(t, envPlain, "here")
+	if _, _, err := Suggest(ctx, envPlain, "change/here/plain", "here", "m", pickID("f1"), now); err == nil || shown != nil || !strings.Contains(err.Error(), "no model was asked") {
+		t.Errorf("nothing to pick from: asked %v, %v", shown != nil, err)
 	}
-	file := filepath.Join(env, "proposals", pr.ID+".json")
-	orig, _ := os.ReadFile(file)
-	os.WriteFile(file, []byte(strings.Replace(string(orig), "legalnoticecaption", "somethingelse", 1)), 0o640)
-	if _, err := LoadProposal(env, pr.ID, pr.SHA256); err == nil {
-		t.Error("a proposal changed on disk after it was shown was loaded")
+
+	pr, p, err := Suggest(ctx, env, "change/here/listeners", "here", "m", byTitle("Disable the service OddSvc"), now)
+	if err != nil || pr.Kind != "service-disable" || pr.Target != "OddSvc" || pr.Command != "" {
+		t.Fatalf("suggest: %v %+v", err, pr)
 	}
-	os.WriteFile(file, orig, 0o640)
-	got, err := LoadProposal(env, pr.ID, pr.SHA256)
-	if err != nil {
+	if text := pr.Describe(p); !strings.Contains(text, "Disable the service OddSvc") || !strings.Contains(text, "wrote no command") || !strings.Contains(text, "built-in fixes whitehat listed") {
+		t.Errorf("the person is not shown the fix: %s", text)
+	}
+	if _, err := LoadProposal(env, pr.ID, pr.SHA256); err != nil {
+		t.Errorf("the stored suggestion does not load: %v", err)
+	}
+
+	// A command a model wrote, stored by an older whitehat, is refused: it
+	// neither loads nor runs, nor can it be undone as a choice.
+	draft := &Proposal{Key: "change/here/listeners", Host: "here", Command: "Set-Service -Name Spooler -StartupType Disabled", Model: "m", At: now}
+	if err := draft.store(env); err != nil {
 		t.Fatal(err)
 	}
-
-	var ran []string
-	run := func(_ context.Context, command, _ string) (string, error) {
-		ran = append(ran, command)
-		return "done\n", nil
+	if _, err := LoadProposal(env, draft.ID, draft.SHA256); err == nil {
+		t.Error("a command a model wrote was loaded")
 	}
-	if _, err := got.Run(ctx, env, "here", Options{LogDir: env, Now: now.Add(25 * time.Hour), Run: run}); err == nil {
-		t.Error("a day-old proposal ran")
+	if _, err := LoadChoice(env, draft.ID); err == nil {
+		t.Error("a command a model wrote was accepted as a choice to undo")
 	}
-	if out, err := got.Run(ctx, env, "here", Options{LogDir: env, Now: now, Run: run}); err != nil || out != "done\n" || len(ran) != 1 || ran[0] != good {
-		t.Errorf("run: %v %q %v", err, out, ran)
-	}
-	if b, _ := os.ReadFile(filepath.Join(env, "remediation-log.jsonl")); !strings.Contains(string(b), "legalnoticecaption") || !strings.Contains(string(b), `"control":"model:m"`) {
-		t.Errorf("log: %s", b)
-	}
-
-	// The charter is read again at run time.
-	env2 := environment(t, "| auto_actions | approve |\n", bare)
-	os.MkdirAll(filepath.Join(env2, "proposals"), 0o750)
-	os.WriteFile(filepath.Join(env2, "proposals", pr.ID+".json"), orig, 0o640)
-	got2, _ := LoadProposal(env2, pr.ID, pr.SHA256)
-	if _, err := got2.Run(ctx, env2, "here", Options{LogDir: env2, Now: now, Run: run}); err == nil || len(ran) != 1 {
-		t.Errorf("a proposal ran although the charter no longer allows it: %v", err)
+	if _, err := draft.Run(ctx, env, "here", Options{LogDir: env, Now: now, Run: func(context.Context, string, string) (string, error) {
+		t.Error("a command a model wrote ran")
+		return "", nil
+	}}); err == nil {
+		t.Error("a command a model wrote was run")
 	}
 }
 
@@ -261,7 +220,8 @@ func inventory(t *testing.T, env, host string) {
 	t.Helper()
 	s := &snapshot.Snapshot{Schema: snapshot.Schema, Host: host, Platform: "windows", CollectedAt: now.Add(-time.Hour), Tables: map[string]snapshot.Table{
 		"services": {Source: "osquery", Rows: []map[string]string{
-			{"name": "OddSvc", "display_name": "Odd Service"},
+			{"name": "OddSvc", "display_name": "Odd Service", "path": `C:\Users\x\AppData\Local\Temp\odd.exe`},
+			{"name": "PlainSvc", "display_name": "Plain Service", "path": `C:\Program Files\Plain\plain.exe`},
 			{"name": "WinDefend", "display_name": "Microsoft Defender Antivirus Service"},
 		}},
 		"scheduled_tasks": {Source: "osquery", Rows: []map[string]string{{"name": "Odd", "path": `\Odd\Task`}}},
@@ -392,13 +352,6 @@ func TestChoose(t *testing.T) {
 	}
 	if err := c.UndoChoice(ctx, env, "here", Options{LogDir: env, Now: now, Run: run}); err != nil || state != "bad:back" {
 		t.Errorf("undo: %v, state %q", err, state)
-	}
-	if d, _, _ := Draft(ctx, env, "change/here/listeners", "here", "m", func(context.Context, assess.Finding) (llm.Draft, error) {
-		return llm.Draft{Command: "Set-Service -Name Spooler -StartupType Disabled"}, nil
-	}, now); d == nil {
-		t.Fatal("no draft")
-	} else if _, err := LoadChoice(env, d.ID); err == nil {
-		t.Error("a drafted command was accepted as a choice to undo")
 	}
 
 	// The charter is read again at run time.

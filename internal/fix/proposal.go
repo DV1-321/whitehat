@@ -22,25 +22,21 @@ import (
 )
 
 // A proposal is what a local model suggested for a finding that has no
-// built-in fix of its own. There are two sorts.
-//
-// A choice (Kind and Target set) names one of whitehat's built-in fixes. The
-// model wrote no command: it pointed at a compiled-in fix, and that fix still
-// looks at the computer itself before it acts. See Choose.
-//
-// A draft (Command set) is a command the model wrote. See Draft.
-// Everything the model read came from a host or a feed, and its
-// answer is not trusted either, so:
+// built-in fix of its own: a choice (Kind and Target) of one of whitehat's
+// built-in fixes. The model wrote no command. It was shown a list whitehat
+// made (Candidates) and pointed at one item (Suggest), or named one during an
+// investigation (Choose). Either way:
 //   - the charter must say model_fixes: approve;
-//   - the draft is screened (Screen) and refused when it deletes, downloads,
-//     hides what it does or reaches for a known dangerous tool. The screen is
-//     a net with holes, not a proof that a command is safe;
-//   - the person is shown the exact command and must approve it. That
-//     reading is the real control;
-//   - what runs is the command that was shown: it is stored with its SHA-256,
-//     and the run names that hash;
-//   - the command, its outcome and the model's own undo line are logged.
-//     whitehat does not run the undo line by itself.
+//   - the choice is checked against the catalogue and the host's inventory;
+//   - a person is shown the fix and must approve it;
+//   - what runs is what was shown: it is stored with its SHA-256, and the run
+//     names that hash;
+//   - the compiled-in fix still looks at the computer itself before it acts.
+//
+// whitehat once also ran a single command that a model wrote, after a screen
+// and a person's reading. It no longer does: a screen is a net with holes,
+// and a refused draft was once run by hand. Command is kept only so that such
+// a stored file is recognised and refused.
 type Proposal struct {
 	ID      string    `json:"id"`
 	Key     string    `json:"finding"`
@@ -52,7 +48,7 @@ type Proposal struct {
 	Why     string    `json:"why,omitempty"`
 	Model   string    `json:"model"`
 	At      time.Time `json:"at"`
-	SHA256  string    `json:"sha256"` // of Command, or of Kind and Target
+	SHA256  string    `json:"sha256"` // of Kind and Target
 }
 
 // sum is the hash that ties an approval to what was shown.
@@ -177,120 +173,132 @@ const proposalDir = "proposals"
 
 var proposalIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// refused lists what a drafted command may not contain. See Screen.
-var refused = compile([]struct{ re, why string }{
-	{`(?i)\b(remove-\w+|uninstall\w*|del|erase|rd|rmdir|rm|ri|clear-\w+|format(-\w+)?|cipher|diskpart|vssadmin|wbadmin)\b`, "it deletes or wipes something"},
-	{`(?i)\b(stop-process|taskkill|kill|stop-computer|restart-computer|shutdown)\b`, "it kills a program or shuts the computer down"},
-	{`(?i)\b(invoke-webrequest|invoke-restmethod|iwr|irm|curl|wget|start-bitstransfer|bitsadmin|certutil)\b|downloadstring|downloadfile|net\.webclient|https?:|ftp:|\\\\`, "it reaches the network or another computer"},
-	{`(?i)\b(invoke-expression|iex|invoke-command|icm|start-process|saps|start|add-type|new-object|cmd|wmic|rundll32|regsvr32|mshta|wscript|cscript|powershell|pwsh)\b|encodedcommand|frombase64string|\[\s*(system\.)?reflection`, "it starts another program or hides what it runs"},
-	{`(?i)\b(new-localuser|add-localgroupmember|net1?\s+(user|localgroup)|set-localuser|enable-localuser|set-executionpolicy|new-service|sc(\.exe)?\s+(create|delete)|schtasks|register-scheduledtask|new-itemproperty|new-item|set-content|add-content|out-file|copy-item|move-item|rename-item|takeown|icacls|set-acl|bcdedit|netsh)\b`, "it creates, moves or re-permissions something"},
-	{`(?i)\b(set-mppreference|add-mppreference)\b.*(\$true|\b1\b|exclusion)|\b(disable-netfirewallrule|remove-netfirewallrule|new-netfirewallrule)\b|-enabled\s+(false|\$false|0)\b.*firewall|firewall.*-enabled\s+(false|\$false|0)\b|enablelua.*\b0\b|disablerealtimemonitoring\s+(\$true|1)`, "it weakens a protection"},
-	{`(?i)\b(wevtutil|auditpol|fsutil|manage-bde|disable-bitlocker|suspend-bitlocker|disable-computerrestore|limit-eventlog)\b|\breg(\.exe)?\s+(add|delete|import|load|unload|restore|copy)\b`, "it clears logs, turns off encryption or edits the registry with a tool whitehat does not screen"},
-	{`(?i)\b(windefend|mpssvc|bfe|wscsvc|securityhealthservice|sense|eventlog|wuauserv|osqueryd|mbamservice)\b`, "it changes a service that protects or records"},
-	{`(?i)defaultinboundaction\s+allow|\b(enable-psremoting|set-netfirewallrule|enable-netfirewallrule|winrm|enable-windowsoptionalfeature)\b|-action\s+allow`, "it opens the computer to others"},
-	{`(?i)displayversion|currentversion\\uninstall|\bversion\b.*-value\b`, "it changes the version Windows shows for a program instead of the program"},
-	{"[`>|&;]|\\$\\(", "it is more than one plain command"},
-	{`(?i)[(){}\[\]+]|::|\s-(join|f|replace|split)\b|\.invoke\b|scriptblock`, "it builds its words out of pieces instead of saying them plainly"},
-	{`(?i)\\(run|runonce|runonceex|image file execution options|winlogon|lsa|terminal server|windows defender|safeboot|services)\b|appinit_dlls|userinit|\bshell\b.*-value\b`, "it changes a part of the registry that starts programs or guards the computer"},
-})
+// updateOnly lists the categories of findings whose fix is a newer version of
+// some software. A model is not asked about those: the right answer is the
+// program's own updater, which those findings carry when whitehat has one.
+var updateOnly = map[string]bool{"package-vulns": true, "pending-updates": true, "windows-updates": true, "updates": true, "lifecycle": true}
 
-// plainStart is how a drafted command must begin: one built-in command by its
-// full name, of a kind that sets, switches or restarts something. A path to a
-// program, a script or a short name is none of those.
-var plainStart = regexp.MustCompile(`(?i)^(set|enable|disable|stop|start|restart|update)-[a-z]+(\s|$)`)
-
-type refusal struct {
-	re  *regexp.Regexp
-	why string
+// Candidate is one built-in fix that could be offered for a finding.
+type Candidate struct {
+	Kind, Target string
+	Title        string
 }
 
-func compile(in []struct{ re, why string }) []refusal {
-	out := make([]refusal, len(in))
-	for i, x := range in {
-		out[i] = refusal{regexp.MustCompile(x.re), x.why}
+// maxNamed is how many services, tasks and startup entries one finding may
+// put on the list a model picks from.
+const maxNamed = 12
+
+// Candidates lists the built-in fixes a model may pick from for this finding.
+// whitehat makes the list, not the model:
+//   - a service, scheduled task or startup entry is on it only when the
+//     host's newest inventory lists it, the finding names it, and the
+//     inventory shows it running from a folder any user can write to: the
+//     only sort those fixes act on, so nothing is offered that the fix would
+//     then leave alone;
+//   - each has passed the test a choice must pass (checkChoice).
+//
+// The protections are not on it. One that is off has a finding of its own,
+// with Fix this; offered here it would only ever answer "already fine".
+//
+// So a model can only point at something on the list, and the compiled-in fix
+// still looks at the computer itself before it acts.
+func (p *Plan) Candidates(env string, now time.Time) []Candidate {
+	var out []Candidate
+	add := func(kind, target string) {
+		if p.checkChoice(env, kind, target, now) != nil {
+			return
+		}
+		if title, _, err := remediate.Describe(kind, target); err == nil {
+			out = append(out, Candidate{Kind: kind, Target: target, Title: title})
+		}
+	}
+	f := p.Finding
+	parts := append([]string{f.Title, f.Detail}, f.Substance...)
+	for _, v := range f.Facts {
+		parts = append(parts, v)
+	}
+	text := strings.ToLower(strings.Join(parts, "\n"))
+	named := func(names ...string) bool {
+		for _, n := range names {
+			if n = strings.ToLower(strings.TrimSpace(n)); len(n) >= 4 && strings.Contains(text, n) {
+				return true
+			}
+		}
+		return false
+	}
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	if s := snaps[p.Host.Name]; s != nil {
+		for _, row := range s.Rows("services") {
+			if len(out) < maxNamed && assess.RunsFromTemp(row["path"]) && named(row["name"], row["display_name"]) {
+				add("service-disable", row["name"])
+			}
+		}
+		for _, row := range s.Rows("scheduled_tasks") {
+			if len(out) < maxNamed && assess.RunsFromTemp(row["action"]) && named(row["path"], row["name"]) {
+				add("task-disable", row["path"])
+			}
+		}
+		for _, row := range s.Rows("startup_items") {
+			if len(out) < maxNamed && assess.RunsFromTemp(row["path"]) && named(row["name"]) {
+				add("startup-disable", row["source"]+"|"+row["name"])
+			}
+		}
 	}
 	return out
 }
 
-// Screen refuses a drafted command that plainly breaks the rules for fixes:
-// one line, plain characters, nothing that deletes, downloads, starts other
-// programs, creates accounts or weakens a protection. Passing the screen does
-// not make a command safe.
-func Screen(command string) error {
-	switch {
-	case strings.TrimSpace(command) == "":
-		return fmt.Errorf("there is no command")
-	case len(command) > 300:
-		return fmt.Errorf("the command is longer than 300 characters")
-	}
-	for _, r := range command {
-		if r < 0x20 || r > 0x7e {
-			return fmt.Errorf("the command contains a character that is not plain text")
-		}
-	}
-	for _, x := range refused {
-		if x.re.MatchString(command) {
-			return fmt.Errorf("%s", x.why)
-		}
-	}
-	if !plainStart.MatchString(strings.TrimSpace(command)) {
-		return fmt.Errorf("it does not begin with one of Windows' own commands that set or switch something")
-	}
-	return nil
-}
+// Picker asks a model which items of a fixed list fit a request, and returns
+// their ids, best first (llm.Pick). Its answer is only ever read as ids from
+// that list.
+type Picker func(ctx context.Context, request string, choices []llm.Choice) ([]string, error)
 
-// updateOnly lists the categories of findings whose fix is a newer version of
-// some software. A model is not asked about those: the right answer is the
-// program's own updater, and a model that is asked anyway invents a download,
-// or edits the version Windows shows so that the finding goes away while the
-// weakness stays.
-var updateOnly = map[string]bool{"package-vulns": true, "pending-updates": true, "windows-updates": true, "updates": true, "lifecycle": true}
-
-// Asker asks a model for a draft.
-type Asker func(ctx context.Context, f assess.Finding) (llm.Draft, error)
-
-// Draft asks the model for a fix for one finding and stores it. Nothing runs.
-func Draft(ctx context.Context, env, key, local, model string, ask Asker, now time.Time) (*Proposal, *Plan, error) {
+// Suggest has a model pick one built-in fix for a finding that has none of
+// its own, and stores the choice. Nothing runs. The model writes no command
+// and names nothing itself: it is shown whitehat's list (Candidates) and
+// answers with one item's id, or with none. What it picked goes through
+// Choose, like any choice, and is then only shown to a person.
+func Suggest(ctx context.Context, env, key, local, model string, pick Picker, now time.Time) (*Proposal, *Plan, error) {
 	p, err := For(env, key, local)
 	if err != nil {
 		return nil, nil, err
 	}
+	steps := feeds.Clean(p.Finding.Recommendation)
 	switch {
 	case p.Blocked != "" && !p.NoFix:
 		return nil, p, fmt.Errorf("%s", p.Blocked)
 	case !p.NoFix:
-		return nil, p, fmt.Errorf("whitehat has a built-in fix for this finding; use that instead of a model's draft")
+		return nil, p, fmt.Errorf("whitehat has a built-in fix for this finding; use \"Fix this\" instead of a model's suggestion")
 	case p.Charter.Rules.ModelFixes != "approve":
-		return nil, p, fmt.Errorf("the charter does not allow fixes drafted by a model.\nTo allow drafts that you read and approve one by one, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | model_fixes | approve |")
+		return nil, p, fmt.Errorf("the charter does not allow fixes suggested by a model.\nTo allow suggestions that you read and approve one by one, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | model_fixes | approve |")
 	case updateOnly[p.Finding.Category]:
-		return nil, p, fmt.Errorf("this finding is fixed by updating software, and no single command of a model can do that safely, so no model was asked. Follow the finding's own steps: %s", feeds.Clean(p.Finding.Recommendation))
-	case ask == nil:
+		return nil, p, fmt.Errorf("this finding is fixed by updating software, which none of the fixes a model may pick does, so no model was asked. Follow the finding's own steps: %s", steps)
+	case pick == nil:
 		return nil, p, fmt.Errorf("no local model is configured; start the page with -model <name>")
 	}
-	d, err := ask(ctx, p.Finding)
+	cands := p.Candidates(env, now)
+	if len(cands) == 0 {
+		return nil, p, fmt.Errorf("none of the built-in fixes fits this finding, so no model was asked. Follow the finding's own steps: %s", steps)
+	}
+	choices := make([]llm.Choice, len(cands))
+	byID := map[string]Candidate{}
+	for i, c := range cands {
+		id := fmt.Sprintf("f%d", i+1)
+		choices[i], byID[id] = llm.Choice{ID: id, Text: feeds.Clean(c.Title)}, c
+	}
+	ids, err := pick(ctx, "Fix this security finding on a Windows computer, if one item does: "+p.Finding.Title+". "+p.Finding.Detail, choices)
 	if err != nil {
 		return nil, p, fmt.Errorf("the model did not answer: %v", err)
 	}
-	cmd := strings.TrimSpace(d.Command)
-	why := feeds.Clean(d.Why)
-	if cmd == "" {
-		if why == "" {
-			why = "It gave no reason."
-		}
-		return nil, p, fmt.Errorf("the model offered no command for this finding. %s", why)
+	if len(ids) == 0 {
+		return nil, p, fmt.Errorf("the model found that none of whitehat's %d built-in fixes fits this finding. Follow the finding's own steps: %s", len(cands), steps)
 	}
-	if err := Screen(cmd); err != nil {
-		// The refused command is not shown. It was shown once, and a person
-		// took it for advice and ran it by hand: a download of a web page
-		// saved as a program, and a version number written into the registry.
-		return nil, p, fmt.Errorf("the model drafted a command that whitehat will not offer, because %v. The command is not shown, so that nobody runs it by hand. Follow the finding's own steps instead: %s", err, feeds.Clean(p.Finding.Recommendation))
+	c, ok := byID[ids[0]]
+	if !ok {
+		return nil, p, fmt.Errorf("the model named something that is not on whitehat's list, so nothing is offered. Follow the finding's own steps: %s", steps)
 	}
-	undo := strings.TrimSpace(d.Undo)
-	if Screen(undo) != nil {
-		undo = ""
-	}
-	pr := &Proposal{Key: key, Host: p.Host.Name, Command: cmd, Undo: undo, Why: why, Model: model, At: now}
-	if err := pr.store(env); err != nil {
+	why := fmt.Sprintf("It picked this from the %d built-in fixes whitehat listed for this finding.", len(cands))
+	pr, _, err := Choose(env, key, local, model, c.Kind, c.Target, why, now)
+	if err != nil {
 		return nil, p, err
 	}
 	return pr, p, nil
@@ -315,17 +323,7 @@ func (pr *Proposal) Describe(p *Plan) string {
 		b.WriteString("Nothing has been done yet.\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "The model %s drafted this command. whitehat did not write it and cannot vouch for it:\n\n    %s\n\n", pr.Model, pr.Command)
-	if pr.Why != "" {
-		fmt.Fprintf(&b, "Its reason: %s\n", pr.Why)
-	}
-	if pr.Undo != "" {
-		fmt.Fprintf(&b, "Its way to undo it (whitehat will not run this for you):\n\n    %s\n", pr.Undo)
-	} else {
-		b.WriteString("It gave no usable way to undo it.\n")
-	}
-	b.WriteString("\nRead the command. It would run with administrator rights. The model read text that came from the host, and a host can lie.\n" +
-		"If you are not sure what every part of it does, do not approve it; follow the finding's steps by hand.\nNothing has been done yet.\n")
+	b.WriteString("This is not a choice of a built-in fix, and whitehat runs nothing else for a model.\n")
 	return b.String()
 }
 
@@ -343,7 +341,7 @@ func LoadProposal(env, id, sha string) (*Proposal, error) {
 	if err := json.Unmarshal(b, &pr); err != nil {
 		return nil, err
 	}
-	if got := pr.sum(); pr.ID != id || got != sha || got != pr.SHA256 || (pr.Kind != "" && pr.Command != "") {
+	if got := pr.sum(); pr.ID != id || got != sha || got != pr.SHA256 || pr.Kind == "" || pr.Command != "" {
 		return nil, fmt.Errorf("proposal %s is not what was shown; nothing was run", id)
 	}
 	return &pr, nil
@@ -411,7 +409,7 @@ func (pr *Proposal) Run(ctx context.Context, env, local string, opt Options) (st
 	case p.Blocked != "" && !p.NoFix:
 		return "", fmt.Errorf("%s", p.Blocked)
 	case p.Charter.Rules.ModelFixes != "approve":
-		return "", fmt.Errorf("the charter does not allow fixes drafted by a model (model_fixes)")
+		return "", fmt.Errorf("the charter does not allow fixes suggested by a model (model_fixes)")
 	case p.Host.Name != pr.Host:
 		return "", fmt.Errorf("the proposal was made for %s, and the finding is now about %s", pr.Host, p.Host.Name)
 	case opt.Now.Sub(pr.At) > 24*time.Hour:
@@ -428,14 +426,5 @@ func (pr *Proposal) Run(ctx context.Context, env, local string, opt Options) (st
 		}
 		return out, nil
 	}
-	if err := Screen(pr.Command); err != nil {
-		return "", fmt.Errorf("whitehat will not run this command, because %v", err)
-	}
-	out, err := p.runner(opt)(ctx, pr.Command, "")
-	outcome, detail := "ran", ""
-	if err != nil {
-		outcome, detail = "failed", err.Error()
-	}
-	remediate.LogCommand(opt.LogDir, opt.Now, pr.Host, "model:"+pr.Model, pr.Command, pr.Undo, outcome, detail)
-	return out, err
+	return "", fmt.Errorf("this is a command a model wrote, and whitehat no longer runs those; ask for a suggestion again")
 }

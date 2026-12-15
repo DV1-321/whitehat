@@ -16,7 +16,7 @@ Windows paths were read, not run.
 |---|---|---|
 | Elevated actions | `internal/fix`, `internal/remediate`, `internal/isolate`, `cmd/whitehat/fix.go` | They change the computer with administrator rights |
 | The button page | `internal/ui`, `internal/auth` | A browser reaches it, and it starts the elevated actions |
-| Model-drafted fixes | `internal/fix/proposal.go`, `internal/llm` | The model reads text a host or feed controls |
+| Fixes a model picks | `internal/fix/proposal.go`, `internal/llm` | The model reads text a host or feed controls |
 | Windows setup program | `cmd/whitehat-setup`, `internal/setup` | Runs elevated and installs binaries that later run as SYSTEM or admin |
 | Threat data | `internal/feeds` | Downloaded from the internet and parsed |
 | Shared decisions | `internal/pool` | Files written by other people, fetched with git |
@@ -31,8 +31,9 @@ Most of the controls listed in [HARDENING.md](HARDENING.md) are present in
 the code as described. In particular: the button page checks Host, a session
 token, Origin and (optionally) a passkey or passphrase; each button runs a
 fixed argument list; finding keys and proposal IDs are matched against
-strict patterns before they reach a command line; a model's drafted command
-is stored with its SHA-256 and the elevated process refuses anything else;
+strict patterns before they reach a command line; a model's choice of a
+built-in fix is stored with its SHA-256 and the elevated process refuses
+anything else;
 SSH destinations cannot start with `-` and scripts travel as
 `-EncodedCommand`; feeds are HTTPS-only, size-limited and validated before
 they replace the old copy; pool bundles are signed with Ed25519 and cleaned
@@ -364,8 +365,9 @@ administrator rights (its task runs without them).
 A Go program (standard library only) that collects host inventories with
 osquery, compares them with public threat data, and writes reports. With the
 charter's permission it can also change computers: switch protections back
-on, disable a service, task or startup item, run a command a local model
-drafted and a person approved, or cut the computer off the network. It runs
+on, disable a service, task or startup item (also when a local model picked
+that built-in fix and a person approved it), or cut the computer off the
+network. It runs
 on Windows, Linux and macOS; changes are Windows-only today. See
 [DESIGN.md](DESIGN.md) and [HARDENING.md](HARDENING.md).
 
@@ -400,10 +402,10 @@ flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
 2. **The button page.** Can another origin, DNS rebinding, a second local
    user, or a stolen cookie press a button? Is the WebAuthn verification in
    `internal/auth` correct (challenge binding, RP ID, flags, counter)?
-3. **Model-drafted commands.** `fix.Screen` is a deny-list and the person's
-   reading is the real control. Is there a command that passes the screen,
-   looks harmless to a careful reader, and does damage? Can text in an
-   inventory steer the model's `Choose` path to a harmful built-in fix?
+3. **A model's pick of a built-in fix.** whitehat no longer runs a command a
+   model wrote (the deny-list `fix.Screen` is gone). A model picks from a
+   list whitehat makes (`fix.Suggest`) or names a fix (`fix.Choose`). Can
+   text in an inventory steer either path to a harmful built-in fix?
 4. **Command construction.** Is any value from a host, feed, model or the
    charter ever placed in PowerShell text, an ssh argument or a git argument
    without the checks the code claims? Start from every `exec.Command`.

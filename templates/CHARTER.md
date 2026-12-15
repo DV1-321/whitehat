@@ -91,7 +91,7 @@ the evidence it rests on, and the report says what was not checked.
      To let an AI client (a chat program that speaks the Model Context Protocol) read this environment, add the row: | mcp | read |  "whitehat mcp" then answers its questions with read-only tools; it can change nothing. What it reads goes to wherever that client's model runs, so read docs/MCP.md first. The default is off.
      To get a short message when whitehat needs you urgently, add the row: | notifications | urgent |  and set an address with "whitehat notify -to". Or let whitehat do both: Settings on the page, or "whitehat notify -setup"; that writes this one row for you. A message holds fixed words and a count, nothing read from a host. See docs/NOTIFY.md. The default is off.
      To let a local model suggest a fix for a finding that has no built-in one, add the row: | model_fixes | approve |
-     It may then point at one of the built-in fixes, or draft a command. Either runs only after you have read exactly what was shown and approved it. The default is off.
+     It may then point at one of the built-in fixes. It writes no command, and what it points at runs only after you have read exactly what was shown and approved it. The default is off.
      To let whitehat ask a model service on the internet with your own key, name it: | cloud_models | groq |  The names are groq, openrouter, openai, github and anthropic; several are separated by commas. What the model reads is drawn from your inventories (host names, programs, addresses, findings) and leaves your network. See "Models on the internet" in the README. The default is off. -->
 
 | rule | value |
