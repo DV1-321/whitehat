@@ -119,6 +119,9 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 	started := stamp()
 	store := feeds.NewStore(data)
 	var acted time.Time // the change a round was last run for
+	// stirActed is the newest thing in the folder a round was started for.
+	// What is there when this program starts is the hourly round's to see.
+	stirActed := stirIn(dir, time.Now().Add(stirSettle)).newest()
 	// The updaters on the other hosts (remote_fixes: alone) run beside the
 	// asking, one pass at a time: an update may take most of an hour, and
 	// the sources are asked every few minutes all the same.
@@ -166,10 +169,35 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 		if every == 0 {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(every):
+		// Until the sources are asked again, the folder is looked at every few
+		// seconds: a round runs at once for a warning of the live watch, a
+		// changed charter or a new inventory (stir.go).
+		next := time.After(every)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-next:
+				break wait
+			case <-time.After(stirEvery):
+			}
+			if stamp() != started {
+				return nil
+			}
+			now := time.Now()
+			s := stirIn(dir, now)
+			if do, why := s.due(roundWritten(dir), stirActed, now); do {
+				stirActed = s.newest()
+				fmt.Fprintln(os.Stderr, "whitehat agent: a round now, because "+why)
+				if err := cmdAgent(ctx, round); err != nil {
+					fmt.Fprintln(os.Stderr, "whitehat agent:", err)
+				}
+				// What the round itself wrote into the folder is not news.
+				if t := stirIn(dir, time.Now().Add(stirSettle)).newest(); t.After(stirActed) {
+					stirActed = t
+				}
+			}
 		}
 		if stamp() != started {
 			return nil

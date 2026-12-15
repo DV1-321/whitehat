@@ -3,8 +3,10 @@
 // and says what it needs from the owner.
 //
 // "whitehat agent" makes one round. A scheduled task (or the page, while it
-// runs) starts it; nothing starts a round from a finding, a feed, an
-// inventory or a model.
+// runs) starts it once an hour. The standing check for news starts one
+// sooner, when the threat data changed, the live watch wrote a warning, the
+// charter was written or an inventory arrived: those say when a round runs,
+// never what it does. No finding, feed, inventory or model words a step.
 //
 // What a round may do by itself is this list and no more:
 //   - fetch the public threat data, when the local copy is older than a day;
@@ -24,6 +26,8 @@
 //     list, and keep the answer an inventory brings (looks.go);
 //   - note the charter's rules the first time, so a later round can say that
 //     they changed (charter.go);
+//   - look up, in Windows' own log on the computer it runs on, why the live
+//     watch ran no check for a while (gaps.go);
 //   - rewrite the overview.
 //
 // Each of these reads the environment folder (and the public feeds) and
