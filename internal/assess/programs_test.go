@@ -246,6 +246,12 @@ func TestInstalledNodeLines(t *testing.T) {
 	if got := f.Facts["program_node.js_24.19.0"]; got != "a release later than 24.22.0" {
 		t.Errorf("fact: %q", got)
 	}
+	// A later release of the same line fixes it, so nodejs.org's own installer
+	// is offered next to winget, for that line.
+	if len(f.Fixes) != 2 || f.Fixes[0] != (Fix{"control", "program-updates"}) || f.Fixes[1] != (Fix{"node-line", "24"}) || !f.FixesPartial ||
+		!strings.Contains(f.Recommendation, "it downloads the installer of the newest Node.js 24, checks it against nodejs.org's checksum") {
+		t.Errorf("fixes %+v partial %v\n%s", f.Fixes, f.FixesPartial, f.Recommendation)
+	}
 	r = runWith(t, fd, func(snaps map[string]*snapshot.Snapshot) {
 		setRows(snaps["winbox"], "programs", []map[string]string{{"name": "Node.js", "version": "18.20.8"}})
 	})
@@ -255,6 +261,12 @@ func TestInstalledNodeLines(t *testing.T) {
 	}
 	if got := f.Facts["program_node.js_18.20.8"]; got != "a newer line of releases" {
 		t.Errorf("fact: %q", got)
+	}
+	// No release of its line is fixed: an update within the line would not help.
+	for _, fx := range f.Fixes {
+		if fx.Kind == "node-line" {
+			t.Errorf("a line with no fixed release is offered nodejs.org's installer: %+v", f.Fixes)
+		}
 	}
 }
 

@@ -26,16 +26,34 @@ func Waiting(env string, f assess.Finding, now time.Time) string {
 	if !f.FixesPartial || len(f.Fixes) == 0 {
 		return ""
 	}
+	// A fix that asks a maker itself (node-line) counts as an updater does:
+	// its last word must be that the maker has nothing newer.
 	var ids []string
+	var at time.Time
 	for _, fx := range f.Fixes {
-		if fx.Kind != "control" {
+		if fx.Kind == "control" {
+			ids = append(ids, fx.Target)
+			continue
+		}
+		if !remediate.Updates(fx.Kind) {
 			return ""
 		}
-		ids = append(ids, fx.Target)
+		t, ok := remediate.Looked(env, f.Host, fx.Kind, fx.Target, now.Add(-waitFor))
+		if !ok {
+			return ""
+		}
+		if t.After(at) {
+			at = t
+		}
 	}
-	at, ok := remediate.NothingNewer(env, f.Host, ids, now.Add(-waitFor))
-	if !ok {
-		return ""
+	if len(ids) > 0 {
+		t, ok := remediate.NothingNewer(env, f.Host, ids, now.Add(-waitFor))
+		if !ok {
+			return ""
+		}
+		if t.After(at) {
+			at = t
+		}
 	}
 	return "whitehat looked for updates on " + hostLabel(f.Host) + " at " + at.UTC().Format("2006-01-02 15:04 UTC") +
 		" and found nothing newer to install. What is still listed here waits on the programs' makers to publish fixed versions; there is nothing for you to do now. Fix this is offered again a day after that look."

@@ -106,6 +106,16 @@ func TestTargeted(t *testing.T) {
 			if !k.AsYou || k.Undo != nil || !strings.Contains(k.Fix, "if ($adm) { throw") {
 				t.Errorf("python-line: as you %v, undo %v", k.AsYou, k.Undo != nil)
 			}
+		} else if k.ID == "node-line" {
+			// An update: it removes nothing of the person's, and cannot be undone.
+			if k.AsYou || k.Undo != nil || !k.Update {
+				t.Errorf("node-line: as you %v, undo %v, update %v", k.AsYou, k.Undo != nil, k.Update)
+			}
+			for _, word := range []string{"Remove-", "Uninstall-", "/uninstall", "Stop-Process", "taskkill", "del ", "Invoke-Expression", "/x "} {
+				if strings.Contains(k.Check+k.Fix, word) {
+					t.Errorf("node-line contains %q", word)
+				}
+			}
 		} else {
 			if k.AsYou || k.Undo == nil {
 				t.Errorf("%s: as you %v, undo %v", k.ID, k.AsYou, k.Undo != nil)
@@ -124,6 +134,88 @@ func TestTargeted(t *testing.T) {
 				t.Errorf("the check of %s changes something: %q", k.ID, word)
 			}
 		}
+	}
+}
+
+// The Node.js fix: a line of releases is the only target; the address it
+// downloads from is fixed; and nothing is installed before the checksum and
+// the signature were checked, from a folder only administrators can write to.
+func TestNodeLine(t *testing.T) {
+	for _, good := range []string{"24", "8"} {
+		if _, _, err := Describe("node-line", good); err != nil {
+			t.Errorf("%q refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"", "24.1", "v24", "24; calc", "../24", "123", "24.x/../../evil"} {
+		if _, _, err := Describe("node-line", bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	title, does, _ := Describe("node-line", "24")
+	if title != "Update Node.js 24 with nodejs.org's own installer" || !strings.Contains(does, "signature of the OpenJS Foundation") {
+		t.Errorf("%q: %s", title, does)
+	}
+	if Undoable("node-line", "24") || !Updates("node-line") || Updates("python-line") || Updates("control") || !strings.Contains(Lasting("node-line", "24"), "an update, once installed, stays") {
+		t.Error("node-line is not an update that stays")
+	}
+	k, _ := KindByID("node-line")
+	order := []string{"if (-not $adm) { throw", "'https://nodejs.org/dist/latest-v' + $n + '.x/'", "(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", "$wc.DownloadFile(", "Get-FileHash -LiteralPath $msi -Algorithm SHA256", "Get-AuthenticodeSignature -LiteralPath $msi", "-ne 'Valid'", "msiexec.exe", "'now:Node.js '"}
+	at := -1
+	for _, s := range order {
+		i := strings.Index(k.Fix, s)
+		if i <= at {
+			t.Fatalf("%q is missing or out of order in the fix", s)
+		}
+		at = i
+	}
+	if n := strings.Count(k.Check+k.Fix, "http"); n != 2 || strings.Contains(k.Fix, "http://") {
+		t.Errorf("the commands name %d addresses, want nodejs.org's once each", n)
+	}
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	state := "bad:Node.js 24.22.3 is installed, and nodejs.org has 24.24.0\n"
+	run := func(ctx context.Context, command, target string) (string, error) {
+		switch command {
+		case k.Check:
+			return state, nil
+		case k.Fix:
+			if limit(ctx) != 15*time.Minute {
+				t.Errorf("the fix may run for %v", limit(ctx))
+			}
+			state = "ok\n"
+			return "now:Node.js 24.24.0 is installed\n", nil
+		}
+		t.Fatalf("unexpected command")
+		return "", nil
+	}
+	r := ApplyOne(ctx, run, "node-line", "24", "box", Options{LogDir: dir, Mode: "asked", Now: now})
+	if r.State != "fixed" || r.Detail != "was: Node.js 24.22.3 is installed, and nodejs.org has 24.24.0; now: Node.js 24.24.0 is installed" {
+		t.Errorf("%s: %s", r.State, r.Detail)
+	}
+	if err := UndoOne(ctx, run, "node-line", "24", "box", Options{LogDir: dir, Now: now}); err == nil || !strings.Contains(err.Error(), "an update, once installed, stays") {
+		t.Errorf("undo: %v", err)
+	}
+	// It installed something: that is not "the maker has nothing newer".
+	if _, ok := Looked(dir, "box", "node-line", "24", now.Add(-time.Hour)); ok {
+		t.Error("a fix that installed counts as a look that found nothing")
+	}
+	// The next look finds nothing newer, and says so for that host and line only.
+	later := now.Add(time.Hour)
+	if r = ApplyOne(ctx, run, "node-line", "24", "box", Options{LogDir: dir, Mode: "asked", Now: later}); r.State != "ok" {
+		t.Errorf("second look: %s: %s", r.State, r.Detail)
+	}
+	if at, ok := Looked(dir, "box", "node-line", "24", now); !ok || !at.Equal(later) {
+		t.Errorf("looked: %v %v", at, ok)
+	}
+	for _, miss := range [][2]string{{"other", "24"}, {"box", "22"}} {
+		if _, ok := Looked(dir, miss[0], "node-line", miss[1], now); ok {
+			t.Errorf("looked on %s for line %s", miss[0], miss[1])
+		}
+	}
+	if _, ok := Looked(dir, "box", "node-line", "24", later); ok {
+		t.Error("a look counts although it is not later than asked")
 	}
 }
 

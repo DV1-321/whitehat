@@ -145,6 +145,9 @@ func (r *run) installedPrograms(h charter.Host, s *snapshot.Snapshot) {
 	}
 }
 
+// nodeLineRe is a line of Node.js releases whitehat's own fix updates.
+var nodeLineRe = regexp.MustCompile(`^[0-9]{1,2}$`)
+
 // pythonLineRe is a line of Python releases whitehat's own fix replaces.
 var pythonLineRe = regexp.MustCompile(`^3\.[0-9]{1,2}$`)
 
@@ -283,7 +286,7 @@ func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []progr
 	// The programs an update can help now, and those that wait on their
 	// makers (programHit.waiting): no update is out for those, so they are
 	// not among what to update, and alone they carry no fix.
-	var names, now []string
+	var names, now, node []string
 	var waits []programHit
 	chrome := false
 	for _, x := range hits {
@@ -294,6 +297,11 @@ func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []progr
 		}
 		now = append(now, x.p.Name)
 		chrome = chrome || x.p.ID == "chrome"
+		// A Node.js that a later release of its own line fixes: nodejs.org has
+		// that release days before winget lists it (remediate, node-line).
+		if l := x.line(); x.p.ID == "node.js" && x.fixed != "" && x.ended == "" && nodeLineRe.MatchString(l) {
+			node = append(node, l)
+		}
 	}
 	names, now = uniq(names), uniq(now)
 	detail := "Compared on this machine with the public CVE records, by name and version:\n- " + strings.Join(d.lines, "\n- ") + "\n" + d.closing(h.Name)
@@ -317,6 +325,10 @@ func (r *run) programsFinding(h charter.Host, s *snapshot.Snapshot, hits []progr
 		// page asks it.
 		rec = strings.Replace(rec, "It updates every program winget has a newer version of,", "It updates every program winget has a newer version of, has Google's own updater update Google Chrome (as Chrome's About page does),", 1)
 		fixes = append(fixes, Fix{"control", "maker-updates"})
+	}
+	for _, l := range uniq(node) {
+		rec = strings.Replace(rec, "To have whitehat keep programs up to date", "For Node.js it also asks nodejs.org, its maker, which has a new release days before winget lists it: it downloads the installer of the newest Node.js "+l+", checks it against nodejs.org's checksum and the OpenJS Foundation's signature, and installs it. To have whitehat keep programs up to date", 1)
+		fixes = append(fixes, Fix{"node-line", l})
 	}
 	switch {
 	case !d.recorded:

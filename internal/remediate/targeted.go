@@ -32,6 +32,15 @@ import (
 // only as that person, without administrator rights (Kind.AsYou), and it
 // cannot be undone (Undo is nil).
 
+// Another installs an update that winget does not have yet, from the
+// program's maker (node-line, Kind.Update): the newest Node.js of the
+// installed line, from nodejs.org. Nothing of it comes from the finding but
+// the line's number. The address is fixed here; the installer must match the
+// checksum nodejs.org publishes and carry a valid signature of the OpenJS
+// Foundation, and it is kept in a folder only administrators can write to
+// from the download to the install. It removes nothing, and like every
+// update it cannot be undone.
+
 // Kind is one sort of targeted fix.
 type Kind struct {
 	ID    string
@@ -48,9 +57,19 @@ type Kind struct {
 	// them. Its command refuses them itself, and only a person's press starts
 	// it, on the computer itself (fix.Plan.AsYou); a model never chooses it.
 	AsYou bool
+	// Update: the fix installs a newer release of a program that is there, as
+	// an updater does. It takes nothing away, and it cannot be undone (Undo is
+	// nil), so it needs no second press.
+	Update bool
 	// Minutes is how long the fix may take when it needs more than three
 	// minutes.
 	Minutes int
+}
+
+// Updates reports whether a fix of that kind installs an update (Kind.Update).
+func Updates(kind string) bool {
+	k, ok := KindByID(kind)
+	return ok && k.Update
 }
 
 // AsYou reports whether a fix of that kind runs only as the person.
@@ -118,6 +137,48 @@ const pythonLine = `$ErrorActionPreference = 'Continue'; ` + isAdmin +
 	`if ($add.Count) { $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString; if ($ek.GetValueNames() -contains 'Path') { $kind = $ek.GetValueKind('Path') }; ` +
 	`$ek.SetValue('Path', ((@($add | ForEach-Object { $_ + '\' }) + @($pv -split ';' | Where-Object { $_ })) -join ';'), $kind); [Environment]::SetEnvironmentVariable('WHITEHAT_PATH_CHANGED', $null, 'User') } }; ` +
 	`'now:Python ' + $ver + ' is installed in its place' }`
+
+// nodeFind sets $ne to the versions of Node.js of one line (WHITEHAT_TARGET,
+// such as 24) that nodejs.org's installer put there for the whole computer,
+// by the installer's own entry in Windows' list of programs, $cur to the one
+// version when there is exactly one, and $x64: whether this is a 64-bit
+// Intel or AMD computer, the only kind this fix installs for.
+const nodeFind = `$n = $env:WHITEHAT_TARGET; $ne = @(); ` +
+	`$bk = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64).OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'); ` +
+	`if ($bk) { foreach ($s in $bk.GetSubKeyNames()) { $k = $bk.OpenSubKey($s); if ($k -and "$($k.GetValue('DisplayName'))" -ceq 'Node.js' -and "$($k.GetValue('DisplayVersion'))" -match ('^' + $n + '\.\d{1,3}\.\d{1,3}$') -and "$($k.GetValue('WindowsInstaller'))" -eq '1') { $ne += "$($k.GetValue('DisplayVersion'))" } } }; ` +
+	`$cur = if ($ne.Count -eq 1) { $ne[0] } else { '' }; ` +
+	`$x64 = [Environment]::Is64BitOperatingSystem -and @(Get-CimInstance Win32_Processor | Where-Object { $_.Architecture -ne 9 }).Count -eq 0; `
+
+// nodeAsk asks nodejs.org for the newest release of that line: $new, and
+// $sha, the SHA-256 checksum nodejs.org publishes for its 64-bit installer.
+// It reads one small list, over TLS, from an address fixed here.
+const nodeAsk = `[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; ` +
+	`$base = 'https://nodejs.org/dist/latest-v' + $n + '.x/'; $wc = New-Object Net.WebClient; ` +
+	`try { $sums = $wc.DownloadString($base + 'SHASUMS256.txt') } catch { throw ('nodejs.org could not be asked for the newest Node.js ' + $n + ' (' + $_.Exception.Message + '); is this computer online?') }; ` +
+	`$new = ''; $sha = ''; foreach ($l in @($sums -split '\r?\n')) { if ($l.Trim() -cmatch ('^([0-9a-f]{64})\s+node-v(' + $n + '\.\d{1,3}\.\d{1,3})-x64\.msi$')) { $sha = $Matches[1]; $new = $Matches[2] } }; ` +
+	`if (-not $new) { throw ('nodejs.org lists no Windows installer of Node.js ' + $n) }; `
+
+// nodeLine installs that release over the one that is there. In order, and
+// stopping at the first thing that is not as it should be: it makes a folder
+// only administrators and the system can write to, downloads the installer
+// into it, compares its SHA-256 with the published one, has Windows check its
+// signature and reads who signed it, and only then runs Windows' own
+// installer on it, quietly. The folder is removed afterwards.
+const nodeLine = nodeFind + isAdmin +
+	`if (-not $adm) { throw 'installing Node.js for the whole computer needs administrator rights' }; ` +
+	`if (-not $cur -or -not $x64) { throw 'Node.js is not as the check saw it. Nothing was changed' }; ` + nodeAsk +
+	`if ([version]$new -le [version]$cur) { throw ('nodejs.org has nothing newer than Node.js ' + $cur + '. Nothing was changed') }; ` +
+	`$d = Join-Path ([Environment]::GetFolderPath('Windows')) ('Temp\whitehat-node-' + [guid]::NewGuid().ToString('N')); ` +
+	`$sec = New-Object Security.AccessControl.DirectorySecurity; $sec.SetSecurityDescriptorSddlForm('O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); [void][IO.Directory]::CreateDirectory($d, $sec); ` +
+	`try { $msi = Join-Path $d ('node-v' + $new + '-x64.msi'); ` +
+	`try { $wc.DownloadFile($base + 'node-v' + $new + '-x64.msi', $msi) } catch { throw ('the installer of Node.js ' + $new + ' could not be downloaded from nodejs.org (' + $_.Exception.Message + '). Nothing was changed') }; ` +
+	`if ("$((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash)" -ne $sha) { throw ('the installer of Node.js ' + $new + ' does not match the checksum nodejs.org publishes for it. Nothing was changed') }; ` +
+	`$sig = Get-AuthenticodeSignature -LiteralPath $msi; $who = "$($sig.SignerCertificate.Subject)"; ` +
+	`if ("$($sig.Status)" -ne 'Valid' -or $who -notmatch '(^|, )CN=OpenJS Foundation(, |$)' -or $who -notmatch '(^|, )O=OpenJS Foundation(, |$)') { throw ('the installer of Node.js ' + $new + ' does not carry a valid signature of the OpenJS Foundation, Node.js''s maker. Nothing was changed') }; ` +
+	`$pr = Start-Process -FilePath (Join-Path ([Environment]::GetFolderPath('System')) 'msiexec.exe') -ArgumentList ('/i "' + $msi + '" /qn /norestart') -Wait -PassThru -WindowStyle Hidden; ` +
+	`if (@(0, 1641, 3010) -notcontains $pr.ExitCode) { throw ('the installer of Node.js ' + $new + ' ended with ' + $pr.ExitCode + '. Node.js ' + $cur + ' is as it was') }; ` +
+	`'now:Node.js ' + $new + ' is installed' + $(if ($pr.ExitCode -ne 0) { '; restart Windows to finish, because a program was using Node.js' } else { '' }) ` +
+	`} finally { try { [IO.Directory]::Delete($d, $true) } catch { } }`
 
 // loose matches a program path in a folder any user can write to. It is the
 // PowerShell twin of assess.UserFolderService and assess.RunsFromTemp.
@@ -229,6 +290,21 @@ var Kinds = []Kind{
 		AsYou:   true,
 		Minutes: 20,
 	},
+	{
+		// The target is a line of releases (24), never a name or a path: the
+		// command finds the Node.js of that line on the computer itself.
+		ID: "node-line", Title: "Update Node.js %s with nodejs.org's own installer",
+		Does: "asks nodejs.org, Node.js's maker, for the newest release of the same line, downloads its installer, checks it against the checksum nodejs.org publishes and that it carries a valid signature of the OpenJS Foundation, and installs it over the Node.js that is there. " +
+			"winget's list often has a new Node.js days later. A program that is running Node.js keeps the old one until it is restarted. Only a Node.js installed for the whole computer by nodejs.org's installer is updated this way.",
+		Valid: regexp.MustCompile(`^[0-9]{1,2}$`),
+		Check: nodeFind + `if (-not $ne.Count) { 'skip:no Node.js ' + $n + ' installed for the whole computer by nodejs.org''s installer was found here; update it the way it was installed' } ` +
+			`elseif (-not $cur) { 'skip:more than one Node.js ' + $n + ' is installed for the whole computer, so whitehat leaves them alone' } ` +
+			`elseif (-not $x64) { 'skip:whitehat updates Node.js this way only on 64-bit Intel and AMD computers; get the installer from nodejs.org' } ` +
+			`else { ` + nodeAsk + `if ([version]$new -gt [version]$cur) { 'bad:Node.js ' + $cur + ' is installed, and nodejs.org has ' + $new } else { 'ok' } }`,
+		Fix:     nodeLine,
+		Update:  true,
+		Minutes: 15,
+	},
 }
 
 // KindByID returns one kind of targeted fix.
@@ -329,6 +405,9 @@ func Lasting(kind, target string) string {
 			}
 		}
 	}
+	if Updates(kind) {
+		return "an update, once installed, stays: whitehat cannot take it back"
+	}
 	return "whitehat cannot undo it"
 }
 
@@ -404,6 +483,9 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	k, ok := KindByID(kind)
 	if !ok || !k.Valid.MatchString(target) {
 		return fmt.Errorf("whitehat has no fix %s for %q to undo", kind, target)
+	}
+	if k.Update {
+		return fmt.Errorf("whitehat cannot undo this: an update, once installed, stays. If something needs the release that was there before, install that one from its maker")
 	}
 	if k.Undo == nil {
 		return fmt.Errorf("whitehat cannot undo this: what it removed is gone. If something still needs it, install it again from its maker")
@@ -512,6 +594,28 @@ func NothingNewer(dir, where string, ids []string, since time.Time) (time.Time, 
 		}
 	}
 	return newest, true
+}
+
+// Looked reports whether the last time the log speaks of one targeted fix on
+// that host, later than since, its own check found nothing to do: for a fix
+// that installs an update (Kind.Update), that its maker has nothing newer.
+func Looked(dir, where, kind, target string, since time.Time) (time.Time, bool) {
+	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	if err != nil {
+		return time.Time{}, false
+	}
+	var last logEntry
+	found := false
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == kind && e.Target == target && e.Where == where {
+			last, found = e, true
+		}
+	}
+	if !found || last.Action != "fix" || last.Outcome != "already" || !last.At.After(since) {
+		return time.Time{}, false
+	}
+	return last.At, true
 }
 
 func lastTargeted(dir, kind, target, where string) (logEntry, bool) {

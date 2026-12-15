@@ -92,6 +92,30 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 	}
 }
 
+// A finding that also asks a maker itself (node-line) waits only when that
+// look found nothing newer too.
+func TestWaitingWithMakersOwnInstaller(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 15, 22, 0, 0, 0, time.UTC)
+	f := assess.Finding{Key: "programs/h1/versions", Host: "h1", Severity: "medium", Title: "Old versions",
+		Fixes: []assess.Fix{{Kind: "control", Target: "program-updates"}, {Kind: "node-line", Target: "24"}}, FixesPartial: true}
+	winget := `{"at":"2026-12-15T21:40:00Z","control":"program-updates","host":"h1","action":"fix","outcome":"already","mode":"asked"}` + "\n"
+	os.WriteFile(filepath.Join(env, remediate.LogName), []byte(winget), 0o640)
+	if w := Waiting(env, f, now); w != "" {
+		t.Errorf("nodejs.org was not asked, and yet: %q", w)
+	}
+	os.WriteFile(filepath.Join(env, remediate.LogName), []byte(winget+
+		`{"at":"2026-12-15T21:41:00Z","control":"node-line","target":"24","host":"h1","action":"fix","outcome":"fixed","mode":"asked"}`+"\n"), 0o640)
+	if w := Waiting(env, f, now); w != "" {
+		t.Errorf("an update was installed, and yet: %q", w)
+	}
+	os.WriteFile(filepath.Join(env, remediate.LogName), []byte(winget+
+		`{"at":"2026-12-15T21:45:00Z","control":"node-line","target":"24","host":"h1","action":"fix","outcome":"already","mode":"asked"}`+"\n"), 0o640)
+	if w := Waiting(env, f, now); !strings.Contains(w, "2026-12-15 21:45 UTC") {
+		t.Errorf("both looked and found nothing: %q", w)
+	}
+}
+
 // A finding whose programs all wait on their makers carries no fix. It is
 // not one that needs the owner: the page says nothing is out yet in place of
 // Draft a fix, and the recheck says it waits.

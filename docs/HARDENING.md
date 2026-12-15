@@ -769,6 +769,22 @@ runs from a folder any user can write to.
   A service that is still there and disabled is no longer raised: the
   assessment notes it and does not count it.
 
+**An update from the maker's own site.** winget's list often has a new
+Node.js days after nodejs.org publishes it. For a Node.js that a later release
+of its own line fixes, the finding's fix therefore also asks nodejs.org. It is
+the one fix that downloads an installer itself, so it is narrow:
+
+- The finding gives only the line's number (24). The address, nodejs.org, is
+  fixed in whitehat.
+- It updates only a Node.js installed for the whole computer by nodejs.org's
+  installer, on 64-bit Intel and AMD computers, and only within its line.
+  Anything else is left alone.
+- The installer is downloaded into a new folder that only administrators and
+  the system can write to. Before anything is installed, its SHA-256 must
+  match the checksum nodejs.org publishes, and Windows must find a valid
+  signature of the OpenJS Foundation, Node.js's maker, on it.
+- Then Windows' own installer installs it over the one that is there. Nothing
+  is removed. Like every update it cannot be undone.
 **After a fix on this computer, whitehat reads it again.** A finding is
 written from the last collection, so one you just fixed would stay on the list
 for up to a day. `whitehat fix` and `whitehat remediate -apply` therefore end

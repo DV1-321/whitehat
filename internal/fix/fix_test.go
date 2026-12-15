@@ -374,6 +374,20 @@ func readFile(t *testing.T, p string) string {
 // The Python fix runs as the person, on the computer itself: a plan for this
 // computer goes ahead, one for another host does not even where the charter
 // allows fixes over SSH, and a model may not choose it.
+// A fix that installs an update from a program's maker takes one press, like
+// winget's; one that removes something asks first.
+func TestAsksFirst(t *testing.T) {
+	step := func(kind, target string) *Plan { return &Plan{Steps: []Step{{Kind: kind, Target: target}}} }
+	for _, one := range []*Plan{step("node-line", "24"), step("control", "program-updates"), step("service-disable", "svc")} {
+		if one.AsksFirst() {
+			t.Errorf("%s asks first", one.Steps[0].Kind)
+		}
+	}
+	if !step("python-line", "3.12").AsksFirst() {
+		t.Error("removing the old Python takes one press")
+	}
+}
+
 func TestPlanAsYou(t *testing.T) {
 	py := func(host string) assess.Finding {
 		return assess.Finding{Key: "programs/" + host + "/python-3.12", Host: host, Severity: "medium", Title: "Python 3.12 on " + host,
