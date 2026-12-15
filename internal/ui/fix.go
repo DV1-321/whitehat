@@ -129,7 +129,9 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 		case !p.DecoyList || p.Blocked != "":
 			res.Output, res.Refused = "This is not a decoy list whitehat can keep from this page. "+p.Blocked, true
 		default:
-			s.start(atElevated, p.Host.Name, p.Finding.Title, key, 0, []string{"fix", "-env", s.Env, "-key", key, "-sha", sum, "-yes"}, res)
+			// Another host's list is kept by the whitehat installed there,
+			// which this starts over the person's SSH access.
+			s.start(runAtFor(p), p.Host.Name, p.Finding.Title, key, 0, []string{"fix", "-env", s.Env, "-key", key, "-sha", sum, "-yes"}, res)
 		}
 		return true
 
@@ -299,17 +301,32 @@ func (s *Server) decoyList() string {
 // whether they set those decoys up. The button carries the SHA-256 of what
 // was shown, so the list is kept only while it is still exactly that.
 func (s *Server) decoyLook(p *fix.Plan, res *report.ActionResult) {
-	recs, sum, err := decoy.Shown(s.decoyList())
+	var recs []decoy.Record
+	var sum string
+	var err error
+	where, hint := "this computer", "Windows will ask for administrator approval. If the list changes before then, nothing is changed."
+	if p.Local {
+		recs, sum, err = decoy.Shown(s.decoyList())
+	} else {
+		// Read over the person's own SSH access; nothing is changed there.
+		where, hint = p.Host.Name, "The whitehat installed on "+p.Host.Name+" keeps it, over your SSH access. If the list changes before then, nothing is changed."
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var out string
+		if out, err = s.remote(p.Dest)(ctx, decoy.RemoteShow, ""); err == nil {
+			recs, sum, err = decoy.RemoteShown(p.Host.Name, out)
+		}
+	}
 	switch {
 	case err != nil:
 		res.Output, res.Failed = "whitehat could not read the decoy list: "+err.Error()+"\nLeave it as it is; something may have changed it.", true
 		return
 	case sum == "":
-		res.Output = "There is no decoy list on this computer any more, so there is nothing to look over. whitehat checks again the next time it reads " + p.Host.Name + "."
+		res.Output = "There is no decoy list on " + where + " any more, so there is nothing to look over. whitehat checks again the next time it reads " + p.Host.Name + "."
 		return
 	}
 	var b strings.Builder
-	b.WriteString("whitehat keeps a list of the decoys set up on this computer: bait files and accounts that nothing should ever touch. " +
+	b.WriteString("whitehat keeps a list of the decoys set up on " + where + ": bait files and accounts that nothing should ever touch. " +
 		"An older version kept the list where any program running as you could change it, so whitehat asks you once whether it is still yours.\n\nThe list holds:\n")
 	if len(recs) == 0 {
 		b.WriteString("  nothing (it is empty)\n")
@@ -318,10 +335,17 @@ func (s *Server) decoyLook(p *fix.Plan, res *report.ActionResult) {
 		b.WriteString("  - " + l + "\n")
 	}
 	b.WriteString("\nDid you set these up? Then press the button: whitehat keeps exactly this list, where only administrators can change it.\n" +
-		"If you did not, press nothing and leave the list as it is: something on this computer changed it, and it is evidence.")
+		"If you did not, press nothing and leave the list as it is: something on " + where + " changed it, and it is evidence.")
 	res.Output = b.String()
-	res.Confirm = &report.Action{ID: "decoy-go/" + sum + "/" + p.Finding.Key, Label: "Yes, I set these up",
-		Hint: "Windows will ask for administrator approval. If the list changes before then, nothing is changed."}
+	res.Confirm = &report.Action{ID: "decoy-go/" + sum + "/" + p.Finding.Key, Label: "Yes, I set these up", Hint: hint}
+}
+
+// remote is the SSH access another host's decoy list is read over.
+func (s *Server) remote(dest string) remediate.Runner {
+	if s.Remote != nil {
+		return s.Remote(dest)
+	}
+	return remediate.SSH(dest)
 }
 
 // decidePress records the person's own answer about a finding: rest is

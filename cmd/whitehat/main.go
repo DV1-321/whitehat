@@ -1431,7 +1431,7 @@ func cmdChanges(args []string) error {
 // internal/decoy. Every change is started by a person; the two that change
 // Windows itself (account, audit) need administrator rights and a typed word.
 func cmdDecoy(ctx context.Context, args []string) error {
-	const usage = "usage: whitehat decoy plant -dir <folder> | account -name <name> | audit | status | review | remove"
+	const usage = "usage: whitehat decoy plant -dir <folder> | account -name <name> | audit | status | review [-sha <sha256>] | remove"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -1439,6 +1439,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 	dir := fs.String("dir", "", "plant: the folder to put the decoy files in (for example your Documents folder)")
 	name := fs.String("name", "", "account: the decoy account's name, one of: "+strings.Join(decoy.AccountNames, ", "))
 	yes := fs.Bool("yes", false, "account, audit: do not ask to type DECOY (a list that may not be whitehat's own is still shown, and TRUST still asked for)")
+	sha := fs.String("sha", "", "review: keep the list without asking, but only while it is exactly the one with this SHA-256, which a person was shown (whitehat's page on another computer of yours sends it)")
 	fs.Parse(args[1:])
 	list := decoy.ListPath()
 	in := bufio.NewReader(os.Stdin)
@@ -1525,7 +1526,21 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		return nil
 	case "review":
 		// Only the look-over: what "listed" does before every command that
-		// writes the list, and nothing else.
+		// writes the list, and nothing else. With -sha the person looked it
+		// over elsewhere, and the list is kept only while it is still that.
+		if *sha != "" {
+			if !regexp.MustCompile(`^[0-9a-fA-F]{64}$`).MatchString(*sha) {
+				return fmt.Errorf("-sha takes the SHA-256 of the list as it was shown: 64 characters, 0-9 and a-f. Nothing was changed")
+			}
+			if !collect.Elevated() {
+				return fmt.Errorf("decoy review needs administrator rights: the list of decoys is kept where only administrators can change it. Nothing was changed")
+			}
+			if err := keepDecoyList(list, *sha); err != nil {
+				return err
+			}
+			fmt.Println("The decoy list is whitehat's own now, and only administrators can change it.")
+			return nil
+		}
 		if err := listed(); err != nil {
 			return err
 		}

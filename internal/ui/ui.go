@@ -110,6 +110,9 @@ type Server struct {
 	// Model set, an assessment started from this page is followed by a
 	// briefing (see auto.go).
 	Second, Ollama string
+	// Remote reaches another host over the person's SSH access, to read its
+	// decoy list; nil: the real thing (remediate.SSH). A test puts its own.
+	Remote func(dest string) remediate.Runner
 	// DecoyList is the decoy list "Fix this" shows for the finding that asks
 	// about it; "" is this computer's (decoy.ListPath).
 	DecoyList string

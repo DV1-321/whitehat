@@ -254,6 +254,25 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return fmt.Errorf("there is nothing to undo: keeping the decoy list changed nothing on the computer. To take the decoys away: whitehat decoy remove")
 		}
 		track(p)
+		if !p.Local {
+			// Another host's list: the page showed it and carries its sum; the
+			// whitehat installed there keeps it while it is still that.
+			if *sha == "" {
+				return fmt.Errorf("the decoy list of %s is looked over on whitehat's page (Fix this on the finding), which shows it and keeps exactly what it showed; or on %s itself: whitehat decoy review", p.Host.Name, p.Host.Name)
+			}
+			tr.At(progress.Fix, "Keeping the decoy list you looked over, on "+p.Host.Name+".")
+			out, err := remoteRun(p.Dest)(ctx, decoy.RemoteKeep, strings.ToLower(*sha))
+			if err == nil {
+				err = decoy.RemoteKept(p.Host.Name, out)
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Println("The decoy list of " + p.Host.Name + " is whitehat's own now, and only administrators can change it.")
+			tr.Log("The decoy list of " + p.Host.Name + " was kept as you saw it, where only administrators can change it.")
+			after(p)
+			return nil
+		}
 		if err := elevated(p); err != nil {
 			return err
 		}

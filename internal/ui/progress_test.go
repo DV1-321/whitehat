@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"whitehat/internal/remediate"
 
 	"whitehat/internal/decoy"
 	"whitehat/internal/progress"
@@ -182,6 +184,41 @@ func TestDecoyListButton(t *testing.T) {
 	_, page, _ = do(t, s, "POST", "/run/decoy-go/"+sum+"/decoy/other/list-review", nil)
 	if !strings.Contains(page, "not a decoy list whitehat can keep from this page") || len(elevated) != 1 {
 		t.Errorf("another host's list was kept: %v", elevated)
+	}
+
+	// Where the charter lets whitehat change things on the other host over
+	// SSH, its list is read over that access and shown here, and the press
+	// starts "whitehat fix" here, not elevated, with the sum of what was shown.
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(strings.NewReplacer(
+		"| host | os | criticality |\n|---|---|---|\n", "| host | os | criticality | ssh |\n|---|---|---|---|\n",
+		"| "+name+" | windows | high |", "| "+name+" | windows | high | |",
+		"| other | windows | high |", "| other | windows | high | me@other.example |").Replace(charter)+"| remote_fixes | ssh |\n"), 0o640)
+	raw, _ := os.ReadFile(list)
+	var asked []string
+	var ran [][]string
+	s.Remote = func(dest string) remediate.Runner {
+		return func(_ context.Context, command, target string) (string, error) {
+			asked = append(asked, dest+" "+target)
+			if command != decoy.RemoteShow {
+				t.Error("the page ran something other than the read of the list")
+			}
+			return "whitehat-decoys: begin\n" + base64.StdEncoding.EncodeToString(raw) + "\nwhitehat-decoys: end\n", nil
+		}
+	}
+	s.Run = func(_ context.Context, args []string) (string, error) { ran = append(ran, args); return "", nil }
+	other := "decoy/other/list-review"
+	_, page, _ = do(t, s, "POST", "/run/fix/"+other, nil)
+	for _, want := range []string{"decoys set up on other", "decoy file ", `action="/run/decoy-go/` + sum + `/` + other + `"`, "The whitehat installed on other keeps it"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("look at another host: page lacks %q", want)
+		}
+	}
+	if len(asked) != 1 || asked[0] != "me@other.example " || len(ran) != 0 || len(elevated) != 1 {
+		t.Fatalf("look at another host: asked %v, ran %v, elevated %v", asked, ran, elevated)
+	}
+	code, _, _ = do(t, s, "POST", "/run/decoy-go/"+sum+"/"+other, nil)
+	if code != http.StatusSeeOther || len(elevated) != 1 || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -key "+other+" -sha "+sum+" -yes -progress" {
+		t.Fatalf("keep on another host: %d ran %v elevated %v", code, ran, elevated)
 	}
 }
 

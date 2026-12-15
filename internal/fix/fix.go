@@ -197,12 +197,22 @@ func (p *Plan) addSteps() (mixed bool) {
 
 // decoyList makes p the plan for looking the decoy list over. Keeping the
 // list as the person set it up changes nothing on the computer but
-// whitehat's own list, so the charter's rules about changes do not come into
-// it. It is done where the list is.
+// whitehat's own list, so on the computer itself the charter's rules about
+// changes do not come into it. The list of another Windows host is looked
+// over from here only where the charter lets whitehat change things there
+// over SSH: the whitehat installed there then keeps it (decoy.RemoteKeep).
 func (p *Plan) decoyList() {
 	p.DecoyList = true
-	if !p.Local {
-		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself. Open whitehat's page there and press Fix this on this finding."
+	if p.Local {
+		return
+	}
+	there := "Open whitehat's page there and press Fix this on this finding."
+	switch {
+	case p.Host.OS != "windows":
+		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself. " + there
+	case p.Charter.Rules.RemoteFixes != "ssh" || !remediate.ValidDest(p.Dest):
+		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself while the charter does not let whitehat change things there. " + there +
+			"\nTo look it over from this page instead, the charter needs the rule remote_fixes: ssh and an ssh value (user@address) in the row of " + p.Host.Name + " (only you edit the charter)."
 	}
 }
 

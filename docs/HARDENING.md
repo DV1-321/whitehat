@@ -1228,6 +1228,15 @@ refused, so that one file cannot look like another on the screen, and
 `decoy plant` refuses a folder reached through a junction or a symbolic
 link. What `decoy remove` could not undo stays in the list, and it says so.
 
+The list of another Windows computer of yours can be looked over from this
+computer's page, where the charter lets whitehat change things there
+(`remote_fixes | ssh`, and that host's `ssh` value). Fix this on the finding
+reads the list over your SSH access, which changes nothing, and shows what it
+records. "Yes, I set these up" then has the whitehat installed there run
+`whitehat decoy review -sha <SHA-256 of what you were shown>`: it keeps the
+list only while it is still exactly that, and needs administrator rights
+there. An older whitehat on the other computer does not know `-sha`, and the
+page then says to install the newest one there first.
 When whitehat takes over a `%ProgramData%\whitehat` folder that your own
 account made, a program that already had the folder open from before keeps
 what it was allowed until it closes it. Sign out, or restart, after the
