@@ -158,6 +158,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 				fmt.Printf("  fixed by whitehat %s: not counted as open; the next collection from %s confirms it\n", at.UTC().Format("2006-01-02 15:04 UTC"), f.Host)
 				continue
 			}
+			if report.Waiting(dir, f, now) != "" {
+				fmt.Println("  nothing newer to install yet: it waits on the programs' makers")
+				continue
+			}
 			if f.FixesPartial {
 				fmt.Println("  the built-in fix covers part of this finding; the rest is by hand")
 			}
