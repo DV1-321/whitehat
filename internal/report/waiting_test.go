@@ -10,6 +10,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
 // A finding whose updaters found nothing newer says so on the page in place
@@ -131,7 +132,16 @@ func TestOnlyWaitingNeedsNobody(t *testing.T) {
 	// ones, because the owner should know.
 	attacked := assess.Finding{Key: "programs/h3/versions", Host: "h3", Severity: "high", Title: "Browser waits", KEV: []string{"CVE-2026-0001"},
 		Facts: map[string]string{"program_chrome_1.2": assess.FactWaiting}}
-	run := pastRun{Environment: "lab", At: now.Add(-10 * time.Minute), Findings: []assess.Finding{waits, mixed, signs, attacked}}
+	// A finding that names a service the inventory shows running from a
+	// temporary folder: the one kind a model has something to pick for.
+	svc := assess.Finding{Key: "services/h1/temp", Host: "h1", Severity: "medium", Title: "A service runs from a temporary folder", Detail: "OddUpdater runs from a folder any user can write to."}
+	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
+	inv := &snapshot.Snapshot{Schema: snapshot.Schema, Host: "h1", CollectedAt: now.Add(-time.Hour), Platform: "windows", Tables: map[string]snapshot.Table{
+		"services": {Source: "osquery", Rows: []map[string]string{{"name": "OddUpdater", "path": `C:\Users\someone\AppData\Local\Temp\odd.exe`}}}}}
+	if err := inv.Save(filepath.Join(env, "inventory", "h1-"+inv.CollectedAt.Format("20060102T150405Z")+".json")); err != nil {
+		t.Fatal(err)
+	}
+	run := pastRun{Environment: "lab", At: now.Add(-10 * time.Minute), Findings: []assess.Finding{waits, mixed, signs, attacked, svc}}
 	b, _ := json.Marshal(run)
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	os.WriteFile(filepath.Join(env, "reports", run.At.Format("2006-01-02T1504Z")+"-findings.json"), b, 0o640)
@@ -163,8 +173,13 @@ func TestOnlyWaitingNeedsNobody(t *testing.T) {
 	if strings.Contains(page, `/run/propose/programs/h1/versions`) {
 		t.Error("the page offers Draft a fix for programs that wait on their makers")
 	}
-	if !strings.Contains(page, `/run/propose/programs/h2/versions`) || !strings.Contains(page, `/run/propose/pattern/h1/slow`) {
-		t.Error("the other findings lost Draft a fix")
+	// Suggest a fix is offered where a model has something to pick from, and
+	// nowhere else: the small signs are a question, and say so.
+	if !strings.Contains(page, `/run/propose/services/h1/temp`) || strings.Count(page, `action="/run/propose/`) != 1 {
+		t.Errorf("Suggest a fix is offered %d times, want once, for the service", strings.Count(page, `action="/run/propose/`))
+	}
+	if n := strings.Count(page, "it is a question for you"); n != 2 {
+		t.Errorf("%d findings say they are a question for the owner, want 2", n)
 	}
 	if !strings.Contains(page, "Nothing newer to install yet.") {
 		t.Error("the page does not say nothing is out yet")

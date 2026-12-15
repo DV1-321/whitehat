@@ -212,13 +212,28 @@ func (p *Plan) Candidates(env string, now time.Time) []Candidate {
 			out = append(out, Candidate{Kind: kind, Target: target, Title: title})
 		}
 	}
-	f := p.Finding
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	for _, c := range named(p.Finding, snaps[p.Host.Name]) {
+		if len(out) < maxNamed {
+			add(c.Kind, c.Target)
+		}
+	}
+	return out
+}
+
+// named lists the services, scheduled tasks and startup entries of a host's
+// inventory that a finding names and that run from a folder any user can
+// write to: what a targeted fix could act on.
+func named(f assess.Finding, s *snapshot.Snapshot) []Candidate {
+	if s == nil {
+		return nil
+	}
 	parts := append([]string{f.Title, f.Detail}, f.Substance...)
 	for _, v := range f.Facts {
 		parts = append(parts, v)
 	}
 	text := strings.ToLower(strings.Join(parts, "\n"))
-	named := func(names ...string) bool {
+	in := func(names ...string) bool {
 		for _, n := range names {
 			if n = strings.ToLower(strings.TrimSpace(n)); len(n) >= 4 && strings.Contains(text, n) {
 				return true
@@ -226,25 +241,31 @@ func (p *Plan) Candidates(env string, now time.Time) []Candidate {
 		}
 		return false
 	}
-	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
-	if s := snaps[p.Host.Name]; s != nil {
-		for _, row := range s.Rows("services") {
-			if len(out) < maxNamed && assess.RunsFromTemp(row["path"]) && named(row["name"], row["display_name"]) {
-				add("service-disable", row["name"])
-			}
+	var out []Candidate
+	for _, row := range s.Rows("services") {
+		if assess.RunsFromTemp(row["path"]) && in(row["name"], row["display_name"]) {
+			out = append(out, Candidate{Kind: "service-disable", Target: row["name"]})
 		}
-		for _, row := range s.Rows("scheduled_tasks") {
-			if len(out) < maxNamed && assess.RunsFromTemp(row["action"]) && named(row["path"], row["name"]) {
-				add("task-disable", row["path"])
-			}
+	}
+	for _, row := range s.Rows("scheduled_tasks") {
+		if assess.RunsFromTemp(row["action"]) && in(row["path"], row["name"]) {
+			out = append(out, Candidate{Kind: "task-disable", Target: row["path"]})
 		}
-		for _, row := range s.Rows("startup_items") {
-			if len(out) < maxNamed && assess.RunsFromTemp(row["path"]) && named(row["name"]) {
-				add("startup-disable", row["source"]+"|"+row["name"])
-			}
+	}
+	for _, row := range s.Rows("startup_items") {
+		if assess.RunsFromTemp(row["path"]) && in(row["name"]) {
+			out = append(out, Candidate{Kind: "startup-disable", Target: row["source"] + "|" + row["name"]})
 		}
 	}
 	return out
+}
+
+// Offers reports whether a finding without a fix of its own names something
+// a model could be shown to pick from (see Candidates), going by the host's
+// newest inventory. The page offers "Suggest a fix" only then: for any other
+// finding the model would be asked and have nothing to point at.
+func Offers(f assess.Finding, s *snapshot.Snapshot) bool {
+	return len(f.Fixes) == 0 && !updateOnly[f.Category] && len(named(f, s)) > 0
 }
 
 // Picker asks a model which items of a fixed list fit a request, and returns

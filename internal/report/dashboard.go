@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
 // DashboardName is the one-page overview kept in an environment's reports folder.
@@ -253,9 +254,18 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		for i := range v.First {
 			v.First[i].Waiting = Waiting(env, byKey[v.First[i].Key], now)
 		}
+		// "Suggest a fix" only where a model would have something to pick from.
+		var snaps map[string]*snapshot.Snapshot
+		if live != nil && live.CanDraft {
+			snaps, _, _ = snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+		}
 		for i := range v.Hosts {
 			for j := range v.Hosts[i].Findings {
-				v.Hosts[i].Findings[j].Waiting = Waiting(env, byKey[v.Hosts[i].Findings[j].Key], now)
+				d := &v.Hosts[i].Findings[j]
+				d.Waiting = Waiting(env, byKey[d.Key], now)
+				if f, ok := byKey[d.Key]; ok && snaps != nil {
+					d.Draft = fix.Offers(f, snaps[f.Host])
+				}
 			}
 		}
 		stem := strings.TrimSuffix(runs[len(runs)-1].file, "-findings.json") + "-report"
@@ -462,6 +472,9 @@ type dashFinding struct {
 	// Waiting says that whitehat's updaters found nothing newer to install for
 	// it (see Waiting); the page then shows that in place of Fix this.
 	Waiting string
+	// Draft: the finding has no fix of its own, and names something a model
+	// could pick a built-in fix for (fix.Offers).
+	Draft bool
 }
 
 type dashHost struct {
