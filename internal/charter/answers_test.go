@@ -26,8 +26,18 @@ func TestRemoteAnswers(t *testing.T) {
 	if c, err := load(""); err != nil || c.Rules.RemoteAnswers != "off" {
 		t.Fatalf("default: %v %v", c, err)
 	}
-	if c, err := load("| remote_view | tailnet |\n| remote_answers | questions |\n"); err != nil || c.Rules.RemoteAnswers != "questions" {
+	c, err := load("| remote_view | tailnet |\n| remote_answers | questions |\n")
+	if err != nil || c.Rules.RemoteAnswers != "questions" {
 		t.Fatalf("both rows: %v", err)
+	}
+	if c.Rules.FixesAway() || !c.Rules.AnswersAway() {
+		t.Error("questions: answers only, no fixes")
+	}
+	if c, err := load("| remote_view | tailnet |\n| remote_answers | fixes |\n"); err != nil || !c.Rules.FixesAway() || !c.Rules.AnswersAway() {
+		t.Fatalf("fixes: %v", err)
+	}
+	if _, err := load("| remote_answers | fixes |\n"); err == nil {
+		t.Error("fixes without the view were accepted")
 	}
 	if _, err := load("| remote_answers | questions |\n"); err == nil {
 		t.Error("answers without the view were accepted")

@@ -235,6 +235,11 @@ type Server struct {
 	// Answer, when set, takes the owner's yes (true) or no to the question a
 	// token stands for. Nil: the page is read-only and every POST is refused.
 	Answer func(token string, yes bool) error
+	// Fix, when set, starts the built-in fix of the finding a token stands
+	// for (charter: remote_answers: fixes). Nil: no fix starts from this page.
+	// What it starts, and that it needs no approval at the computer, is for
+	// the caller to decide from the token; the request names no finding.
+	Fix func(token string) error
 	// Can, when set, is asked on each request whether answers are allowed
 	// now (the charter may have changed since the start). Nil: they are.
 	Can func() bool
@@ -285,7 +290,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, a := r.PostForm.Get("q"), r.PostForm.Get("a")
-	if !tokenRe.MatchString(q) || (a != "yes" && a != "no") {
+	if !tokenRe.MatchString(q) || (a != "yes" && a != "no" && (a != "fix" || s.Fix == nil)) {
 		http.Error(w, "not understood", http.StatusBadRequest)
 		return
 	}
@@ -293,7 +298,12 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many answers in one hour; answer on the computer", http.StatusTooManyRequests)
 		return
 	}
-	if err := s.Answer(q, a == "yes"); err != nil && !errors.Is(err, ErrGone) {
+	if a == "fix" {
+		if err := s.Fix(q); err != nil && !errors.Is(err, ErrGone) {
+			http.Error(w, "the fix could not be started; start it on the computer", http.StatusInternalServerError)
+			return
+		}
+	} else if err := s.Answer(q, a == "yes"); err != nil && !errors.Is(err, ErrGone) {
 		http.Error(w, "the answer could not be kept", http.StatusInternalServerError)
 		return
 	}

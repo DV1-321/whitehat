@@ -9,15 +9,56 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
+	"whitehat/internal/assess"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
+	"whitehat/internal/fix"
 	"whitehat/internal/investigate"
+	"whitehat/internal/progress"
 	"whitehat/internal/report"
 	"whitehat/internal/view"
 )
+
+// fixableAway says whether a finding's fix may be started from the page for
+// the owner's other devices: a built-in fix that starts without a further
+// question, and that needs no approval at the computer. That is a fix on
+// another host, over the owner's SSH access, or one that runs as the owner.
+// A fix that needs administrator rights on this computer is never one: Windows
+// asks for them here, and this program runs without them and cannot answer.
+func fixableAway(p *fix.Plan) bool {
+	return p != nil && p.Blocked == "" && !p.NoFix && !p.DecoyList && !p.AsksFirst() && len(p.Steps) > 0 && (!p.Local || p.AsYou)
+}
+
+// fixToken is what a finding's Fix this carries on that page: it stands for
+// the finding and the fixes it named when the page was written. When those
+// change, an old page starts nothing.
+func fixToken(secret []byte, f assess.Finding) string {
+	what := []string{"fix"}
+	for _, x := range f.Fixes {
+		what = append(what, x.Kind, x.Target)
+	}
+	return view.Token(secret, f.Key, what)
+}
+
+// startFix runs "whitehat fix -key <key> -yes" with this program's own file,
+// as the page on the computer does, and waits for it; a test puts its own
+// here. The key is one of the newest assessment's, found from a token.
+var startFix = func(ctx context.Context, env, key string, limit time.Duration) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, "fix", "-env", env, "-key", key, "-yes", "-progress")
+	cmd.WaitDelay = 10 * time.Second
+	return cmd.Run()
+}
 
 // cmdView serves the overview without buttons to the owner's other devices on
 // a Tailscale network. It listens on this computer's Tailscale address and on
@@ -42,6 +83,7 @@ func cmdView(ctx context.Context, args []string) error {
 	}
 	// allowed reads the charter again each time it is asked: taking a row out
 	// closes the page, or its answers, without a restart.
+	var fixesToo bool // the charter, as last read, says remote_answers: fixes
 	allowed := func() (answers bool, err error) {
 		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
 		if err != nil {
@@ -50,7 +92,17 @@ func cmdView(ctx context.Context, args []string) error {
 		if c.Rules.RemoteView != "tailnet" {
 			return false, errors.New("the charter does not allow this. To allow it, add this row to the Rules table of CHARTER.md:\n    | remote_view | tailnet |")
 		}
-		return c.Rules.RemoteAnswers == "questions", nil
+		fixesToo = c.Rules.FixesAway()
+		return c.Rules.AnswersAway(), nil
+	}
+	// fixes says whether a fix may start from this page now, and which host
+	// of the charter this computer is.
+	fixes := func() (local string, ok bool) {
+		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
+		if err != nil || c.Rules.RemoteView != "tailnet" || !c.Rules.FixesAway() {
+			return "", false
+		}
+		return fix.LocalHost(envAbs, c, time.Now().UTC()), true
 	}
 	answers, err := allowed()
 	if err != nil {
@@ -85,8 +137,55 @@ func cmdView(ctx context.Context, args []string) error {
 		if !ok {
 			return report.DashboardHTML(envAbs, now, nil)
 		}
-		return report.DashboardRemote(envAbs, now, &report.Remote{Token: token})
+		r := &report.Remote{Token: token}
+		if local, ok := fixes(); ok {
+			r.Fix = func(f assess.Finding) string {
+				if p, err := fix.For(envAbs, f.Key, local); err != nil || !fixableAway(p) {
+					return ""
+				}
+				return fixToken(secret, f)
+			}
+		}
+		return report.DashboardRemote(envAbs, now, r)
 	}}
+	// A fix started from this page is the same command the Fix this of the
+	// page on the computer starts. It is found here, from the token, among the
+	// open findings whose fix needs no approval at the computer; the request
+	// names no finding, and one fix runs at a time.
+	var fixing sync.Mutex
+	s.Fix = func(tok string) error {
+		local, ok := fixes()
+		if !ok {
+			return view.ErrGone
+		}
+		all, err := fix.Latest(envAbs)
+		if err != nil {
+			return err
+		}
+		for _, f := range all {
+			if len(f.Fixes) == 0 || subtle.ConstantTimeCompare([]byte(fixToken(secret, f)), []byte(tok)) != 1 {
+				continue
+			}
+			p, err := fix.For(envAbs, f.Key, local)
+			if err != nil || !fixableAway(p) {
+				return view.ErrGone
+			}
+			if n, ok := progress.Load(envAbs); ok && n.Running(time.Now().UTC()) {
+				return view.ErrGone // one is running; the page shows it when it is done
+			}
+			if !fixing.TryLock() {
+				return view.ErrGone
+			}
+			go func() {
+				defer fixing.Unlock()
+				if err := startFix(ctx, envAbs, f.Key, time.Duration(p.Minutes()+20)*time.Minute); err != nil {
+					fmt.Fprintln(os.Stderr, "whitehat view: the fix started from the page did not finish:", err)
+				}
+			}()
+			return nil
+		}
+		return view.ErrGone
+	}
 	// Set whatever the charter says now: it is read again on every request,
 	// so adding or taking out the row needs no restart.
 	s.Can = func() bool { ok, err := allowed(); return err == nil && ok }
@@ -127,6 +226,9 @@ func cmdView(ctx context.Context, args []string) error {
 	mode := "read-only"
 	if answers {
 		mode = "with a yes and a no under each question (charter: remote_answers)"
+	}
+	if answers && fixesToo {
+		mode = "with a yes and a no under each question, and a Fix this under each finding whose fix needs no approval at the computer (charter: remote_answers: fixes)"
 	}
 	fmt.Fprintf(os.Stderr, `whitehat view: serving %s, %s, on this computer's Tailscale address.
   http://%s/%s/

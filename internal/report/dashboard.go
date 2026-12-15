@@ -195,6 +195,9 @@ func DashboardHTML(env string, now time.Time, live *Live) ([]byte, error) {
 // buttons carry; the finding's key is never in the page's form.
 type Remote struct {
 	Token func(key string, evidence []string) string
+	// Fix, when set, gives the value of a finding's Fix this on that page, or
+	// "" when its fix cannot be started from there (remote_answers: fixes).
+	Fix func(f assess.Finding) string
 }
 
 // DashboardRemote renders the overview for another device of the owner.
@@ -263,6 +266,9 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			for j := range v.Hosts[i].Findings {
 				d := &v.Hosts[i].Findings[j]
 				d.Waiting = Waiting(env, byKey[d.Key], now)
+				if f, ok := byKey[d.Key]; ok && remote != nil && remote.Fix != nil && d.Fixable && d.Waiting == "" {
+					d.PhoneFix = remote.Fix(f)
+				}
 				if f, ok := byKey[d.Key]; ok && snaps != nil {
 					d.Draft = fix.Offers(f, snaps[f.Host])
 				}
@@ -475,6 +481,9 @@ type dashFinding struct {
 	// Waiting says that whitehat's updaters found nothing newer to install for
 	// it (see Waiting); the page then shows that in place of Fix this.
 	Waiting string
+	// PhoneFix is the value this finding's Fix this carries on the page for
+	// the owner's other devices; "" when that page cannot start its fix.
+	PhoneFix string
 	// Draft: the finding has no fix of its own, and names something a model
 	// could pick a built-in fix for (fix.Offers).
 	Draft bool

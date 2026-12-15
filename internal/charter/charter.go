@@ -135,7 +135,12 @@ type Rules struct {
 	// RemoteAnswers is "off" (the default) or "questions". With questions,
 	// the page "whitehat view" serves may also take the owner's yes or no to
 	// the questions whitehat asks (internal/brief), and nothing else. It needs
-	// remote_view: tailnet.
+	// remote_view: tailnet. With "fixes", that and one thing more: under a
+	// finding whose built-in fix needs no approval at the computer (one on
+	// another host over the owner's SSH access, or one that runs as the owner)
+	// the page carries a Fix this. A fix that needs administrator rights on
+	// the computer whitehat runs on is never started from that page: Windows
+	// asks for those at the computer, and nothing answers that for the owner.
 	RemoteAnswers string
 	// MCP is "off" (the default) or "read". With read, "whitehat mcp" answers
 	// an AI client's questions about this environment over a pipe: findings,
@@ -184,6 +189,14 @@ func (r Rules) FixesRemote() bool { return r.RemoteFixes == "ssh" || r.RemoteFix
 // RemoteAlone reports whether whitehat may put right alone, on the other
 // hosts, what it may put right alone on the computer it runs on.
 func (r Rules) RemoteAlone() bool { return r.RemoteFixes == "alone" && r.AutoActions == "safe" }
+
+// AnswersAway reports whether the page for the owner's other devices may take
+// a yes or a no to whitehat's questions, and FixesAway whether it may also
+// start a fix that needs no approval at the computer.
+func (r Rules) AnswersAway() bool {
+	return r.RemoteAnswers == "questions" || r.RemoteAnswers == "fixes"
+}
+func (r Rules) FixesAway() bool { return r.RemoteAnswers == "fixes" }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
 func (r Rules) IsolationAllowed() bool {
@@ -695,8 +708,8 @@ func Parse(text string) (*Charter, error) {
 				}
 			case "remote_answers":
 				c.Rules.RemoteAnswers = strings.ToLower(v)
-				if v := c.Rules.RemoteAnswers; v != "off" && v != "questions" {
-					bad(ln, "remote_answers must be off or questions")
+				if v := c.Rules.RemoteAnswers; v != "off" && v != "questions" && v != "fixes" {
+					bad(ln, "remote_answers must be off, questions or fixes")
 				}
 			case "mcp":
 				c.Rules.MCP = strings.ToLower(v)
@@ -748,8 +761,8 @@ func Parse(text string) (*Charter, error) {
 	if c.Rules.RemoteFixes == "alone" && c.Rules.AutoActions != "safe" {
 		bad(1, "remote_fixes: alone lets whitehat act alone on the other hosts, so it needs auto_actions: safe")
 	}
-	if c.Rules.RemoteAnswers == "questions" && c.Rules.RemoteView != "tailnet" {
-		bad(1, "remote_answers: questions needs remote_view: tailnet, the page the answers are given on")
+	if c.Rules.RemoteAnswers != "off" && c.Rules.RemoteView != "tailnet" {
+		bad(1, "remote_answers: %s needs remote_view: tailnet, the page the answers are given on", c.Rules.RemoteAnswers)
 	}
 	if c.Rules.ReadSecretContents != "never" {
 		bad(1, "read_secret_contents must be 'never': the agent may read file metadata, never key or secret contents")

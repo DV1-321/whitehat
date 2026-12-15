@@ -92,6 +92,46 @@ What keeps it narrow:
 Anyone who has the link and a device in your Tailscale network can answer.
 If that is more than you, leave the row out.
 
+## Starting a fix there (off by default)
+
+With this value instead, the page also shows a "Fix this" under a finding
+whose fix needs no approval at the computer:
+
+```
+| remote_answers | fixes |
+```
+
+It includes the yes and the no above, and needs `remote_view | tailnet`.
+
+Which fixes it offers:
+
+- A built-in fix on another host of your charter, which whitehat reaches over
+  your SSH access, as "Fix this" on the computer does.
+- A built-in fix that runs as you on the computer whitehat runs on.
+- Never a fix that needs administrator rights on the computer whitehat runs
+  on. Windows asks for those at the computer, and nothing on this page can
+  answer for you. Start those at the computer.
+- Never a fix a model drafted, and never one that asks you something first.
+
+What keeps it narrow:
+
+- The request holds only a value that stands for one finding and the fix it
+  named when the page was written. It holds no command and no host name.
+  whitehat finds the finding again, checks the charter again, and runs its own
+  built-in fix: the same `whitehat fix -key <key> -yes` the computer's page
+  starts.
+- One fix at a time. A second press while one runs starts nothing.
+- A press counts against the same 30 an hour as an answer.
+- The fix is written to the log like any other, and the page shows what
+  happened when it is done.
+
+A phone message never carries a button or a link: it holds fixed words and a
+count, nothing else. Open the page from your saved link.
+
+Anyone who has the link and a device in your Tailscale network can start
+these fixes. If that is more than you, keep the value at `questions` or leave
+the row out.
+
 ## Who can open it
 
 Three things must all hold:
