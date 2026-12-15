@@ -3,6 +3,7 @@ package llm
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/user"
 	"regexp"
@@ -266,7 +267,7 @@ func replaceBounded(s string, re *regexp.Regexp, edge string, f func(string) (st
 		if in(j) && !(s[j] == '.' && !in(j+1)) {
 			continue
 		}
-		if re == ip4Re && versionRe.MatchString(s[max(0, i-24):i]) {
+		if re == ip4Re && versionRe.MatchString(s[max(0, i-24):i]) && !inside(s[i:j]) {
 			continue
 		}
 		rep, ok := f(s[i:j])
@@ -313,4 +314,21 @@ func hexDigits(s string) int {
 		}
 	}
 	return n
+}
+
+// inside reports an address in a range that home networks and tailnets use
+// and version numbers do not. Such a number is an address whatever word
+// stands before it ("update 192.168.1.20"), and is never passed on as if it
+// were a version. 10.x.y.z is left out: programs do have such versions.
+func inside(s string) bool {
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return false
+	}
+	for _, p := range []string{"192.168.0.0/16", "172.16.0.0/12", "169.254.0.0/16", "100.64.0.0/10"} {
+		if netip.MustParsePrefix(p).Contains(a) {
+			return true
+		}
+	}
+	return false
 }

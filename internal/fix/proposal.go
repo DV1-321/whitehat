@@ -190,7 +190,14 @@ var refused = compile([]struct{ re, why string }{
 	{`(?i)defaultinboundaction\s+allow|\b(enable-psremoting|set-netfirewallrule|enable-netfirewallrule|winrm|enable-windowsoptionalfeature)\b|-action\s+allow`, "it opens the computer to others"},
 	{`(?i)displayversion|currentversion\\uninstall|\bversion\b.*-value\b`, "it changes the version Windows shows for a program instead of the program"},
 	{"[`>|&;]|\\$\\(", "it is more than one plain command"},
+	{`(?i)[(){}\[\]+]|::|\s-(join|f|replace|split)\b|\.invoke\b|scriptblock`, "it builds its words out of pieces instead of saying them plainly"},
+	{`(?i)\\(run|runonce|runonceex|image file execution options|winlogon|lsa|terminal server|windows defender|safeboot|services)\b|appinit_dlls|userinit|\bshell\b.*-value\b`, "it changes a part of the registry that starts programs or guards the computer"},
 })
+
+// plainStart is how a drafted command must begin: one built-in command by its
+// full name, of a kind that sets, switches or restarts something. A path to a
+// program, a script or a short name is none of those.
+var plainStart = regexp.MustCompile(`(?i)^(set|enable|disable|stop|start|restart|update)-[a-z]+(\s|$)`)
 
 type refusal struct {
 	re  *regexp.Regexp
@@ -225,6 +232,9 @@ func Screen(command string) error {
 		if x.re.MatchString(command) {
 			return fmt.Errorf("%s", x.why)
 		}
+	}
+	if !plainStart.MatchString(strings.TrimSpace(command)) {
+		return fmt.Errorf("it does not begin with one of Windows' own commands that set or switch something")
 	}
 	return nil
 }

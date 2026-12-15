@@ -73,18 +73,44 @@ func Latest(env string) ([]assess.Finding, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
 	}
-	sort.Strings(files)
-	b, err := os.ReadFile(files[len(files)-1])
-	if err != nil {
-		return nil, err
-	}
-	var run struct {
+	// The newest is the one the report shows as the newest (report.loadRuns):
+	// by the time written inside, leaving out a file that cannot be read and
+	// one dated after now. Going by the last name alone, one stray file would
+	// stop every fix, or have a run that acts alone forget what the owner
+	// said to leave.
+	type past struct {
+		At       time.Time        `json:"at"`
 		Findings []assess.Finding `json:"findings"`
 	}
-	if err := json.Unmarshal(b, &run); err != nil {
-		return nil, fmt.Errorf("%s: %v", files[len(files)-1], err)
+	sort.Strings(files)
+	now := time.Now().UTC()
+	var newest *past
+	var bad error
+	for _, f := range files {
+		var run past
+		b, err := os.ReadFile(f)
+		if err == nil {
+			err = json.Unmarshal(b, &run)
+		}
+		if err != nil {
+			bad = fmt.Errorf("%s: %v", f, err)
+			continue
+		}
+		if run.At.After(now) {
+			continue
+		}
+		if newest == nil || !run.At.Before(newest.At) {
+			r := run
+			newest = &r
+		}
 	}
-	return run.Findings, nil
+	if newest == nil {
+		if bad != nil {
+			return nil, bad
+		}
+		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+	}
+	return newest.Findings, nil
 }
 
 // LocalHost names the charter host that is this computer, or "". It goes by
@@ -346,7 +372,7 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 // Lines renders results as text.
 func Lines(results []remediate.Result) string {
 	var b strings.Builder
-	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong"}
+	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong", "stuck": "needs you", "left": "left as you said"}
 	for _, r := range results {
 		fmt.Fprintf(&b, "[%s] %s", words[r.State], r.Title)
 		if r.Detail != "" {

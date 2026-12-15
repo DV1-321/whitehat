@@ -2,6 +2,8 @@ package charter
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -166,8 +168,12 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	// the passphrase, which says the owner is the one pressing. The two
 	// opt-in switches are not under the seal and are written as they are.
 	sealed := seal.Check(dir)
+	rawSum := sha256.Sum256(raw)
 	switch {
 	case !sealed.Sealed:
+	case sealed.CharterSHA != hex.EncodeToString(rawSum[:]):
+		// What was read above is not what the seal was checked against.
+		return fmt.Errorf("the charter changed while it was being read, so nothing was changed. Try again")
 	case sealed.Tripped():
 		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env <folder>", sealed.Why())
 	case !rw.withPass:
@@ -236,7 +242,8 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	if sealed.Sealed && rw.withPass {
 		// The owner's passphrase signs the charter as it now is. If that does
 		// not work, the charter goes back to the one that was sealed.
-		if _, err := seal.Make(dir, pass, after.Rules.Notifications == "urgent", now); err != nil && !seal.Check(dir).Intact() {
+		textSum := sha256.Sum256([]byte(text))
+		if _, err := seal.MakeFor(dir, pass, hex.EncodeToString(textSum[:]), after.Rules.Notifications == "urgent", now); err != nil && !seal.Check(dir).Intact() {
 			if back := safefile.Write(path, raw, st.Mode().Perm()); back != nil {
 				return fmt.Errorf("the changed charter could not be sealed (%v) and could not be put back (%v). Check the row %q and seal again: whitehat seal -env <folder>", err, back, key)
 			}

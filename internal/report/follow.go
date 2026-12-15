@@ -8,6 +8,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/remediate"
+	"whitehat/internal/snapshot"
 )
 
 // Following a fix through.
@@ -65,6 +66,15 @@ func collectedAt(env string) map[string]time.Time {
 		host := strings.TrimSuffix(filepath.Base(f), m[0])
 		if t, err := time.Parse("20060102T150405Z", m[1]); err == nil && t.After(collected[host]) && t.Before(latest) {
 			collected[host] = t
+		}
+	}
+	// A file whose name does not begin with the host's name still counts for
+	// the host named inside it, as it does for the assessor. Without this a fix
+	// made before such an inventory would stay "fixed" whatever it found.
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), time.Now().UTC())
+	for host, s := range snaps {
+		if s != nil && s.CollectedAt.After(collected[host]) && s.CollectedAt.Before(latest) {
+			collected[host] = s.CollectedAt.UTC()
 		}
 	}
 	return collected

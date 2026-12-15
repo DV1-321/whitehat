@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"whitehat/internal/winps"
 )
@@ -33,6 +34,8 @@ func Local(ctx context.Context, command, target string) (string, error) {
 	// folders are put back as Windows says them, for the commands that use
 	// them.
 	cmd.Env = append(winps.Env(os.Environ()), "WHITEHAT_TARGET="+target)
+	// Do not hang past the time limit when a child keeps the output open.
+	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))

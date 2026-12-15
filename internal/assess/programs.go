@@ -419,7 +419,7 @@ func (x *programHit) add(c feeds.ProductCVE, fixed string, inKEV bool) {
 	if inKEV {
 		x.kev = append(x.kev, c.CVE)
 	}
-	if x.title == "" || newerCVE(c.CVE, x.note) {
+	if x.note == "" || newerCVE(c.CVE, x.note) {
 		x.note, x.title = c.CVE, c.Title
 	}
 }

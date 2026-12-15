@@ -25,6 +25,8 @@ func ps(ctx context.Context, command string) (string, error) {
 	// Windows' own PowerShell from the folder Windows names (see winps).
 	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
 	cmd.Env = winps.Env(os.Environ())
+	// Do not hang past the time limit when a child keeps the output open.
+	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
@@ -123,7 +125,9 @@ type shellExecuteInfo struct {
 
 // shellRun starts a program through the shell and returns its process handle.
 func shellRun(verb, exe, params string, show int32) (syscall.Handle, error) {
-	const noCloseProcess = 0x40 // SEE_MASK_NOCLOSEPROCESS
+	// SEE_MASK_NOCLOSEPROCESS, and SEE_MASK_FLAG_NO_UI: a start that fails is
+	// answered here, and Windows shows no error box of its own.
+	const noCloseProcess, noUI = 0x40, 0x400
 	v, err := syscall.UTF16PtrFromString(verb)
 	if err != nil {
 		return 0, err
@@ -136,7 +140,7 @@ func shellRun(verb, exe, params string, show int32) (syscall.Handle, error) {
 	if err != nil {
 		return 0, err
 	}
-	info := shellExecuteInfo{mask: noCloseProcess, verb: v, file: f, params: p, show: show}
+	info := shellExecuteInfo{mask: noCloseProcess | noUI, verb: v, file: f, params: p, show: show}
 	info.size = uint32(unsafe.Sizeof(info))
 	r, _, e := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
 	if r == 0 {

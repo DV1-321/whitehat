@@ -1,6 +1,8 @@
 package seal
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,5 +155,22 @@ func TestOffNews(t *testing.T) {
 	}
 	if OffNews(env, false) || !OffNews(env, true) {
 		t.Fatal("switched on and off again, and no news")
+	}
+}
+
+// The owner's passphrase signs the charter that was shown or written, not one
+// that was put in its place before the seal was made.
+func TestMakeForAnotherCharter(t *testing.T) {
+	env := setup(t)
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	shown := sha256.Sum256([]byte("| auto_actions | approve |\n"))
+	want := hex.EncodeToString(shown[:])
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("| auto_actions | safe |\n"), 0o600)
+	if _, err := MakeFor(env, pass, want, true, now); err == nil || Check(env).Sealed {
+		t.Fatalf("a swapped charter was sealed: %v", err)
+	}
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("| auto_actions | approve |\n"), 0o600)
+	if st, err := MakeFor(env, pass, want, true, now); err != nil || !st.Intact() {
+		t.Fatalf("the shown charter was not sealed: %+v %v", st, err)
 	}
 }

@@ -90,6 +90,8 @@ func SSHFor(dest string, most time.Duration) Runner {
 		// administrator rights, nothing that names a program for ssh to run.
 		cmd.Env = sshEnv(winps.Env(os.Environ()), elevated)
 		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(command, target))))
+		// Do not hang past the time limit when a child keeps the output open.
+		cmd.WaitDelay = 10 * time.Second
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			hint := ""

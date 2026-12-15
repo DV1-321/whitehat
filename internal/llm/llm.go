@@ -387,6 +387,9 @@ func clip(s string, n int) string {
 		return r
 	}, s)
 	if len(s) > n {
+		for n > 0 && !utf8.RuneStart(s[n]) { // not in the middle of a letter
+			n--
+		}
 		return s[:n] + "..."
 	}
 	return s

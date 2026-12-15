@@ -52,7 +52,7 @@ func ProviderFor(where string) (Provider, bool) {
 	}
 	host := ""
 	if u, err := url.Parse(w); err == nil {
-		host = u.Hostname()
+		host = strings.TrimSuffix(u.Hostname(), ".") // "api.example.com." is the same host
 	}
 	for _, p := range Providers {
 		if w == p.Name {

@@ -93,6 +93,12 @@ func History(env string, now time.Time) *HistoryView {
 				hr.Resolved++
 			}
 		}
+		// A finding that went away and came back is open since it came back.
+		for k := range firstSeen {
+			if !cur[k] {
+				delete(firstSeen, k)
+			}
+		}
 		prev = cur
 		v.Runs = append(v.Runs, hr)
 	}

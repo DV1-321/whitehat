@@ -144,3 +144,13 @@ func TestBackups(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// An address of a home network is hidden whatever word stands before it.
+func TestHideAddressAfterVersionWord(t *testing.T) {
+	for _, s := range []string{"update 192.168.1.20", "latest 100.100.1.2", "patch 172.16.4.4"} {
+		h := newHider(Private{}, []message{{"user", s}})
+		if got := h.hide(s); got == s {
+			t.Errorf("hide(%q) left the address in", s)
+		}
+	}
+}

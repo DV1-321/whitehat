@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
@@ -58,6 +59,9 @@ func (r *run) feedStatus() {
 
 func firstN(s string, n int) string {
 	if len(s) > n {
+		for n > 0 && !utf8.RuneStart(s[n]) { // not in the middle of a letter
+			n--
+		}
 		return s[:n] + "..."
 	}
 	return s
@@ -483,6 +487,10 @@ func (r *run) lifecycle(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 		"8": {time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC), "https://forum.proxmox.com/threads/proxmox-virtual-environment-9-0-released.169257/", "Proxmox VE 8.4 receives security updates until August 2026 (Proxmox VE 9.0 announcement, 5 Aug 2025)"},
 	}
 	e, ok := ends[major]
+	if n := atoi(major); !ok && n > 0 && n < 7 {
+		// Older than the oldest line listed: its support ended earlier still.
+		e, ok = eol{time.Time{}, ends["7"].source, "Proxmox VE " + major + " is past its end of support"}, true
+	}
 	if !ok || r.in.Now.Before(e.date) {
 		r.check(h.Name, "proxmox support", "pass", "Proxmox VE "+v.ProxmoxVersion)
 		return

@@ -586,9 +586,17 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	latest := runs[len(runs)-1]
 	firstSeen := map[string]time.Time{}
 	for _, r := range runs {
+		cur := map[string]bool{}
 		for _, f := range r.Findings {
+			cur[f.Key] = true
 			if _, ok := firstSeen[f.Key]; !ok {
 				firstSeen[f.Key] = r.At
+			}
+		}
+		// A finding that went away and came back is open since it came back.
+		for k := range firstSeen {
+			if !cur[k] {
+				delete(firstSeen, k)
 			}
 		}
 	}
@@ -754,6 +762,9 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		}
 		for _, f := range expected {
 			is[f.Key] = true // set aside by the owner, which is not resolved
+		}
+		for _, f := range done {
+			is[f.Key] = true // fixed by whitehat and not yet confirmed: shown as that, once
 		}
 		for _, f := range prev.Findings {
 			if !is[f.Key] {

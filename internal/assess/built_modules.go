@@ -73,8 +73,21 @@ func (r *run) builtModules(h charter.Host, s *snapshot.Snapshot) {
 	hits := map[lib]*hit{}
 	var cves, kev, ev []string
 	ev = append(ev, r.snapEv(s, "built_modules"), r.snapEv(s, "built"))
+	// In a fixed order: the evidence of a finding is compared with the one an
+	// answer was given for, and must not differ from run to run by chance.
+	libs := make([]lib, 0, len(inside))
+	for l := range inside {
+		libs = append(libs, l)
+	}
+	sort.Slice(libs, func(i, j int) bool {
+		if libs[i].module != libs[j].module {
+			return libs[i].module < libs[j].module
+		}
+		return libs[i].version < libs[j].version
+	})
 	for _, rec := range recs {
-		for l, programs := range inside {
+		for _, l := range libs {
+			programs := inside[l]
 			affected, fixed, _ := rec.Match("Go", l.module, l.version, semverCompare)
 			if !affected {
 				continue

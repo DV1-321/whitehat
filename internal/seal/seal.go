@@ -281,7 +281,7 @@ func Check(env string) Status {
 	switch {
 	case st.CharterSHA == "":
 		st.Broken = append(st.Broken, "CHARTER.md cannot be read")
-	case st.CharterSHA != s.Charter && onlySwitches(env):
+	case st.CharterSHA != s.Charter && onlySwitches(env, st.CharterSHA):
 		st.Switched = true
 	case st.CharterSHA != s.Charter:
 		st.Broken = append(st.Broken, "CHARTER.md was changed after it was sealed")
@@ -298,7 +298,7 @@ func Check(env string) Status {
 
 // onlySwitches reports a charter that differs from the sealed one in nothing
 // but the owner's two opt-in switches.
-func onlySwitches(env string) bool {
+func onlySwitches(env, sum string) bool {
 	if SameButSwitches == nil {
 		return false
 	}
@@ -311,7 +311,15 @@ func onlySwitches(env string) bool {
 		return false
 	}
 	now, err := os.ReadFile(p)
-	return err == nil && SameButSwitches(sealed, now)
+	if err != nil {
+		return false
+	}
+	// The bytes compared are the bytes that were hashed, not a file that
+	// was put in their place in between.
+	if got := sha256.Sum256(now); hex.EncodeToString(got[:]) != sum {
+		return false
+	}
+	return SameButSwitches(sealed, now)
 }
 
 // SealedCharter returns the charter as the owner sealed it, when the seal
@@ -359,12 +367,22 @@ func existingKey(env string) (salt []byte, n int, id string) {
 // only the passphrase it was sealed with. notify says whether the charter
 // being sealed allows messages to the owner.
 func Make(env, pass string, notify bool, now time.Time) (Status, error) {
+	return MakeFor(env, pass, "", notify, now)
+}
+
+// MakeFor is Make for a caller that has shown or written one charter and
+// means that one: want is its SHA-256 in hex. A charter that is another one
+// by now is not sealed.
+func MakeFor(env, pass, want string, notify bool, now time.Time) (Status, error) {
 	if utf8.RuneCountInString(pass) < MinPassphrase || len(pass) > 1024 {
 		return Status{}, fmt.Errorf("a seal needs a passphrase of at least %d characters", MinPassphrase)
 	}
 	sum, err := fileSHA(filepath.Join(env, "CHARTER.md"))
 	if err != nil {
 		return Status{}, fmt.Errorf("the charter cannot be read: %w", err)
+	}
+	if want != "" && sum != want {
+		return Status{}, errors.New("the charter changed while it was being sealed; nothing was sealed")
 	}
 	pins := readPins()
 	pin, pinned := pins[envKey(env)]

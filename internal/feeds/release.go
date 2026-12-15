@@ -83,13 +83,14 @@ func (s *Store) NewerRelease(running string) (version, url string, ok bool) {
 	var list []struct {
 		Tag   string `json:"tag_name"`
 		Draft bool   `json:"draft"`
+		Pre   bool   `json:"prerelease"`
 	}
 	if json.Unmarshal(b, &list) != nil {
 		return "", "", false
 	}
 	best := cur
 	for _, r := range list {
-		if v, good := versionOf(r.Tag); good && !r.Draft && !strings.Contains(r.Tag, "-") && newer(v, best) {
+		if v, good := versionOf(r.Tag); good && !r.Draft && !r.Pre && !strings.Contains(r.Tag, "-") && newer(v, best) {
 			best = v
 		}
 	}

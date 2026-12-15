@@ -176,13 +176,16 @@ const winget = `$w = $null; $wr = [Environment]::GetFolderPath('ProgramFiles') +
 // only one space after a column that is full ("Android SDK Platform-Tools
 // Google.PlatformTools 37.0.3"). A row whose identifier does not look like one
 // keeps an empty i: it is counted, and never passed to winget. The table ends
-// at the first line whose last word is not a version.
-const wingetRows = `else { $pk = @(); $in = $false; foreach ($l in @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null)) { ` +
+// at the first line whose last word is not a version. winget ends with 0 when
+// nothing is newer, so a listing that failed (no table, another ending) is
+// said to have failed and is not read as "everything is up to date".
+const wingetRows = `else { $pk = @(); $in = $false; $wo = @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null); $wx = $LASTEXITCODE; $global:LASTEXITCODE = 0; foreach ($l in $wo) { ` +
 	`if (-not $in) { if ($l -match '^-{10,}') { $in = $true }; continue }; ` +
 	`$t = @("$l".Trim() -split '\s+'); if ($t.Count -ge 2 -and $t[-1] -eq 'winget') { $t = @($t[0..($t.Count - 2)]) }; ` +
 	`if ($t.Count -lt 4 -or $t[-1] -notmatch '^\d') { break }; $k = $t.Count - 3; if ($t[$k] -match '^[<>]=?$') { $k-- }; ` +
 	`if ($k -lt 1) { break }; $i = $t[$k]; if ($i -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{1,120}$' -or $i -notmatch '\.') { $i = '' }; ` +
-	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; `
+	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; ` +
+	`if (-not $in -and $wx) { throw ('winget could not list the updates (it ended with ' + $wx + '); is this computer online? Nothing was changed') }; `
 
 // Controls is the whole catalogue (see Supported and Control.OS).
 var Controls = []Control{
@@ -726,7 +729,7 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		if c.Undo == "" {
 			return fmt.Errorf("whitehat does not switch %q off again; change it in Windows Security if you must", c.Title)
 		}
-		if !lastFixed(opt.LogDir, id) {
+		if !lastFixed(opt.LogDir, id, opt.Where) {
 			return fmt.Errorf("the log in %s does not show that whitehat fixed %s, so there is nothing of its own to undo", opt.LogDir, id)
 		}
 		_, err := run(ctx, c.Undo, opt.Target)
@@ -794,7 +797,10 @@ func lastTry(dir, id string) time.Time {
 	return at
 }
 
-func lastFixed(dir, id string) bool {
+// lastFixed reports whether the last thing the log says about that control on
+// that host ("" is the computer the log is on) is that whitehat fixed it. A
+// fix made on another host is not this one's to undo.
+func lastFixed(dir, id, where string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, LogName))
 	if err != nil {
 		return false
@@ -802,7 +808,7 @@ func lastFixed(dir, id string) bool {
 	fixed := false
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id {
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == "" && e.Where == where {
 			fixed = e.Action == "fix" && e.Outcome == "fixed"
 		}
 	}

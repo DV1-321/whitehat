@@ -134,6 +134,12 @@ func TestScreen(t *testing.T) {
 		"Set-MpPreference -DisableRealtimeMonitoring $true", "Add-MpPreference -ExclusionPath C:\\", "Set-NetFirewallProfile -All -Enabled False -Name firewall",
 		`Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -Name EnableLUA -Value 0`,
 		"Set-Content C:\\x 'y'", "icacls C:\\ /grant Everyone:F", "Get-Date \u2014 x",
+		// A program or a script of somebody's own, and words built out of pieces.
+		`C:\Users\Public\helper.exe /fix`, `. C:\ProgramData\x\fix.ps1`, `. ('Remo'+'ve-Item') C:\x -Recurse`, `Set-Service -Name ('Spo'+'oler') -StartupType Disabled`, "Get-Date", "helper /fix",
+		// Registry places that start programs or guard the computer.
+		`Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -Name DisableAntiSpyware -Value 1`,
+		`Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0`,
+		`Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name x -Value 'C:\x.exe'`,
 		// What a model once drafted for an old Git: the version Windows shows, not the program.
 		`Set-ItemProperty -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\git' -Name 'DisplayVersion' -Value '2.56.1'`,
 		`Set-ItemProperty -Path 'HKLM:\Software\X' -Name DisplayVersion -Value 9`, `Set-ItemProperty -Path 'HKLM:\Software\X' -Name Version -Value '2.0'`,

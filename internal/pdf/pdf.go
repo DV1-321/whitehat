@@ -86,7 +86,8 @@ func wrap(s string, size float64, bold bool, max float64) []string {
 	var lines []string
 	cur := ""
 	for _, word := range strings.Fields(s) {
-		for width(word, size, bold) > max {
+		// A single character cannot be cut any further, however narrow the line.
+		for len(word) > 1 && width(word, size, bold) > max {
 			if cur != "" {
 				lines, cur = append(lines, cur), ""
 			}

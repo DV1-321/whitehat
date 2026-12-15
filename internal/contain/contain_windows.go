@@ -31,6 +31,8 @@ func ps(ctx context.Context, command string, env ...string) (string, error) {
 	// dropped and Windows' folders put back, as in remediate (see winps).
 	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
 	cmd.Env = append(winps.Env(os.Environ()), env...)
+	// Do not hang past the time limit when a child keeps the output open.
+	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))

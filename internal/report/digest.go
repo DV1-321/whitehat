@@ -121,9 +121,17 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 		} else {
 			baseline = r
 		}
+		cur := map[string]bool{}
 		for _, f := range r.Findings {
+			cur[f.Key] = true
 			if _, ok := firstSeen[f.Key]; !ok {
 				firstSeen[f.Key] = r.At
+			}
+		}
+		// A finding that went away and came back is open since it came back.
+		for k := range firstSeen {
+			if !cur[k] {
+				delete(firstSeen, k)
 			}
 		}
 	}

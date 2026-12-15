@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
@@ -88,7 +90,9 @@ func cmdSeal(args []string) error {
 			return fmt.Errorf("the two were not the same; nothing was sealed")
 		}
 	}
-	st, err := seal.Make(dir, pass, c.Rules.Notifications == "urgent", time.Now())
+	// The charter that is sealed is the one that was just shown.
+	shown := sha256.Sum256(raw)
+	st, err := seal.MakeFor(dir, pass, hex.EncodeToString(shown[:]), c.Rules.Notifications == "urgent", time.Now())
 	if st.Sealed {
 		seal.Record(dir, st, whoRuns(), time.Now())
 		printSeal(dir, st)

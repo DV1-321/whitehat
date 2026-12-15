@@ -250,6 +250,32 @@ func set(v ...string) map[string]bool {
 
 // Load reads and validates a charter file.
 func Load(path string) (*Charter, error) {
+	// The seal is checked against the file, and the file is read here. Both
+	// must have seen the same bytes: a file swapped in between would otherwise
+	// be read as the owner's word under a seal that vouches for another.
+	for try := 0; ; try++ {
+		c, err := loadOnce(path)
+		if err != nil || !c.Seal.Sealed || c.FromSeal || c.Seal.CharterSHA == c.SHA256 {
+			return c, err
+		}
+		if try >= 2 {
+			c.Seal.Broken = append(c.Seal.Broken, "CHARTER.md kept changing while it was read")
+			careful(c)
+			return c, nil
+		}
+	}
+}
+
+// careful sets every rule that allows a change, or sends something out, to
+// its most careful value.
+func careful(c *Charter) {
+	c.Rules.AutoActions, c.Rules.AutoAlso = "none", nil
+	c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
+	c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
+	c.Rules.RemoteView, c.Rules.RemoteAnswers, c.Rules.MCP = "off", "off", "off"
+}
+
+func loadOnce(path string) (*Charter, error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, fmt.Errorf("there is no charter at %s. Is -env the right folder? A new one is started with: whitehat init -env <folder>", path)
@@ -281,9 +307,7 @@ func Load(path string) (*Charter, error) {
 				return sealed, nil
 			}
 		}
-		c.Rules.AutoActions, c.Rules.AutoAlso = "none", nil
-		c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
-		c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
+		careful(c)
 	}
 	return c, nil
 }

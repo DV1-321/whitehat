@@ -216,6 +216,7 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 	sum := hex.EncodeToString(h.Sum(nil))
 	changed := sum != meta.SHA256
 	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp) // up to a gigabyte, left behind when the old file is in use
 		return false, err
 	}
 	extra, changedAt := meta.Extra, meta.ChangedAt

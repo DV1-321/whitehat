@@ -79,7 +79,10 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 			pveBuilt = append(pveBuilt, n)
 			continue
 		}
-		if _, ok := installed[n]; !ok {
+		// Two packages of one source can be at different versions (one held
+		// back, an upgrade half done). The oldest decides: that one is the
+		// weak one, whichever row came first.
+		if cur, ok := installed[n]; !ok || debver.Compare(sourceVersion(p), cur) < 0 {
 			installed[n] = sourceVersion(p)
 		}
 	}
@@ -94,8 +97,14 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	}
 	byPkg := map[string]*pkgVuln{}
 	low := 0
+	have := make([]string, 0, len(installed)) // in a fixed order, so a finding reads the same from run to run
+	for name := range installed {
+		have = append(have, name)
+	}
+	sort.Strings(have)
 	for _, rec := range recs {
-		for name, ver := range installed {
+		for _, name := range have {
+			ver := installed[name]
 			affected, fixed, urgency := rec.Match(eco, name, ver, debver.Compare)
 			if !affected {
 				continue
