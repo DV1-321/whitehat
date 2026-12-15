@@ -587,6 +587,12 @@ type Options struct {
 	// ("remediate -user"), and looks only at the updaters of their own folder
 	// (Control.You). Every other run leaves those out.
 	User bool
+	// Pick, when set, leaves out every control it says no to: a run that has
+	// only time for the quick ones, or takes only those that install updates.
+	Pick func(Control) bool
+	// Away: the run is on another host, over SSH (Where names it). The
+	// environment folder is this computer's and is not handed over.
+	Away bool
 }
 
 // Down is what Apply writes into a failed update's detail when the fix says
@@ -604,13 +610,13 @@ const aloneBudget = 55 * time.Minute
 // controls whose fix is quick, as the catalogue lists them; then those that
 // install updates, the one tried alone longest ago first. One update that
 // fails every hour so does not keep the others from their turn.
-func aloneOrder(dir string) []Control {
+func aloneOrder(dir, where string) []Control {
 	var quick, long []Control
 	at := map[string]time.Time{}
 	for _, c := range Controls {
 		if c.Minutes > 3 {
 			long = append(long, c)
-			at[c.ID] = lastTry(dir, c.ID)
+			at[c.ID] = lastTry(dir, c.ID, where)
 		} else {
 			quick = append(quick, c)
 		}
@@ -633,11 +639,14 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	start := clock()
 	order := Controls
 	if opt.Alone {
-		order = aloneOrder(opt.LogDir)
+		order = aloneOrder(opt.LogDir, opt.Where)
+	}
+	if opt.Away {
+		opt.Target = ""
 	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range order {
-		if !c.here() || c.You != opt.User || (opt.Alone && !c.MayAlone(opt.Also)) {
+		if !c.here() || c.You != opt.User || (opt.Alone && !c.MayAlone(opt.Also)) || (opt.Pick != nil && !opt.Pick(c)) {
 			continue
 		}
 		r := check(ctx, run, c, opt.Target)
@@ -661,7 +670,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		}
 		was := r.Detail
 		if opt.Alone && c.Every > 0 {
-			if at := lastTry(opt.LogDir, c.ID); !at.IsZero() && opt.Now.Sub(at) < c.Every {
+			if at := lastTry(opt.LogDir, c.ID, opt.Where); !at.IsZero() && opt.Now.Sub(at) < c.Every {
 				r.Detail += "; whitehat tried at " + at.UTC().Format("2006-01-02 15:04 UTC") + " and tries again a day after that"
 				out = append(out, r)
 				continue
@@ -710,7 +719,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			r.Detail += "; left alone: " + oneLine(left)
 		}
 		if opt.Alone && r.State == "fixed" && !c.Repeats {
-			if before := lastAlone(opt.LogDir, c.ID, opt.Now.Add(-againWithin)); !before.IsZero() {
+			if before := lastAlone(opt.LogDir, c.ID, opt.Where, opt.Now.Add(-againWithin)); !before.IsZero() {
 				r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
 			}
 		}
@@ -780,9 +789,9 @@ func LogCommand(dir string, at time.Time, where, source, command, undo, outcome,
 	appendLog(dir, logEntry{At: at, ID: source, Where: where, Command: command, Undo: undo, Action: "command", Outcome: outcome, Detail: oneLine(detail), Mode: "asked"})
 }
 
-// lastTry is when whitehat last tried that control's fix alone, or the zero
-// time.
-func lastTry(dir, id string) time.Time {
+// lastTry is when whitehat last tried that control's fix alone on that host,
+// or the zero time.
+func lastTry(dir, id, where string) time.Time {
 	b, err := os.ReadFile(filepath.Join(dir, LogName))
 	if err != nil {
 		return time.Time{}
@@ -790,7 +799,7 @@ func lastTry(dir, id string) time.Time {
 	var at time.Time
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Action == "fix" && e.Mode == ModeAlone && e.At.After(at) {
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Where == where && e.Action == "fix" && e.Mode == ModeAlone && e.At.After(at) {
 			at = e.At
 		}
 	}

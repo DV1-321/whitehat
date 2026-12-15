@@ -142,7 +142,7 @@ func Alone(dir string, since time.Time) []Act {
 		byID[c.ID] = c
 	}
 	var out []Act
-	last := map[string]time.Time{} // control -> its last fix alone that took
+	last := map[string]time.Time{} // host and control -> its last fix alone that took
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
 		if json.Unmarshal([]byte(line), &e) != nil || e.Mode != ModeAlone || e.Action != "fix" {
@@ -154,11 +154,14 @@ func Alone(dir string, since time.Time) []Act {
 		}
 		a := Act{At: e.At, Control: c, Host: e.Where, Fixed: e.Outcome == "fixed", Detail: oneLine(e.Detail)}
 		a.Down = !a.Fixed && c.Repeats && strings.Contains(a.Detail, Down)
-		if t := last[e.ID]; a.Fixed && !c.Repeats && !t.IsZero() && e.At.Sub(t) <= againWithin {
+		// The log of this folder holds this computer's changes and, where the
+		// charter says remote_fixes: alone, those made on other hosts from here.
+		k := e.Where + "\x00" + e.ID
+		if t := last[k]; a.Fixed && !c.Repeats && !t.IsZero() && e.At.Sub(t) <= againWithin {
 			a.Again = true
 		}
 		if a.Fixed {
-			last[e.ID] = e.At
+			last[k] = e.At
 		}
 		if e.At.After(since) {
 			out = append(out, a)
@@ -170,12 +173,12 @@ func Alone(dir string, since time.Time) []Act {
 	return out
 }
 
-// lastAlone is when whitehat last fixed that control alone after since, or
-// the zero time.
-func lastAlone(dir, id string, since time.Time) time.Time {
+// lastAlone is when whitehat last fixed that control alone on that host after
+// since, or the zero time.
+func lastAlone(dir, id, where string, since time.Time) time.Time {
 	var at time.Time
 	for _, a := range Alone(dir, since) {
-		if a.Control.ID == id && a.Fixed && a.At.After(at) {
+		if a.Control.ID == id && a.Host == where && a.Fixed && a.At.After(at) {
 			at = a.At
 		}
 	}

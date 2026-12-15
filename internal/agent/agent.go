@@ -27,9 +27,12 @@
 //   - rewrite the overview.
 //
 // Each of these reads the environment folder (and the public feeds) and
-// writes into it. A round reaches no host, collects nothing, fixes nothing
-// and approves nothing. Everything else it puts on a list for the owner, in
-// whitehat's own words, most urgent first.
+// writes into it. Three more go further, and each is the owner's to allow
+// (reach.go): read another host again over SSH when its inventory is a day
+// old, put right there what whitehat may put right alone here, and start one
+// of whitehat's own scheduled tasks that has stopped. A round approves
+// nothing. Everything else it puts on a list for the owner, in whitehat's own
+// words, most urgent first.
 //
 // The order of that list is a fixed rule in this file. No model ranks, adds
 // or words an item.
@@ -68,6 +71,11 @@ type Host struct {
 	Collector string    // osquery, adb or none
 	Collected time.Time // its newest inventory; zero when there is none
 	Local     bool      // the computer whitehat runs on
+	// Reads: the charter lets a round read this host again by itself, over
+	// SSH (scheduled_collection: hosts), and it is a host that can be read so.
+	// Fixes: the charter lets whitehat act alone there (remote_fixes: alone).
+	Reads, Fixes bool
+	Reach        Reached // what was last tried there (reach.go)
 }
 
 // Follow is one fix whitehat is following (see internal/report, follow.go).
@@ -273,7 +281,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, reach, reach-fix, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -409,6 +417,9 @@ func Needs(s State, model bool) []Need {
 			continue
 		}
 		how := "On " + h.Name + ", as administrator (root on Linux): whitehat collect, then copy the file into the inventory folder."
+		if h.Reads {
+			how = "whitehat reads " + h.Name + " again by itself over your SSH access, and tries every 6 hours while that fails. See that " + h.Name + " is on and that ssh to the address in the charter's ssh column works without a password. To read it now: whitehat recheck -env " + env + " -host " + h.Name
+		}
 		if h.Collector == "adb" {
 			how = "Switch on USB debugging on the phone, connect it by cable, and run: whitehat collect-android -env " + env + " -host " + h.Name
 		}
@@ -422,7 +433,17 @@ func Needs(s State, model bool) []Need {
 		case s.MaxAge > 0 && age > s.MaxAge:
 			stale[h.Name] = true
 			add(5, "collect", h.Name, fmt.Sprintf("The inventory of %s is %d days old; the charter allows %d. What the overview says about it may no longer be true.", h.Name, age, s.MaxAge), how)
+		case h.Reads && !h.Reach.ReadFailed.IsZero() && s.Now.Sub(h.Reach.ReadFailed) > Day:
+			add(7, "reach", h.Name, "whitehat has not been able to read "+h.Name+" again by itself since "+h.Reach.ReadFailed.UTC().Format(stamp)+". What the overview says about it is as of "+h.Collected.UTC().Format(stamp)+".", how)
 		}
+		if h.Fixes && h.Reach.FixWhy == "no-admin" {
+			add(9, "reach-fix", h.Name, "The charter lets whitehat put protections right on "+h.Name+" by itself, but your SSH access there has no administrator rights, so it changes nothing there.",
+				"Either give that account administrator rights on "+h.Name+", or let the whitehat installed there do it: scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell on "+h.Name+".")
+		}
+	}
+	reads := map[string]bool{}
+	for _, h := range s.Hosts {
+		reads[h.Name] = h.Reads
 	}
 	if s.Fixable > 0 {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
@@ -435,8 +456,8 @@ func Needs(s State, model bool) []Need {
 	}
 	sort.Strings(hosts)
 	for _, h := range hosts {
-		if stale[h] {
-			continue // already asked for, with a stronger reason
+		if stale[h] || reads[h] {
+			continue // already asked for, with a stronger reason; or whitehat reads it itself within a day
 		}
 		add(7, "confirm", h, plural(len(waiting[h]), "fix", "fixes")+" on "+h+" "+map[bool]string{true: "is", false: "are"}[len(waiting[h]) == 1]+
 			" confirmed only by the fix's own check so far. The next inventory of "+h+" says whether "+map[bool]string{true: "it", false: "they"}[len(waiting[h]) == 1]+" held.", "Collect from "+h+" when convenient.")
@@ -581,7 +602,13 @@ var stepWords = map[string]string{
 	"habit":    "noted a change in what happens regularly between your hosts",
 	"sbom":     "wrote the bill of materials of a host (what is installed there, in the sbom folder)",
 	"drill":    "ran a drill with a made-up attack, to check that it still notices one",
+	"read":     "read another host again over your SSH access (read-only; the whitehat installed there did the reading)",
+	"away":     "looked at the protections of another host over your SSH access, and put right what the charter lets it put right alone",
+	"revive":   "started one of its own scheduled tasks that had stopped",
 }
+
+// reaches are the steps in which a round goes beyond its own folder.
+var reaches = map[string]bool{"read": true, "away": true, "revive": true}
 
 // Did says what a step was, and how it went.
 func (s Step) Did() string {
@@ -602,7 +629,13 @@ func (r *Round) Text() string {
 	if len(r.Steps) == 0 {
 		b.WriteString("It did nothing by itself: the threat data and the assessment are current.\n")
 	} else {
-		b.WriteString("What it did by itself (it reached no host and changed none):\n")
+		head := "What it did by itself (it reached no host and changed none):\n"
+		for _, s := range r.Steps {
+			if reaches[s.ID] {
+				head = "What it did by itself:\n"
+			}
+		}
+		b.WriteString(head)
 		for _, s := range r.Steps {
 			fmt.Fprintf(&b, "  - %s, because %s", s.Did(), s.Why)
 			if s.Note != "" {

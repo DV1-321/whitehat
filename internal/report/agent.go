@@ -31,8 +31,14 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	s.MaxAge, s.AloneOn = c.Rules.MaxSnapshotAgeDays, c.Rules.AutoActions == "safe"
 	local := fix.LocalHost(env, c, now)
 	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	reach := agent.LoadReach(env)
 	for _, h := range c.Hosts {
-		ah := agent.Host{Name: h.Name, OS: h.OS, Collector: h.Collector, Local: h.Name == local}
+		ah := agent.Host{Name: h.Name, OS: h.OS, Collector: h.Collector, Local: h.Name == local, Reach: reach[h.Name]}
+		// Only a Windows host with its own whitehat and an ssh value can be
+		// read or put right from here.
+		if away := !ah.Local && h.OS == "windows" && h.Collector == "osquery" && remediate.ValidDest(h.SSH); away {
+			ah.Reads, ah.Fixes = c.Rules.ReadsHosts(), c.Rules.RemoteAlone()
+		}
 		if sn := snaps[h.Name]; sn != nil {
 			ah.Collected = sn.CollectedAt
 		}
@@ -161,12 +167,24 @@ func aloneNotes(env string, c *charter.Charter, local string, snaps map[string]*
 		}
 	}
 	since := now.Add(-aloneWatched)
-	if acts := remediate.Alone(env, since); len(acts) > 0 {
-		host := local
+	// This folder's log: this computer's changes, and those made from here on
+	// another host (remote_fixes: alone), each under the host it was made on.
+	by, order := map[string][]remediate.Act{}, []string{}
+	for _, a := range remediate.Alone(env, since) {
+		host := a.Host
+		if host == "" {
+			host = local
+		}
 		if host == "" {
 			host = "this computer"
 		}
-		note(host, acts, time.Time{})
+		if _, ok := by[host]; !ok {
+			order = append(order, host)
+		}
+		by[host] = append(by[host], a)
+	}
+	for _, host := range order {
+		note(host, by[host], time.Time{})
 	}
 	for _, h := range c.Hosts {
 		sn := snaps[h.Name]

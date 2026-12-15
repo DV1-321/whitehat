@@ -54,7 +54,7 @@ func TestErrors(t *testing.T) {
 		"unclosed":     {"---\nenvironment: x\n", "not closed"},
 		"auto actions": {minimal + "## Rules\n| rule | value |\n|---|---|\n| auto_actions | patch |\n", "auto_actions must be 'none', 'approve' or 'safe'"},
 		"secrets":      {minimal + "## Rules\n| rule | value |\n|---|---|\n| read_secret_contents | sometimes |\n", "read_secret_contents"},
-		"scheduled":    {minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | hourly |\n", "scheduled_collection must be off or daily"},
+		"scheduled":    {minimal + "## Rules\n| rule | value |\n|---|---|\n| scheduled_collection | hourly |\n", "scheduled_collection must be off, daily or hosts"},
 		"remote view":  {minimal + "## Rules\n| rule | value |\n|---|---|\n| remote_view | lan |\n", "remote_view must be off or tailnet"},
 		"unknown rule": {minimal + "## Rules\n| rule | value |\n|---|---|\n| be_nice | yes |\n", "unknown rule"},
 		"cloud":        {minimal + "## Rules\n| rule | value |\n|---|---|\n| cloud_models | groq, gemini |\n", "cloud_models must be off or names from"},
@@ -122,5 +122,28 @@ func TestCloudModels(t *testing.T) {
 	c, _ = Parse(minimal + "## Rules\n| rule | value |\n|---|---|\n| cloud_models | anthropic |\n")
 	if !c.Rules.AllowsCloud("anthropic") || c.Rules.AllowsCloud("groq") {
 		t.Errorf("AllowsCloud with anthropic named: %v", c.Rules.CloudModels)
+	}
+}
+
+// The two rules that let whitehat reach other hosts by itself are values the
+// owner writes, and acting alone there needs acting alone here.
+func TestReachRules(t *testing.T) {
+	rules := func(rows string) string { return minimal + "## Rules\n| rule | value |\n|---|---|\n" + rows }
+	c, err := Parse(rules("| scheduled_collection | hosts |\n| auto_actions | safe |\n| remote_fixes | alone |\n"))
+	if err != nil || !c.Rules.ReadsHosts() || !c.Rules.CollectsAlone() || !c.Rules.RemoteAlone() || !c.Rules.FixesRemote() {
+		t.Fatalf("hosts and alone: %v %+v", err, c)
+	}
+	c, err = Parse(rules("| scheduled_collection | daily |\n| auto_actions | safe |\n| remote_fixes | ssh |\n"))
+	if err != nil || c.Rules.ReadsHosts() || !c.Rules.CollectsAlone() || c.Rules.RemoteAlone() || !c.Rules.FixesRemote() {
+		t.Fatalf("daily and ssh widen nothing: %v %+v", err, c)
+	}
+	if c, err = Parse(minimal); err != nil || c.Rules.ReadsHosts() || c.Rules.CollectsAlone() || c.Rules.RemoteAlone() || c.Rules.FixesRemote() {
+		t.Fatalf("the defaults reach nothing: %v %+v", err, c)
+	}
+	if _, err = Parse(rules("| auto_actions | approve |\n| remote_fixes | alone |\n")); err == nil || !strings.Contains(err.Error(), "needs auto_actions: safe") {
+		t.Errorf("remote_fixes: alone without auto_actions: safe: %v", err)
+	}
+	if _, err = Parse(rules("| scheduled_collection | always |\n")); err == nil {
+		t.Error("an unknown value of scheduled_collection was accepted")
 	}
 }

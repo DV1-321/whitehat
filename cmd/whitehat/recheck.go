@@ -149,11 +149,13 @@ func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv
 
 // recheckNow collects a host into the environment's inventory and assesses:
 // this computer, or with other set another Windows host of the charter, read
-// over the SSH access of the person at the keyboard. It is only ever started
-// by a person: by "whitehat recheck", by the page's button, or as the last
-// step of a fix they asked for. (A run alone may call it too, for this
-// computer only and only when the charter allows unattended collection; see
-// cmdRemediate.) It reads; it changes nothing on the host.
+// over the SSH access of the person it runs as. A person starts it: by
+// "whitehat recheck", by the page's button, or as the last step of a fix they
+// asked for. Two things start it without one, each only where the charter
+// says so: a run alone, for this computer (scheduled_collection: daily; see
+// cmdRemediate), and a round of the agent, for another host whose inventory
+// is a day old (scheduled_collection: hosts; see reach.go). It reads; it
+// changes nothing on the host.
 func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.Tracker) error {
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/fix"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
 )
@@ -26,6 +27,7 @@ const aloneQuiet = 26 * time.Hour
 // it and nothing was done alone in the last 30 days.
 type dashAlone struct {
 	On     bool     // the charter here says auto_actions: safe
+	Away   bool     // and remote_fixes: alone: the same on the other hosts, over SSH
 	Was    bool     // not allowed here now, but it changed something here
 	May    []string // the protections it may switch back on, from the catalogue
 	Last   string   // what the last run here found, in words
@@ -46,6 +48,7 @@ type dashAct struct {
 	Failed, Again           bool
 	Update                  bool   // an updater's run (Control.Repeats), not a protection switched on
 	Remote                  bool   // made on another host, by the whitehat there
+	Over                    bool   // made on another host from this one, over SSH
 	Undo                    string // the command that reverses it, or ""
 	ID                      string
 	at                      time.Time
@@ -57,7 +60,19 @@ func aloneView(env string, now time.Time) *dashAlone {
 	c, cerr := charter.Load(filepath.Join(env, "CHARTER.md"))
 	if cerr == nil {
 		v.On = c.Rules.AutoActions == "safe"
+		v.Away = c.Rules.RemoteAlone()
 		also = c.Rules.AutoAlso
+	}
+	r, ran := remediate.LastRun(env)
+	// The log of this folder is this computer's record. It also holds what
+	// was done from here on another host (remote_fixes: alone); that host's
+	// own record still comes from its inventory.
+	local := ""
+	if cerr == nil {
+		local = fix.LocalHost(env, c, now)
+	}
+	if local == "" && ran {
+		local = r.Host
 	}
 	here := map[string]bool{} // hosts whose record is in this folder
 	add := func(a remediate.Act, remote bool) {
@@ -69,14 +84,21 @@ func aloneView(env string, now time.Time) *dashAlone {
 				d.Undo = "whitehat remediate -env <its folder> -undo " + a.Control.ID
 			}
 		}
+		// A change made from here on another host is in this folder's log,
+		// and the undo reads the log of the folder it is started in: there is
+		// no command to give for that host.
+		if d.Over = !remote && a.Host != "" && local != "" && a.Host != local; d.Over {
+			d.Undo = ""
+		}
 		v.Acts = append(v.Acts, d)
 	}
 	for _, a := range remediate.Alone(env, now.Add(-aloneShown)) {
-		here[a.Host] = true
+		if a.Host == "" || local == "" || a.Host == local {
+			here[a.Host] = true
+		}
 		add(a, false)
 	}
 	v.Was = !v.On && len(v.Acts) > 0
-	r, ran := remediate.LastRun(env)
 	if ran {
 		here[r.Host] = true
 	}

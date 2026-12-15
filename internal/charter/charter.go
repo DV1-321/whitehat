@@ -97,15 +97,22 @@ type Rules struct {
 	// watch") may also do that by itself when it sees two or more different
 	// signs of an attack on that computer.
 	EmergencyIsolation string
-	// ScheduledCollection is "off" (the default) or "daily". With daily, a
-	// scheduled task a person registered once may run the read-only collector
-	// on the computer it is on ("whitehat collect -scheduled"). With off, that
-	// run refuses, and every collection is started by a person.
+	// ScheduledCollection is "off" (the default), "daily" or "hosts". With
+	// daily, a scheduled task a person registered once may run the read-only
+	// collector on the computer it is on ("whitehat collect -scheduled"). With
+	// off, that run refuses, and every collection is started by a person.
+	// With hosts, that and one thing more: a round of the agent may read
+	// another Windows host of this charter again when its inventory is more
+	// than a day old, through the SSH access of the person whose task runs the
+	// round, to the address in the host's ssh column. Reading changes nothing.
 	ScheduledCollection string
-	// RemoteFixes is "off" (the default) or "ssh". With ssh, a person may tell
-	// whitehat to apply a fix on another host of this charter, through that
-	// person's own SSH access to the address in the host's ssh column. With
-	// off, whitehat only ever changes the computer it runs on.
+	// RemoteFixes is "off" (the default), "ssh" or "alone". With ssh, a person
+	// may tell whitehat to apply a fix on another host of this charter, through
+	// that person's own SSH access to the address in the host's ssh column.
+	// With off, whitehat only ever changes the computer it runs on. With
+	// alone, that and one thing more: what whitehat may put right alone on the
+	// computer it runs on (auto_actions: safe and auto_actions_also) it may put
+	// right alone on the other Windows hosts too, over that same access.
 	RemoteFixes string
 	// ModelFixes is "off" (the default) or "approve". With approve, a local
 	// model may pick a built-in fix for a finding that has none of its own; it
@@ -155,6 +162,22 @@ type Rules struct {
 	AutoAlso []string
 	Raw      map[string]string
 }
+
+// CollectsAlone reports whether whitehat may collect the computer it runs on
+// without a person starting it.
+func (r Rules) CollectsAlone() bool {
+	return r.ScheduledCollection == "daily" || r.ScheduledCollection == "hosts"
+}
+
+// ReadsHosts reports whether a round may read the other hosts again over SSH.
+func (r Rules) ReadsHosts() bool { return r.ScheduledCollection == "hosts" }
+
+// FixesRemote reports whether a fix may be applied on another host over SSH.
+func (r Rules) FixesRemote() bool { return r.RemoteFixes == "ssh" || r.RemoteFixes == "alone" }
+
+// RemoteAlone reports whether whitehat may put right alone, on the other
+// hosts, what it may put right alone on the computer it runs on.
+func (r Rules) RemoteAlone() bool { return r.RemoteFixes == "alone" && r.AutoActions == "safe" }
 
 // IsolationAllowed reports whether a person may use the emergency stop.
 func (r Rules) IsolationAllowed() bool {
@@ -616,13 +639,13 @@ func Parse(text string) (*Charter, error) {
 				}
 			case "scheduled_collection":
 				c.Rules.ScheduledCollection = strings.ToLower(v)
-				if v := c.Rules.ScheduledCollection; v != "off" && v != "daily" {
-					bad(ln, "scheduled_collection must be off or daily")
+				if v := c.Rules.ScheduledCollection; v != "off" && v != "daily" && v != "hosts" {
+					bad(ln, "scheduled_collection must be off, daily or hosts")
 				}
 			case "remote_fixes":
 				c.Rules.RemoteFixes = strings.ToLower(v)
-				if v := c.Rules.RemoteFixes; v != "off" && v != "ssh" {
-					bad(ln, "remote_fixes must be off or ssh")
+				if v := c.Rules.RemoteFixes; v != "off" && v != "ssh" && v != "alone" {
+					bad(ln, "remote_fixes must be off, ssh or alone")
 				}
 			case "model_fixes":
 				c.Rules.ModelFixes = strings.ToLower(v)
@@ -708,6 +731,9 @@ func Parse(text string) (*Charter, error) {
 	}
 	if len(c.Rules.AutoAlso) > 0 && c.Rules.AutoActions != "safe" {
 		bad(1, "auto_actions_also adds to what whitehat does alone, so it needs auto_actions: safe")
+	}
+	if c.Rules.RemoteFixes == "alone" && c.Rules.AutoActions != "safe" {
+		bad(1, "remote_fixes: alone lets whitehat act alone on the other hosts, so it needs auto_actions: safe")
 	}
 	if c.Rules.RemoteAnswers == "questions" && c.Rules.RemoteView != "tailnet" {
 		bad(1, "remote_answers: questions needs remote_view: tailnet, the page the answers are given on")

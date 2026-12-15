@@ -178,7 +178,7 @@ func TestAloneBudget(t *testing.T) {
 		return "ok", nil
 	}
 	dir := t.TempDir()
-	appendLog(dir, logEntry{At: start.Add(-48 * time.Hour), ID: "program-updates", Action: "fix", Outcome: "fixed", Mode: ModeAlone})
+	appendLog(dir, logEntry{At: start.Add(-48 * time.Hour), ID: "program-updates", Where: "here", Action: "fix", Outcome: "fixed", Mode: ModeAlone})
 	hour := func(n int) []string {
 		fixed, clock = nil, start.Add(time.Duration(n)*time.Hour)
 		opt := Options{LogDir: dir, Mode: ModeAlone, Where: "here", Alone: true, Now: clock, Also: ids, Clock: func() time.Time { return clock }}

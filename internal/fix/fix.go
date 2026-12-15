@@ -216,7 +216,7 @@ func (p *Plan) decoyList() {
 	switch {
 	case p.Host.OS != "windows":
 		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself. " + there
-	case p.Charter.Rules.RemoteFixes != "ssh" || !remediate.ValidDest(p.Dest):
+	case !p.Charter.Rules.FixesRemote() || !remediate.ValidDest(p.Dest):
 		p.Blocked = "The decoy list of " + p.Host.Name + " can only be looked over on " + p.Host.Name + " itself while the charter does not let whitehat change things there. " + there +
 			"\nTo look it over from this page instead, the charter needs the rule remote_fixes: ssh and an ssh value (user@address) in the row of " + p.Host.Name + " (only you edit the charter)."
 	}
@@ -233,7 +233,7 @@ func (p *Plan) blocked() string {
 		return ""
 	case p.AsYou:
 		return "This fix runs as you, on " + p.Host.Name + " itself, because what it changes is in your own folder there. Open whitehat's page on " + p.Host.Name + " and press Fix this on this finding."
-	case p.Charter.Rules.RemoteFixes != "ssh":
+	case !p.Charter.Rules.FixesRemote():
 		return p.Host.Name + " is not this computer, and the charter does not allow fixes on other hosts.\nEither run whitehat on " + p.Host.Name + " itself, or allow it by adding this row to the Rules table of CHARTER.md (only you edit the charter):\n    | remote_fixes | ssh |"
 	case p.Dest == "":
 		return p.Host.Name + " is not this computer, and the charter does not say how to reach it.\nAdd an ssh column to the Hosts table of CHARTER.md with user@address in the row of " + p.Host.Name + "."

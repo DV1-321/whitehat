@@ -112,3 +112,64 @@ func TestSafeList(t *testing.T) {
 		t.Errorf("safe list: %s", got)
 	}
 }
+
+// One log holds this computer's changes and those made from here on another
+// host. Each host has its own count: a fix on one is no repeat on the other,
+// and a run on another host takes only the controls it is given and never the
+// environment folder.
+func TestAlonePerHost(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	here := &machine{state: map[string]string{"firewall-on": "bad:off"}}
+	there := &machine{state: map[string]string{"firewall-on": "bad:off", "windows-updates": "bad:2 updates", "env-acl": "bad:Everyone"}}
+	for _, c := range Controls {
+		for _, m := range []*machine{here, there} {
+			if _, ok := m.state[c.ID]; !ok {
+				m.state[c.ID] = "ok"
+			}
+		}
+	}
+	Apply(ctx, here.run, Options{Target: "E", LogDir: dir, Mode: ModeAlone, Where: "here", Alone: true, Now: at})
+	var targets []string
+	away := func(ctx context.Context, command, target string) (string, error) {
+		targets = append(targets, target)
+		return there.run(ctx, command, target)
+	}
+	opt := Options{Target: "E", LogDir: dir, Mode: ModeAlone, Where: "there", Alone: true, Away: true, Now: at.Add(time.Hour),
+		Also: []string{"windows-updates"}, Pick: func(c Control) bool { return c.Minutes <= 3 }}
+	rs := Apply(ctx, away, opt)
+	if got := strings.Join(there.ran, ","); got != "fix firewall-on" {
+		t.Errorf("ran on the other host: %s", got)
+	}
+	for _, r := range rs {
+		if r.ID == "firewall-on" && strings.Contains(r.Detail, "already switched this back on") {
+			t.Errorf("a fix on this computer counts as a repeat on the other: %s", r.Detail)
+		}
+		if r.ID == "windows-updates" {
+			t.Error("the quick pass looked at an updater")
+		}
+	}
+	for _, tg := range targets {
+		if tg != "" {
+			t.Errorf("the environment folder %q went to the other host", tg)
+		}
+	}
+	opt.Pick, opt.Now = func(c Control) bool { return c.Minutes > 3 }, at.Add(2*time.Hour)
+	Apply(ctx, away, opt)
+	if got := strings.Join(there.ran, ","); got != "fix firewall-on,fix windows-updates" {
+		t.Errorf("ran on the other host, with the updaters: %s", got)
+	}
+	acts := Alone(dir, at.Add(-time.Hour))
+	if len(acts) != 3 || acts[0].Host != "there" || acts[2].Host != "here" {
+		t.Fatalf("acts: %+v", acts)
+	}
+	for _, a := range acts {
+		if a.Again {
+			t.Errorf("%s on %s is called a repeat", a.Control.ID, a.Host)
+		}
+	}
+	if !lastTry(dir, "windows-updates", "here").IsZero() || lastTry(dir, "windows-updates", "there").IsZero() {
+		t.Error("the last try of an updater is not kept per host")
+	}
+}

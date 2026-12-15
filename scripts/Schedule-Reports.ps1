@@ -38,8 +38,9 @@ param(
   # no administrator rights. A round fetches threat data, assesses and briefs
   # when they are due, opens a case file when a host shows signs of an attack,
   # and lists what it needs from you. A message box tells you when something
-  # urgent is new. It reaches no host and
-  # fixes nothing. With it comes the check for news: "whitehat agent -news" asks
+  # urgent is new. It reaches no host and fixes nothing, unless your charter
+  # says scheduled_collection: hosts or remote_fixes: alone (docs/AGENT.md,
+  # "Beyond its own folder"). With it comes the check for news: "whitehat agent -news" asks
   # CISA every 5 minutes, and Microsoft every hour, whether their lists of
   # weaknesses used in attacks changed, and runs a round at once when they did. -Model names the local model (Ollama) for the briefing and
   # for drafting checks; without it a round does neither. See docs/AGENT.md.
@@ -159,7 +160,7 @@ if ($Agent) {
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(20) -RepetitionInterval (New-TimeSpan -Hours 1)
   Register-ScheduledTask -TaskName $names[5] -Action $action -Trigger $hourly -Settings $settings -Force | Out-Null
-  Write-Host "registered: $($names[5]) (every hour, without administrator rights; reaches no host and fixes nothing)"
+  Write-Host "registered: $($names[5]) (every hour, without administrator rights; reaches another host only where your charter says so)"
   Write-Host "See its last round with: & '$Whitehat' agent -show -env '$EnvDir'"
   # The check for news is one program that keeps running and asks every 5
   # minutes. The task starts it every 5 minutes and never a second one beside

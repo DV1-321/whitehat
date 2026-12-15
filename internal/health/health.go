@@ -415,7 +415,30 @@ func Rows(env, version, want string, tasks []Task, problems []Problem) []map[str
 const (
 	RoundTask = "whitehat agent round"
 	WatchTask = "whitehat live watch"
+	AloneTask = "whitehat auto remediation"
 )
+
+// Startable says whether a round may start that task of whitehat's again by
+// itself: the owner registered it and did not disable it, it is not running,
+// its whole command is one whitehat's own scripts write for the program want
+// and the folder env (Own), and nothing is wrong with what it starts. "" when
+// it may; otherwise why not, in a word.
+func Startable(t Task, want, env string, problems []Problem) string {
+	switch {
+	case strings.EqualFold(t.State, "Disabled"):
+		return "disabled"
+	case !strings.EqualFold(t.State, "Ready"):
+		return "not idle"
+	case !t.Own(want, env):
+		return "not whitehat's own command"
+	}
+	for _, p := range problems {
+		if p.Task == t.Name && p.Code != "failed" && !p.Weak() {
+			return p.Code
+		}
+	}
+	return ""
+}
 
 // Limits for a silence. The round runs every hour and the watch every minute;
 // a computer that sleeps runs neither, so these are generous.

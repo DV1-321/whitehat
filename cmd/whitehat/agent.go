@@ -24,6 +24,10 @@ import (
 	"whitehat/internal/rules"
 )
 
+// reportState is report.AgentState; a name of its own so that the pass of
+// the standing program reads the same state a round does.
+func reportState(dir string, now time.Time) (agent.State, error) { return report.AgentState(dir, now) }
+
 // feedsAge is when the older of the two core threat-data sources was last
 // fetched or checked; zero when one of them was never fetched.
 func feedsAge(data string) time.Time {
@@ -115,7 +119,31 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 	started := stamp()
 	store := feeds.NewStore(data)
 	var acted time.Time // the change a round was last run for
+	// The updaters on the other hosts (remote_fixes: alone) run beside the
+	// asking, one pass at a time: an update may take most of an hour, and
+	// the sources are asked every few minutes all the same.
+	var away chan struct{}
+	defer func() {
+		if away != nil {
+			<-away // an update that is running is not cut off in the middle
+		}
+	}()
 	for {
+		if every != 0 {
+			select {
+			case <-away:
+				away = nil
+			default:
+			}
+			if away == nil {
+				done := make(chan struct{})
+				away = done
+				go func() {
+					defer close(done)
+					updatesAway(ctx, dir, data)
+				}()
+			}
+		}
 		// The tripwire on whitehat's own rules is checked as often as the news.
 		sealWatch(ctx, dir, false)
 		changed, err := store.News(ctx, feeds.UpdateOptions{UserAgent: "whitehat/" + Version})
@@ -151,7 +179,8 @@ func agentNews(ctx context.Context, dir, data string, every time.Duration, round
 
 // cmdAgent is "whitehat agent": one round (see internal/agent). It does the
 // reading work that is due, by itself, and prints what it needs from the
-// owner. It reaches no host and changes none.
+// owner. It reaches another host, and starts one of whitehat's own tasks,
+// only as reach.go says.
 func cmdAgent(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
@@ -163,6 +192,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
 	show := fs.Bool("show", false, "print the last round again and exit")
 	pop := fs.Bool("popup", false, "on Windows, show a message box when this round needs you urgently for something the last round did not")
+	noReach := fs.Bool("no-reach", false, "in this round, reach no other host and start none of whitehat's own tasks, whatever the charter allows")
 	news := fs.Bool("news", false, "only ask CISA and Microsoft whether their lists of weaknesses used in attacks changed, and run a round when they did; nothing is written when they did not")
 	every := fs.Duration("every", 0, "with -news: keep running and ask again this often (5m; not below 1m). Without it, -news asks once")
 	fs.Parse(args)
@@ -206,13 +236,15 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if !*dry {
 		sealWatch(ctx, dir, *pop)
 	}
-	if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil && !*dry {
+	c, cerr := charter.Load(filepath.Join(dir, "CHARTER.md"))
+	if cerr == nil && !*dry {
 		takeInK8s(dir, c, now)
 	}
 	// whitehat's own scheduled tasks on this computer, read once a round: one
 	// that starts another copy or ended with an error is said in the list.
 	var self []agent.SelfNote
-	if _, problems, err := selfTasks(ctx); err != nil {
+	tasks, problems, err := selfTasks(ctx)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat agent: its own scheduled tasks could not be read:", err)
 	} else if lines := health.Local(dir, Version, problems, now); len(lines) > 0 {
 		self = []agent.SelfNote{{Lines: lines, Weak: health.Weak(lines)}}
@@ -246,8 +278,45 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if do, why := agent.NeedFeeds(st); do && !*noFeeds {
 		step("feeds", why, func() error { return cmdFeeds(ctx, []string{"update", "-data", *data}) })
 	}
+	reach := cerr == nil && !*noReach
+	// Another host whose inventory is more than a day old is read again, over
+	// the SSH access of the person this round runs as, where the charter says
+	// scheduled_collection: hosts. Reading assesses, too.
+	if reach {
+		for _, h := range st.Hosts {
+			if do, why := agent.ReadDue(h, now); do {
+				name := h.Name
+				step("read", why, func() error { return readAway(ctx, dir, *data, name, why, now) })
+			}
+		}
+	}
 	if do, why := agent.NeedAssess(st); do {
 		step("assess", why, func() error { return cmdAssess(ctx, []string{"-env", dir, "-data", *data}) })
+	}
+	// What whitehat may put right alone here, it puts right on the other
+	// hosts where the charter says remote_fixes: alone: the quick protections
+	// in the round, the updaters in the standing check for news (updatesAway).
+	if reach && awayAllowed(dir, c) {
+		if *dry {
+			for _, h := range st.Hosts {
+				if agent.AwayDue(h, false, now) {
+					fmt.Printf("would: look at the protections of %s over SSH and put right what the charter lets whitehat put right alone\n", h.Name)
+				}
+			}
+		} else {
+			round.Steps = append(round.Steps, fixAway(ctx, dir, c, st.Hosts, false, now, func(host string) error {
+				return readAway(ctx, dir, *data, host, "a protection was put right there", time.Now().UTC())
+			})...)
+			if st2, err := look(); err == nil {
+				st = st2
+			}
+		}
+	}
+	// whitehat's own tasks on this computer that have stopped are started.
+	if reach {
+		if did := revive(ctx, dir, tasks, problems, st, *dry, now); len(did) > 0 {
+			round.Steps = append(round.Steps, did...)
+		}
 	}
 	opt := modelIn(dir, *ollama, *model)
 	if do, why := agent.NeedBrief(st, *model != ""); do {

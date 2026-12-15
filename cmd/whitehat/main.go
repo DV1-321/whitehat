@@ -85,7 +85,7 @@ Usage:
   whitehat fix      -env dir -proposal id -sha hash [-undo]  apply what a model suggested and you read (a drafted command, or a built-in fix it chose); -undo reverses a chosen built-in fix
   whitehat investigate -env dir -key finding -model name [-second name]  let the local model look into one finding: it asks for read-only lookups in the collected inventories and gives an opinion; -second asks another model too and says whether they agree; -list shows the lookups
   whitehat brief    -env dir -model name [-second name] [-max n]  the briefing: the local model looks into the findings you have not been briefed on yet, and the overview shows what it made of them; "whitehat assess -brief name" does this after every assessment
-  whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, run the drill once a week, then list what it needs from you, most urgent first; reaches no host and fixes nothing
+  whitehat agent    -env dir [-model name] [-dry-run] [-show] [-popup]  one round of the agent: fetch threat data, assess and brief when they are due, open a case file for signs of an attack, run the drill once a week, then list what it needs from you, most urgent first; reaches another host only where the charter says so (scheduled_collection: hosts, remote_fixes: alone)
   whitehat notify   -env dir [-setup [-server address]] [-to address] [-label name] [-test] [-off]  where whitehat sends a short message when it needs you urgently: fixed words and a count, nothing read from a host (charter: notifications)
   whitehat case     -env dir [-list] [-show name] [-done name -step step] [-close name -note text] [-open host]  the case file of a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and the steps for you; whitehat marks the steps it can see were done
   whitehat pci      -env dir  list the open findings of the newest assessment under the PCI DSS requirement each one touches; a pointer into the standard, not an assessment of compliance
@@ -331,7 +331,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if c.Rules.ScheduledCollection != "daily" {
+		if !c.Rules.CollectsAlone() {
 			return fmt.Errorf("the charter does not allow unattended collection. Add the row \"| scheduled_collection | daily |\" to the Rules table in CHARTER.md, or collect by hand")
 		}
 		name := strings.ToLower(*host)
@@ -823,7 +823,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		mode, also = c.Rules.AutoActions, c.Rules.AutoAlso
-		unattended = c.Rules.ScheduledCollection == "daily"
+		unattended = c.Rules.CollectsAlone()
 		if target, err = filepath.Abs(*env); err != nil {
 			return err
 		}

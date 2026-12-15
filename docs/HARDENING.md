@@ -297,7 +297,7 @@ the action path is a closed list, not a capability.
   protection off (firewall, antivirus); it can undo the others.
 - **This computer only.** `remediate` uses the rights of whoever started it
   and reaches no other host. (Fixing a finding on another host is a separate
-  rule; see the next section.)
+  rule, and so is acting alone on one; see the next sections.)
 - **Verified and logged.** After a fix the check runs again, and a fix that
   did not take is reported as failed. Every change goes to
   `remediation-log.jsonl`: in the environment folder with `-env`, otherwise
@@ -335,7 +335,8 @@ pressing or typing something at that moment. It is off until you write
 - **What it never does alone.** It disables nothing (not SMBv1, not the Guest
   account, not a service or task), removes nothing, downloads nothing, runs
   nothing a model chose, and reaches no other host. Those stay
-  fixes you ask for.
+  fixes you ask for. (Another host is reached only with the separate rule
+  `remote_fixes | alone`; see "By itself on other hosts" below.)
 - **Who starts it.** A scheduled task you register from an elevated
   PowerShell (`scripts\Schedule-Reports.ps1 -AutoRemediate`), once an hour. No
   model, briefing, finding, inventory or page starts a run or adds to the
@@ -760,6 +761,8 @@ elevated does the fixes that run as you.
 |---|---|---|
 | `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
+| `remote_fixes \| alone` | `off` | What `ssh` allows, and: what whitehat puts right alone on this computer (`auto_actions \| safe`, `auto_actions_also`) it puts right alone on those hosts too. Needs `auto_actions \| safe`. |
+| `scheduled_collection \| hosts` | `off` | What `daily` allows, and: a round of the agent reads another Windows host again over that SSH access when its inventory is more than a day old. Read-only. |
 | `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes. It writes no command, and its pick runs only after you have read it and approved it. |
 | `cloud_models \| groq` | `off` | Asking a model service on the internet (groq, openrouter, openai, github, anthropic) with your own key, read from your account's environment and never stored. What the model reads is drawn from the inventories and leaves your network; computer and account names, addresses, Windows account IDs and private domain names are swapped for stand-ins first (see "Models on the internet" in the README), and programs, versions, ports and the findings are sent as they are. Its output is checked as a local model's is, and changes nothing by itself. |
 
@@ -807,7 +810,9 @@ are gone, which are new and which are still there, and the page says the same.
 
 - It is the one collection that a button starts ("Check this computer again",
   after Windows' own administrator prompt), and it reads only the computer the
-  page runs on. Every other host is collected by you, as before.
+  page runs on. Every other host is collected by you, as before, unless the
+  charter says `scheduled_collection | hosts` (see "By itself on other
+  hosts").
 - Another Windows host is read again by a command you run:
   `whitehat recheck -host <name>`. It goes over your own SSH access to that
   host (the `ssh` column of the charter; whitehat keeps no credential and
@@ -828,6 +833,40 @@ are gone, which are new and which are still there, and the page says the same.
   something, and only where the charter already says
   `scheduled_collection: daily`.
 - `-no-recheck` on either command leaves it out.
+
+**By itself on other hosts (`scheduled_collection | hosts`,
+`remote_fixes | alone`).** Both are off until you write them. Each widens
+what whitehat does with nobody asking, so each has its own word in the
+charter: `daily` and `ssh`, which you may already have, allow none of this.
+
+- `scheduled_collection | hosts`: a round of the agent reads another Windows
+  host again when its inventory is more than a day old. It is
+  `whitehat recheck -host`, with everything said about it above, started by
+  the round. It changes nothing on that host.
+- `remote_fixes | alone`, with `auto_actions | safe`: the same compiled-in
+  list whitehat acts on alone here, checked and put right on the other
+  Windows hosts. Not the updaters of your own folder there, not the
+  environment folder's permissions, nothing a finding or a model names. It
+  asks first whether the sign-in there has administrator rights and does
+  nothing without them. Every change is logged here under that host's name
+  with the mode `unattended`, and the overview lists it.
+- Both go over the SSH access of the account the round's task runs as. That
+  task has no administrator rights, so `ssh` reads your configuration file
+  as it does when you type the command. whitehat stores no credential.
+- A broken seal stops the second; `-no-reach` on `whitehat agent` leaves both
+  out of one round; `remote_fixes | ssh` and `scheduled_collection | daily`
+  switch them off again.
+- What this adds to the risk of `remote_fixes | ssh` below: nothing new can
+  be sent, since the list is the same and compiled in, but it is now sent
+  without you pressing anything. If you would not want a protection switched
+  back on, or a ticked updater run, on those hosts while you are away, leave
+  it at `ssh`.
+
+The round also starts whitehat's own scheduled tasks on this computer again
+when they have stopped (the live watch, and the task that acts alone). It
+starts only a task whose whole command is whitehat's own for the installed
+program, never one that is disabled or was edited, and not the same one twice
+within six hours. docs/AGENT.md, "Beyond its own folder", has the details.
 
 **Other hosts (`remote_fixes | ssh`).** This is a real widening: whoever
 controls whitehat on this computer, as you, can then change those hosts.

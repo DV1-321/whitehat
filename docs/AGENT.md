@@ -38,8 +38,11 @@ In this order, and only when it is due:
     See "Lines of inquiry" below.
 13. Writes the overview again.
 
-A round reaches no host. It does not collect, does not use SSH or adb, and
-fixes nothing. `-dry-run` prints what it would do and does none of it.
+Out of the box a round reaches no host: it does not collect, does not use SSH
+or adb, and fixes nothing. Three more steps go beyond the folder, and each is
+yours to allow. See "Beyond its own folder" below. `-dry-run` prints what a
+round would do and does none of it; `-no-reach` leaves those three steps out
+of one round.
 
 ## What it asks of you
 
@@ -57,7 +60,8 @@ No model adds to the list or ranks it.
    own whitehat reported it (see "Other hosts" below).
 4. Warnings of the live watch in the last day. A drill that failed.
 5. Questions the briefing left open.
-6. Hosts with no inventory, or one older than the charter allows.
+6. Hosts with no inventory, or one older than the charter allows. A host
+   whitehat reads by itself and has not been able to reach for a day.
 7. Findings of medium severity or worse that have a built-in fix.
 8. Fixes waiting for a later inventory to confirm them.
 9. Drafted checks waiting for you to read. A closer look whitehat asks a
@@ -81,12 +85,68 @@ count. See docs/NOTIFY.md.
 The overview shows the same list under "The agent's list", and
 `whitehat agent -env <folder> -show` prints the last round.
 
+## Beyond its own folder
+
+Three things a round does that are more than reading and writing its folder.
+No model, finding or feed starts any of them.
+
+**It reads another host again** when that host's inventory is more than a day
+old. Off until the charter says `scheduled_collection | hosts` (which also
+allows what `daily` allows).
+
+- It is `whitehat recheck -host <name>`, started by the round: over the SSH
+  access of the account the round's task runs as, to the `user@host` in that
+  host's `ssh` column. The whitehat installed there does the read-only
+  collection and sends the inventory back. Nothing is written on that host.
+- Only a Windows host with collector `osquery` and an `ssh` value is read so.
+- whitehat stores no credential and never asks for a password. A host you
+  cannot reach without typing one is not read.
+- After a read that failed it waits six hours. When that has gone on for a
+  day, the list says since when.
+
+**It puts right on another host what it may put right alone here.** Off until
+the charter says `remote_fixes | alone` (which also allows what `ssh` allows)
+and `auto_actions | safe`.
+
+- The list is the same compiled-in one as on this computer: the five
+  protections, and what you ticked in `auto_actions_also`. Nothing a finding
+  or a model names.
+- The updaters of your own folder there (scoop, npm) are never run from afar,
+  and over SSH an update leaves OpenSSH and Tailscale alone, since the
+  connection may run on them.
+- A protection you answered "I expect this" about for that host is left.
+- It first asks whether the sign-in there has administrator rights, and
+  changes nothing without them; the list then says so.
+- The quick protections are looked at in the round, about once an hour. The
+  updaters, which can take most of an hour, run from the check for news,
+  which keeps running.
+- Every change is written to `remediation-log.jsonl` in this folder under
+  that host's name, and "What whitehat did by itself" on the overview lists
+  it as made "from this computer, over SSH". After a change the host is read
+  again, where the round may read it.
+- A broken seal on the charter stops it, as it stops every change.
+
+**It starts whitehat's own scheduled tasks again** on this computer: the live
+watch when it has stopped, and the task that acts alone when the charter says
+`auto_actions | safe` and no run is recorded for more than a day.
+
+- Only a task you registered, whose whole command is one whitehat's own
+  scripts write for the installed program and this folder. A task that was
+  edited, starts another copy, or starts from a place that is not safe is
+  left, and the list says what is wrong with it.
+- A task you disabled is left disabled. To keep one stopped, disable it.
+- The same task is not started again within six hours. One that will not
+  stay up is yours to look at.
+- It registers nothing, changes no task, and starts no other program.
+
 ## Other hosts
 
-A round reaches no host, and whitehat holds no way in to one. What happens on
-another computer is done by the whitehat installed there, under that
-computer's own charter: with `auto_actions: safe` it switches its own
-protections back on, every hour, by itself.
+whitehat holds no way in to a host. What happens on another computer is done
+by the whitehat installed there, under that computer's own charter: with
+`auto_actions: safe` it switches its own protections back on, every hour, by
+itself. (With `remote_fixes | alone` here, this computer does the same for it
+over your SSH access; see above. The two do not get in each other's way: a
+protection that is on is left alone by both.)
 
 The round supervises that from the inventories. Each inventory carries the
 host's own record of acting alone, and from it the list says:
