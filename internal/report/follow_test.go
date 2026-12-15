@@ -90,6 +90,9 @@ func TestFollowups(t *testing.T) {
 	if f := one("waiting"); !strings.Contains(f.Text, "No inventory of h1 has been collected since") {
 		t.Errorf("waiting: %s", f.Text)
 	}
+	if at := Unconfirmed(env, "h1", now)["h1"]; !at.Equal(time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("the fix that waits: %v", at)
+	}
 	// An inventory after the fix, not assessed yet.
 	os.WriteFile(filepath.Join(env, "inventory", "h1-20261202T103000Z.json"), []byte("{}"), 0o640)
 	if f := one("waiting"); !strings.Contains(f.Text, "The next assessment will say") {
@@ -98,6 +101,9 @@ func TestFollowups(t *testing.T) {
 	// Assessed, and the finding is gone.
 	save("2026-12-02T1100Z", now.Add(-time.Hour))
 	one("held")
+	if got := Unconfirmed(env, "h1", now); len(got) != 0 {
+		t.Errorf("a fix that held still waits: %v", got)
+	}
 	out, err := DashboardHTML(env, now, nil)
 	if err != nil {
 		t.Fatal(err)

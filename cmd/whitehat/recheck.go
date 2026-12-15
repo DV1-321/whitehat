@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
@@ -280,6 +281,18 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 		fmt.Println("  you expect this: " + t)
 	}
 	return nil
+}
+
+// confirmDue says whether a fix made on this computer still waits for an
+// inventory to confirm it, and no reading of this computer was tried since
+// the fix, or the last one was six hours ago.
+func confirmDue(dir, local string, now time.Time) bool {
+	at := report.Unconfirmed(dir, local, now)[local]
+	if at.IsZero() {
+		return false
+	}
+	st, ok := recheck.Load(dir)
+	return !ok || st.Host != local || st.Started.Before(at) || now.Sub(st.Started) >= agent.ReachRetry
 }
 
 // remoteRun is the SSH access a host is read over; a test puts its own here.

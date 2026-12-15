@@ -119,6 +119,10 @@ func ReadDue(h Host, now time.Time) (bool, string) {
 	switch {
 	case h.Collected.IsZero():
 		return true, "no inventory of " + h.Name + " has been collected yet"
+	case !h.Unconfirmed.IsZero() && (h.Reach.ReadTried.Before(h.Unconfirmed) || now.Sub(h.Reach.ReadTried) >= ReachRetry):
+		// A fix is confirmed by reading the host again, not by the fix's own
+		// word: once after the fix, and every six hours while it stays open.
+		return true, "a fix made on " + h.Name + " at " + h.Unconfirmed.UTC().Format("2006-01-02 15:04 UTC") + " is not confirmed by an inventory yet"
 	case now.Sub(h.Collected) > ReadAfter:
 		return true, "the inventory of " + h.Name + " is from " + h.Collected.UTC().Format("2006-01-02 15:04 UTC") + ", more than a day ago"
 	}

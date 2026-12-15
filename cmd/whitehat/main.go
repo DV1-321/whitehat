@@ -945,7 +945,10 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// lets whitehat collect this computer by itself.
 		// A run as you does not: reading this computer needs administrator
 		// rights it does not have.
-		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && n["fixed"] > 0)) {
+		// It also does so when a fix made here earlier, by anyone, still waits
+		// for an inventory to confirm it: a fix counts when the computer was
+		// read again, not when the fix said it worked.
+		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && (n["fixed"] > 0 || confirmDue(target, local, now)))) {
 			recheckAfter(ctx, target, *data, nil)
 		}
 	case n["bad"] > 0:

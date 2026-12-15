@@ -90,6 +90,20 @@ func unread(fs []assess.Finding, host string) bool {
 	return false
 }
 
+// Unconfirmed returns, for each host with a fix that no inventory has
+// confirmed yet, when the newest such fix was made. whitehat reads such a
+// host again by itself where the charter lets it, so that a fix is confirmed,
+// or said not to have held, within the hour and not at the next collection.
+func Unconfirmed(env, local string, now time.Time) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, f := range Followups(env, local, now) {
+		if f.State == "waiting" && f.FixedAt.After(out[f.Host]) {
+			out[f.Host] = f.FixedAt
+		}
+	}
+	return out
+}
+
 // Followups says, for every fix of the last 30 days that still stands in the
 // log, whether a later inventory has confirmed it. local is the charter host
 // this environment folder's own log speaks for when an entry names none.

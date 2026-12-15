@@ -97,6 +97,18 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	}
 	for _, f := range Followups(env, local, now) {
 		s.Follow = append(s.Follow, agent.Follow{Host: f.Host, Title: f.Title, State: f.State, Key: f.Key})
+		for i := range s.Hosts {
+			if s.Hosts[i].Name == f.Host && f.State == "waiting" && f.FixedAt.After(s.Hosts[i].Unconfirmed) {
+				s.Hosts[i].Unconfirmed = f.FixedAt
+			}
+		}
+	}
+	// This computer is read again after a fix by the task that acts alone,
+	// which has the administrator rights reading it needs.
+	for i := range s.Hosts {
+		if s.Hosts[i].Local {
+			s.Hosts[i].Confirms = c.Rules.CollectsAlone() && s.AloneOn
+		}
 	}
 	open, isNew, at, err := Open(env, now)
 	if err != nil {

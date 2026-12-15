@@ -27,6 +27,12 @@ func TestReadDue(t *testing.T) {
 		{"failed an hour ago", Host{Name: "pc2", Reads: true, Collected: old, Reach: Reached{ReadTried: now.Add(-time.Hour), ReadFailed: now.Add(-time.Hour)}}, false},
 		{"failed seven hours ago", Host{Name: "pc2", Reads: true, Collected: old, Reach: Reached{ReadTried: now.Add(-7 * time.Hour), ReadFailed: now.Add(-7 * time.Hour)}}, true},
 		{"worked an hour ago, still old", Host{Name: "pc2", Reads: true, Collected: old, Reach: Reached{ReadTried: now.Add(-time.Hour)}}, true},
+		// A fix is confirmed by reading the host again: once after the fix,
+		// then every six hours while no inventory has confirmed it.
+		{"fresh, a fix not confirmed", Host{Name: "pc2", Reads: true, Collected: fresh, Unconfirmed: now.Add(-time.Hour)}, true},
+		{"read since the fix", Host{Name: "pc2", Reads: true, Collected: fresh, Unconfirmed: now.Add(-time.Hour), Reach: Reached{ReadTried: now.Add(-30 * time.Minute)}}, false},
+		{"read since the fix, seven hours ago", Host{Name: "pc2", Reads: true, Collected: fresh, Unconfirmed: now.Add(-8 * time.Hour), Reach: Reached{ReadTried: now.Add(-7 * time.Hour)}}, true},
+		{"a fix not confirmed, not allowed", Host{Name: "pc2", Collected: fresh, Unconfirmed: now.Add(-time.Hour)}, false},
 	} {
 		if got, why := ReadDue(c.h, now); got != c.want || (got && !strings.Contains(why, c.h.Name)) {
 			t.Errorf("%s: %v %q", c.name, got, why)

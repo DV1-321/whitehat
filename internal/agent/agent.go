@@ -76,6 +76,11 @@ type Host struct {
 	// Fixes: the charter lets whitehat act alone there (remote_fixes: alone).
 	Reads, Fixes bool
 	Reach        Reached // what was last tried there (reach.go)
+	// Unconfirmed is when the newest fix there was made that no inventory has
+	// confirmed yet; zero when there is none. Confirms: this is the computer
+	// whitehat runs on, and its own task reads it again after a fix.
+	Unconfirmed time.Time
+	Confirms    bool
 }
 
 // Follow is one fix whitehat is following (see internal/report, follow.go).
@@ -475,7 +480,7 @@ func Needs(s State, model bool) []Need {
 	}
 	reads := map[string]bool{}
 	for _, h := range s.Hosts {
-		reads[h.Name] = h.Reads
+		reads[h.Name] = h.Reads || h.Confirms
 	}
 	if s.Fixable > 0 {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
