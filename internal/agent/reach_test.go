@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +120,15 @@ func TestNeedsReach(t *testing.T) {
 	r.Steps = []Step{{ID: "assess", Why: "w", OK: true}}
 	if !strings.Contains(r.Text(), "reached no host") {
 		t.Errorf("round text: %s", r.Text())
+	}
+}
+
+// A time that was never set is left out of the note.
+func TestReachNoteIsShort(t *testing.T) {
+	env := t.TempDir()
+	NoteReach(env, "pc2", func(r *Reached) { r.ReadTried = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) })
+	b, _ := os.ReadFile(filepath.Join(env, Dir, reachFile))
+	if strings.Contains(string(b), "0001-01-01") || !strings.Contains(string(b), "read_tried") {
+		t.Errorf("note: %s", b)
 	}
 }

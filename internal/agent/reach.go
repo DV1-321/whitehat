@@ -45,14 +45,14 @@ const (
 
 // Reached is what whitehat last tried on one other host by itself.
 type Reached struct {
-	ReadTried time.Time `json:"read_tried,omitempty"`
+	ReadTried time.Time `json:"read_tried,omitzero"`
 	// ReadFailed is since when reading has failed; zero when the last one
 	// worked or none was tried.
-	ReadFailed time.Time `json:"read_failed,omitempty"`
+	ReadFailed time.Time `json:"read_failed,omitzero"`
 	// FixTried is when the protections there were last looked at, and
 	// UpdatesTried the updaters.
-	FixTried     time.Time `json:"fix_tried,omitempty"`
-	UpdatesTried time.Time `json:"updates_tried,omitempty"`
+	FixTried     time.Time `json:"fix_tried,omitzero"`
+	UpdatesTried time.Time `json:"updates_tried,omitzero"`
 	// FixWhy is why nothing could be looked at there: "" (it could),
 	// "unreachable" or "no-admin".
 	FixWhy string `json:"fix_why,omitempty"`
