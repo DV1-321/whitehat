@@ -193,8 +193,16 @@ func Run(ctx context.Context, opt Options) []Item {
 				fixes = append(fixes, "build the image of this version and apply deploy/k8s-collector again (docs/K8S.md)")
 			} else if v != opt.Version {
 				worse("warn")
-				notes = append(notes, fmt.Sprintf("collector %s differs from this whitehat (%s)", v, opt.Version))
-				fixes = append(fixes, "install this whitehat on "+h.Name+" with the install script (it checks the hash)")
+				// The inventory says which whitehat read the host last, not
+				// which one is installed there now: after an upgrade the old
+				// number stays until the host is read again.
+				if collect.CompareDotted(v, opt.Version) > 0 {
+					notes = append(notes, fmt.Sprintf("last read by whitehat %s, newer than this whitehat (%s)", v, opt.Version))
+					fixes = append(fixes, "install the newer whitehat on this computer with the install script (it checks the hash)")
+				} else {
+					notes = append(notes, fmt.Sprintf("last read by whitehat %s, before this whitehat (%s)", v, opt.Version))
+					fixes = append(fixes, "collect from "+h.Name+" again; if it still says "+v+", install this whitehat on "+h.Name+" with the install script (it checks the hash)")
+				}
 			} else {
 				notes = append(notes, "collector "+v)
 			}

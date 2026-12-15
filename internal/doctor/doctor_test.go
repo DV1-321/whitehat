@@ -40,7 +40,7 @@ func TestDoctor(t *testing.T) {
 			t.Errorf("%s: %s (%s), want %s", name, got[name].Status, got[name].Note, want)
 		}
 	}
-	if !strings.Contains(got["host winbox"].Note, "differs from this whitehat (9.9.9)") || got["host winbox"].Fix == "" {
+	if !strings.Contains(got["host winbox"].Note, "before this whitehat (9.9.9)") || !strings.Contains(got["host winbox"].Fix, "collect from winbox again; if it still says") {
 		t.Errorf("winbox: %+v", got["host winbox"])
 	}
 
