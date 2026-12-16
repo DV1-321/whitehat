@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/decoy"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/winps"
@@ -59,6 +60,42 @@ type Options struct {
 const DefaultMinOsquery = "5.23.1"
 
 var versionRe = regexp.MustCompile(`version\s+(\d+\.\d+\.\d+)`)
+
+// Test hooks for workDir.
+var (
+	ownDir     = admindir.Dir
+	ownEnsure  = admindir.Ensure
+	ownProblem = admindir.Problem
+)
+
+// workDir makes the folder osquery works in: its (empty) configuration is
+// there, and whatever it writes while it runs.
+//
+// On Windows a run with administrator rights has the same temporary folder as
+// every program the person runs without them, and such a program could swap
+// the configuration between whitehat writing it and osquery reading it. So an
+// elevated run works in the folder only administrators write. Elsewhere, and
+// without those rights, it is a temporary folder private to the account.
+func workDir(platform string, elevated bool) (string, error) {
+	if platform != "windows" || !elevated {
+		return os.MkdirTemp("", "whitehat-osq-")
+	}
+	base := ownDir()
+	if base == "" {
+		return "", errors.New("the folder only administrators write is not known, so osquery has no safe place to work in")
+	}
+	if err := ownEnsure(base); err != nil {
+		return "", fmt.Errorf("the folder only administrators write could not be made ready for osquery: %w", err)
+	}
+	work := filepath.Join(base, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return "", err
+	}
+	if why := ownProblem(work); why != "" {
+		return "", fmt.Errorf("refusing to let osquery work in %s: %s", work, why)
+	}
+	return os.MkdirTemp(work, "osq-")
+}
 
 // Run collects a snapshot.
 func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
@@ -112,7 +149,7 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		return nil, err
 	}
 
-	tmp, err := os.MkdirTemp("", "whitehat-osq-")
+	tmp, err := workDir(opt.Platform, isElevated())
 	if err != nil {
 		return nil, err
 	}
