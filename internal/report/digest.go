@@ -35,6 +35,9 @@ type pastRun struct {
 	// expected: findings of this run the owner said they expect, by key, with
 	// that answer (see quiet in expected.go).
 	expected map[string]decide.Decision
+	// alike: those among expected that whitehat set aside by itself, the way
+	// the owner answered them before (see alike in expected.go).
+	alike map[string]bool
 	// waiting: the findings that wait on a maker, with what the page says of
 	// each (see await).
 	waiting map[string]string
@@ -92,7 +95,7 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	}
 	settle(env, &runs[len(runs)-1])
 	decided, _ := decide.Load(env)
-	quiet(&runs[len(runs)-1], decided)
+	quiet(env, &runs[len(runs)-1], decided)
 	await(env, &runs[len(runs)-1], now)
 	text := digestMarkdown(runs, unread, period, days, now)
 	base := filepath.Join(env, "reports", now.UTC().Format("2006-01-02")+"-"+period)

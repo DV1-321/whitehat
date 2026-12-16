@@ -2,6 +2,7 @@ package remediate
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -149,6 +150,10 @@ func Alone(dir string, since time.Time) []Act {
 			continue
 		}
 		c, known := byID[e.ID]
+		if k, ok := KindByID(e.ID); !known && ok {
+			// The fix of a finding, made alone (finding_fixes: alone).
+			c, known = Control{ID: e.ID, Title: fmt.Sprintf(k.Title, e.Target)}, true
+		}
 		if !known || (e.Outcome != "fixed" && e.Outcome != "failed") {
 			continue
 		}

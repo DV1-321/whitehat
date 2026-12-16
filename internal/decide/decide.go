@@ -112,6 +112,20 @@ func Repeats(ds []Decision, key, host string) int {
 	return n
 }
 
+// Alike is how many times in a row the owner must have answered "I expect
+// this" about one finding before whitehat, where the charter says
+// auto_answers: alike, sets it aside by itself when it shows something more.
+const Alike = 3
+
+// NoWorse reports whether d is an "I expect this", given and confirmed at
+// this computer, about a finding that is now no more severe than it was then
+// and is not critical.
+func (d Decision) NoWorse(severity string) bool {
+	was, ok1 := severities[d.Severity]
+	is, ok2 := severities[severity]
+	return !d.Pending && d.Verdict == "expected" && d.Via == "" && ok1 && ok2 && is >= was && severity != "critical"
+}
+
 // Stands reports whether d is a standing answer that speaks for the finding
 // at this severity: "always expect this here" covers the finding whatever it
 // lists, for as long as it is no more severe than when the owner said so. It

@@ -128,6 +128,17 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 			s.Fixable++
 		}
 	}
+	s.FixesAlone, s.Tried = c.Rules.FixesFindings(), agent.MaxTries
+	if tries := agent.LoadTries(env); s.FixesAlone && len(tries) > 0 {
+		for _, f := range open {
+			if tries.Stuck(f.Host, f.Key) {
+				s.Stuck = append(s.Stuck, agent.Follow{Host: f.Host, Title: f.Title, Key: f.Key})
+			}
+		}
+	}
+	for _, f := range SetAside(env, now) {
+		s.Alike = append(s.Alike, agent.Follow{Host: f.Host, Title: f.Title, Key: f.Key})
+	}
 	likely, _ := Compromise(open)
 	for _, a := range likely {
 		s.Likely = append(s.Likely, a.Host)

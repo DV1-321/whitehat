@@ -116,7 +116,7 @@ func History(env string, now time.Time) *HistoryView {
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
 	decided, _ := decide.Load(env)
-	quiet(latest, decided)
+	quiet(env, latest, decided)
 	await(env, latest, now)
 	open := latest.stillOpen()
 	sort.SliceStable(open, func(i, j int) bool { return firstSeen[open[i].Key].Before(firstSeen[open[j].Key]) })

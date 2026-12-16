@@ -931,6 +931,16 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	n := map[string]int{}
+	// What the charter lets whitehat fix by itself beyond the protections
+	// (finding_fixes: alone): the fixes of open findings that change this
+	// computer. Those that run as you, or on another host, are the round's.
+	if *auto && *apply && !*user && target != "" {
+		if d := fixFindings(ctx, target, "admin", now); d.Fixed+d.Failed > 0 {
+			n["fixed"] += d.Fixed
+			n["failed"] += d.Failed
+			fmt.Printf("Fixes of findings, applied alone: %d fixed, %d did not take.\n", d.Fixed, d.Failed)
+		}
+	}
 	for _, r := range results {
 		n[r.State]++
 		line := fmt.Sprintf("[%-6s] %s: %s", r.State, r.ID, r.Title)

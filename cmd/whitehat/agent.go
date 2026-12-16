@@ -355,6 +355,30 @@ func cmdAgent(ctx context.Context, args []string) error {
 			}
 		}
 	}
+	// The fixes of open findings that run as you here, or on another host
+	// over your SSH access, where the charter says finding_fixes: alone
+	// (fixalone.go). Those that change this computer are the hourly task's.
+	if reach && c.Rules.FixesFindings() {
+		if *dry {
+			fmt.Println("would: apply the built-in fixes of open findings that run as you or on another host, because the charter says finding_fixes: alone")
+		} else {
+			reads := map[string]bool{}
+			for _, h := range st.Hosts {
+				reads[h.Name] = h.Reads
+			}
+			if s, did := fixStep(ctx, dir, now, func(host string) error {
+				if !reads[host] {
+					return nil
+				}
+				return readAway(ctx, dir, *data, host, "a finding was fixed there", time.Now().UTC())
+			}); did {
+				round.Steps = append(round.Steps, s)
+				if st2, err := look(); err == nil {
+					st = st2
+				}
+			}
+		}
+	}
 	// whitehat's own tasks on this computer that have stopped are started.
 	if reach {
 		if did := revive(ctx, dir, tasks, problems, st, *dry, now); len(did) > 0 {

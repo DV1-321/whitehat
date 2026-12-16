@@ -2,9 +2,11 @@ package report
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 )
 
@@ -32,6 +34,26 @@ import (
 // shows, also when a standing answer about it is already kept.
 func covers(d *decide.Decision, f assess.Finding) bool {
 	return d.Covers(f.Severity, f.Substance, f.Title, f.Detail) || (!perShowing(f) && d.Stands(f.Severity))
+}
+
+// alike reports whether whitehat sets the finding aside by itself, the way
+// the owner answered it before (charter: auto_answers: alike): the owner said
+// "I expect this" about it decide.Alike times in a row, each time confirmed at
+// this computer, and it is no more severe than at the last of those. As with
+// a standing answer, never a critical finding, a sign of compromise or
+// another finding about someone acting on the host.
+func alike(d *decide.Decision, f assess.Finding, decided []decide.Decision) bool {
+	return !perShowing(f) && signOf(f) == "" && d.NoWorse(f.Severity) && decide.Repeats(decided, f.Key, f.Host) >= decide.Alike
+}
+
+// alikeOn reports whether the charter of env says auto_answers: alike. A
+// charter that cannot be read, or whose seal is broken, says off.
+func alikeOn(env string) bool {
+	if env == "" {
+		return false
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	return err == nil && c.Rules.AutoAnswers == "alike"
 }
 
 // Always says whether the owner may answer "always expect this here" about
@@ -72,8 +94,8 @@ func always(f assess.Finding, decided []decide.Decision) (bool, string) {
 
 // quiet marks the findings of a run that the owner expects (see above). It
 // reads the answers given; it writes nothing.
-func quiet(run *pastRun, decided []decide.Decision) {
-	run.expected = nil
+func quiet(env string, run *pastRun, decided []decide.Decision) {
+	run.expected, run.alike = nil, nil
 	if len(decided) == 0 {
 		return
 	}
@@ -88,6 +110,7 @@ func quiet(run *pastRun, decided []decide.Decision) {
 	for _, a := range likely {
 		alarm[a.Host] = true
 	}
+	var auto *bool // the charter is read once, and only when it matters
 	for _, f := range left {
 		d := decide.Latest(decided, f.Key)
 		if d == nil || d.Verdict != "expected" || d.Via != "" || d.Pending || d.Host != f.Host {
@@ -97,7 +120,17 @@ func quiet(run *pastRun, decided []decide.Decision) {
 			continue
 		}
 		if !covers(d, f) {
-			continue
+			if auto == nil {
+				on := alikeOn(env)
+				auto = &on
+			}
+			if !*auto || !alike(d, f, decided) {
+				continue
+			}
+			if run.alike == nil {
+				run.alike = map[string]bool{}
+			}
+			run.alike[f.Key] = true
 		}
 		if run.expected == nil {
 			run.expected = map[string]decide.Decision{}
@@ -106,12 +139,33 @@ func quiet(run *pastRun, decided []decide.Decision) {
 	}
 }
 
+// SetAside lists the open-again findings of the newest assessment that
+// whitehat set aside by itself, the way the owner answered them before
+// (charter: auto_answers: alike).
+func SetAside(env string, now time.Time) []assess.Finding {
+	runs, _ := loadRuns(env, now)
+	if len(runs) == 0 {
+		return nil
+	}
+	latest := &runs[len(runs)-1]
+	settle(env, latest)
+	decided, _ := decide.Load(env)
+	quiet(env, latest, decided)
+	var out []assess.Finding
+	for _, f := range latest.Findings {
+		if latest.alike[f.Key] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Expected returns, by key, the owner's answer for each of these findings that
 // the owner expects (see quiet). The findings are taken as one assessment's.
 func Expected(env string, findings []assess.Finding) map[string]decide.Decision {
 	decided, _ := decide.Load(env)
 	run := pastRun{Findings: findings}
-	quiet(&run, decided)
+	quiet(env, &run, decided)
 	return run.expected
 }
 
@@ -159,10 +213,13 @@ func Effect(env, key string, now time.Time) string {
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
 	decided, _ := decide.Load(env)
-	quiet(latest, decided)
+	quiet(env, latest, decided)
 	d := decide.Latest(decided, key)
 	if d == nil {
 		return ""
+	}
+	if latest.alike[key] {
+		return fmt.Sprintf("whitehat set this finding aside by itself: you answered \"I expect this\" about it %d times in a row, and the charter says auto_answers: alike. It is no longer counted as open or in the score, for as long as it gets no more severe. If this showing is not what you expect, answer \"I do not expect this\".", decide.Alike)
 	}
 	if _, ok := latest.expected[key]; ok && d.Standing {
 		return "The finding is no longer counted as open or in the score, also when it lists something more, for as long as it gets no more severe. It is listed under \"You said you expect these\", with what it lists now."

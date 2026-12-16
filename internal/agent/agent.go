@@ -116,6 +116,15 @@ type State struct {
 	Questions int      // questions waiting for the owner's answer
 	Fixable   int      // open findings of medium severity or worse that name a built-in fix
 	Follow    []Follow
+	// FixesAlone: the charter says finding_fixes: alone, so whitehat applies
+	// those fixes by itself. Stuck are the findings it tried to fix alone as
+	// often as it tries and that are still open; Tried is how often.
+	FixesAlone bool
+	Stuck      []Follow
+	Tried      int
+	// Alike are the findings whitehat set aside by itself, the way the owner
+	// answered them before (auto_answers: alike).
+	Alike []Follow
 	// Drafts is how many checks a model has drafted that wait for the owner
 	// to read them (see internal/rules).
 	Drafts int
@@ -298,7 +307,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, reach, reach-fix, fix, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, reach, reach-fix, fix, fix-stuck, alike, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -491,7 +500,24 @@ func Needs(s State, model bool) []Need {
 	for _, h := range s.Hosts {
 		reads[h.Name] = h.Reads || h.Confirms
 	}
-	if s.Fixable > 0 {
+	for _, f := range s.Stuck {
+		add(2, "fix-stuck", f.Host, fmt.Sprintf("whitehat tried %d times to fix %s by itself, and it is still there. It has stopped trying, so this one is yours.", s.Tried, titleOn(f.Title, f.Host)),
+			"Open the finding on the overview ("+f.Key+"): it says what the fix answered. After you change something there, press Fix this to try once more.")
+	}
+	if len(s.Alike) > 0 {
+		var titles []string
+		for _, f := range s.Alike {
+			titles = append(titles, titleOn(f.Title, f.Host))
+		}
+		add(8, "alike", "", "whitehat set "+plural(len(s.Alike), "finding", "findings")+" aside by itself, the way you answered before (the charter says auto_answers: alike): "+strings.Join(titles, "; ")+
+			". Each shows something more than when you last answered, and is no more severe.",
+			"If one is not what you expect, answer \"I do not expect this\" on it under \"You said you expect these\" on the overview.")
+	}
+	if s.Fixable > 0 && s.FixesAlone {
+		add(9, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
+			" a built-in fix. The charter says finding_fixes: alone, so whitehat applies them by itself within the hour, the most severe first, and tells you afterwards. One that removes something for good, or that the charter does not let it reach, still waits for you.",
+			"\"What whitehat did by itself\" on the overview lists each, with how to undo it.")
+	} else if s.Fixable > 0 {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
 			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+env+" -all   (-list shows what it would do)")
@@ -652,11 +678,12 @@ var stepWords = map[string]string{
 	"away":     "looked at the protections of another host over your SSH access, and put right what the charter lets it put right alone",
 	"revive":   "started one of its own scheduled tasks that had stopped",
 	"cluster":  "moved its own collector inside a cluster to the image of this version of whitehat",
+	"fix":      "applied the built-in fix of a finding by itself, as you or on another host over your SSH access",
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
-var reaches = map[string]bool{"read": true, "away": true, "revive": true, "cluster": true}
+var reaches = map[string]bool{"read": true, "away": true, "revive": true, "cluster": true, "fix": true}
 
 // Did says what a step was, and how it went.
 func (s Step) Did() string {

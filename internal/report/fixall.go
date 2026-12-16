@@ -17,7 +17,7 @@ func NotOpen(env string, findings []assess.Finding, now time.Time) func(assess.F
 	run := pastRun{Findings: findings}
 	settle(env, &run)
 	decided, _ := decide.Load(env)
-	quiet(&run, decided)
+	quiet(env, &run, decided)
 	await(env, &run, now)
 	return func(f assess.Finding) string {
 		if _, ok := run.settled[f.Key]; ok {

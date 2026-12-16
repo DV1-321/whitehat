@@ -325,9 +325,19 @@ type Options struct {
 	LogDir string
 	Now    time.Time
 	Run    remediate.Runner // nil: this computer, or SSH for another host
+	// Mode is how the log names who started the fix: "" is a person who asked;
+	// remediate.ModeAlone is whitehat by itself (finding_fixes: alone).
+	Mode string
 	// Step, when set, is told before each step of Apply starts: the i-th
 	// (from 0) of n.
 	Step func(i, n int, s Step)
+}
+
+func (o Options) mode() string {
+	if o.Mode == "" {
+		return "asked"
+	}
+	return o.Mode
 }
 
 func (p *Plan) runner(opt Options) remediate.Runner {
@@ -374,7 +384,7 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 		if opt.Step != nil {
 			opt.Step(i, len(p.Steps), s)
 		}
-		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now}))
+		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now}))
 	}
 	return out, nil
 }

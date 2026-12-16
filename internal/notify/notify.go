@@ -59,6 +59,8 @@ const (
 	Self = "self"
 	// Repaired: whitehat put its published program files back alone.
 	Repaired = "repaired"
+	// FixedAlone: whitehat applied the fix of a finding by itself.
+	FixedAlone = "fixed"
 )
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
@@ -230,6 +232,8 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: its own files changed", "The program files of whitehat on " + on + " are not the ones of the release it says it is, or its program folder can be changed without administrator rights. Until that is put right, do not rely on what it reports from that computer. Run \"whitehat selfcheck\" there.", true
 	case Repaired:
 		return "whitehat: repaired itself", "The program files of whitehat on " + on + " were not the published ones, and whitehat put the published files of its release back. Something on that computer changed them: look at what else changed there.", true
+	case FixedAlone:
+		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %d problem(s) by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, count), true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	}

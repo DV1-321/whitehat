@@ -175,6 +175,21 @@ type Rules struct {
 	// published hash, and runs it. With off it only says so, and a person
 	// starts the repair.
 	SelfRepair string
+	// FindingFixes is "off" (the default) or "alone". With alone, whitehat
+	// applies by itself the built-in fix of an open finding of medium severity
+	// or worse, where that fix would start at one press of "Fix this": one that
+	// can be undone, or that installs an update. A fix that removes something
+	// for good still waits for the owner. It needs auto_actions: safe; on
+	// another host it also needs remote_fixes: alone. Every such fix is in the
+	// log, is said on the overview, and is tried at most three times.
+	FindingFixes string
+	// AutoAnswers is "off" (the default) or "alike". With alike, a finding the
+	// owner answered "I expect this" three times in a row, each confirmed at
+	// this computer, is set aside when it shows something more, as "always
+	// expect this here" would: never a critical one, a sign of compromise, or a
+	// finding about someone acting on the host, and never one more severe than
+	// when it was answered. The overview lists what was set aside so.
+	AutoAnswers string
 	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
 	// put right alone on the computer it runs on. It needs auto_actions: safe.
 	AutoAlso []string
@@ -192,6 +207,10 @@ func (r Rules) ReadsHosts() bool { return r.ScheduledCollection == "hosts" }
 
 // FixesRemote reports whether a fix may be applied on another host over SSH.
 func (r Rules) FixesRemote() bool { return r.RemoteFixes == "ssh" || r.RemoteFixes == "alone" }
+
+// FixesFindings reports whether whitehat may apply the built-in fix of an
+// open finding by itself.
+func (r Rules) FixesFindings() bool { return r.FindingFixes == "alone" && r.AutoActions == "safe" }
 
 // RemoteAlone reports whether whitehat may put right alone, on the other
 // hosts, what it may put right alone on the computer it runs on.
@@ -220,7 +239,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair", "finding_fixes", "auto_answers")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -323,6 +342,7 @@ func careful(c *Charter) {
 	c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
 	c.Rules.RemoteView, c.Rules.RemoteAnswers, c.Rules.MCP = "off", "off", "off"
 	c.Rules.ClusterCollector, c.Rules.SelfRepair = "off", "off"
+	c.Rules.FindingFixes, c.Rules.AutoAnswers = "off", "off"
 }
 
 func loadOnce(path string) (*Charter, error) {
@@ -619,6 +639,8 @@ func Parse(text string) (*Charter, error) {
 		RemoteFixes:         "off",
 		ClusterCollector:    "off",
 		SelfRepair:          "off",
+		FindingFixes:        "off",
+		AutoAnswers:         "off",
 		ModelFixes:          "off",
 		ShareDecisions:      "off",
 		RemoteView:          "off",
@@ -681,6 +703,16 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.SelfRepair = strings.ToLower(v)
 				if v := c.Rules.SelfRepair; v != "off" && v != "alone" {
 					bad(ln, "self_repair must be off or alone")
+				}
+			case "finding_fixes":
+				c.Rules.FindingFixes = strings.ToLower(v)
+				if v := c.Rules.FindingFixes; v != "off" && v != "alone" {
+					bad(ln, "finding_fixes must be off or alone")
+				}
+			case "auto_answers":
+				c.Rules.AutoAnswers = strings.ToLower(v)
+				if v := c.Rules.AutoAnswers; v != "off" && v != "alike" {
+					bad(ln, "auto_answers must be off or alike")
 				}
 			case "cluster_collector":
 				c.Rules.ClusterCollector = strings.ToLower(v)
@@ -774,6 +806,9 @@ func Parse(text string) (*Charter, error) {
 	}
 	if c.Rules.RemoteFixes == "alone" && c.Rules.AutoActions != "safe" {
 		bad(1, "remote_fixes: alone lets whitehat act alone on the other hosts, so it needs auto_actions: safe")
+	}
+	if c.Rules.FindingFixes == "alone" && c.Rules.AutoActions != "safe" {
+		bad(1, "finding_fixes: alone lets whitehat apply the fixes of findings by itself, so it needs auto_actions: safe")
 	}
 	if c.Rules.RemoteAnswers != "off" && c.Rules.RemoteView != "tailnet" {
 		bad(1, "remote_answers: %s needs remote_view: tailnet, the page the answers are given on", c.Rules.RemoteAnswers)

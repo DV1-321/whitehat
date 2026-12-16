@@ -212,7 +212,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 	case len(runs) > 0:
 		settle(env, &runs[len(runs)-1])
 		decided, _ := decide.Load(env)
-		quiet(&runs[len(runs)-1], decided)
+		quiet(env, &runs[len(runs)-1], decided)
 		await(env, &runs[len(runs)-1], now)
 		v = dashboardView(runs, unread, now, decided)
 		v.markAsOf(hostsAsOf(env, now))
@@ -332,7 +332,7 @@ func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bo
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
 	decided, _ := decide.Load(env)
-	quiet(latest, decided)
+	quiet(env, latest, decided)
 	await(env, latest, now)
 	was := map[string]bool{}
 	if len(runs) > 1 {
