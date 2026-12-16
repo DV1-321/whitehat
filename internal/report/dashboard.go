@@ -136,7 +136,7 @@ var actionGroup = map[string]string{
 	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess", "brief": "Check and assess",
 	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
 	"recheck": "This computer", "protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
-	"emergency": "Emergency", "reconnect": "Emergency",
+	"emergency": "Emergency", "reconnect": "Emergency", "confirm-answers": "This computer",
 	"trim": "Housekeeping", "stop": "Housekeeping",
 }
 
@@ -650,6 +650,8 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 			own.Stale = !decide.SameEvidence(d.Evidence, f.Evidence)
 			if _, quieted := latest.expected[f.Key]; d.Verdict == "expected" && !quieted {
 				switch {
+				case d.Pending:
+					own.StillOpen = "your answer waits for your confirmation. Press \"Confirm my answers\"; Windows asks once for all the answers that wait."
 				case d.Via != "":
 					own.StillOpen = "the answer was given on another device, and only an answer at this computer takes a finding out of the open ones."
 				case !covers(d, f):

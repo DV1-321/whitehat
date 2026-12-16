@@ -377,6 +377,9 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 		res.Title = "Remembered: " + d.Title
 		res.Output = "whitehat will remember that you always expect this on " + d.Host + ".\n" + report.Effect(s.Env, d.Key, s.now()) +
 			"\nTo take it back, press \"I do not expect this after all\" on the finding.\n"
+		if d.Pending {
+			res.Confirm = &confirmAnswers
+		}
 		return true
 	}
 	if !decide.ValidVerdict(verdict) || !fix.ValidKey(key) {
@@ -415,6 +418,9 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 		}
 	}
 	res.Output += "To take it back: whitehat decisions -env " + s.Env + " -forget " + d.ID
+	if d.Pending {
+		res.Confirm = &confirmAnswers
+	}
 	return true
 }
 

@@ -33,7 +33,7 @@ func Leave(env, local string) map[string]string {
 			continue
 		}
 		d := decide.Latest(ds, f.Key)
-		if d == nil || d.Via != "" || d.Verdict != "expected" || !decide.SameEvidence(d.Evidence, f.Evidence) {
+		if d == nil || d.Via != "" || d.Pending || d.Verdict != "expected" || !decide.SameEvidence(d.Evidence, f.Evidence) {
 			continue
 		}
 		for _, fx := range f.Fixes {

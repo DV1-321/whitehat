@@ -32,6 +32,7 @@ import (
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
+	"whitehat/internal/decide"
 	"whitehat/internal/decoy"
 	"whitehat/internal/doctor"
 	"whitehat/internal/drift"
@@ -125,6 +126,7 @@ func main() {
 	report.Version = Version
 	seal.Unsafe = collect.BinaryProblem
 	remediate.Elevated = collect.Elevated
+	decide.OwnDir, decide.Elevated = admindir.Dir, collect.Elevated
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var err error

@@ -82,7 +82,7 @@ func (v caseView) signFindings(host string) (keys []string, explained bool) {
 		}
 		keys = append(keys, f.Key)
 		d := decide.Latest(v.decided, f.Key)
-		explained = explained && d != nil && d.Verdict == "expected" && d.Via == "" && decide.SameEvidence(d.Evidence, f.Evidence)
+		explained = explained && d != nil && d.Verdict == "expected" && d.Via == "" && !d.Pending && decide.SameEvidence(d.Evidence, f.Evidence)
 	}
 	sort.Strings(keys)
 	return keys, explained && len(keys) > 0

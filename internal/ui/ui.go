@@ -52,6 +52,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/decide"
 	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/health"
@@ -232,11 +233,17 @@ var actions = []action{
 	{Action: confirmFix, hidden: true},
 	{Action: report.Action{ID: "watch-status", Label: "Live watch status", Hint: "Is the live watch running on this computer, what did its last check see, and its recent alerts."},
 		args: func(s *Server) []string { return []string{"watch", "-status", "-env", s.Env} }},
+	{Action: confirmAnswers},
 	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
 	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
 	{Action: report.Action{ID: "stop", Label: "Stop this page", Hint: "Shut the local server down. The saved overview file stays."}},
 	{Action: confirmStop, hidden: true},
 }
+
+// confirmAnswers keeps the answers "I expect this" that wait: one Windows
+// prompt for all of them (see internal/decide).
+var confirmAnswers = report.Action{ID: "confirm-answers", Label: "Confirm my answers",
+	Hint: "Your answers \"I expect this\" count once you confirm them. Windows asks for administrator approval once for all that wait; a window lists them and you type YES."}
 
 // confirmStop is the second press that an emergency stop needs.
 var confirmStop = report.Action{ID: "emergency-confirm", Label: "Yes, cut this computer off the network now",
@@ -465,6 +472,8 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
 		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
+	} else if n := len(decide.Waiting(s.Env)); n > 0 {
+		live.Notice = fmt.Sprintf("%d of your answers \"I expect this\" wait for your confirmation, and count only after it. Press Confirm my answers: Windows asks once for all of them.", n)
 	}
 	n, fixing := progress.Load(s.Env)
 	fixing = fixing && n.Shows(s.now())
@@ -577,6 +586,15 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		s.recheck(res)
 	case id == "emergency" || id == "emergency-confirm" || id == "reconnect":
 		s.emergency(id, res)
+	case id == "confirm-answers":
+		n := len(decide.Waiting(s.Env))
+		if n == 0 {
+			res.Output = "No answer waits for your confirmation."
+		} else if err := s.elevate([]string{"decisions", "-confirm", "-env", s.Env, "-pause"}); err != nil {
+			res.Output, res.Failed = sentence(err.Error()), true
+		} else {
+			res.Output = fmt.Sprintf("Approve the Windows prompt. A window lists the %d answer(s) that wait; type YES there if they are all yours, then reload this page.", n)
+		}
 	case a.args == nil:
 		res.Output = a.text(s)
 	case id == "brief" && s.Model == "":

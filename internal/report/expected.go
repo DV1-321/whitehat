@@ -87,7 +87,7 @@ func quiet(run *pastRun, decided []decide.Decision) {
 	}
 	for _, f := range left {
 		d := decide.Latest(decided, f.Key)
-		if d == nil || d.Verdict != "expected" || d.Via != "" || d.Host != f.Host {
+		if d == nil || d.Verdict != "expected" || d.Via != "" || d.Pending || d.Host != f.Host {
 			continue
 		}
 		if alarm[f.Host] && signOf(f) != "" {
@@ -170,6 +170,8 @@ func Effect(env, key string, now time.Time) string {
 	switch {
 	case d.Verdict != "expected":
 		return "The finding stays open and the score is unchanged."
+	case d.Pending:
+		return "The finding stays open until you confirm your answer: press \"Confirm my answers\" on the page, or run \"whitehat decisions -confirm\". Windows asks once for all the answers that wait."
 	case d.Via != "":
 		return "The finding stays open: only an answer given at the computer whitehat runs on takes a finding out of the open ones."
 	}

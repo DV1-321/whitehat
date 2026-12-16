@@ -46,6 +46,8 @@ func cmdDecisions(args []string) error {
 	export := fs.String("export", "", "write the decisions that have a model's lookups as training examples (JSON lines) to this file")
 	part := fs.String("part", "all", "with -export: all, train (about four findings in five) or test (the rest, kept for \"whitehat eval -part test\")")
 	forget := fs.String("forget", "", "remove the decision with this ID")
+	confirm := fs.Bool("confirm", false, "show the answers \"I expect this\" that wait for your confirmation and, when you type YES, keep them where only administrators can change them (needs administrator rights)")
+	pause := fs.Bool("pause", false, "with -confirm: wait for Enter before exiting (used when started from the button page)")
 	questions := fs.Bool("questions", false, "show what whitehat asks you about findings a briefing left unsettled")
 	fs.Parse(args)
 	if *env == "" {
@@ -56,6 +58,8 @@ func cmdDecisions(args []string) error {
 		return err
 	}
 	switch {
+	case *confirm:
+		return confirmAnswers(dir, *pause)
 	case *questions:
 		text, err := questionsText(dir)
 		fmt.Print(text)

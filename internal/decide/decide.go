@@ -19,7 +19,6 @@
 package decide
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
@@ -86,6 +85,9 @@ type Decision struct {
 	// an "expected" answer given at this computer can be standing.
 	Standing bool      `json:"standing,omitempty"`
 	Opinions []Opinion `json:"opinions,omitempty"`
+	// Pending: an "I expect this" that waits for the owner's confirmation and
+	// sets nothing aside until then (see ledger.go). It is not stored.
+	Pending bool `json:"-"`
 }
 
 // Several is how many times in a row the owner must have answered "I expect
@@ -99,7 +101,7 @@ func Repeats(ds []Decision, key, host string) int {
 	n := 0
 	for i := len(ds) - 1; i >= 0; i-- {
 		d := ds[i]
-		if d.Key != key || d.Host != host || d.Via != "" {
+		if d.Key != key || d.Host != host || d.Via != "" || d.Pending {
 			continue
 		}
 		if d.Verdict != "expected" {
@@ -118,7 +120,7 @@ func Repeats(ds []Decision, key, host string) int {
 func (d Decision) Stands(severity string) bool {
 	was, ok1 := severities[d.Severity]
 	is, ok2 := severities[severity]
-	return d.Standing && d.Verdict == "expected" && d.Via == "" && ok1 && ok2 && is >= was && severity != "critical"
+	return d.Standing && !d.Pending && d.Verdict == "expected" && d.Via == "" && ok1 && ok2 && is >= was && severity != "critical"
 }
 
 var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -159,7 +161,15 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
-	f, err := safefile.Append(filepath.Join(dir, file), 0o600)
+	path := filepath.Join(dir, file)
+	if own := ledger(env); own != "" && needsConfirming(d) {
+		// Given with administrator rights, it is confirmed as it is given.
+		if elevated() {
+			return &d, Confirm(env, []Decision{d})
+		}
+		d.Pending = true
+	}
+	f, err := safefile.Append(path, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -168,28 +178,6 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 		return nil, err
 	}
 	return &d, f.Close()
-}
-
-// Load reads every decision, oldest first. An environment without any gives
-// none; a line that cannot be read is left out.
-func Load(env string) ([]Decision, error) {
-	b, err := os.ReadFile(filepath.Join(env, Dir, file))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []Decision
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
-		var d Decision
-		if json.Unmarshal(sc.Bytes(), &d) == nil && idRe.MatchString(d.ID) && ValidVerdict(d.Verdict) {
-			out = append(out, d)
-		}
-	}
-	return out, sc.Err()
 }
 
 // Latest returns the newest decision about the finding with that key, or nil.
@@ -312,7 +300,12 @@ func Forget(env, id string) (bool, error) {
 	if !idRe.MatchString(id) {
 		return false, fmt.Errorf("%q is not a decision's ID", id)
 	}
-	ds, err := Load(env)
+	for _, d := range confirmed(env) {
+		if d.ID == id {
+			return true, forget(env, id)
+		}
+	}
+	ds, err := readFile(filepath.Join(env, Dir, file))
 	if err != nil {
 		return false, err
 	}
