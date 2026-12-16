@@ -153,7 +153,12 @@ func loadClusterTried(dir string) clusterTried {
 // clusterDue says whether a round should look at the collector in the cluster
 // now: the charter allows it, this is a release of whitehat, a cluster of the
 // charter was last read by an older one, and it was not tried for this version
-// yet (or what stood in the way then may have passed: six hours later).
+// yet, or what stood in the way then may have passed. A cluster that was not
+// reached and an image that was not published yet are asked about again by the
+// next hourly round: both pass by themselves and asking costs one request. A
+// change that failed waits six hours.
+const clusterSoon = 50 * time.Minute
+
 func clusterDue(c *charter.Charter, hosts []agent.Host, tried clusterTried, now time.Time) (bool, string) {
 	if c == nil || c.Rules.ClusterCollector != "update" || !releaseRe.MatchString(Version) {
 		return false, ""
@@ -169,8 +174,14 @@ func clusterDue(c *charter.Charter, hosts []agent.Host, tried clusterTried, now 
 		return false, ""
 	}
 	if tried.As == Version {
-		again := tried.How == "unreachable" || tried.How == "unpublished" || tried.How == "failed"
-		if !again || now.Sub(tried.At) < agent.ReachRetry {
+		wait := time.Duration(-1)
+		switch tried.How {
+		case "unreachable", "unpublished":
+			wait = clusterSoon
+		case "failed":
+			wait = agent.ReachRetry
+		}
+		if wait < 0 || now.Sub(tried.At) < wait {
 			return false, ""
 		}
 	}

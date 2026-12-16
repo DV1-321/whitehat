@@ -116,7 +116,24 @@ func TestUpdateCluster(t *testing.T) {
 		t.Fatalf("unpublished: %v", ran)
 	}
 	if _, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(time.Hour)); did || sets() != 0 {
-		t.Fatal("asked again within six hours")
+		t.Fatal("still unpublished an hour later, and yet named")
+	}
+	// When it asks again: the next hourly round after a cluster that was not
+	// reached or an image not published yet, six hours after a change that
+	// failed, and never after an answer that will not change for this version.
+	for _, w := range []struct {
+		how   string
+		after time.Duration
+		want  bool
+	}{
+		{"unreachable", 40 * time.Minute, false}, {"unreachable", time.Hour, true},
+		{"unpublished", 40 * time.Minute, false}, {"unpublished", time.Hour, true},
+		{"failed", time.Hour, false}, {"failed", 7 * time.Hour, true},
+		{"current", 48 * time.Hour, false}, {"own-image", 48 * time.Hour, false},
+	} {
+		if do, _ := clusterDue(c, hosts, clusterTried{As: Version, At: now, How: w.how}, now.Add(w.after)); do != w.want {
+			t.Fatalf("after %q, %v later: asks again %v, want %v", w.how, w.after, do, w.want)
+		}
 	}
 	// Nor is one for which the registry names something that is no digest:
 	// whatever it says, it does not reach the command.
