@@ -3,9 +3,10 @@
 // It is a convenience for the person at the keyboard, and is kept small on
 // purpose:
 //   - it listens on 127.0.0.1 only, while the command runs;
-//   - every request must carry the random token printed at start (as a
-//     cookie), name this server in its Host header, and, to press a button,
-//     come from this page (Origin);
+//   - every request must carry the session's cookie and the key in its path,
+//     both made from the random token printed at start (see key.go), name
+//     this server in its Host header, and, to press a button, come from this
+//     page (Origin);
 //   - a button runs this same whitehat program with a fixed argument list
 //     compiled in below. Nothing typed into a browser reaches a command line;
 //   - the search box only picks among those buttons (see find.go);
@@ -401,14 +402,20 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, "wrong token", http.StatusForbidden)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: s.cookie(cookieName), Value: s.Token, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.SetCookie(w, &http.Cookie{Name: s.cookie(cookieName), Value: s.pass(), Path: s.pre() + "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, s.pre()+"/", http.StatusSeeOther)
 			return
 		}
-		if c, err := r.Cookie(s.cookie(cookieName)); err != nil || !same(c.Value, s.Token) {
+		// The key in the path and the cookie are both needed (see key.go).
+		rest, ok := s.unkey(r.URL.Path)
+		if c, err := r.Cookie(s.cookie(cookieName)); !ok || err != nil || !same(c.Value, s.pass()) {
 			http.Error(w, "Open the address that \"whitehat ui\" printed; it carries the token for this session.", http.StatusForbidden)
 			return
 		}
+		r.URL.Path = rest
+		k := &keyed{ResponseWriter: w, pre: s.pre()}
+		defer k.done()
+		w = k
 		// Nothing is changed by a request that did not come from this page.
 		if r.Method != http.MethodGet && r.Header.Get("Origin") != s.origin() {
 			http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)

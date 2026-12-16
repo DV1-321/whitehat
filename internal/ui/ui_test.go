@@ -29,11 +29,33 @@ func noSignin(s *Server) {
 	}
 }
 
+// keyPath is the path as the browser asks for it: with the page's key, except
+// the address that hands the token in.
+func keyPath(s *Server, path string) string {
+	if strings.HasPrefix(path, "/?t=") {
+		return path
+	}
+	return s.pre() + path
+}
+
+// plain takes the key out of a page, so a test reads the links as the
+// templates wrote them. TestPageKey looks at the key itself.
+func plain(s *Server, page string) string { return strings.ReplaceAll(page, s.pre(), "") }
+
+func plainHeader(s *Server, h http.Header) http.Header {
+	for _, k := range []string{"Location", "Refresh"} {
+		if v := h.Get(k); v != "" {
+			h.Set(k, plain(s, v))
+		}
+	}
+	return h
+}
+
 func do(t *testing.T, s *Server, method, path string, change func(r *http.Request)) (int, string, http.Header) {
 	t.Helper()
 	noSignin(s)
-	r := httptest.NewRequest(method, "http://"+host+path, nil)
-	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
+	r := httptest.NewRequest(method, "http://"+host+keyPath(s, path), nil)
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.pass()})
 	if method == http.MethodPost {
 		r.Header.Set("Origin", "http://"+host)
 	}
@@ -43,7 +65,7 @@ func do(t *testing.T, s *Server, method, path string, change func(r *http.Reques
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	b, _ := io.ReadAll(w.Result().Body)
-	return w.Code, string(b), w.Result().Header
+	return w.Code, plain(s, string(b)), plainHeader(s, w.Result().Header)
 }
 
 func TestUI(t *testing.T) {
@@ -398,5 +420,61 @@ func TestRereadButton(t *testing.T) {
 	}
 	if len(ran) != 1 {
 		t.Errorf("more ran than was asked: %v", ran)
+	}
+}
+
+// A cookie reaches every port of this computer's name, so by itself it opens
+// nothing: the key in the path is needed too, and the cookies are limited to
+// that path.
+func TestPageKey(t *testing.T) {
+	ran := 0
+	s := &Server{Env: t.TempDir(), Data: "D", Token: "tok", Host: host,
+		Run: func(context.Context, []string) (string, error) { ran++; return "", nil }}
+	noSignin(s)
+	ask := func(method, path, cookie string) (int, string, http.Header) {
+		r := httptest.NewRequest(method, "http://"+host+path, nil)
+		r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: cookie})
+		r.Header.Set("Origin", "http://"+host)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w.Code, w.Body.String(), w.Result().Header
+	}
+	// The token's address gives the cookie for the keyed path only, and leads there.
+	_, _, hdr := ask("GET", "/?t=tok", "")
+	if c := hdr.Get("Set-Cookie"); hdr.Get("Location") != s.pre()+"/" || !strings.Contains(c, "Path="+s.pre()+"/") || strings.Contains(c, "tok") {
+		t.Errorf("token exchange: %q %q", hdr.Get("Location"), c)
+	}
+	// With the cookie and no key: nothing, and the refusal does not tell the key.
+	for _, p := range []string{"/", "/settings", "/k/", "/k/" + strings.Repeat("0", 32) + "/", s.pre()} {
+		code, body, hdr := ask("GET", p, s.pass())
+		if code != http.StatusForbidden || strings.Contains(body+hdr.Get("Location"), s.pre()) {
+			t.Errorf("GET %s without the key: %d", p, code)
+		}
+	}
+	if code, _, _ := ask("POST", "/run/doctor", s.pass()); code != http.StatusForbidden || ran != 0 {
+		t.Errorf("a press without the key: %d, ran %d", code, ran)
+	}
+	// The cookie's value is neither the token nor the key, and the token is
+	// not a cookie.
+	if s.pass() == s.Token || strings.Contains(s.pre(), s.pass()) {
+		t.Error("the cookie gives the token or the key away")
+	}
+	if code, _, _ := ask("GET", s.pre()+"/", s.Token); code != http.StatusForbidden {
+		t.Errorf("the token as cookie: %d", code)
+	}
+	// With both, the page comes and each of its links carries the key.
+	code, page, _ := ask("GET", s.pre()+"/", s.pass())
+	if code != 200 || !strings.Contains(page, `action="`+s.pre()+`/run/doctor#tools"`) || !strings.Contains(page, `href="`+s.pre()+`/settings"`) {
+		t.Fatalf("keyed page: %d", code)
+	}
+	if strings.Contains(strings.ReplaceAll(page, `="`+s.pre()+"/", ""), `="/`) {
+		t.Error("a link without the key is left on the page")
+	}
+	if code, _, _ := ask("POST", s.pre()+"/run/doctor", s.pass()); code != 200 || ran != 1 {
+		t.Errorf("a press with the key: %d, ran %d", code, ran)
+	}
+	code, _, hdr = ask("POST", s.pre()+"/signout", s.pass())
+	if code != http.StatusSeeOther || hdr.Get("Location") != s.pre()+"/" {
+		t.Errorf("redirect: %d %q", code, hdr.Get("Location"))
 	}
 }

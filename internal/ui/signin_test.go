@@ -31,13 +31,13 @@ import (
 func ask(s *Server, jar map[string]string, method, path string, form url.Values) (int, string, http.Header) {
 	var r *http.Request
 	if method == http.MethodPost {
-		r = httptest.NewRequest(method, "http://"+host+path, strings.NewReader(form.Encode()))
+		r = httptest.NewRequest(method, "http://"+host+keyPath(s, path), strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", "http://"+host)
 	} else {
-		r = httptest.NewRequest(method, "http://"+host+path, nil)
+		r = httptest.NewRequest(method, "http://"+host+keyPath(s, path), nil)
 	}
-	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.pass()})
 	for k, v := range jar {
 		r.AddCookie(&http.Cookie{Name: k, Value: v})
 	}
@@ -50,7 +50,7 @@ func ask(s *Server, jar map[string]string, method, path string, form url.Values)
 			jar[c.Name] = c.Value
 		}
 	}
-	return w.Code, w.Body.String(), w.Result().Header
+	return w.Code, plain(s, w.Body.String()), plainHeader(s, w.Result().Header)
 }
 
 var challengeRe = regexp.MustCompile(`data-challenge="([A-Za-z0-9_-]{43})"`)
@@ -136,10 +136,10 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 		t.Error("signed out, still in")
 	}
 	// A request from another site is refused before anything else.
-	r := httptest.NewRequest("POST", "http://"+host+"/signin/passphrase", strings.NewReader("pass=correct+horse"))
+	r := httptest.NewRequest("POST", "http://"+host+keyPath(s, "/signin/passphrase"), strings.NewReader("pass=correct+horse"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://evil.example")
-	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.pass()})
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {

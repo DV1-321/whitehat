@@ -56,16 +56,16 @@ func TestByWords(t *testing.T) {
 
 func post(s *Server, q string, change func(*http.Request)) (int, string) {
 	noSignin(s)
-	r := httptest.NewRequest(http.MethodPost, "http://"+host+"/find", strings.NewReader(url.Values{"q": {q}}.Encode()))
+	r := httptest.NewRequest(http.MethodPost, "http://"+host+keyPath(s, "/find"), strings.NewReader(url.Values{"q": {q}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://"+host)
-	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.Token})
+	r.AddCookie(&http.Cookie{Name: s.cookie(cookieName), Value: s.pass()})
 	if change != nil {
 		change(r)
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	return w.Code, w.Body.String()
+	return w.Code, plain(s, w.Body.String())
 }
 
 func TestFind(t *testing.T) {
