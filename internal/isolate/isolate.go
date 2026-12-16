@@ -29,10 +29,11 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/safefile"
 )
 
-// FileName is the record kept in the environment folder.
+// FileName is the record, kept in whitehat's administrators-only folder.
 const FileName = "isolation.json"
 
 // State is the record of the last isolation.
@@ -46,8 +47,49 @@ type State struct {
 	ManualHint string    `json:"manual_hint"`
 }
 
-// Load reads the record; a missing file is an inactive state.
+// The record is about this computer's adapters and is read back with
+// administrator rights, so it is kept where only administrators can change
+// it (see admindir) and not in the environment folder: a record there that
+// anyone running as the owner could write would let them say "already cut"
+// and so stop the cut, or name the adapters a reconnect enables.
+var (
+	stateDir     = admindir.Dir
+	stateEnsure  = admindir.Ensure
+	stateProblem = admindir.Problem
+)
+
+// KeepIn makes the record live in dir, unchecked, until the returned function
+// is called. It is for tests, which have no administrators-only folder.
+func KeepIn(dir string) (back func()) {
+	d, e, p := stateDir, stateEnsure, stateProblem
+	stateDir = func() string { return dir }
+	stateEnsure = func(string) error { return nil }
+	stateProblem = func(string) string { return "" }
+	return func() { stateDir, stateEnsure, stateProblem = d, e, p }
+}
+
+// Load reads the record; a missing file, or one that someone other than an
+// administrator could have written, is an inactive state. env is not where
+// the record is: one computer has one record.
 func Load(env string) State {
+	var s State
+	dir := stateDir()
+	if dir == "" {
+		return s
+	}
+	path := filepath.Join(dir, FileName)
+	if _, err := os.Lstat(path); err != nil || stateProblem(path) != "" {
+		return s
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		json.Unmarshal(b, &s)
+	}
+	return s
+}
+
+// before reads the record a version before this one kept in the environment
+// folder. It is used only to reconnect a computer that version cut off.
+func before(env string) State {
 	var s State
 	if b, err := os.ReadFile(filepath.Join(env, FileName)); err == nil {
 		json.Unmarshal(b, &s)
@@ -56,8 +98,15 @@ func Load(env string) State {
 }
 
 func save(env string, s State) error {
+	dir := stateDir()
+	if dir == "" {
+		return fmt.Errorf("the system does not say where whitehat's own files go, so the record of the cut could not be kept")
+	}
+	if err := stateEnsure(dir); err != nil {
+		return err
+	}
 	b, _ := json.MarshalIndent(s, "", " ")
-	return safefile.Write(filepath.Join(env, FileName), append(b, '\n'), 0o640)
+	return safefile.Write(filepath.Join(dir, FileName), append(b, '\n'), 0o640)
 }
 
 // Adapter is one network adapter that is up.
@@ -92,8 +141,12 @@ func Run(ctx context.Context, opt Options) error {
 	say := func(format string, a ...any) { fmt.Fprintf(opt.Out, format+"\n", a...) }
 	st := Load(opt.Env)
 	if opt.Undo {
+		if old := before(opt.Env); !st.Active && old.Active && len(old.Adapters) > 0 {
+			// Cut off by a version that kept its record in the environment folder.
+			st = old
+		}
 		if !st.Active || len(st.Adapters) == 0 {
-			return fmt.Errorf("no isolation by whitehat is recorded in %s; if adapters are disabled, enable them in Network Connections (ncpa.cpl)", opt.Env)
+			return fmt.Errorf("no isolation by whitehat is recorded (%s was looked at too); if adapters are disabled, enable them in Network Connections (ncpa.cpl)", opt.Env)
 		}
 		say("Reconnecting: enabling %s.", strings.Join(st.Names, ", "))
 		if opt.DryRun {

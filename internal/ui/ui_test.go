@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/auth"
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
+	"whitehat/internal/isolate"
 	"whitehat/internal/recheck"
 	"whitehat/internal/testutil"
 )
@@ -190,6 +191,7 @@ func TestUI(t *testing.T) {
 	if _, page, _ := do(t, s, "POST", "/run/reconnect", nil); !strings.Contains(page, "nothing to undo") || len(elevated) != 1 {
 		t.Errorf("reconnect with no isolation recorded: %v", elevated)
 	}
+	defer isolate.KeepIn(env)()
 	os.WriteFile(filepath.Join(env, "isolation.json"), []byte(`{"active":true,"at":"2026-12-01T12:00:00Z","adapters":[5]}`), 0o640)
 	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "cut off the network by an emergency stop") {
 		t.Error("an active isolation is not shown")

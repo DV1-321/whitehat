@@ -31,6 +31,7 @@ func (f *fake) Enable(_ context.Context, i []int) error {
 
 func TestIsolate(t *testing.T) {
 	env := t.TempDir()
+	defer KeepIn(env)()
 	sys := &fake{ups: []Adapter{{12, "Wi-Fi"}, {5, "Ethernet"}}}
 	var out bytes.Buffer
 	opt := Options{Env: env, Now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
@@ -74,6 +75,7 @@ func TestIsolate(t *testing.T) {
 // A link planted where the record goes is replaced, never written through.
 func TestSaveDoesNotFollowAPlantedLink(t *testing.T) {
 	env, elsewhere := t.TempDir(), t.TempDir()
+	defer KeepIn(env)()
 	victim := filepath.Join(elsewhere, "victim")
 	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,5 +91,56 @@ func TestSaveDoesNotFollowAPlantedLink(t *testing.T) {
 	}
 	if st := Load(env); !st.Active || len(st.Adapters) != 1 || st.Adapters[0] != 7 {
 		t.Fatalf("record not saved: %+v", st)
+	}
+}
+
+// A record in the environment folder, which anyone running as the owner can
+// write, neither stops a cut nor counts as one. It still lets a computer that
+// an earlier version cut off be reconnected.
+func TestARecordInTheEnvironmentFolderDoesNotStopACut(t *testing.T) {
+	env, own := t.TempDir(), t.TempDir()
+	defer KeepIn(own)()
+	forged := `{"active":true,"at":"2026-12-01T12:00:00Z","adapters":[9],"names":["x"]}`
+	if err := os.WriteFile(filepath.Join(env, FileName), []byte(forged), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if Load(env).Active {
+		t.Fatal("the record in the environment folder was believed")
+	}
+	sys := &fake{ups: []Adapter{{5, "Ethernet"}}}
+	var out bytes.Buffer
+	opt := Options{Env: env, Now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
+	if err := Run(context.Background(), opt); err != nil || len(sys.calls) != 1 || sys.calls[0] != "disable 5" {
+		t.Fatalf("the cut did not happen: %v %v", err, sys.calls)
+	}
+	if st := Load(env); !st.Active || indexList(st.Adapters) != "5" {
+		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestUndoOfACutByAnEarlierVersion(t *testing.T) {
+	env, own := t.TempDir(), t.TempDir()
+	defer KeepIn(own)()
+	old := `{"active":true,"at":"2026-12-01T12:00:00Z","adapters":[5,12],"names":["Ethernet","Wi-Fi"]}`
+	if err := os.WriteFile(filepath.Join(env, FileName), []byte(old), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	sys := &fake{}
+	var out bytes.Buffer
+	opt := Options{Env: env, Undo: true, Now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
+	if err := Run(context.Background(), opt); err != nil || len(sys.calls) != 1 || sys.calls[0] != "enable 5,12" {
+		t.Fatalf("undo: %v %v", err, sys.calls)
+	}
+}
+
+// A record that someone other than an administrator could have written is
+// not believed, wherever it is.
+func TestAnUntrustedRecordIsNotBelieved(t *testing.T) {
+	own := t.TempDir()
+	defer KeepIn(own)()
+	stateProblem = func(string) string { return "Users may change it" }
+	os.WriteFile(filepath.Join(own, FileName), []byte(`{"active":true,"adapters":[5]}`), 0o640)
+	if Load("").Active {
+		t.Fatal("an untrusted record was believed")
 	}
 }

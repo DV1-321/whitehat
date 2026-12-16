@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/isolate"
 )
 
 var now = time.Date(2027, 6, 1, 12, 0, 0, 0, time.UTC)
@@ -150,6 +152,7 @@ func TestIncidentHoldsNearbyFiles(t *testing.T) {
 
 func TestNothingRemovedWhileIsolated(t *testing.T) {
 	env := fill(t)
+	defer isolate.KeepIn(env)()
 	write(t, env, "isolation.json", `{"active":true,"at":"2027-05-30T00:00:00Z"}`)
 	res := Run(Options{Env: env, Days: 90, Now: now})
 	if res.Suspended == "" || len(res.Removed) != 0 || !exists(env, "reports/2026-11-13T0700Z-report.md") {

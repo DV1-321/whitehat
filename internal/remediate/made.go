@@ -2,8 +2,6 @@ package remediate
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -25,7 +23,7 @@ type Made struct {
 // logged name that is no longer in the catalogue is left out: the log is a
 // file on disk, and only what whitehat can still describe is shown.
 func Fixes(dir string, since time.Time) []Made {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return nil
 	}

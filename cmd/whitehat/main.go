@@ -124,6 +124,7 @@ func main() {
 	}
 	report.Version = Version
 	seal.Unsafe = collect.BinaryProblem
+	remediate.Elevated = collect.Elevated
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var err error
@@ -889,7 +890,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {
 			return err
 		}
-		fmt.Printf("undone: %s (logged in %s)\n", *undo, filepath.Join(logDir, remediate.LogName))
+		fmt.Printf("undone: %s (logged in %s)\n", *undo, remediate.LogPath(logDir))
 		return nil
 	}
 	var results []remediate.Result
@@ -937,7 +938,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	switch {
 	case *apply:
-		fmt.Printf("Changes are logged in %s.\n", filepath.Join(logDir, remediate.LogName))
+		fmt.Printf("Changes are logged in %s.\n", remediate.LogPath(logDir))
 		// The findings were written from the last collection, so they would go
 		// on naming what was just put right. When a person asked for this,
 		// whitehat reads the computer again and assesses. A run alone does so

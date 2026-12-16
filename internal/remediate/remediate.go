@@ -25,14 +25,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"whitehat/internal/feeds"
-	"whitehat/internal/safefile"
 )
 
 // Control is one protection whitehat knows how to check and restore.
@@ -784,20 +781,6 @@ type logEntry struct {
 	Mode    string    `json:"mode"`
 }
 
-func appendLog(dir string, e logEntry) {
-	if dir == "" {
-		return
-	}
-	os.MkdirAll(dir, 0o750)
-	f, err := safefile.Append(filepath.Join(dir, LogName), 0o640)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	b, _ := json.Marshal(e)
-	f.Write(append(b, '\n'))
-}
-
 // LogCommand records a command that did not come from this package's
 // catalogue: a model's draft that a person approved (see internal/fix).
 func LogCommand(dir string, at time.Time, where, source, command, undo, outcome, detail string) {
@@ -807,7 +790,7 @@ func LogCommand(dir string, at time.Time, where, source, command, undo, outcome,
 // lastTry is when whitehat last tried that control's fix alone on that host,
 // or the zero time.
 func lastTry(dir, id, where string) time.Time {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return time.Time{}
 	}
@@ -825,7 +808,8 @@ func lastTry(dir, id, where string) time.Time {
 // that host ("" is the computer the log is on) is that whitehat fixed it. A
 // fix made on another host is not this one's to undo.
 func lastFixed(dir, id, where string) bool {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	// An undo with administrator rights goes only by what such a run wrote.
+	b, err := readLog(dir, elevated())
 	if err != nil {
 		return false
 	}

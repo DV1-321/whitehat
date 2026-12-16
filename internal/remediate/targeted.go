@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -542,7 +540,7 @@ func failWords(err error) string {
 // not undone. since is when the host was last collected: an older entry says
 // nothing, because the newer inventory speaks for itself.
 func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -572,7 +570,7 @@ func NothingNewer(dir, where string, ids []string, since time.Time) (time.Time, 
 	if len(ids) == 0 {
 		return time.Time{}, false
 	}
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -600,7 +598,7 @@ func NothingNewer(dir, where string, ids []string, since time.Time) (time.Time, 
 // that host, later than since, its own check found nothing to do: for a fix
 // that installs an update (Kind.Update), that its maker has nothing newer.
 func Looked(dir, where, kind, target string, since time.Time) (time.Time, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -619,7 +617,8 @@ func Looked(dir, where, kind, target string, since time.Time) (time.Time, bool) 
 }
 
 func lastTargeted(dir, kind, target, where string) (logEntry, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	// An undo with administrator rights goes only by what such a run wrote.
+	b, err := readLog(dir, elevated())
 	if err != nil {
 		return logEntry{}, false
 	}

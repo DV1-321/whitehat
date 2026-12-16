@@ -133,7 +133,7 @@ type Act struct {
 
 // Alone lists what whitehat changed alone since then, newest first.
 func Alone(dir string, since time.Time) []Act {
-	b, err := os.ReadFile(filepath.Join(dir, LogName))
+	b, err := readLog(dir, false)
 	if err != nil {
 		return nil
 	}
