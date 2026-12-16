@@ -32,6 +32,9 @@ const (
 	InventoryDays = 7
 )
 
+// msrcPart begins the name of each part of Microsoft's data.
+const msrcPart = "msrc/"
+
 // Item is one thing doctor looked at.
 type Item struct {
 	Status string // ok, warn, fail, info
@@ -127,16 +130,32 @@ func Run(ctx context.Context, opt Options) []Item {
 		sort.Strings(names)
 		var old, failed []string
 		newest := time.Time{}
+		// A source that was asked and had nothing newer is as current as
+		// one that was downloaded.
+		asked := func(m feeds.Meta) time.Time {
+			if m.CheckedAt.After(m.FetchedAt) {
+				return m.CheckedAt
+			}
+			return m.FetchedAt
+		}
+		// Microsoft's data is one source in monthly parts, and only the
+		// newest months are asked for. A month that has left that window
+		// stays on disk and is never asked for again, so the parts are as
+		// current as the one asked last.
+		msrcAt := time.Time{}
+		for _, n := range names {
+			if strings.HasPrefix(n, msrcPart) && asked(metas[n]).After(msrcAt) {
+				msrcAt = asked(metas[n])
+			}
+		}
 		for _, n := range names {
 			m := metas[n]
 			if m.FetchedAt.After(newest) {
 				newest = m.FetchedAt
 			}
-			// A source that was asked and had nothing newer is as current as
-			// one that was downloaded.
-			at := m.FetchedAt
-			if m.CheckedAt.After(at) {
-				at = m.CheckedAt
+			at := asked(m)
+			if strings.HasPrefix(n, msrcPart) {
+				at = msrcAt
 			}
 			if days(opt.Now, at) >= FeedDays {
 				old = append(old, fmt.Sprintf("%s (%d days)", n, days(opt.Now, at)))
