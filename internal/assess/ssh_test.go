@@ -219,3 +219,48 @@ func TestLogReach(t *testing.T) {
 		t.Fatalf("a short log: %q", n)
 	}
 }
+
+// An inventory is what a host says about itself. It vouches for an address of
+// a home network's own ranges, and never for one on the internet, one the
+// charter gives to a host, or one two hosts both claim.
+func TestInventoryVouchesForItsOwnRangesOnly(t *testing.T) {
+	root := testutil.Root()
+	c, err := charter.Load(filepath.Join(root, "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps, _, err := snapshot.LoadLatest(filepath.Join(root, "testdata", "env", "inventory"), Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range c.Hosts {
+		if c.Hosts[i].Name == "winbox" {
+			c.Hosts[i].Address = "10.20.0.50"
+		}
+	}
+	addr := func(a ...string) (rows []map[string]string) {
+		for _, x := range a {
+			rows = append(rows, map[string]string{"interface": "eth0", "address": x})
+		}
+		return rows
+	}
+	setRows(snaps["pvebox"], "interface_addresses", addr("10.20.0.5", "203.0.113.9", "100.72.0.9", "FD7A:115C:A1E0::9", "10.20.0.50", "10.20.0.88", "fe80::1%eth0", "10.20.0.6"))
+	setRows(snaps["winbox"], "interface_addresses", addr("10.20.0.88", "192.168.1.7"))
+	r := &run{in: Input{Charter: c, Snapshots: snaps}}
+	for a, want := range map[string]string{
+		"10.20.0.5":         "pvebox",
+		"10.20.0.6":         "pvebox", // a row after the one two hosts claim
+		"100.72.0.9":        "pvebox", // the overlay network's range
+		"fd7a:115c:a1e0::9": "pvebox", // however it is spelled
+		"192.168.1.7":       "winbox",
+		"10.20.0.50":        "winbox", // the charter's word, whatever an inventory says
+		"203.0.113.9":       "",       // on the internet: no inventory makes it yours
+		"10.20.0.88":        "",       // claimed by two
+		"fe80::1":           "",
+		"198.51.100.1":      "",
+	} {
+		if got := r.hostOf(a); got != want {
+			t.Errorf("hostOf(%s) = %q, want %q", a, got, want)
+		}
+	}
+}

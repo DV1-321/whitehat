@@ -183,29 +183,63 @@ type sshFrom struct {
 	refused string // where the refused passwords came from, in words; "" when none or not read
 }
 
+// sharedRange is 100.64.0.0/10, the range a private overlay network such as
+// Tailscale gives its devices.
+var sharedRange = net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// ownRange reports an address of the kind a home network gives its own
+// devices: a private range or the overlay range. No address on the internet
+// is one.
+func ownRange(ip net.IP) bool {
+	return !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && (ip.IsPrivate() || sharedRange.Contains(ip))
+}
+
 // hostOf names the host of the charter that an address belongs to, from the
 // charter's own address column and from the addresses each inventory lists.
+//
+// The charter is the owner's word; an inventory is what a host says about
+// itself, and a host that was taken over says what suits the intruder. So an
+// inventory vouches only for an address in a home network's own ranges, never
+// for one the charter gives to a host, and not when two inventories claim the
+// same address: an address on the internet is then never "one of yours"
+// because some inventory lists it.
 func (r *run) hostOf(addr string) string {
 	if r.addrs == nil {
 		r.addrs = map[string]string{}
+		fixed := map[string]bool{}
 		for _, h := range r.in.Charter.Hosts {
 			if h.Address != "" {
-				r.addrs[strings.ToLower(h.Address)] = h.Name
+				a := addrKey(h.Address)
+				r.addrs[a], fixed[a] = h.Name, true
 			}
 		}
 		for name, s := range r.in.Snapshots {
 			for _, row := range s.Rows("interface_addresses") {
-				a := strings.ToLower(row["address"])
+				a := row["address"]
 				if i := strings.IndexByte(a, '%'); i >= 0 {
 					a = a[:i]
 				}
-				if ip := net.ParseIP(a); ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
-					r.addrs[a] = name
+				ip := net.ParseIP(a)
+				if a = addrKey(a); ip == nil || !ownRange(ip) || fixed[a] {
+					continue
 				}
+				who := name
+				if was, claimed := r.addrs[a]; claimed && was != name {
+					who = "" // two hosts say it is theirs: it is taken for neither's
+				}
+				r.addrs[a] = who
 			}
 		}
 	}
-	return r.addrs[strings.ToLower(addr)]
+	return r.addrs[addrKey(addr)]
+}
+
+// addrKey writes an address one way, however it was spelled.
+func addrKey(a string) string {
+	if ip := net.ParseIP(a); ip != nil {
+		return ip.String()
+	}
+	return strings.ToLower(a)
 }
 
 // automated is how many sign-ins from one host are more than a person makes
