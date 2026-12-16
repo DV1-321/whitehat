@@ -234,7 +234,9 @@ var actions = []action{
 	{Action: report.Action{ID: "watch-status", Label: "Live watch status", Hint: "Is the live watch running on this computer, what did its last check see, and its recent alerts."},
 		args: func(s *Server) []string { return []string{"watch", "-status", "-env", s.Env} }},
 	{Action: confirmAnswers},
-	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: report.Action{ID: "selfcheck", Label: "Self-check", Hint: "Compare the program's own files with the published release, and check that only administrators can change its folder."},
+		args: func(s *Server) []string { return []string{"selfcheck", "-env", s.Env} }},
+	{Action: report.Action{ID: "self-repair", Label: "Self-repair", Hint: "When its own files differ from the published release: fetch that release's setup program, check it against the published hash, and install it again. Windows asks for administrator approval."}}, {Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
 	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
 	{Action: report.Action{ID: "stop", Label: "Stop this page", Hint: "Shut the local server down. The saved overview file stays."}},
 	{Action: confirmStop, hidden: true},
@@ -586,6 +588,12 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		s.recheck(res)
 	case id == "emergency" || id == "emergency-confirm" || id == "reconnect":
 		s.emergency(id, res)
+	case id == "self-repair":
+		if err := s.elevate([]string{"selfcheck", "-repair", "-env", s.Env, "-pause"}); err != nil {
+			res.Output, res.Failed = sentence(err.Error()), true
+		} else {
+			res.Output = "Approve the Windows prompt. A window shows what was compared and, when a file differs, puts the published files back."
+		}
 	case id == "confirm-answers":
 		n := len(decide.Waiting(s.Env))
 		if n == 0 {

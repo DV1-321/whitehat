@@ -125,6 +125,10 @@ foreach ($t in $targets) {
   Write-Host "packaged dist\$name.zip"
 }
 
+# The programs themselves, as an installed copy holds them, so that
+# "whitehat selfcheck" can compare its own file with the published one.
+Get-Content bin\SHA256SUMS.txt | Add-Content (Join-Path $dist 'SHA256SUMS.txt')
+
 # Windows setup program: one file that carries whitehat.exe inside it.
 $payload = 'cmd\whitehat-setup\payload\whitehat.exe'
 Copy-Item 'bin\whitehat-windows-amd64.exe' $payload

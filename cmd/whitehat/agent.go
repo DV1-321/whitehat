@@ -368,6 +368,12 @@ func cmdAgent(ctx context.Context, args []string) error {
 			round.Steps = append(round.Steps, s)
 		}
 	}
+	// whitehat's own program files are compared with the published release.
+	if reach {
+		if s, did := selfStep(ctx, dir, *dry, now); did {
+			round.Steps = append(round.Steps, s)
+		}
+	}
 	opt := modelIn(dir, *ollama, *model)
 	if do, why := agent.NeedBrief(st, *model != ""); do {
 		step("brief", why, func() error {

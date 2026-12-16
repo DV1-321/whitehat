@@ -136,7 +136,7 @@ var actionGroup = map[string]string{
 	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess", "brief": "Check and assess",
 	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
 	"recheck": "This computer", "protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
-	"emergency": "Emergency", "reconnect": "Emergency", "confirm-answers": "This computer",
+	"emergency": "Emergency", "reconnect": "Emergency", "confirm-answers": "This computer", "self-repair": "This computer", "selfcheck": "Check and assess",
 	"trim": "Housekeeping", "stop": "Housekeeping",
 }
 

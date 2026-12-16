@@ -151,6 +151,8 @@ func main() {
 		err = cmdUI(ctx, os.Args[2:])
 	case "doctor":
 		err = cmdDoctor(ctx, os.Args[2:])
+	case "selfcheck":
+		err = cmdSelfcheck(ctx, os.Args[2:])
 	case "tasks":
 		err = cmdTasks(ctx, os.Args[2:])
 	case "recheck":
@@ -818,7 +820,8 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		return fmt.Errorf("Windows does not say where its ProgramData folder is; name an environment folder with -env")
 	}
 	var also []string
-	unattended := false // the charter lets whitehat collect this computer by itself
+	healsItself := false // the charter lets whitehat put its own published files back
+	unattended := false  // the charter lets whitehat collect this computer by itself
 	now := time.Now().UTC()
 	if *env != "" {
 		c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
@@ -827,6 +830,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 		mode, also = c.Rules.AutoActions, c.Rules.AutoAlso
 		unattended = c.Rules.CollectsAlone()
+		healsItself = c.Rules.SelfRepair == "alone"
 		if target, err = filepath.Abs(*env); err != nil {
 			return err
 		}
@@ -883,6 +887,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
+	if *auto && *apply && !*user && healsItself && collect.Elevated() {
+		selfHeal(ctx, target, now)
+	}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.

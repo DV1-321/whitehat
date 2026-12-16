@@ -55,6 +55,10 @@ const (
 	Shared = "shared" // sharing of decisions was switched on after the charter was sealed without it
 	// Answers: answers "I expect this" were confirmed at the computer.
 	Answers = "answers"
+	// Self: whitehat's own program files are not the published ones.
+	Self = "self"
+	// Repaired: whitehat put its published program files back alone.
+	Repaired = "repaired"
 )
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
@@ -222,6 +226,10 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: sharing switched on", "Sharing of your decisions with the pool was switched on for whitehat on " + on + " after you sealed its charter without it. If that was not you, somebody on that computer can write whitehat's charter; set share_decisions back to off there.", true
 	case Answers:
 		return "whitehat: answers confirmed", fmt.Sprintf("Answers \"I expect this\" about %d finding(s) were confirmed at the keyboard of %s, with administrator rights. Those findings are no longer counted as open. If that was not you, somebody is at that computer.", count, on), true
+	case Self:
+		return "whitehat: its own files changed", "The program files of whitehat on " + on + " are not the ones of the release it says it is, or its program folder can be changed without administrator rights. Until that is put right, do not rely on what it reports from that computer. Run \"whitehat selfcheck\" there.", true
+	case Repaired:
+		return "whitehat: repaired itself", "The program files of whitehat on " + on + " were not the published ones, and whitehat put the published files of its release back. Something on that computer changed them: look at what else changed there.", true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	}

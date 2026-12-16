@@ -168,6 +168,13 @@ type Rules struct {
 	// with the kubectl access of the person whose task runs the round. It
 	// changes the image of that one CronJob and nothing else in the cluster.
 	ClusterCollector string
+	// SelfRepair is "off" (the default) or "alone". With alone, whitehat's
+	// hourly task with administrator rights may put the published files of the
+	// installed release back when its own program files differ from them: it
+	// downloads that release's setup program, checks it against the release's
+	// published hash, and runs it. With off it only says so, and a person
+	// starts the repair.
+	SelfRepair string
 	// AutoAlso names controls, from AlsoAllowed only, that whitehat may also
 	// put right alone on the computer it runs on. It needs auto_actions: safe.
 	AutoAlso []string
@@ -213,7 +220,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -315,7 +322,7 @@ func careful(c *Charter) {
 	c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
 	c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
 	c.Rules.RemoteView, c.Rules.RemoteAnswers, c.Rules.MCP = "off", "off", "off"
-	c.Rules.ClusterCollector = "off"
+	c.Rules.ClusterCollector, c.Rules.SelfRepair = "off", "off"
 }
 
 func loadOnce(path string) (*Charter, error) {
@@ -610,6 +617,7 @@ func Parse(text string) (*Charter, error) {
 		ScheduledCollection: "off",
 		RemoteFixes:         "off",
 		ClusterCollector:    "off",
+		SelfRepair:          "off",
 		ModelFixes:          "off",
 		ShareDecisions:      "off",
 		RemoteView:          "off",
@@ -667,6 +675,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.RemoteFixes = strings.ToLower(v)
 				if v := c.Rules.RemoteFixes; v != "off" && v != "ssh" && v != "alone" {
 					bad(ln, "remote_fixes must be off, ssh or alone")
+				}
+			case "self_repair":
+				c.Rules.SelfRepair = strings.ToLower(v)
+				if v := c.Rules.SelfRepair; v != "off" && v != "alone" {
+					bad(ln, "self_repair must be off or alone")
 				}
 			case "cluster_collector":
 				c.Rules.ClusterCollector = strings.ToLower(v)
