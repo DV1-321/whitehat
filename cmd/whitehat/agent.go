@@ -379,6 +379,13 @@ func cmdAgent(ctx context.Context, args []string) error {
 			}
 		}
 	}
+	// whitehat's own tasks that start the wrong program are registered again,
+	// where the charter says self_repair: alone (retask.go).
+	if reach && c.Rules.SelfRepair == "alone" && sealGate(dir) == nil {
+		if did := retask(ctx, dir, tasks, problems, collect.Elevated(), *dry, now); len(did) > 0 {
+			round.Steps = append(round.Steps, did...)
+		}
+	}
 	// whitehat's own tasks on this computer that have stopped are started.
 	if reach {
 		if did := revive(ctx, dir, tasks, problems, st, *dry, now); len(did) > 0 {

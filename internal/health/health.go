@@ -204,6 +204,66 @@ func (t Task) Own(want, env string) bool {
 	return regexp.MustCompile(`(?i)^` + pattern + `$`).MatchString(t.Arguments)
 }
 
+// ownExe is the program a PowerShell command of whitehat's scripts starts;
+// hostIn the host name such a command carries.
+var (
+	ownExe = regexp.MustCompile(`& '[^']*' `)
+	hostIn = regexp.MustCompile(` -host ([a-z0-9][a-z0-9._-]{0,62})(?:"|\s|$)`)
+)
+
+// Reform is the command the task should have to start the program want for
+// the environment folder env: the one whitehat's own scripts would write, with
+// what the task is asked to do kept. ok is false when the task's command is
+// not one of whitehat's own for that folder with only the program differing,
+// or starting through PowerShell with administrator rights; such a task is
+// for its owner to look at.
+//
+// Nothing of the old command goes into the new one unread: the result is
+// checked against Own, which allows whitehat's own words, the two paths, and
+// a model or host name of a narrow shape.
+func (t Task) Reform(want, env string) (program, arguments string, ok bool) {
+	if want == "" || env == "" || strings.ContainsAny(want+env, "'\"\r\n‘’‚‛“”„") {
+		return "", "", false
+	}
+	quoted := `"` + trailingSlashes.ReplaceAllString(env, `$1$1`) + `"`
+	_, how := t.start()
+	switch high := strings.EqualFold(t.Level, "Highest"); {
+	case how == viaPowerShell && !high:
+		program, arguments = "powershell.exe", ownExe.ReplaceAllLiteralString(t.Arguments, "& '"+want+"' ")
+	case how == viaPowerShell:
+		// With administrator rights the task starts whitehat itself, as the
+		// scripts of this release register it: by the task's fixed name.
+		if !strings.Contains(strings.ToLower(t.Arguments), strings.ToLower(" -env '"+env+"'")) {
+			return "", "", false
+		}
+		switch t.Name {
+		case AloneTask:
+			program, arguments = want, "remediate -apply -auto -env "+quoted
+		case WatchTask:
+			sys := winps.System32()
+			if sys == "" {
+				return "", "", false
+			}
+			program, arguments = sys+`\conhost.exe`, `--headless "`+want+`" watch -popup -env `+quoted
+			if m := hostIn.FindStringSubmatch(t.Arguments); m != nil {
+				arguments += " -host " + m[1]
+			}
+		default:
+			return "", "", false
+		}
+	case how == viaConsole:
+		program, arguments = strings.Trim(t.Program, `"`), headless.ReplaceAllLiteralString(t.Arguments, `--headless "`+want+`"`)
+	case how == direct:
+		program, arguments = want, t.Arguments
+	default:
+		return "", "", false
+	}
+	if !(Task{Program: program, Arguments: arguments}).Own(want, env) {
+		return "", "", false
+	}
+	return program, arguments, true
+}
+
 // fine are results of a last run that are not a failure: done, the scheduler's
 // own "ready", "running", "disabled", "has not run", "stopped by a person",
 // ended by a sign-out or a shutdown, and "refused": what the scheduler

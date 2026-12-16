@@ -890,6 +890,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
 	if *auto && *apply && !*user && healsItself && collect.Elevated() {
 		selfHeal(ctx, target, now)
+		retaskAdmin(ctx, target, now)
 	}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was

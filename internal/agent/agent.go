@@ -677,13 +677,14 @@ var stepWords = map[string]string{
 	"read":     "read another host again over your SSH access (read-only; the whitehat installed there did the reading)",
 	"away":     "looked at the protections of another host over your SSH access, and put right what the charter lets it put right alone",
 	"revive":   "started one of its own scheduled tasks that had stopped",
+	"retask":   "registered one of its own scheduled tasks again for the installed whitehat",
 	"cluster":  "moved its own collector inside a cluster to the image of this version of whitehat",
 	"fix":      "applied the built-in fix of a finding by itself, as you or on another host over your SSH access",
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
-var reaches = map[string]bool{"read": true, "away": true, "revive": true, "cluster": true, "fix": true}
+var reaches = map[string]bool{"read": true, "away": true, "revive": true, "retask": true, "cluster": true, "fix": true}
 
 // Did says what a step was, and how it went.
 func (s Step) Did() string {
