@@ -10,7 +10,8 @@
 // copy: a change can then neither widen what whitehat may do nor switch off
 // what the owner told it to do. (The two opt-in switches, share_decisions and
 // notifications, are the exception: see SameButSwitches.) If that copy is gone too, whitehat changes
-// nothing at all. Either way it writes down what it found and says so.
+// nothing at all. An earlier seal of the owner's that somebody put back is a
+// broken seal as well (see mark.go). Either way it writes down what it found and says so.
 //
 // The key is made from the passphrase and is never stored. The seal holds the
 // public half, so anyone can check a seal and only the passphrase can make
@@ -278,6 +279,9 @@ func Check(env string) Status {
 	if pinned && pin != st.KeyID {
 		st.Broken = append(st.Broken, "the seal was made with another passphrase than the one this folder was first sealed with")
 	}
+	if s.stale(env) {
+		st.Broken = append(st.Broken, "the seal is an earlier one than this folder was last seen with: an older charter was put back with its seal")
+	}
 	switch {
 	case st.CharterSHA == "":
 		st.Broken = append(st.Broken, "CHARTER.md cannot be read")
@@ -327,7 +331,7 @@ func onlySwitches(env, sum string) bool {
 // keeps to while the charter itself is not the owner's word.
 func SealedCharter(env string) ([]byte, bool) {
 	s, err := load(env)
-	if err != nil || !s.verify() {
+	if err != nil || !s.verify() || s.stale(env) {
 		return nil, false
 	}
 	if pin, pinned := readPins()[envKey(env)]; pinned {
@@ -435,6 +439,7 @@ func MakeFor(env, pass, want string, notify bool, now time.Time) (Status, error)
 		pins[envKey(env)] = keyID(pub)
 		pinErr = writePins(pins)
 	}
+	Note(env)
 	st := Check(env)
 	if pinErr != nil {
 		return st, fmt.Errorf("the charter is sealed, but the key's name could not be written beside the program (%v). Run this once as an administrator; until then somebody could delete the seal unnoticed", pinErr)

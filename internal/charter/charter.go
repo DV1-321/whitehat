@@ -348,6 +348,7 @@ func loadOnce(path string) (*Charter, error) {
 	// the charter as it was sealed, from the copy the seal vouches for. When
 	// that copy is gone too, every rule that allows a change reads as its
 	// most careful value, whatever the file says.
+	seal.Note(filepath.Dir(path)) // a run with administrator rights remembers the newest seal
 	c.Seal = seal.Check(filepath.Dir(path))
 	if c.Seal.Tripped() {
 		if text, ok := seal.SealedCharter(filepath.Dir(path)); ok {

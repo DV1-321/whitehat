@@ -125,6 +125,7 @@ func main() {
 	}
 	report.Version = Version
 	seal.Unsafe = collect.BinaryProblem
+	seal.MarkDir, seal.MarkEnsure, seal.MarkProblem, seal.Elevated = admindir.Dir, admindir.Ensure, admindir.Problem, collect.Elevated
 	remediate.Elevated = collect.Elevated
 	decide.OwnDir, decide.Elevated = admindir.Dir, collect.Elevated
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
