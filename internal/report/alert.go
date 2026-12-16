@@ -47,6 +47,30 @@ func signOf(f assess.Finding) string {
 	return what
 }
 
+// eachTime are findings that are not counted among the signs above, since
+// each has everyday causes, but that are about someone or something acting on
+// a host: a sign-in from an address nobody knows, refused sign-ins, a new
+// account, a program set to start from a temporary folder, small signs adding
+// up. What the owner expects of one is true of what it shows that day and of
+// nothing it shows later.
+var eachTime = map[string]bool{
+	"ssh/unknown-source":   true,
+	"events/failed-logons": true,
+	"change/users":         true,
+	"autostart/temp":       true,
+	"pattern/slow":         true,
+}
+
+// perShowing reports whether the owner's answer about f can only speak for
+// what f shows now: never "always expect this here".
+func perShowing(f assess.Finding) bool {
+	if signOf(f) != "" {
+		return true
+	}
+	parts := strings.Split(f.Key, "/") // category/host/subject
+	return len(parts) >= 3 && eachTime[parts[0]+"/"+parts[len(parts)-1]]
+}
+
 // HostAlert is the set of signs seen on one host.
 type HostAlert struct {
 	Host  string

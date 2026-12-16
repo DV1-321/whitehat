@@ -27,10 +27,11 @@ import (
 // covers reports whether the owner's answer d speaks for the finding as it is
 // now: it is about the same things (decide.Covers), or the owner said "always
 // expect this here" and it is no more severe (decide.Stands). The second
-// never holds for a sign of compromise: each of those is answered on what it
-// shows.
+// never holds for a sign of compromise or another finding about someone
+// acting on the host (perShowing): each of those is answered on what it
+// shows, also when a standing answer about it is already kept.
 func covers(d *decide.Decision, f assess.Finding) bool {
-	return d.Covers(f.Severity, f.Substance, f.Title, f.Detail) || (signOf(f) == "" && d.Stands(f.Severity))
+	return d.Covers(f.Severity, f.Substance, f.Title, f.Detail) || (!perShowing(f) && d.Stands(f.Severity))
 }
 
 // Always says whether the owner may answer "always expect this here" about
@@ -38,7 +39,7 @@ func covers(d *decide.Decision, f assess.Finding) bool {
 // when the owner has answered "I expect this" about the same finding at this
 // computer several times in a row (decide.Several) and it is open again
 // because it lists something more. It is never offered for a critical finding
-// or a sign of compromise.
+// a sign of compromise, or another finding about someone acting on the host.
 func Always(env, key string, now time.Time) (ok bool, why string) {
 	runs, _ := loadRuns(env, now)
 	if len(runs) == 0 {
@@ -59,6 +60,8 @@ func always(f assess.Finding, decided []decide.Decision) (bool, string) {
 		return false, "a critical finding is answered each time it changes"
 	case signOf(f) != "":
 		return false, "this finding is a warning sign, and those are answered each time they change"
+	case perShowing(f):
+		return false, "this finding is about someone signing in or something settling in, and those are answered each time they show something more"
 	case d != nil && d.Standing && d.Stands(f.Severity):
 		return false, "you already said so"
 	case decide.Repeats(decided, f.Key, f.Host) < decide.Several:

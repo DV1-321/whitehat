@@ -114,6 +114,24 @@ func TestAlwaysExpected(t *testing.T) {
 	if ok, _ := Always(env, sign.Key, now); ok {
 		t.Error("offered for a warning sign")
 	}
+	// Nor for a finding about someone acting on the host: one more address
+	// that signed in is a new question, whatever was said about the others.
+	for _, k := range []string{"ssh/h1/unknown-source", "events/h1/failed-logons", "change/h1/users", "autostart/h1/temp", "pattern/h1/slow"} {
+		f := list(k, "medium", "a")
+		write(f)
+		answer(f, "expected", "", false, now.Add(-8*time.Minute))
+		answer(f, "expected", "", false, now.Add(-7*time.Minute))
+		if ok, _ := Always(env, k, now); ok {
+			t.Errorf("offered for %s", k)
+		}
+		kept := decide.Decision{Key: k, Host: "h1", Severity: "medium", Verdict: "expected", Standing: true, Substance: []string{"a"}}
+		if !covers(&kept, f) || covers(&kept, list(k, "medium", "a", "b")) {
+			t.Errorf("%s: a standing answer must speak for what was shown and nothing more", k)
+		}
+	}
+	if perShowing(list("ssh-in/h1/h2", "low")) || perShowing(list(key, "medium")) {
+		t.Error("a habit or a plain list is answered each time")
+	}
 	d := decide.Decision{Key: sign.Key, Host: "h1", Severity: "high", Verdict: "expected", Standing: true, Substance: []string{"a"}}
 	more := sign
 	more.Substance = []string{"a", "b"}
