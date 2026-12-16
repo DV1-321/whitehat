@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-#
 # Each release publishes this image as ghcr.io/dv1-321/whitehat:<version>, for
 # amd64 and arm64 (.github/workflows/image.yml). To build your own, from the
 # repository root:
@@ -9,13 +7,17 @@
 # cluster it runs in; see docs/K8S.md). The collector for a computer runs on
 # that computer, not in a container, because it needs to see the host.
 #
-# Before relying on this outside a lab, pin both base images by digest
-# (image@sha256:...) so a changed upstream image cannot slip in.
+# Both base images are named by digest, so a tag that was moved upstream
+# cannot change what is built here. The digest is that of the list for all
+# processors. To move to a newer one, read it with
+#   docker buildx imagetools inspect golang:<version>
+#   docker buildx imagetools inspect gcr.io/distroless/static-debian13:nonroot
+# and change the tag and the digest together. There is no "# syntax=" line on
+# purpose: with one, the builder would fetch a frontend image by a moving tag.
 
-ARG GO_VERSION=1.27
 # The build stage runs on the builder's own processor and compiles for the
 # target one, so an arm64 image needs no emulation.
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 WORKDIR /src
 COPY . .
 ARG VERSION=0.3.60
@@ -31,7 +33,7 @@ RUN CGO_ENABLED=0 go test ./... \
  && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
 
 # Static, no shell, no package manager, runs as uid 65532.
-FROM gcr.io/distroless/static-debian13:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/whitehat /whitehat
 COPY --from=build /src/skills /skills
 LABEL org.opencontainers.image.source="https://github.com/DV1-321/whitehat" \

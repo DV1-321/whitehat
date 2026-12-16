@@ -38,9 +38,13 @@ import (
 //     collector k8s;
 //   - the image of this version is published, so the pod can pull it.
 //
-// The command it then runs is made of constants and this program's own
-// version. Nothing read from the cluster, a host or a file goes into it. Once
-// for each version; to go back: kubectl set image with the older version.
+// The command it then runs is made of constants, this program's own version
+// and the digest the registry gives for that version's image, which must be
+// "sha256:" and 64 hex digits. Nothing read from the cluster, a host or a
+// file goes into it. The image is named by that digest, so the pod runs what
+// was published when the round looked, also if the version is published
+// again later. Once for each version; to go back: kubectl set image with the
+// older version.
 
 const (
 	clusterImage     = "ghcr.io/dv1-321/whitehat"
@@ -50,7 +54,10 @@ const (
 	clusterFile      = "cluster.json"
 )
 
-var releaseRe = regexp.MustCompile(`^\d{1,4}\.\d{1,4}\.\d{1,4}$`)
+var (
+	releaseRe = regexp.MustCompile(`^\d{1,4}\.\d{1,4}\.\d{1,4}$`)
+	digestRe  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
 
 // kubectl runs kubectl with the given words; a test puts its own here.
 var kubectl = func(ctx context.Context, args ...string) (string, error) {
@@ -76,9 +83,10 @@ var kubectl = func(ctx context.Context, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// imagePublished asks the registry whether the image of a version is there;
-// a test puts its own here. It sends the image's public name and nothing else.
-var imagePublished = func(ctx context.Context, version string) (bool, error) {
+// imagePublished asks the registry for the digest of a version's image, ""
+// when it is not there; a test puts its own here. It sends the image's public
+// name and nothing else.
+var imagePublished = func(ctx context.Context, version string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	repo := strings.TrimPrefix(clusterImage, "ghcr.io/")
@@ -97,27 +105,31 @@ var imagePublished = func(ctx context.Context, version string) (bool, error) {
 	}
 	resp, err := get("GET", "https://ghcr.io/token?service=ghcr.io&scope="+url.QueryEscape("repository:"+repo+":pull"), "")
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer resp.Body.Close()
 	var t struct {
 		Token string `json:"token"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&t) != nil || t.Token == "" {
-		return false, fmt.Errorf("the registry gave no token (HTTP %d)", resp.StatusCode)
+		return "", fmt.Errorf("the registry gave no token (HTTP %d)", resp.StatusCode)
 	}
 	head, err := get("HEAD", "https://ghcr.io/v2/"+repo+"/manifests/"+version, t.Token)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	head.Body.Close()
 	switch head.StatusCode {
 	case http.StatusOK:
-		return true, nil
+		d := head.Header.Get("Docker-Content-Digest")
+		if !digestRe.MatchString(d) {
+			return "", fmt.Errorf("the registry named no digest for the image")
+		}
+		return d, nil
 	case http.StatusNotFound:
-		return false, nil
+		return "", nil
 	}
-	return false, fmt.Errorf("the registry answered HTTP %d", head.StatusCode)
+	return "", fmt.Errorf("the registry answered HTTP %d", head.StatusCode)
 }
 
 // clusterTried is the note of what a round last tried on the collector in the
@@ -197,6 +209,10 @@ func clusterPlan(out string, c *charter.Charter) (how, from string) {
 		return "own-image", ""
 	}
 	ver, ok := strings.CutPrefix(cs[0].Image, clusterImage+":")
+	// A release named with its digest (version@sha256:...) is a release too.
+	if v, d, pinned := strings.Cut(ver, "@"); pinned {
+		ver, ok = v, ok && digestRe.MatchString(d)
+	}
 	if !ok || !releaseRe.MatchString(ver) {
 		return "own-image", ""
 	}
@@ -252,14 +268,15 @@ func updateCluster(ctx context.Context, dir string, c *charter.Charter, hosts []
 	if noNet {
 		return agent.Step{}, false // asking the registry uses the internet; the next round asks
 	}
-	if ok, err := imagePublished(ctx, Version); err != nil || !ok {
+	digest, err := imagePublished(ctx, Version)
+	if err != nil || !digestRe.MatchString(digest) {
 		fmt.Fprintln(os.Stderr, "whitehat agent: the image of whitehat "+Version+" is not published (yet), so the collector in the cluster stays on "+from)
 		note("unpublished", from)
 		return agent.Step{}, false
 	}
-	// Constants and this program's own version, checked above to be digits
-	// and dots.
-	if _, err := kubectl(ctx, "-n", clusterNamespace, "set", "image", "cronjob/"+clusterJob, clusterContainer+"="+clusterImage+":"+Version); err != nil {
+	// Constants, this program's own version, checked above to be digits and
+	// dots, and the registry's digest, checked to be hex digits.
+	if _, err := kubectl(ctx, "-n", clusterNamespace, "set", "image", "cronjob/"+clusterJob, clusterContainer+"="+clusterImage+":"+Version+"@"+digest); err != nil {
 		s.OK, s.Note = false, feeds.Clean(llm.Clip(err.Error(), 200))
 		note("failed", from)
 		return s, true

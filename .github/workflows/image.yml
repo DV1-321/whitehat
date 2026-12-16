@@ -9,9 +9,14 @@
 # image is published if they fail. No tag "latest" is published: name the
 # version, or pin the digest this run prints.
 #
-# The only action is pinned to the commit of a release; everything else is
-# the Docker already on the runner. The job's token may write packages and
-# read the code, nothing more.
+# The only action is pinned to the commit of a release, and the builder and
+# both base images are named by digest; everything else is the Docker already
+# on the runner. The job's token may write packages and read the code, nothing
+# more.
+#
+# A version that is published is never replaced: the run stops when the
+# registry already has it. Whoever pinned its digest keeps what they pinned,
+# and whoever names the version gets what was first published as it.
 name: image
 
 on:
@@ -59,7 +64,11 @@ jobs:
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build and publish
         run: |
-          docker buildx create --use
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already published, and a published version is never replaced" >&2; exit 1
+          fi
+          docker buildx create --use --driver docker-container \
+            --driver-opt image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --file deploy/docker/Dockerfile \

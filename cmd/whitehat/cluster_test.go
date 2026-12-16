@@ -49,6 +49,9 @@ func TestClusterPlan(t *testing.T) {
 		{"an image built by the owner", cronJobJSON("whitehat:local", "cluster1"), "own-image", ""},
 		{"another registry", cronJobJSON("example.org/whitehat:1.2.0", "cluster1"), "own-image", ""},
 		{"a tag that is no release", cronJobJSON(clusterImage+":latest", "cluster1"), "own-image", ""},
+		{"an older release named by digest", cronJobJSON(clusterImage+":1.2.0@sha256:"+strings.Repeat("ab", 32), "cluster1"), "", "1.2.0"},
+		{"this release named by digest", cronJobJSON(clusterImage+":1.2.3@sha256:"+strings.Repeat("ab", 32), "cluster1"), "current", "1.2.3"},
+		{"a release with something that is no digest", cronJobJSON(clusterImage+":1.2.0@evil", "cluster1"), "own-image", ""},
 		{"a cluster that is not in the charter", cronJobJSON(clusterImage+":1.2.0", "elsewhere"), "other-host", "1.2.0"},
 		{"a host that is no cluster", cronJobJSON(clusterImage+":1.2.0", "pc1"), "other-host", "1.2.0"},
 		{"not JSON", "error: no such thing", "failed", ""},
@@ -75,8 +78,9 @@ func TestUpdateCluster(t *testing.T) {
 		}
 		return "", nil
 	}
-	published := true
-	imagePublished = func(context.Context, string) (bool, error) { return published, nil }
+	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	published := digest
+	imagePublished = func(context.Context, string) (string, error) { return published, nil }
 	sets := func() int {
 		n := 0
 		for _, r := range ran {
@@ -107,18 +111,24 @@ func TestUpdateCluster(t *testing.T) {
 		t.Fatalf("without the internet: %v", ran)
 	}
 	// An image that is not published is not named.
-	published = false
+	published = ""
 	if _, did := updateCluster(context.Background(), dir, c, hosts, false, false, now); did || sets() != 0 {
 		t.Fatalf("unpublished: %v", ran)
 	}
 	if _, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(time.Hour)); did || sets() != 0 {
 		t.Fatal("asked again within six hours")
 	}
-	// Published: the one CronJob is moved, by a command of constants and this
-	// version, and only once.
-	published = true
-	s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(7*time.Hour))
-	want := "-n whitehat-collector set image cronjob/whitehat-collect collect=" + clusterImage + ":1.2.3"
+	// Nor is one for which the registry names something that is no digest:
+	// whatever it says, it does not reach the command.
+	published = "sha256:0123; rm -rf /"
+	if _, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(7*time.Hour)); did || sets() != 0 {
+		t.Fatalf("no digest: %v", ran)
+	}
+	// Published: the one CronJob is moved, by a command of constants, this
+	// version and the image's digest, and only once.
+	published = digest
+	s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(14*time.Hour))
+	want := "-n whitehat-collector set image cronjob/whitehat-collect collect=" + clusterImage + ":1.2.3@" + digest
 	if !did || !s.OK || s.Note != "from whitehat 1.2.0 to 1.2.3" || sets() != 1 || ran[len(ran)-1] != want {
 		t.Fatalf("update: %+v %v %v", s, did, ran)
 	}
