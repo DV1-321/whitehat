@@ -110,6 +110,16 @@ func (c Control) here() bool {
 }
 
 // count is the number a check's answer begins with, or -1.
+// leftAlone counts the programs a fix says it left alone on purpose: the
+// names before its reason in brackets, separated by commas.
+func leftAlone(left string) int {
+	names, _, _ := strings.Cut(left, " (")
+	if strings.TrimSpace(names) == "" {
+		return 0
+	}
+	return strings.Count(names, ", ") + 1
+}
+
 func count(detail string) int {
 	n, i := 0, 0
 	for i < len(detail) && detail[i] >= '0' && detail[i] <= '9' && i < 6 {
@@ -176,13 +186,14 @@ const winget = `$w = $null; $wr = [Environment]::GetFolderPath('ProgramFiles') +
 // only one space after a column that is full ("Android SDK Platform-Tools
 // Google.PlatformTools 37.0.3"). A row whose identifier does not look like one
 // keeps an empty i: it is counted, and never passed to winget. The table ends
-// at the first line whose last word is not a version. winget ends with 0 when
+// at the first line whose last word is not a version; some makers write a
+// version as "v1.3.0", and that is one too. winget ends with 0 when
 // nothing is newer, so a listing that failed (no table, another ending) is
 // said to have failed and is not read as "everything is up to date".
 const wingetRows = `else { $pk = @(); $in = $false; $wo = @(& $w upgrade --source winget --disable-interactivity --accept-source-agreements 2>$null); $wx = $LASTEXITCODE; $global:LASTEXITCODE = 0; foreach ($l in $wo) { ` +
 	`if (-not $in) { if ($l -match '^-{10,}') { $in = $true }; continue }; ` +
 	`$t = @("$l".Trim() -split '\s+'); if ($t.Count -ge 2 -and $t[-1] -eq 'winget') { $t = @($t[0..($t.Count - 2)]) }; ` +
-	`if ($t.Count -lt 4 -or $t[-1] -notmatch '^\d') { break }; $k = $t.Count - 3; if ($t[$k] -match '^[<>]=?$') { $k-- }; ` +
+	`if ($t.Count -lt 4 -or $t[-1] -notmatch '^v?\d') { break }; $k = $t.Count - 3; if ($t[$k] -match '^[<>]=?$') { $k-- }; ` +
 	`if ($k -lt 1) { break }; $i = $t[$k]; if ($i -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{1,120}$' -or $i -notmatch '\.') { $i = '' }; ` +
 	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; ` +
 	`if (-not $in -and $wx) { throw ('winget could not list the updates (it ended with ' + $wx + '); is this computer online? Nothing was changed') }; `
@@ -710,6 +721,10 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			}
 		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
 			r.State, r.Detail = "fixed", "was: "+was+"; what is left needs a person: "+again.Detail
+		} else if n := count(again.Detail); c.Partial && again.State == "bad" && n > 0 && leftAlone(left) >= n {
+			// Everything still waiting is what the fix leaves alone on
+			// purpose (said below, with the reason): nobody is needed.
+			r.State, r.Detail = "stuck", again.Detail+"; nothing was installed, because all of it is left alone on purpose"
 		} else if c.Partial && again.State == "bad" {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
 		} else {

@@ -255,6 +255,19 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	// -commands only prints, so it also answers where the charter lets
+	// whitehat change nothing: the steps are there to be read.
+	if *commands && p.DecoyList {
+		fmt.Println("The fix for: " + p.Finding.Title + "\nIt runs no commands of its own: it shows you the decoy list and, when you agree, keeps exactly that list. To look it over: whitehat decoy review")
+		return nil
+	}
+	if *commands && len(p.Steps) > 0 && !p.NoFix {
+		if p.Blocked != "" {
+			fmt.Println("whitehat would not run these now: " + p.Blocked + "\n")
+		}
+		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in Windows PowerShell on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
+		return nil
+	}
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
 	}

@@ -161,7 +161,7 @@ func TestSSHNamesPowerShellWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The command is one argument; the stand-in shows it in quotes.
-		if !strings.Contains(out, " -- someone@example-host ") || !strings.Contains(out, `"`+RemotePowerShell+" -NoProfile -NonInteractive -EncodedCommand ") {
+		if !strings.Contains(out, " -- someone@example-host ") || !strings.Contains(out, `"`+RemotePowerShell+" -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ") {
 			t.Errorf("ssh was asked: %q", out)
 		}
 		// With administrator rights, the account's ~/.ssh/config is not read.

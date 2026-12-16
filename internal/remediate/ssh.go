@@ -42,7 +42,11 @@ const RemotePowerShell = `C:/Windows/System32/WindowsPowerShell/v1.0/powershell.
 // lines longer than 8191 characters, and some of the catalogue's scripts are
 // longer than that once encoded; standard input has no such limit. The base64
 // text is read whole before anything of it runs.
-var remoteBoot = RemotePowerShell + " -NoProfile -NonInteractive -EncodedCommand " + utf16Base64(winps.Prefix+
+//
+// -OutputFormat Text: with -EncodedCommand and standard input that is not a
+// console, PowerShell otherwise writes its errors as CLIXML, which a person
+// cannot read.
+var remoteBoot = RemotePowerShell + " -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + utf16Base64(winps.Prefix+
 	"$s = [Console]::In.ReadToEnd(); . ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))")
 
 // sshClient finds the ssh program (see scan.SSHClient); a variable only so
@@ -92,17 +96,77 @@ func SSHFor(dest string, most time.Duration) Runner {
 		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(remoteScript(command, target))))
 		// Do not hang past the time limit when a child keeps the output open.
 		cmd.WaitDelay = 10 * time.Second
-		out, err := cmd.CombinedOutput()
+		// The other host decides how much it sends; no more than this is kept.
+		var buf capped
+		cmd.Stdout, cmd.Stderr = &buf, &buf
+		err = cmd.Run()
+		out := buf.b
+		if err == nil && buf.over {
+			return "", fmt.Errorf("%s sent more than %d MB, which no answer of whitehat's is; nothing of it was used", dest, remoteMost>>20)
+		}
 		if err != nil {
 			hint := ""
 			var ee *exec.ExitError
 			if elevated && errors.As(err, &ee) && ee.ExitCode() == 255 {
 				hint = " (with administrator rights whitehat does not read your SSH configuration file, ~/.ssh/config, so a host name, port, key or jump host set only there is not used: write the address the host is reached at in the charter's ssh column, or start this from a prompt without administrator rights)"
 			}
-			return "", fmt.Errorf("%v: %s%s", err, strings.TrimSpace(string(out)), hint)
+			return "", fmt.Errorf("%v: %s%s", err, plainText(string(out)), hint)
 		}
 		return string(out), nil
 	}
+}
+
+// remoteMost is the most that is kept of what another host sends for one
+// command. An inventory, the largest answer, is a few megabytes as base64.
+const remoteMost = 64 << 20
+
+// capped keeps the first remoteMost bytes written to it and drops the rest,
+// so that a host cannot fill this computer's memory.
+type capped struct {
+	b    []byte
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := remoteMost - len(c.b); room >= len(p) {
+		c.b = append(c.b, p...)
+	} else {
+		c.b, c.over = append(c.b, p[:room]...), true
+	}
+	return len(p), nil
+}
+
+// plainText is the text of another host's error as a person may be shown it:
+// without the escape codes and other control characters a terminal would act
+// on (a host someone else controls could use them to hide or fake lines), and
+// no longer than a screen.
+func plainText(s string) string {
+	var b strings.Builder
+	esc := false
+	for _, r := range s {
+		switch {
+		case r == 0x1b:
+			esc = true // an escape sequence: dropped up to its final letter
+		case esc:
+			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '\n' {
+				esc = false
+			}
+			if r == '\n' {
+				b.WriteRune(r)
+			}
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069):
+			// other control characters and the marks that turn text around
+		default:
+			b.WriteRune(r)
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if r := []rune(out); len(r) > 4000 {
+		out = string(r[:4000]) + " ..."
+	}
+	return out
 }
 
 // sshHelpers are the variables that make the ssh program run a program or

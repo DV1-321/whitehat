@@ -286,10 +286,12 @@ func (p *Plan) Describe() string {
 	}
 	w := strings.Join(lasting, "; ")
 	b.WriteString("Every change is written to " + remediate.LogName + " in the environment folder. " + strings.ToUpper(w[:1]) + w[1:])
-	if undoable > 0 {
-		b.WriteString("; the other changes can be undone with: " + undo)
-	}
 	b.WriteString(".\n")
+	if undoable > 0 {
+		// The command ends its own line: a period after it would be copied
+		// with the key, and name a finding that does not exist.
+		b.WriteString("The other changes can be undone with: " + undo + "\n")
+	}
 	return b.String()
 }
 
