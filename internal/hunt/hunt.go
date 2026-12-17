@@ -293,6 +293,8 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 				p.listener(c)
 			case autostartProgram[c.Table] != "" && c.Kind != "removed":
 				p.autostart(c)
+			case c.Table == "services" && c.Kind == "added" && ownJob(cur, c.Row["id"]):
+				// whitehat starts with this computer now
 			case c.Table == "services" && c.Kind == "added":
 				by["new-service"] = append(by["new-service"], c.Subject)
 			case c.Table == "firewall_rules" && c.Kind != "removed":

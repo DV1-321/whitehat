@@ -7,6 +7,7 @@ import (
 
 	"whitehat/internal/drift"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/startup"
 )
 
 // Windows and the programs on it open and close ports, re-create rules and
@@ -22,7 +23,8 @@ import (
 //   - what launches nothing (Windows' note that it told the user about a new
 //     startup program, an entry switched off) is not a program set to start;
 //   - whitehat's own scheduled tasks, each exactly as its scripts register it
-//     for the installed whitehat (ownTask), are not programs set to start.
+//     for the installed whitehat (ownTask), and its jobs on Linux and macOS
+//     (ownJob), are not programs set to start.
 //     Registering them again, as every install does, changes them.
 // Signs that mean a way to keep access, weaker protection that is not a
 // handover, accounts, keys and decoys are not touched here.
@@ -239,6 +241,8 @@ func (p *pass) autostart(c drift.Change) {
 		return
 	case c.Table == "scheduled_tasks" && ownTask(p.cur, c.Row):
 		return
+	case c.Table == "startup_items" && c.Row["source"] == "/Library/LaunchDaemons/"+c.Row["name"] && ownJob(p.cur, c.Row["name"]):
+		return
 	case c.Kind == "changed" && windowsTaskFlip(c) && p.seen.FromStart(c.Table, c.ID):
 		return
 	}
@@ -287,6 +291,15 @@ func ownTask(snap *snapshot.Snapshot, row map[string]string) bool {
 	file := action[strings.LastIndex(action, `\`)+1:]
 	return action == "powershell.exe" ||
 		SystemPath(action) && (strings.HasSuffix(action, `\system32\conhost.exe`) || strings.Contains(file, "whitehat") && strings.HasSuffix(file, ".exe"))
+}
+
+// ownJob reports whether a file that systemd or launchd starts programs by is
+// one of whitehat's own jobs on Linux or macOS: whitehat's table in the same
+// snapshot says that the file of that job, in the folder only root writes, is
+// as whitehat itself makes it (markedOwn).
+func ownJob(snap *snapshot.Snapshot, file string) bool {
+	name := startup.Named(file)
+	return name != "" && markedOwn(snap, name)
 }
 
 // markedOwn reports whether whitehat's table in a snapshot marks the task

@@ -99,6 +99,18 @@ func short(name string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(name, "whitehat "), " ", "-")
 }
 
+// Named is the job a file of systemd or launchd is for, by the file's name
+// ("whitehat-live-watch.service", "whitehat.live-watch.plist"), or "". That
+// the file is whitehat's own is for health.Own to say: anybody may use a name.
+func Named(file string) string {
+	for _, n := range names {
+		if file == unit(n) || file == plist(n) {
+			return n
+		}
+	}
+	return ""
+}
+
 // Line writes what whitehat is asked to do as one line, the way the tasks on
 // Windows have it: the folder in double quotes, the model in single ones.
 func Line(args []string) string {

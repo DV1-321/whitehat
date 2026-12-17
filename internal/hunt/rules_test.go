@@ -249,6 +249,39 @@ func TestWhitehatOwnTasks(t *testing.T) {
 	}
 }
 
+// Its jobs on Linux and macOS are not signs either, when its own table says
+// that their files are as it makes them.
+func TestWhitehatOwnJobs(t *testing.T) {
+	const daemon = "/Library/LaunchDaemons/"
+	state := func(own, file, source string) map[string]rows {
+		return with(func(t map[string]rows) {
+			if strings.HasSuffix(file, ".service") {
+				t["services"] = append(t["services"], map[string]string{"id": file, "active_state": "active", "unit_file_state": "enabled"})
+			} else {
+				t["startup_items"] = rows{{"name": file, "source": source, "path": "/opt/whitehat/whitehat", "status": "enabled"}}
+			}
+			t[SelfTable] = rows{{"kind": "task", "task": "whitehat live watch", "own": own}}
+		})
+	}
+	before := with(func(t map[string]rows) { t["startup_items"] = rows{} })
+	for _, c := range []struct {
+		own, file, source, want string
+	}{
+		{"1", "whitehat-live-watch.service", "", ""},
+		{"1", "whitehat.live-watch.plist", daemon + "whitehat.live-watch.plist", ""},
+		{"0", "whitehat-live-watch.service", "", "new-service"},
+		{"0", "whitehat.live-watch.plist", daemon + "whitehat.live-watch.plist", "new-autostart"},
+		{"1", "whitehat-helper.service", "", "new-service"},
+		{"1", "whitehat-threat-news.service", "", "new-service"}, // the table does not mark that one
+		{"1", "whitehat.live-watch.plist", "/Users/pat/Library/LaunchAgents/whitehat.live-watch.plist", "new-autostart"},
+	} {
+		got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, before), snap(1, state(c.own, c.file, c.source))))
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: got %q", c, got)
+		}
+	}
+}
+
 func copyRow(r map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range r {
