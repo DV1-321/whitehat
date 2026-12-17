@@ -33,6 +33,15 @@ jobs:
             $env:GOOS = $os; go vet ./...
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+      # They skip themselves without administrator rights, as on most desks.
+      # Here they have to run.
+      - name: The tests that need administrator rights
+        shell: pwsh
+        run: |
+          $out = go test -v -count=1 -run '^(TestEnsure|TestEnsurePrivate|TestLock|TestTakeTurn)$' ./internal/admindir ./cmd/whitehat
+          $out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (@($out | Select-String '^--- PASS').Count -ne 4) { Write-Error 'one of them did not run'; exit 1 }
       - name: Test with coverage
         shell: pwsh
         run: |
