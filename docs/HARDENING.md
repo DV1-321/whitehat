@@ -263,7 +263,8 @@ policies (for example Calico or Cilium).
 are fixed in code (`internal/ui`):
 
 - It listens on 127.0.0.1 only, and only while the command runs. It is not a
-  service; "Stop this page" or Ctrl+C ends it.
+  service; "Stop this page" or Ctrl+C ends it. After an update the page goes
+  on in the new version ("whitehat updates itself" below).
 - Every request needs the random token printed at start (kept as a
   SameSite=Strict cookie) and must name the server in its Host header, which
   stops DNS rebinding. A button press must also carry the page's own Origin, so
@@ -988,6 +989,17 @@ What it keeps to:
   the hourly task, `whitehat update -apply` finishes it.
 - **What you install yourself stays.** Another version that you install by
   hand meanwhile ends the update; whitehat puts nothing in its place.
+- **An open page goes on with the new version.** `whitehat ui` and `whitehat
+  view` notice within half a minute that their program was replaced, by an
+  update or by the setup program. Once nothing is under way on the page and
+  the update is not still being tried out, the page starts the installed
+  program, hands it its address and its secret through a pipe (never on a
+  command line or in a file), and ends. A tab that is open goes on working; a
+  page with a sign-in asks for it again. On Windows the new version has a
+  window of its own and the old window closes. Only a copy in a folder that
+  only administrators can change does this, and it never gets more rights
+  than the page had. When the new version does not take the page over, the old
+  one goes on and says so in its window.
 
 Your phone gets a message when whitehat installed an update by itself, took
 one back, could not take it back, or refused one that is not signed

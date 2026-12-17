@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +68,16 @@ func cmdView(ctx context.Context, args []string) error {
 	port := fs.Int("port", 47700, "port on this computer's Tailscale address")
 	fresh := fs.Bool("new-link", false, "make a new link; the old one stops working")
 	off := fs.Bool("off", false, "end the link and serve nothing")
+	taking := fs.Bool("take-over", false, "used by whitehat itself: a page whose program was updated starts the new one with this")
 	fs.Parse(args)
+	goAhead := func() error { return nil }
+	if *taking {
+		useOwnWindow()
+		var err error
+		if _, goAhead, err = takeOver(os.Stdin); err != nil {
+			return err
+		}
+	}
 	envAbs, err := filepath.Abs(*env)
 	if err != nil {
 		return err
@@ -115,11 +123,15 @@ func cmdView(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	link, err := view.Link(envAbs, *fresh)
+	// The page that takes over keeps the link.
+	link, err := view.Link(envAbs, *fresh && !*taking)
 	if err != nil {
 		return err
 	}
 	host := net.JoinHostPort(addr.String(), fmt.Sprint(*port))
+	if err := goAhead(); err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp4", host)
 	if err != nil {
 		return err
@@ -216,13 +228,6 @@ func cmdView(ctx context.Context, args []string) error {
 			return view.ErrGone
 		}
 	}
-	srv := s.HTTP()
-	go func() {
-		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		srv.Shutdown(shut)
-	}()
 	mode := "read-only"
 	if answers {
 		mode = "with a yes and a no under each question (charter: remote_answers)"
@@ -238,11 +243,22 @@ To scan it with the phone's camera instead of typing: Settings on the page (whit
 If the page does not open, this computer's firewall is blocking port %d (see docs/VIEW.md).
 Press Ctrl+C to end it.
 `, envAbs, mode, host, link, *port)
-	if err := view.SetServing(envAbs, host); err == nil {
-		defer view.SetServing(envAbs, "")
+	noted := view.SetServing(envAbs, host) == nil
+	// After an update the new program takes the page over (see renew.go).
+	idle := func() bool {
+		if !fixing.TryLock() {
+			return false
+		}
+		fixing.Unlock()
+		return true
 	}
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		return err
+	again := func() ([]net.Listener, error) {
+		ln, err := net.Listen("tcp4", host)
+		return []net.Listener{ln}, err
 	}
-	return nil
+	handed, err := page{again, s.HTTP, idle, successorArgs("view", args), ""}.serve(ctx, []net.Listener{ln})
+	if noted && !handed { // the note is the new program's now
+		view.SetServing(envAbs, "")
+	}
+	return err
 }

@@ -353,7 +353,8 @@ func restartLong(dest string) {
 // openScript lists the whitehat programs from the install folder that were
 // started before this install and so still run an older copy, such as a page
 // or a Fix this window left open. The setup does not close them: someone may
-// be using them.
+// be using them. A page goes over to the new program by itself, unless it is
+// of a version before 0.3.65.
 const openScript = `$dir = $env:WHITEHAT_SETUP_DIR
 $since = [DateTimeOffset]::FromUnixTimeSeconds([int64]$env:WHITEHAT_SETUP_SINCE).LocalDateTime
 Get-CimInstance Win32_Process -Filter "Name LIKE 'whitehat.exe%'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($dir + '\', 'OrdinalIgnoreCase') -and $_.CreationDate -lt $since } | ForEach-Object {
@@ -375,8 +376,9 @@ func tellOpen(dest string, since time.Time) {
 		}
 		switch kind {
 		case "page":
-			fmt.Printf("  still open        the whitehat page opened %s runs the older version.\n", when)
-			fmt.Println("                    Close its window, then open whitehat from the Start menu again.")
+			fmt.Printf("  still open        the whitehat page opened %s goes on with this version by itself.\n", when)
+			fmt.Println("                    If the version at the top of it is still the older one in a minute,")
+			fmt.Println("                    close its window and open whitehat from the Start menu again.")
 		case "fix":
 			fmt.Printf("  still open        a Fix this window from %s; press Enter in it or close it.\n", when)
 		default:

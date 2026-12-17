@@ -1151,7 +1151,20 @@ func cmdUI(ctx context.Context, args []string) error {
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the model that helps the search box pick buttons, investigates findings and drafts fixes, with any backups after it (empty: none of that)")
 	second := fs.String("second", "", "a second Ollama model: Investigate then asks both, separately, and says whether they agree")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
+	taking := fs.Bool("take-over", false, "used by whitehat itself: a page whose program was updated starts the new one with this")
 	fs.Parse(args)
+	var secret string
+	var goAhead func() error
+	if *taking {
+		useOwnWindow()
+		var err error
+		if secret, goAhead, err = takeOver(os.Stdin); err != nil {
+			return err
+		}
+		if b, err := hex.DecodeString(secret); err != nil || len(b) != 16 {
+			return errors.New("what the page before this one handed over is not its secret")
+		}
+	}
 	// Somebody who names no folder gets one: their own, made and filled in
 	// for this computer the first time. A folder that was named is never made
 	// here, because a mistyped path would then become a second environment.
@@ -1194,8 +1207,13 @@ func cmdUI(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	tok := make([]byte, 16)
-	if _, err := rand.Read(tok); err != nil {
+	if !*taking {
+		tok := make([]byte, 16)
+		if _, err := rand.Read(tok); err != nil {
+			return err
+		}
+		secret = hex.EncodeToString(tok)
+	} else if err := goAhead(); err != nil {
 		return err
 	}
 	// The page is addressed as "localhost": a passkey is bound to a name,
@@ -1208,7 +1226,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	tcp := ln.Addr().(*net.TCPAddr)
-	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: hex.EncodeToString(tok), Host: fmt.Sprintf("localhost:%d", tcp.Port), Stop: stop}
+	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: secret, Host: fmt.Sprintf("localhost:%d", tcp.Port), Stop: stop}
 	s.PoolBundle = func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
 		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
 		if err != nil {
@@ -1270,13 +1288,6 @@ func cmdUI(ctx context.Context, args []string) error {
 	go s.AutoFeeds(ctx)
 	go s.AutoAssess(ctx)
 	go s.AutoPool(ctx)
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		srv.Shutdown(shut)
-	}()
 	addr := "http://" + s.Host + "/?t=" + s.Token
 	fmt.Fprintf(os.Stderr, "whitehat ui: serving %s to this computer only.\n  %s\nPress Ctrl+C, or \"Stop this page\", to end it.\n", envAbs, addr)
 	if !*noOpen {
@@ -1284,13 +1295,26 @@ func cmdUI(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
-	if ln6 != nil {
-		go srv.Serve(ln6)
+	// An update replaces the program of a page that is open: the new one then
+	// takes the page over (see renew.go).
+	both := func(ln, ln6 net.Listener) []net.Listener {
+		if ln6 == nil {
+			return []net.Listener{ln}
+		}
+		return []net.Listener{ln, ln6}
 	}
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		return err
+	again := func() ([]net.Listener, error) {
+		ln, ln6, err := listenLocal(tcp.Port)
+		if err != nil {
+			return nil, err
+		}
+		return both(ln, ln6), nil
 	}
-	return nil
+	server := func() *http.Server {
+		return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	}
+	_, err = page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret}.serve(ctx, both(ln, ln6))
+	return err
 }
 
 // listenLocal opens the page's port on both loopback addresses. The address

@@ -48,6 +48,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -124,6 +125,9 @@ type Server struct {
 	autoNote string     // what the last assessment the page started by itself did
 
 	busy sync.Mutex
+	open atomic.Int64 // requests being answered
+	// updateAsked is when "Update now" was pressed, in Unix seconds.
+	updateAsked atomic.Int64
 
 	propMu    sync.Mutex
 	proposals map[string]*fix.Proposal // suggestions shown and not yet approved
@@ -383,9 +387,41 @@ var fileRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.(md|pdf)$`)
 
 const policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
+// Idle reports whether nothing is under way on this page, so that the program
+// behind it can be replaced: no request, no command and no fix.
+func (s *Server) Idle() bool {
+	if s.open.Load() > 0 || !s.busy.TryLock() {
+		return false
+	}
+	s.busy.Unlock()
+	_, fixing := s.fixRunning()
+	return !fixing
+}
+
+// How the page waits for an update that was started from it. Once the new
+// version is installed it takes this page over at the same address, and the
+// next load shows it; it knows nothing of the press, so the loading ends.
+const (
+	updateReload = 15 // seconds
+	updateWait   = 10 * time.Minute
+)
+
+// idleReload is how long, in seconds, an overview that nobody touches stays
+// as it is. After that it is loaded again, so a page left open shows what was
+// found since, and the version that an update put behind it.
+const idleReload = 30 * 60
+
+// updating reports whether "Update now" was pressed a short while ago.
+func (s *Server) updating() bool {
+	at := s.updateAsked.Load()
+	return at != 0 && s.now().Sub(time.Unix(at, 0)) < updateWait
+}
+
 // Handler returns the whole site.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.open.Add(1)
+		defer s.open.Add(-1)
 		h := w.Header()
 		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -488,6 +524,12 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	} else if n := len(decide.Waiting(s.Env)); n > 0 {
 		live.Notice = fmt.Sprintf("%d of your answers \"I expect this\" wait for your confirmation, and count only after it. Press Confirm my answers: Windows asks once for all of them.", n)
 	}
+	if s.updating() && res == nil && search == nil {
+		live.Reload = updateReload
+		if live.Notice == "" {
+			live.Notice = "An update was started from this page. Once it is done, this page goes on with the new version by itself."
+		}
+	}
 	n, fixing := progress.Load(s.Env)
 	fixing = fixing && n.Shows(s.now())
 	if fixing {
@@ -511,6 +553,9 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if res == nil && search == nil && live.Reload == 0 && w.Header().Get("Refresh") == "" { // see also gate
+		w.Header().Set("Refresh", strconv.Itoa(idleReload)+";url=/")
+	}
 	w.Write(b)
 }
 
@@ -609,7 +654,9 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		if err := s.elevate([]string{"update", "-apply", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
-			res.Output = "Approve the Windows prompt. A window shows each step. When it says the update went well, press Stop this page and open whitehat again from the Start menu: this page still runs the version it was started with."
+			s.updateAsked.Store(s.now().Unix())
+			res.Output = "Approve the Windows prompt. A window shows each step. When the update went well, this page goes on with the new version by itself, about half a minute later. If it does not, close the window of whitehat and open it again from the Start menu."
+			res.Reload = updateReload
 		}
 	case id == "confirm-answers":
 		n := len(decide.Waiting(s.Env))
