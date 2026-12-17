@@ -1,0 +1,26 @@
+#!/bin/bash
+# retry <command> [arguments]: tries a command that needs the network four
+# times, because one hiccup of the network says nothing about whitehat.
+#
+# When it never works, the file "unreached" is left in the runner's temporary
+# folder, so that the job can say "this could not be checked" and not "this is
+# wrong" (daily.yml).
+#
+# 3 is an answer and is passed on at once: with it govulncheck says that it
+# found something. What a try that failed printed goes to the log only, so
+# that an answer caught in a variable is the answer and nothing else.
+out="$(mktemp)"
+trap 'rm -f "$out"' EXIT
+for wait in 15 45 120 0; do
+  "$@" > "$out"
+  status=$?
+  if [ "$status" = 0 ] || [ "$status" = 3 ]; then cat "$out"; exit "$status"; fi
+  cat "$out" >&2
+  if [ "$wait" != 0 ]; then
+    echo "retry: $1 ended with $status; once more in $wait seconds" >&2
+    sleep "${RETRY_WAIT:-$wait}"
+  fi
+done
+: > "$RUNNER_TEMP/unreached"
+echo "retry: $1 did not work in four tries" >&2
+exit "$status"

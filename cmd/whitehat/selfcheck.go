@@ -104,6 +104,7 @@ var (
 	elevated     = collect.Elevated
 	adminDir     = admindir.Dir
 	adminEnsure  = admindir.Ensure
+	adminPrivate = admindir.EnsurePrivate
 	adminProblem = admindir.Problem
 	thisOS       = runtime.GOOS
 	// runProgram runs one of whitehat's own programs and returns what it said.
@@ -188,17 +189,14 @@ func fetchSetup(ctx context.Context, version string, sums map[string]string, nam
 }
 
 // keepSetup writes the setup program b, which must have the hash want, under
-// name in whitehat's own folder.
+// name in whitehat's own folder for administrators only.
 func keepSetup(b []byte, want, name string) (string, error) {
 	h := sha256.Sum256(b)
 	if got := hex.EncodeToString(h[:]); got != want {
 		return "", fmt.Errorf("the setup program is not the one its owner signed (its hash is %s, the signed list says %s); nothing was run", got, want)
 	}
-	dir := adminDir()
-	if dir == "" {
-		return "", fmt.Errorf("Windows does not say where its ProgramData folder is")
-	}
-	if err := adminEnsure(dir); err != nil {
+	dir, err := updateDir()
+	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
@@ -246,8 +244,12 @@ func selfRepair(ctx context.Context, sums map[string]string) error {
 	if err != nil {
 		return err
 	}
+	if exe, err := ownFile(); err == nil && replacedSince(exe) {
+		return errReplaced // by its owner, while this was fetched
+	}
 	return runSetup(ctx, path, want)
 }
+
 func lastLine(s string) string {
 	l := strings.Split(strings.TrimSpace(s), "\n")
 	return strings.TrimSpace(l[len(l)-1])
@@ -363,7 +365,7 @@ func selfHeal(ctx context.Context, dir string, now time.Time) {
 	fmt.Fprint(os.Stderr, r.Text())
 	if err := selfRepair(ctx, sums); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: could not repair itself:", err)
-		if len(news) > 0 { // else the owner was told before
+		if len(news) > 0 && !errors.Is(err, errReplaced) { // else the owner was told before
 			tellAway(ctx, dir, notify.Self, 1)
 		}
 		return
@@ -413,7 +415,11 @@ func cmdSelfcheck(ctx context.Context, args []string) (err error) {
 		return fmt.Errorf("nothing was repaired: %w", err)
 	}
 	defer release()
-	if loadUpdate().underWay() {
+	n, err := loadNote()
+	if err != nil {
+		return fmt.Errorf("nothing was repaired: %w", err)
+	}
+	if n.underWay() {
 		return fmt.Errorf("an update of whitehat has not ended yet, and nothing was repaired; finish it with: whitehat update -apply")
 	}
 	fmt.Println("Fetching the setup program of release " + Version + " and checking it against the list its owner signed...")

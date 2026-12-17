@@ -101,12 +101,14 @@ func OsqueryiFrom(archive []byte) ([]byte, error) {
 }
 
 // ReplaceFile puts data at dst. The new file is written beside it and flushed
-// to the disk first, and only then changes places with the one that is there:
-// a power cut leaves a whole old file or a whole new one, not half of one.
+// to the disk first, and only then changes places with the one that is there.
 //
 // A program that is running cannot be overwritten or deleted on Windows but
 // can be renamed, so when dst cannot be replaced directly it is moved aside to
-// dst+".old". A copy from an earlier update that is still running there (a
+// dst+".old" and the new file takes its name. Windows has no way to do those
+// two in one step while the program runs: if the power goes between them, about
+// a millisecond, there is no file at dst, only the two beside it, and the next
+// install puts that right. A copy from an earlier update that is still running there (a
 // page or a Fix this window left open since then) cannot be deleted or
 // replaced, so this one goes to dst+".old-2", ".old-3" and so on instead.
 // Every older copy that nothing uses any more is removed.
@@ -124,6 +126,16 @@ func ReplaceFile(dst string, data []byte) error {
 		RemoveOld(dst)
 		return nil
 	}
+	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
+		// A first install, or one that follows a power cut between the two
+		// steps: a copy moved aside may be the only one, so it stays until the
+		// new file is there.
+		if err := place(tmp, dst, data); err != nil {
+			return fmt.Errorf("cannot write %s: %w", dst, err)
+		}
+		RemoveOld(dst)
+		return nil
+	}
 	RemoveOld(dst)
 	old := freeOld(dst)
 	if old == "" {
@@ -132,7 +144,7 @@ func ReplaceFile(dst string, data []byte) error {
 	if err := rename(dst, old); err != nil {
 		return fmt.Errorf("cannot replace %s: %w", dst, err)
 	}
-	if err := rename(tmp, dst); err != nil {
+	if err := place(tmp, dst, data); err != nil {
 		// The one that was there goes back.
 		if rerr := rename(old, dst); rerr != nil {
 			return fmt.Errorf("cannot replace %s: %w; and the copy that was there could not be put back (%v): it is %s", dst, err, rerr, old)
@@ -141,6 +153,22 @@ func ReplaceFile(dst string, data []byte) error {
 	}
 	os.Remove(old) // fails while the old program is still running; harmless
 	return nil
+}
+
+// place gives the new file tmp, which holds data, the name dst, which no file
+// has. A program that has tmp open, as a virus scanner does with a file written
+// a moment ago, can keep it from being renamed, and any account that may read
+// the folder can do that on purpose. Nobody can have a file open that is not
+// there yet, so the data is then written under that name at once.
+func place(tmp, dst string, data []byte) error {
+	if os.Rename(tmp, dst) == nil {
+		return nil
+	}
+	err := writeThrough(dst, data)
+	if err != nil {
+		os.Remove(dst) // not half a program
+	}
+	return err
 }
 
 // writeThrough writes a file and waits until the disk has it.

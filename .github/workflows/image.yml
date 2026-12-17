@@ -49,7 +49,8 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           version="$INPUT_VERSION"
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          # The whole value, not one line of it: it goes into GITHUB_ENV.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "not a version: $version" >&2; exit 1
           fi
           # The image must say the version the code says.
@@ -64,8 +65,13 @@ jobs:
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build and publish
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+          if said="$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1)"; then
             echo "$IMAGE:$VERSION is already published, and a published version is never replaced" >&2; exit 1
+          fi
+          # Only the registry saying that it has none counts. One that does not
+          # answer may hold the version already.
+          if ! [[ "$said" == *"$IMAGE:$VERSION: not found"* ]]; then
+            echo "could not find out whether $IMAGE:$VERSION is published already: $said" >&2; exit 1
           fi
           docker buildx create --use --driver docker-container \
             --driver-opt image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -79,7 +85,7 @@ jobs:
         run: |
           out="$(docker run --rm "$IMAGE:$VERSION" version)"
           echo "$out"
-          printf '%s' "$out" | grep -Fq "$VERSION"
+          [[ "$out" == *"$VERSION"* ]]
           digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')"
           # The program in it, to compare with the list before that is signed.
           for arch in amd64 arm64; do

@@ -44,8 +44,9 @@ The `core.hooksPath` line installs the pre-commit hook, which refuses a commit
 that adds a password, key or token.
 
 To build everything, including the release zips and the Windows setup program,
-run `.\build.ps1` in PowerShell. It scans for secrets and runs the tests
-before it builds.
+run `.\build.ps1 -Trial` in PowerShell. It scans for secrets and runs the tests
+before it builds. Without `-Trial` it builds a release, and only from a folder
+that holds exactly what the last commit holds.
 
 ## Making a change
 

@@ -46,6 +46,55 @@ func TestProblemOnThisComputer(t *testing.T) {
 	}
 }
 
+// With administrator rights: EnsurePrivate makes a folder that no other
+// account can read either, and makes one so that others can read.
+func TestEnsurePrivate(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "update")
+	if !elevated() {
+		if err := EnsurePrivate(dir); err == nil {
+			t.Error("a folder owned by Administrators was made without administrator rights")
+		}
+		// One that the account made itself does not do.
+		os.Mkdir(dir, 0o700)
+		if err := EnsurePrivate(dir); err == nil {
+			t.Errorf("%s, made by the account, passes: %s", dir, rules(dir))
+		}
+		t.Skip("the rest needs administrator rights")
+	}
+	for _, how := range []string{"new", "again", "one that others can read"} {
+		if strings.HasPrefix(how, "one") {
+			dir = filepath.Join(base, "open")
+			if err := Ensure(dir); err != nil {
+				t.Fatal(err)
+			}
+			if got := rules(dir); got == plain(privateSDDL) || !strings.Contains(got, ";;;BU)") {
+				t.Fatalf("others cannot read it to begin with: %s", got)
+			}
+		}
+		if err := EnsurePrivate(dir); err != nil {
+			t.Fatalf("%s: %v", how, err)
+		}
+		if got := rules(dir); got != plain(privateSDDL) || Problem(dir) != "" {
+			t.Errorf("%s: %s, %s", how, got, Problem(dir))
+		}
+	}
+	// What is made in it has the same rules.
+	f := filepath.Join(dir, "note.json")
+	if err := os.WriteFile(f, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := syscall.UTF16PtrFromString(f)
+	h, err := open(p, readControl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.CloseHandle(h)
+	if got, _ := securityOf(h); strings.Contains(got, ";;;BU)") || strings.Contains(got, ";;;AU)") || strings.Contains(got, ";;;WD)") {
+		t.Errorf("a file in it can be read by others: %s", got)
+	}
+}
+
 // With administrator rights: Ensure makes a folder that only they can
 // change, takes over one that others could, and refuses a link.
 func TestEnsure(t *testing.T) {

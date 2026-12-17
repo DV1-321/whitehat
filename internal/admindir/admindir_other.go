@@ -21,6 +21,20 @@ func Ensure(dir string) error {
 	return nil
 }
 
+// EnsurePrivate is Ensure for a folder that nobody but root may read.
+func EnsurePrivate(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	if err := Ensure(dir); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("%s: %w: %v", dir, errNotPrivate, err)
+	}
+	return nil
+}
+
 // Problem says why someone other than root could change path, or "": it is
 // not a link, it belongs to root, and neither its group nor others may
 // write it. For a file, its folder must be one such too.

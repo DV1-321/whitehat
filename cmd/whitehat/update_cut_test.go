@@ -44,7 +44,7 @@ func after04(t *testing.T, state string) (*aPC, updateNote) {
 	if _, err := keepSetup(old, shaOf(old), previousSetup("0.4.0")); err != nil {
 		t.Fatal(err)
 	}
-	n := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: state, Previous: shaOf(old), Tries: 1}
+	n := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: state, Previous: shaOf(old), Charter: true}
 	pc.note(n)
 	return pc, n
 }
@@ -76,10 +76,10 @@ func TestTakeTurn(t *testing.T) {
 	if !elevated() {
 		t.Skip("the folder belongs to administrators")
 	}
-	oD, oE := adminDir, adminEnsure
-	defer func() { adminDir, adminEnsure = oD, oE }()
-	dir := t.TempDir()
-	adminDir, adminEnsure = func() string { return dir }, func(string) error { return nil }
+	oD := adminDir
+	defer func() { adminDir = oD }()
+	dir := filepath.Join(t.TempDir(), "whitehat")
+	adminDir = func() string { return dir }
 	release, err := takeTurn()
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestUpdateStoppedByThePerson(t *testing.T) {
 	pc.publish("0.5.0")
 	ctx, stop = context.WithCancel(context.Background())
 	stop()
-	if changed, err := installRelease(ctx, pc.env, "0.5.0", updateNote{}, true, noon); changed || err == nil || pc.installed() != "0.4.0" || loadUpdate().State != upFailed {
+	if changed, err := installRelease(ctx, pc.env, "0.5.0", updateNote{}, true, noon); changed || err == nil || pc.installed() != "0.4.0" || loadUpdate().Try.To != "0.5.0" {
 		t.Errorf("%v, %+v", err, loadUpdate())
 	}
 }
@@ -381,7 +381,7 @@ func TestUpdateFinishedOrUndoneByHand(t *testing.T) {
 			t.Errorf("%s: %v, %+v", state, err, loadUpdate())
 		}
 	}
-	for _, state := range []string{upUndone, upFailed, ""} {
+	for _, state := range []string{upUndone, ""} {
 		pc, n = after04(t, state)
 		if err := undoUpdate(ctx, pc.env, n); err == nil || pc.installed() != "0.5.0" {
 			t.Errorf("%q: %v", state, err)
@@ -407,7 +407,7 @@ func TestUnsignedIsTold(t *testing.T) {
 		hourly(ctx, pc.env, "alone", now)
 		now = now.Add(time.Hour)
 	}
-	if len(pc.told) > 0 || loadUpdate().State != upFailed {
+	if len(pc.told) > 0 || loadUpdate().Try.To != "0.5.0" {
 		t.Errorf("told %v, %+v", pc.told, loadUpdate())
 	}
 	pc.page[selfcheck.SumsURL("0.5.0")] = list
@@ -429,7 +429,7 @@ func TestUpdateUsesItsOwnFolder(t *testing.T) {
 	if v, ok, err := ownReleases(ctx, noon, true); v != "0.5.0" || !ok || err != nil {
 		t.Fatal(v, ok, err)
 	}
-	if _, err := os.Stat(filepath.Join(adminDir(), "feeds", "whitehat", "releases.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(adminDir(), updateFolder, "feeds", "whitehat", "releases.json")); err != nil {
 		t.Error(err)
 	}
 	pc.unsafe["feeds"] = true
@@ -456,14 +456,15 @@ func TestTheWayBackIsTheNotesOwn(t *testing.T) {
 	if _, err := installRelease(ctx, pc.env, "0.6.0", n, false, noon); err == nil {
 		t.Fatal("there was nothing to install")
 	}
-	if b, _ := os.ReadFile(filepath.Join(adminDir(), previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
+	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
 		t.Error("the way back of the last update was replaced by one that installed nothing")
 	}
+	n = loadUpdate()
 	pc.publish("0.6.0")
 	if _, err := installRelease(ctx, pc.env, "0.6.0", n, false, noon); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := filepath.Glob(filepath.Join(adminDir(), "*.exe"))
+	left, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*.exe"))
 	if len(left) != 1 || filepath.Base(left[0]) != previousSetup("0.5.0") {
 		t.Errorf("kept: %v", left)
 	}

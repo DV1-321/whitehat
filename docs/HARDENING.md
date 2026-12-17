@@ -19,7 +19,7 @@ and what you should set up yourself.
 | **Tampered or broken threat data.** | Fixed HTTPS publisher URLs only; redirects to plain HTTP are refused; TLS 1.2 or later. Every download is size-limited and validated before it replaces the previous copy; a failed or suspicious download never overwrites a good one. Hash, time, URL and license are recorded and shown in the report. | `internal/feeds` |
 | **The inventory leaks.** | Matching happens locally. The package list is never sent to OSV.dev or any other service. On Linux and macOS, snapshots are written readable by their owner only, under a fresh temporary name and then renamed, so a file or link planted at the destination is replaced and never written through. On Windows they take the folder's permissions (see below). | `internal/feeds`, `internal/snapshot` |
 | **The agent's own container is attacked.** | Distroless image with no shell; non-root user; read-only root filesystem; all capabilities dropped; no Kubernetes API token; the "restricted" Pod Security level; NetworkPolicies (the assess job reaches only Ollama); the charter and inventory are mounted read-only. NetworkPolicies only work if the cluster enforces them (see below). | `deploy/` |
-| **Supply chain.** | No third-party Go modules: the binary is the Go standard library plus this code. The toolchain line of `go.mod` is the oldest Go a release is built with, so a weakness Go's own library has had fixed is not shipped; `build.ps1` stops if a program came out of an older Go. Build it yourself with `build.ps1`; the container build runs the tests first. Pin base images by digest before production use. | `go.mod`, `deploy/docker/Dockerfile` |
+| **Supply chain.** | No third-party Go modules: the binary is the Go standard library plus this code. The toolchain line of `go.mod` names the one Go release everything is built with, so a weakness Go's own library has had fixed is not shipped; `build.ps1` stops if a program came out of another one. Build it yourself with `build.ps1`; the container build runs the tests first. Pin base images by digest before production use. | `go.mod`, `deploy/docker/Dockerfile` |
 | **Someone changes a release**, or takes over the place it is published. | The owner signs the list of hashes of each release with a key that is not kept there, and the public half is compiled into whitehat. Repairing itself, updating itself and moving the cluster collector all refuse a list without that signature for exactly that version. A workflow builds the newest release again every day and compares. **Limit:** whoever holds the release key and its passphrase can sign anything. | `internal/relsign`, `internal/selfcheck`, RELEASING.md |
 | **whitehat itself goes blind or is tampered with.** | Once a week and after every new version it attacks itself: a made-up computer that must raise an alarm, and test copies of its program files, sealed charter, scheduled tasks and model that are changed the way an attacker would. A part that does not notice is an urgent item. Everything that reads a file or an answer from outside is fed garbage by fuzz tests every day. | `internal/drill`, AGENT.md |
 
@@ -959,13 +959,15 @@ What it keeps to:
 
 - **Only what the owner signed.** The list of hashes of the release must
   carry the owner's signature for that version (RELEASING.md). The setup
-  program must be the one the list names. Both are checked again just before
-  the setup program runs, in a folder only administrators can change.
+  program must be the one the list names, and is compared once more just
+  before it runs. It lies, with the note of the update, in a folder that only
+  administrators can read or change.
 - **Only forward.** An older release is never installed as an update, signed
   or not: an attacker who cannot sign could otherwise offer an old release
   with a known weakness.
 - **Always a way back.** The setup program of the version that runs now is
-  put by first. Without it there is no update.
+  put by first. Without it there is no update. A try at the next release that
+  installs nothing keeps the way back of the last one.
 - **The old version judges the new one.** The program that ran the update
   checks that the new one is the signed file, starts, passes the drill and
   reads your charter, that the live watch runs under it if it ran before, and
@@ -978,14 +980,23 @@ What it keeps to:
   hours.
 - **One at a time, and to the end.** Two runs never update at once. An update
   that was cut short (the power, a closed window, Ctrl+C) is finished or taken
-  back by the next hourly run. On a computer without the hourly task,
-  `whitehat update -apply` finishes it.
+  back by one of the next hourly runs: a setup program that may still be
+  running gets 25 minutes, and while the release page cannot be reached the
+  rest waits, for a day at most. The new version then checks itself, because
+  the old one is gone. This needs neither your charter nor `self_update`, so a
+  version that cannot read the charter does not stay. On a computer without
+  the hourly task, `whitehat update -apply` finishes it.
+- **What you install yourself stays.** Another version that you install by
+  hand meanwhile ends the update; whitehat puts nothing in its place.
 
 Your phone gets a message when whitehat installed an update by itself, took
 one back, could not take it back, or refused one that is not signed
-(NOTIFY.md). What you start or take back yourself is not told again. The
-agent's list names an update that failed, and `whitehat update` shows how the
-last one went. `whitehat update -undo` puts the version before it back.
+(NOTIFY.md). When you started the update yourself, only that it went wrong is
+told; what you take back yourself is not. The agent's list names a version
+that was taken back or that does not work, a release that three tries did not
+install, and a list of releases that could not be fetched for a week.
+`whitehat update` shows how the last update went, and `whitehat update -undo`
+puts the version before it back.
 
 With more than one computer, let one go first: `self_update | alone` there,
 and `self_update | follow` on the others. They go by the inventories of that
@@ -997,6 +1008,13 @@ install a program on every computer that updates itself. That is the one
 secret all of this rests on. And a program running as you can end the live
 watch or a round at the right moment and so have a good update taken back;
 you get a message when that happens.
+
+Two cases need you and the setup program of a release: the power goes while an
+update runs and the new version then does not start at all, so that nothing is
+left to take it back; or it goes in the moment between moving the old program
+aside and putting the new one there, which is a thousandth of a second. A setup
+program you run by hand while whitehat updates itself is not held back either:
+wait until `whitehat update` says that the update has ended.
 
 ## Investigating a finding (`whitehat investigate`): a model that reads, and only reads
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -41,19 +42,26 @@ import (
 //     there is no update;
 //   - the whitehat that ran the update, which is the old one, checks the new
 //     one: its file, that it starts, passes the drill and reads the charter,
-//     and that the live watch and a round of the agent run under it;
+//     and that the live watch and a round of the agent run under it. Only when
+//     that run was cut short does the new version check itself;
 //   - a version that fails is taken back and never tried again by itself;
+//   - what installed nothing changes nothing, the way back of the last update
+//     included;
 //   - one whitehat at a time does this (takeTurn), and each step is noted
 //     before it begins. A run that is cut short (the computer goes down, the
 //     window is closed, the task is ended) is finished by the next hourly run
 //     or the next "whitehat update -apply", from the step it was at.
 //
-// Its notes and the setup programs are in whitehat's own folder, where only
-// administrators write.
+// Its note and the setup programs are in a folder that nobody but an
+// administrator may even read: whoever may read a file can also keep whitehat
+// from it. A copy of the note, which nothing with administrator rights goes
+// by, lies beside that folder for the page, the round and "whitehat update".
 
 const (
-	updateFile = "update.json"
-	turnFile   = "update.lock"
+	updateFolder = "update"      // the folder for administrators only
+	noteFile     = "note.json"   // in it: the note of the last update
+	turnFile     = "lock"        // in it: who has the turn
+	updateFile   = "update.json" // the copy of the note
 	// soak is how long another computer must have run a release before one
 	// that follows installs it.
 	soak = 24 * time.Hour
@@ -78,14 +86,41 @@ var (
 // is given back when that whitehat ends, however it ends. A test puts its own
 // here.
 var takeTurn = func() (release func(), err error) {
-	dir := adminDir()
-	if dir == "" {
-		return nil, fmt.Errorf("Windows does not say where its ProgramData folder is")
-	}
-	if err := adminEnsure(dir); err != nil {
+	dir, err := updateDir()
+	if err != nil {
 		return nil, err
 	}
-	return admindir.Lock(filepath.Join(dir, turnFile))
+	p := filepath.Join(dir, turnFile)
+	if err := ownFileOnly(p); err != nil {
+		return nil, err
+	}
+	return admindir.Lock(p)
+}
+
+// updateDir makes the folder for administrators only, and names it.
+func updateDir() (string, error) {
+	dir := adminDir()
+	if dir == "" {
+		return "", fmt.Errorf("Windows does not say where its ProgramData folder is")
+	}
+	if err := adminEnsure(dir); err != nil {
+		return "", err
+	}
+	own := filepath.Join(dir, updateFolder)
+	return own, adminPrivate(own)
+}
+
+// ownFileOnly refuses a file in that folder that someone without administrator
+// rights owns or may change: one that was put there before the folder was
+// whitehat's own. No file is fine.
+func ownFileOnly(path string) error {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if why := adminProblem(path); why != "" {
+		return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not use it. Delete it from an elevated prompt; whitehat makes it again", path, why)
+	}
+	return nil
 }
 
 // The states of an update. In the first three it is under way: whitehat is at
@@ -96,11 +131,10 @@ const (
 	upUndoing    = "undoing"    // the setup program of the version before is run
 	upDone       = "done"
 	upUndone     = "undone"
-	upFailed     = "failed" // nothing was installed
-	upStuck      = "stuck"  // the new version does not work, and is still there
+	upStuck      = "stuck" // the new version does not work, and is still there
 )
 
-// updateNote is the note of the last update.
+// updateNote is the note of the last update that put another version there.
 type updateNote struct {
 	From  string    `json:"from"`
 	To    string    `json:"to"`
@@ -108,55 +142,138 @@ type updateNote struct {
 	State string    `json:"state"`
 	Since time.Time `json:"since"` // when that state began
 	// Why is what did not work.
-	Why   string `json:"why,omitempty"`
-	Tries int    `json:"tries,omitempty"`
+	Why string `json:"why,omitempty"`
 	// Previous is the hash of the setup program put by, that of From.
 	Previous string `json:"previous_sha256,omitempty"`
 	// Back is why From could not be put back.
 	Back string `json:"back,omitempty"`
 	// Watched: the live watch ran before the update. Rounds: so did the
-	// agent's round, and its last run had not failed.
+	// agent's round, and its last run had not failed. Charter: the charter
+	// could be read, and its seal was whole.
 	Watched bool `json:"watched,omitempty"`
 	Rounds  bool `json:"rounds,omitempty"`
+	Charter bool `json:"charter,omitempty"`
 	// Asked: the owner started this update. TakenBack: the owner asked for
 	// the version before it. Neither is then told as whitehat's own doing.
 	Asked     bool `json:"asked,omitempty"`
 	TakenBack bool `json:"taken_back,omitempty"`
-	// UnsignedTold: the owner's phone was told that release To is not signed.
-	UnsignedTold bool `json:"unsigned_told,omitempty"`
 	// Never are the versions that were taken back.
 	Never []string `json:"never,omitempty"`
+	// Try is the last try that installed nothing.
+	Try failedTry `json:"try"`
+	// Before is the update that put From there, while this one has not ended
+	// well: if nothing comes of this one, that one still has its way back.
+	Before *updateNote `json:"before,omitempty"`
+	// NoList is since when the list of releases could not be fetched, and
+	// NoListWhy why not.
+	NoList    time.Time `json:"no_list"`
+	NoListWhy string    `json:"no_list_why,omitempty"`
+	// Unusable, in the copy only, says that the note itself cannot be used.
+	Unusable string `json:"unusable,omitempty"`
 }
 
+// failedTry is a try at a release that installed nothing.
+type failedTry struct {
+	To    string    `json:"to,omitempty"`
+	At    time.Time `json:"at"`
+	Why   string    `json:"why,omitempty"`
+	Tries int       `json:"tries,omitempty"`
+	// UnsignedTold: the owner's phone was told that the release is not signed.
+	UnsignedTold bool `json:"unsigned_told,omitempty"`
+}
+
+// noteMost bounds the note, and what is read of it.
+const noteMost = 1 << 16
+
+// parseNote reads a note. A version in it becomes part of a file name.
+func parseNote(b []byte) (n updateNote, err error) {
+	if err := json.Unmarshal(b, &n); err != nil {
+		return updateNote{}, err
+	}
+	for m := &n; m != nil; m = m.Before {
+		for _, v := range []string{m.From, m.To, m.Try.To} {
+			if v != "" && !selfcheck.Released(v) {
+				return updateNote{}, errors.New("it names a version that is none")
+			}
+		}
+		m.Never = slices.DeleteFunc(m.Never, func(v string) bool { return !selfcheck.Released(v) })
+	}
+	return n, nil
+}
+
+func readNote(path string) (updateNote, error) {
+	if st, err := os.Lstat(path); err != nil {
+		return updateNote{}, err
+	} else if st.Size() > noteMost {
+		return updateNote{}, errors.New("it is too large")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return updateNote{}, err
+	}
+	return parseNote(b)
+}
+
+// loadNote reads the note that whitehat goes by; it needs administrator rights.
+// A note that is there and cannot be used is an error and never "no update
+// yet": whitehat would forget the way back and what it took back.
+func loadNote() (updateNote, error) {
+	dir, err := updateDir()
+	if err != nil {
+		return updateNote{}, err
+	}
+	p := filepath.Join(dir, noteFile)
+	if err := ownFileOnly(p); err != nil {
+		return updateNote{}, err
+	}
+	n, err := readNote(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return updateNote{}, nil
+	}
+	if err != nil {
+		return updateNote{}, fmt.Errorf("the note of its last update, %s, cannot be used (%v). If this stays so, delete it from an elevated prompt; whitehat then updates itself again, without a way back to the version before", p, err)
+	}
+	return n, nil
+}
+
+// loadUpdate reads the copy of the note, to say how things are.
 func loadUpdate() updateNote {
-	var n updateNote
 	dir := adminDir()
 	if dir == "" {
-		return n
-	}
-	p := filepath.Join(dir, updateFile)
-	if st, err := os.Lstat(p); err != nil || st.Size() > 1<<16 || adminProblem(p) != "" {
-		return n
-	}
-	b, err := os.ReadFile(p)
-	if err != nil || json.Unmarshal(b, &n) != nil || n.From != "" && !selfcheck.Released(n.From) || n.To != "" && !selfcheck.Released(n.To) {
 		return updateNote{}
 	}
-	n.Never = slices.DeleteFunc(n.Never, func(v string) bool { return !selfcheck.Released(v) })
+	p := filepath.Join(dir, updateFile)
+	if _, err := os.Lstat(p); err != nil || adminProblem(p) != "" {
+		return updateNote{}
+	}
+	n, err := readNote(p)
+	if err != nil {
+		return updateNote{Unusable: fmt.Sprintf("how the last update went cannot be read: %v", err)}
+	}
 	return n
 }
 
-// saveUpdate writes the note and waits until the disk has it.
+// saveUpdate writes the note and waits until the disk has it, then the copy.
 func saveUpdate(n updateNote) error {
-	dir := adminDir()
-	if dir == "" {
-		return fmt.Errorf("Windows does not say where its ProgramData folder is")
-	}
-	if err := adminEnsure(dir); err != nil {
+	dir, err := updateDir()
+	if err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(n, "", "  ")
-	return safefile.WriteThrough(filepath.Join(dir, updateFile), append(b, '\n'), 0o644)
+	if err := safefile.WriteThrough(filepath.Join(dir, noteFile), append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	saveCopy(n)
+	return nil
+}
+
+// saveCopy writes the copy. A program that has it open can be in the way; the
+// next note is then copied again.
+func saveCopy(n updateNote) {
+	b, _ := json.MarshalIndent(n, "", "  ")
+	if err := safefile.Write(filepath.Join(adminDir(), updateFile), append(b, '\n'), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: how the update went could not be written down for the page:", err)
+	}
 }
 
 // to notes that the update is now in that state.
@@ -172,6 +289,34 @@ func (n *updateNote) to(state, why string) error {
 // underWay reports whether an update has begun and not ended.
 func (n updateNote) underWay() bool {
 	return n.State == upInstalling || n.State == upChecking || n.State == upUndoing
+}
+
+// standing is the update that put the version there that runs now: this one, or
+// the one before it when this one did not stay.
+func (n updateNote) standing() (updateNote, bool) {
+	if n.To == Version && n.State != "" {
+		return n, true
+	}
+	if n.Before != nil && n.Before.To == Version {
+		b := *n.Before
+		b.Never, b.Try, b.NoList, b.NoListWhy = n.Never, n.Try, n.NoList, n.NoListWhy
+		return b, true
+	}
+	return updateNote{Never: n.Never, Try: n.Try, NoList: n.NoList, NoListWhy: n.NoListWhy}, false
+}
+
+// installedNothing ends a try at a release that installed nothing: last, the
+// note of the update before it, stays, with the try beside it.
+func installedNothing(last updateNote, to string, at time.Time, why string, unsignedTold bool) {
+	try := failedTry{To: to, At: at.UTC(), Why: feeds.Clean(why), Tries: 1, UnsignedTold: unsignedTold}
+	if last.Try.To == to {
+		try.Tries += last.Try.Tries
+		try.UnsignedTold = try.UnsignedTold || last.Try.UnsignedTold
+	}
+	last.Try = try
+	if err := saveUpdate(last); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note the update:", err)
+	}
 }
 
 // within reports whether the state began less than d ago.
@@ -254,10 +399,10 @@ func notYet(dir, v, rule string, n updateNote, now time.Time) string {
 		return "the charter does not let whitehat update itself (self_update)"
 	case slices.Contains(n.Never, v):
 		return "it was installed before, did not work here and was taken back"
-	case n.To == v && n.State == upFailed && !n.At.After(now) && now.Sub(n.At) < agent.ReachRetry:
-		return "the last try did not finish (" + n.Why + "); it tries again within six hours"
-	case n.To == v && n.State == upFailed && !n.At.After(now) && n.Tries >= updateTries && now.Sub(n.At) < agent.Day:
-		return fmt.Sprintf("%d tries did not finish (the last: %s); it now tries once a day", n.Tries, n.Why)
+	case n.Try.To == v && !n.Try.At.After(now) && now.Sub(n.Try.At) < agent.ReachRetry:
+		return "the last try did not finish (" + n.Try.Why + "); it tries again within six hours"
+	case n.Try.To == v && !n.Try.At.After(now) && n.Try.Tries >= updateTries && now.Sub(n.Try.At) < agent.Day:
+		return fmt.Sprintf("%d tries did not finish (the last: %s); it now tries once a day", n.Try.Tries, n.Try.Why)
 	case rule == "follow" && !soaked(dir, v, now):
 		return "no other computer of the charter is known to have run it for a day without trouble yet"
 	}
@@ -292,20 +437,15 @@ func notHere() string {
 // always when atOnce is set. err says that this did not work; the last list is
 // then used.
 func ownReleases(ctx context.Context, now time.Time, atOnce bool) (version string, ok bool, err error) {
-	dir := adminDir()
-	if dir == "" {
-		return "", false, fmt.Errorf("Windows does not say where its ProgramData folder is")
-	}
-	if err := adminEnsure(dir); err != nil {
+	dir, err := updateDir()
+	if err != nil {
 		return "", false, err
 	}
 	own := filepath.Join(dir, "feeds")
-	if _, err := os.Lstat(own); err == nil {
-		// Someone may have made it before the folder around it was one that
-		// only administrators can change.
-		if why := adminProblem(own); why != "" {
-			return "", false, fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not use it. Delete it from an elevated prompt; whitehat makes it again", own, why)
-		}
+	// Someone may have made it before the folder around it was one that only
+	// administrators can change.
+	if err := ownFileOnly(own); err != nil {
+		return "", false, err
 	}
 	st := feeds.NewStore(own)
 	if at := st.ReleasesAt(); atOnce || now.Sub(at) > agent.ReachRetry || at.After(now) {
@@ -329,33 +469,48 @@ var fetchReleases = func(ctx context.Context, st *feeds.Store) error {
 // (rule, the charter's self_update). It returns true when it changed which
 // whitehat is installed: the program that called it should then end.
 func keepItself(ctx context.Context, dir, rule string, heals bool, now time.Time) bool {
+	able := elevated() && notHere() == ""
 	release, err := takeTurn()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: its own files and updates are left for the next run:", feeds.Clean(err.Error()))
+		if able && !errors.Is(err, admindir.ErrHeld) {
+			// That does not pass by itself.
+			saveCopy(updateNote{Unusable: "whitehat can neither repair nor update itself: " + feeds.Clean(err.Error())})
+		}
 		return false
 	}
 	defer release()
-	able := elevated() && notHere() == ""
+	var n updateNote
 	if able {
-		if changed, wait := resumeUpdate(ctx, dir, now); changed || wait {
+		if n, err = loadNote(); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat does not update itself:", err)
+			saveCopy(updateNote{Unusable: "whitehat does not update itself: " + feeds.Clean(err.Error())})
+			able = false
+		} else if changed, wait := resumeUpdate(ctx, dir, n, now); changed || wait {
 			return changed
+		} else if n, err = loadNote(); err != nil {
+			return false
+		}
+		if able && !reflect.DeepEqual(loadUpdate(), n) {
+			saveCopy(n) // something was in the way of it
 		}
 	}
 	if heals {
 		selfHeal(ctx, dir, now)
 		retaskAdmin(ctx, dir, now)
 	}
-	if !able || rule == "off" {
+	if !able {
 		return false
 	}
-	version, ok, err := ownReleases(ctx, now, false)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "whitehat: the list of its releases could not be fetched:", feeds.Clean(err.Error()))
+	var version string
+	var ok bool
+	if rule != "off" {
+		version, ok, err = ownReleases(ctx, now, false)
 	}
+	n.heardOf(err, now)
 	if !ok {
 		return false
 	}
-	n := loadUpdate()
 	if why := notYet(dir, version, rule, n, now); why != "" {
 		fmt.Fprintln(os.Stderr, "whitehat: release "+version+" is published, and is not installed by itself now: "+why+".")
 		return false
@@ -368,13 +523,55 @@ func keepItself(ctx context.Context, dir, rule string, heals bool, now time.Time
 	return changed
 }
 
-// resumeUpdate goes on with an update that was cut short, and tries again to
-// take back a version that does not work and could not be taken back. The
-// caller has the turn, so no other whitehat is at it. changed: the installed
-// program was touched. wait: not now, and nothing else should be done to
-// whitehat's own files before.
-func resumeUpdate(ctx context.Context, dir string, now time.Time) (changed, wait bool) {
-	n := loadUpdate()
+// heardOf notes since when the list of releases could not be fetched, and that
+// it could again: whitehat without it stays as old as it is, and says nothing.
+func (n *updateNote) heardOf(err error, now time.Time) {
+	before := *n
+	if err == nil {
+		n.NoList, n.NoListWhy = time.Time{}, ""
+	} else {
+		n.NoListWhy = feeds.Clean(err.Error())
+		fmt.Fprintln(os.Stderr, "whitehat: the list of its releases could not be fetched:", n.NoListWhy)
+		if n.NoList.IsZero() || n.NoList.After(now) {
+			n.NoList = now.UTC()
+		}
+	}
+	if !n.NoList.Equal(before.NoList) || n.NoListWhy != before.NoListWhy {
+		if err := saveUpdate(*n); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat: could not note that:", err)
+		}
+	}
+}
+
+// finishFirst ends an update that was cut short, and takes a version back that
+// does not work, before the hourly run does or reads anything else: a version
+// that cannot read the charter, or that takes its seal for broken, would
+// otherwise stay for good. It returns true when it changed which whitehat is
+// installed: the program that called it should then end.
+func finishFirst(ctx context.Context, dir string, now time.Time) bool {
+	if !elevated() || notHere() != "" {
+		return false
+	}
+	release, err := takeTurn()
+	if err != nil {
+		return false // keepItself says why
+	}
+	defer release()
+	n, err := loadNote()
+	if err != nil {
+		return false
+	}
+	changed, _ := resumeUpdate(ctx, dir, n, now)
+	return changed
+}
+
+// resumeUpdate goes on with the update of the note n that was cut short, and
+// tries again to take back a version that does not work and could not be taken
+// back. The caller has the turn, so no other whitehat is at it. changed: the
+// installed program was touched. wait: not now, and nothing else should be done
+// to whitehat's own files before.
+func resumeUpdate(ctx context.Context, dir string, n updateNote, now time.Time) (changed, wait bool) {
+	standing, _ := n.standing()
 	say := func(err error) {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat:", err)
@@ -385,8 +582,8 @@ func resumeUpdate(ctx context.Context, dir string, now time.Time) (changed, wait
 		// It is back after all: its owner installed it, or it starts now.
 		n.Back = ""
 		n.to(upUndone, n.Why)
-	case n.State == upStuck && n.To == Version && !n.within(agent.ReachRetry):
-		say(takeBack(ctx, dir, n, n.Why))
+	case !n.underWay() && standing.State == upStuck && !standing.within(agent.ReachRetry):
+		say(takeBack(ctx, dir, standing, standing.Why))
 		return true, false
 	case !n.underWay():
 	case n.setupMayRun():
@@ -419,10 +616,19 @@ func resumeUpdate(ctx context.Context, dir string, now time.Time) (changed, wait
 		}
 		say(finishUpdate(ctx, dir, n, ""))
 		return true, false
+	case n.From == Version:
+		standing.Try = n.Try
+		installedNothing(standing, n.To, n.At, "it was cut short before anything was installed", false)
 	default:
-		n.to(upFailed, "it was cut short before anything was installed")
+		n.givenUp()
 	}
 	return false, false
+}
+
+// givenUp forgets an update in which another version was installed, neither
+// the one it came from nor the one it went to: its owner did that by hand.
+func (n updateNote) givenUp() {
+	saveUpdate(updateNote{Never: n.Never, Try: n.Try})
 }
 
 // putBy keeps the setup program of the version that runs now, as the way back.
@@ -449,12 +655,17 @@ func putBy(ctx context.Context) (sha string, err error) {
 	return want, err
 }
 
-// onlyPrevious removes the ways back of earlier updates, once the note names
-// the one to version.
-func onlyPrevious(version string) {
-	old, _ := filepath.Glob(filepath.Join(adminDir(), previousSetup("*")))
-	for _, p := range old {
-		if filepath.Base(p) != previousSetup(version) {
+// onlyNamed removes the setup programs in whitehat's own folder that are no way
+// back of the note: those of earlier updates, and what a run that was ended
+// left there.
+func (n updateNote) onlyNamed() {
+	keep := []string{previousSetup(n.From)}
+	if n.Before != nil {
+		keep = append(keep, previousSetup(n.Before.From))
+	}
+	there, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*.exe"))
+	for _, p := range there {
+		if !slices.Contains(keep, filepath.Base(p)) {
 			os.Remove(p)
 		}
 	}
@@ -488,12 +699,14 @@ func installRelease(ctx context.Context, dir, version string, last updateNote, a
 	if !selfcheck.Released(version) || collect.CompareDotted(version, Version) <= 0 {
 		return false, fmt.Errorf("%s is not a newer release than %s", version, Version)
 	}
-	n := updateNote{From: Version, To: version, At: now.UTC(), Tries: 1, Asked: asked, Never: last.Never}
-	if last.To == version {
-		n.Tries, n.UnsignedTold = last.Tries+1, last.UnsignedTold
+	n := updateNote{From: Version, To: version, At: now.UTC(), Asked: asked, Never: last.Never, Try: last.Try}
+	if b, ok := last.standing(); ok {
+		b.Before, b.Never, b.Try = nil, nil, failedTry{}
+		n.Before = &b
 	}
+	told := false
 	fail := func(err error) (bool, error) {
-		n.to(upFailed, feeds.Clean(err.Error()))
+		installedNothing(last, version, now, err.Error(), told)
 		return false, err
 	}
 	doing("fetching release " + version + " and checking its owner's signature")
@@ -502,8 +715,8 @@ func installRelease(ctx context.Context, dir, version string, last updateNote, a
 		defer os.Remove(path)
 	}
 	if err != nil {
-		if u := (notSigned{}); errors.As(err, &u) && !n.UnsignedTold {
-			n.UnsignedTold = true
+		if u := (notSigned{}); errors.As(err, &u) && !(last.Try.To == version && last.Try.UnsignedTold) {
+			told = true
 			tellAway(ctx, dir, notify.Unsigned, 1)
 		}
 		return fail(err)
@@ -516,17 +729,25 @@ func installRelease(ctx context.Context, dir, version string, last updateNote, a
 	if ctx.Err() != nil {
 		return fail(errors.New("it was stopped before anything was installed"))
 	}
+	if exe, err := ownFile(); err == nil && replacedSince(exe) {
+		return false, errReplaced // by its owner, while this one was fetched
+	}
 	if err := n.to(upInstalling, ""); err != nil {
 		return false, fmt.Errorf("the update could not be noted, so nothing was installed: %w", err)
 	}
-	onlyPrevious(Version)
 	// From here on the installed program changes: the setup program comes to
 	// its end even when the person stops this run.
 	doing("installing it")
 	if err := runSetup(context.WithoutCancel(ctx), path, want); err != nil {
-		// Nothing was replaced when the installed program still is this one.
-		if installedVersion(ctx) == Version {
+		switch installedVersion(ctx) {
+		case Version: // nothing was replaced
 			return fail(err)
+		case version:
+			// The new program is there and the rest may not be. That is what a
+			// computer that went to sleep or was shut down meanwhile looks like,
+			// so it says nothing about the version: the setup program is run
+			// once more later (resumeUpdate).
+			return true, fmt.Errorf("release %s was put there, and its setup program did not come to its end (%w). One of the next hourly runs starts it once more; or, in half an hour, run: whitehat update -apply", version, err)
 		}
 		return true, takeBack(ctx, dir, n, "its setup program did not finish")
 	}
@@ -545,7 +766,10 @@ func installedVersion(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	v, _ := strings.CutPrefix(strings.TrimSpace(out), "whitehat ")
+	v, ok := strings.CutPrefix(strings.TrimSpace(out), "whitehat ")
+	if !ok {
+		return ""
+	}
 	return v
 }
 
@@ -569,9 +793,11 @@ func finishUpdate(ctx context.Context, dir string, n updateNote, program string)
 		return takeBack(ctx, dir, n, problem)
 	}
 	n.Never = slices.DeleteFunc(n.Never, func(v string) bool { return v == n.To })
+	n.Before, n.Try = nil, failedTry{}
 	if err := n.to(upDone, ""); err != nil {
 		return err
 	}
+	n.onlyNamed()
 	fmt.Fprintln(os.Stderr, "whitehat: release "+n.To+" is installed, and it works here.")
 	if !n.Asked {
 		tellAway(ctx, dir, notify.Updated, 1)
@@ -584,6 +810,13 @@ func finishUpdate(ctx context.Context, dir string, n updateNote, program string)
 // error, which says how that went.
 func takeBack(ctx context.Context, dir string, n updateNote, problem string) error {
 	ctx = context.WithoutCancel(ctx) // it is not stopped halfway
+	if v := installedVersion(ctx); v != "" && v != n.From && v != n.To {
+		n.givenUp()
+		return fmt.Errorf("whitehat %s was installed while release %s was tried out, so it stays and that update ended there", v, n.To)
+	}
+	if n.Try.To == n.To {
+		n.Try = failedTry{}
+	}
 	if !slices.Contains(n.Never, n.To) {
 		n.Never = append(n.Never, n.To)
 		if len(n.Never) > 20 {
@@ -593,7 +826,7 @@ func takeBack(ctx context.Context, dir string, n updateNote, problem string) err
 	told := n.Back != ""
 	n.to(upUndoing, feeds.Clean(problem))
 	doing("putting " + n.From + " back in place of " + n.To + " (" + n.Why + ")")
-	err := runSetup(ctx, filepath.Join(adminDir(), previousSetup(n.From)), n.Previous)
+	err := runSetup(ctx, filepath.Join(adminDir(), updateFolder, previousSetup(n.From)), n.Previous)
 	if installedVersion(ctx) != n.From {
 		if err == nil {
 			err = errors.New("the version before it does not start")
@@ -607,6 +840,7 @@ func takeBack(ctx context.Context, dir string, n updateNote, problem string) err
 	}
 	n.Back = ""
 	n.to(upUndone, n.Why)
+	n.onlyNamed()
 	if !n.TakenBack {
 		tellAway(ctx, dir, notify.Undone, 1)
 	}
@@ -642,8 +876,8 @@ func worksHere(ctx context.Context, dir string, n updateNote, want string) strin
 	if dir == "" {
 		return ""
 	}
-	if _, err := ask(2*time.Minute, "charter", "-env", dir); err != nil {
-		return "it cannot read your charter"
+	if _, err := ask(2*time.Minute, "charter", "-env", dir); err != nil && n.Charter {
+		return "it cannot read your charter, or takes its seal for broken"
 	}
 	tasks, err := listTasks(ctx)
 	if err != nil {
@@ -718,6 +952,9 @@ func (n *updateNote) asBefore(ctx context.Context, dir string, now time.Time) {
 	if dir == "" {
 		return
 	}
+	if _, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err == nil {
+		n.Charter = sealGate(dir) == nil
+	}
 	if st, ok := watch.LoadStatus(dir); ok {
 		n.Watched = st.Running(now)
 	}
@@ -765,31 +1002,47 @@ func updateText(n updateNote) string {
 		return fmt.Sprintf("The last update, from %s to %s at %s, went well.", n.From, n.To, at)
 	case upUndone:
 		return fmt.Sprintf("The update to %s at %s was taken back, and %s was installed again: %s. It is not tried again by itself.", n.To, at, n.From, why)
-	case upFailed:
-		return fmt.Sprintf("The update to %s at %s was not installed: %s.", n.To, at, why)
 	case upStuck:
 		return fmt.Sprintf("The update to %s at %s went wrong: %s; and %s could not be put back: %s. Install whitehat again with its setup program.", n.To, at, why, n.From, strings.TrimSuffix(n.Back, "."))
 	}
 	return ""
 }
 
+// text is how a try that installed nothing went, or "".
+func (t failedTry) text() string {
+	if t.To == "" || collect.CompareDotted(t.To, Version) <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("The update to %s at %s was not installed: %s.", t.To, t.At.UTC().Format("2006-01-02 15:04 UTC"), strings.TrimSuffix(t.Why, "."))
+}
+
 // updateTrouble is what the owner should hear of the last update: a version
 // that does not work and is still installed; an update that began and that
-// nothing finishes; and, of the last week and while this is still the version
-// from before it, one that was taken back or did not go through. An update the
-// owner took back is no trouble.
+// nothing finishes; of the last week, one that was taken back or that did not
+// go through time after time; and that whitehat cannot find out whether there
+// is a newer release. An update the owner took back is no trouble.
 func updateTrouble(n updateNote, now time.Time) string {
-	here := n.From == Version || n.To == Version
-	switch {
-	case n.State == upStuck && here:
-		return updateText(n)
-	case n.underWay() && here && !n.busy() && now.Sub(n.At) > agent.Day:
-		return updateText(n) + " To finish it, from an elevated PowerShell: whitehat update -apply"
-	case now.Sub(n.At) > 7*agent.Day || n.From != Version:
-	case n.State == upUndone && !n.TakenBack, n.State == upFailed && n.Tries >= updateTries:
-		return updateText(n)
+	var say []string
+	if n.Unusable != "" {
+		say = append(say, n.Unusable)
 	}
-	return ""
+	if s, ok := n.standing(); ok && s.State == upStuck {
+		say = append(say, updateText(s))
+	}
+	lately := func(at time.Time) bool { return now.Sub(at) <= 7*agent.Day }
+	switch {
+	case n.underWay() && (n.From == Version || n.To == Version) && !n.busy() && now.Sub(n.At) > agent.Day:
+		say = append(say, updateText(n)+" To finish it, from an elevated PowerShell: whitehat update -apply")
+	case n.State == upUndone && n.From == Version && !n.TakenBack && lately(n.At):
+		say = append(say, updateText(n))
+	}
+	if n.Try.Tries >= updateTries && lately(n.Try.At) && n.Try.text() != "" {
+		say = append(say, n.Try.text())
+	}
+	if !n.NoList.IsZero() && !lately(n.NoList) {
+		say = append(say, fmt.Sprintf("Since %s whitehat could not find out whether a newer release of it is published: %s.", n.NoList.UTC().Format("2006-01-02"), strings.TrimSuffix(n.NoListWhy, ".")))
+	}
+	return strings.Join(say, " ")
 }
 
 // cmdUpdate is "whitehat update".
@@ -812,23 +1065,24 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 		}()
 	}
 	dir, rule := "", "off"
+	var unread error // why the charter cannot be read
 	if *env != "" {
 		if dir, err = filepath.Abs(*env); err != nil {
 			return err
 		}
-		c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
-		if err != nil {
-			return err
+		if c, err := charter.Load(filepath.Join(dir, "CHARTER.md")); err != nil {
+			unread = err
+		} else {
+			rule = c.Rules.SelfUpdate
 		}
-		rule = c.Rules.SelfUpdate
 	}
 	now := time.Now().UTC()
-	if !*apply && !*undo {
-		updateStatus(dir, rule, *data, now)
-		return nil
-	}
 	if *apply && *undo {
 		return fmt.Errorf("-apply and -undo do not go together")
+	}
+	if !*apply && !*undo {
+		updateStatus(dir, rule, *data, now)
+		return unread
 	}
 	if why := notHere(); why != "" {
 		return errors.New(why)
@@ -844,9 +1098,21 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	defer release()
-	n := loadUpdate()
+	n, err := loadNote()
+	if err != nil {
+		return err
+	}
 	if n.setupMayRun() {
 		return fmt.Errorf("the setup program of an update that was cut short may still be running; try again in half an hour")
+	}
+	// A version that cannot read the charter can still be taken back, and an
+	// update that was cut short ended. A new one needs the charter: the new
+	// version is tried out on it.
+	if unread != nil {
+		if *apply && !n.underWay() {
+			return unread
+		}
+		fmt.Fprintln(os.Stderr, "whitehat: the charter cannot be read, which does not stop this:", unread)
 	}
 	if *undo {
 		return undoUpdate(ctx, dir, n)
@@ -858,8 +1124,10 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 func updateStatus(dir, rule, data string, now time.Time) {
 	n := loadUpdate()
 	fmt.Println("This is whitehat " + Version + ".")
-	if t := updateText(n); t != "" {
-		fmt.Println(t)
+	for _, t := range []string{n.Unusable, updateText(n), n.Try.text()} {
+		if t != "" {
+			fmt.Println(t)
+		}
 	}
 	version, page, newer := feeds.NewStore(data).NewerRelease(Version)
 	if !newer {
@@ -882,12 +1150,13 @@ func updateStatus(dir, rule, data string, now time.Time) {
 
 // undoUpdate is "whitehat update -undo".
 func undoUpdate(ctx context.Context, dir string, n updateNote) error {
-	if n.To != Version || n.From == "" || n.Previous == "" || n.State != upDone && n.State != upStuck && !n.underWay() {
+	n, ok := n.standing()
+	if !ok || n.From == "" || n.Previous == "" || n.State != upDone && n.State != upStuck && !n.underWay() {
 		return fmt.Errorf("there is no update to take back: whitehat has no note of putting %s here itself", Version)
 	}
 	n.TakenBack = true
 	err := takeBack(ctx, dir, n, "you took it back")
-	if n = loadUpdate(); n.State != upUndone {
+	if n, _ = loadNote(); n.State != upUndone {
 		return err
 	}
 	fmt.Println(updateText(n))
@@ -898,11 +1167,15 @@ func undoUpdate(ctx context.Context, dir string, n updateNote) error {
 func applyUpdate(ctx context.Context, dir string, n updateNote, now time.Time) error {
 	fmt.Println("This is whitehat " + Version + ". Keep this window open until it says how it went.")
 	if n.underWay() {
-		changed, wait := resumeUpdate(ctx, dir, now)
+		to := n.To
+		changed, wait := resumeUpdate(ctx, dir, n, now)
 		if wait {
-			return fmt.Errorf("the update to %s that was cut short could not be finished now; try again later", n.To)
+			return fmt.Errorf("the update to %s that was cut short could not be finished now; try again later", to)
 		}
-		n = loadUpdate()
+		var err error
+		if n, err = loadNote(); err != nil {
+			return err
+		}
 		if changed && n.State != upDone {
 			return errors.New(updateText(n))
 		}
@@ -926,6 +1199,7 @@ func applyUpdate(ctx context.Context, dir string, n updateNote, now time.Time) e
 	if _, err := installRelease(ctx, dir, version, n, true, now); err != nil {
 		return err
 	}
-	fmt.Println(updateText(loadUpdate()))
+	n, _ = loadNote()
+	fmt.Println(updateText(n))
 	return nil
 }

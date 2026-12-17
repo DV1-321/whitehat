@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,20 +31,18 @@ func FuzzClusterPlan(f *testing.F) {
 
 // The note of the last update is read by a task with administrator rights.
 func FuzzUpdateNote(f *testing.F) {
-	dir := f.TempDir()
-	oldDir, oldProblem := adminDir, adminProblem
-	adminDir, adminProblem = func() string { return dir }, func(string) string { return "" }
-	f.Cleanup(func() { adminDir, adminProblem = oldDir, oldProblem })
-	f.Add([]byte(`{"from":"0.3.1","to":"0.3.2","state":"checking","tries":1,"never":["0.3.0"]}`))
+	f.Add([]byte(`{"from":"0.3.1","to":"0.3.2","state":"checking","never":["0.3.0"],"try":{"to":"0.3.3","tries":1},"before":{"from":"0.3.0","to":"0.3.1","state":"done"}}`))
 	f.Add([]byte(`{"to":"..\\..\\x","state":"installing"}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if err := os.WriteFile(filepath.Join(dir, updateFile), b, 0o640); err != nil {
-			t.Skip()
+		n, err := parseNote(b)
+		if err != nil {
+			return
 		}
-		n := loadUpdate()
-		for _, v := range append([]string{n.From, n.To}, n.Never...) {
-			if v != "" && !releaseRe.MatchString(v) {
-				t.Fatalf("a version that is none: %q", v)
+		for m := &n; m != nil; m = m.Before {
+			for _, v := range append([]string{m.From, m.To, m.Try.To}, m.Never...) {
+				if v != "" && !releaseRe.MatchString(v) {
+					t.Fatalf("a version that is none: %q", v)
+				}
 			}
 		}
 	})

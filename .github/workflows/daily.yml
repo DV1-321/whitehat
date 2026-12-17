@@ -12,7 +12,8 @@
 #            it: tries that release out (tests and the scan again)
 #   propose  then puts the change on a branch and opens an issue with the link
 #            that makes it a pull request. Nothing is merged by itself.
-#   tell     opens an issue when a check fails or a vulnerability has no fix
+#   tell     opens an issue when a check fails or a vulnerability has no fix,
+#            and keeps "this is wrong" apart from "this could not be checked"
 #
 # whitehat uses the Go standard library and nothing else, so a vulnerability
 # in what it is built from is always settled by a newer Go release.
@@ -38,6 +39,11 @@ concurrency:
   group: daily
   cancel-in-progress: false
 
+# A command in a pipe that fails must not go unseen.
+defaults:
+  run:
+    shell: bash
+
 env:
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   STATICCHECK: honnef.co/go/tools/cmd/staticcheck@v0.8.2
@@ -49,6 +55,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       vulnerable: ${{ steps.scan.outputs.vulnerable }}
+      why: ${{ steps.why.outputs.why }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,15 +68,19 @@ jobs:
       # The Go a release is built with, and no other: a newer one on the runner
       # would hide what is known about it.
       - name: Use the Go of go.mod
-        run: echo "GOTOOLCHAIN=$(awk '$1 == "toolchain" {print $2}' go.mod)" >> "$GITHUB_ENV"
+        run: |
+          echo "$GITHUB_WORKSPACE/.github/bin" >> "$GITHUB_PATH"
+          go="$(awk '$1 == "toolchain" {print $2}' go.mod)"
+          echo "GOTOOLCHAIN=$go" >> "$GITHUB_ENV"
+          GOTOOLCHAIN="$go" .github/bin/retry go version
       - name: Known vulnerabilities
         id: scan
         run: |
-          go install "$GOVULNCHECK"
+          retry go install "$GOVULNCHECK"
           found=false
           for os in windows linux darwin; do
             status=0
-            GOOS=$os govulncheck ./... || status=$?
+            GOOS=$os retry govulncheck ./... || status=$?
             # 3: it found one. Anything else that is not 0: it did not run.
             if [ "$status" = 3 ]; then found=true; elif [ "$status" != 0 ]; then exit "$status"; fi
           done
@@ -77,7 +88,7 @@ jobs:
           if [ "$found" = true ]; then echo "### A known vulnerability is in the code of main" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Code faults
         run: |
-          go install "$STATICCHECK"
+          retry go install "$STATICCHECK"
           go vet ./...
           staticcheck ./...
           GOOS=windows staticcheck ./...
@@ -97,19 +108,37 @@ jobs:
             find . -path '*/testdata/fuzz/*' -type f -newer list.txt -print -exec cat {} \;
             exit 1
           fi
+      - name: What went wrong
+        id: why
+        if: failure()
+        env:
+          SCAN: ${{ steps.scan.outcome }}
+        run: |
+          # Nothing was looked at yet, or the network did not answer.
+          if [ -e "$RUNNER_TEMP/unreached" ] || [ "$SCAN" = skipped ]; then why=unreached; else why=wrong; fi
+          echo "why=$why" >> "$GITHUB_OUTPUT"
 
   release:
     name: the newest release
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.which.outputs.version }}
+      why: ${{ steps.why.outputs.why }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
       - name: Which release
         id: which
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a release: $tag" >&2; exit 1; }
+          echo "$GITHUB_WORKSPACE/main/.github/bin" >> "$GITHUB_PATH"
+          tag="$(main/.github/bin/retry gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release: $tag" >&2; exit 1; }
           version="${tag#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # 0.3.64 is the first release that is signed and can be built again.
@@ -121,12 +150,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.which.outputs.check
         with:
-          ref: main
-          path: main
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.which.outputs.check
-        with:
           ref: refs/tags/v${{ steps.which.outputs.version }}
           path: tag
           persist-credentials: false
@@ -135,14 +158,22 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: The published files are the signed ones
+      - name: Fetch what is looked at
+        id: fetch
         if: steps.which.outputs.check
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.which.outputs.version }}
         run: |
           mkdir dist
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dist
+          retry gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dist --clobber
+          # The Go release each of the two is built with.
+          for source in main tag; do (cd "$source" && GOTOOLCHAIN="$(awk '$1 == "toolchain" {print $2}' go.mod)" retry go version); done
+      - name: The published files are the signed ones
+        if: steps.which.outputs.check
+        env:
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
           # With the keys main holds now, and with those of the tag.
           for source in main tag; do (cd "$source" && go run ./cmd/whitehat-sign verify -version "$VERSION" -dist ../dist -files); done
       - name: The source gives the same programs
@@ -159,13 +190,14 @@ jobs:
           VERSION: ${{ steps.which.outputs.version }}
         run: |
           image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):$VERSION"
-          is="$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
+          is="$(retry docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
           signed="sha256:$(awk -v n="whitehat-image-$VERSION" '$2 == n {print $1}' dist/SHA256SUMS.txt)"
           echo "in the registry: $is"; echo "in the list:     $signed"
           test "$is" = "$signed"
           # And the program in it is the one the list names for that processor.
           for arch in amd64 arm64; do
-            id="$(docker create --pull always --platform "linux/$arch" "${image%:*}@$signed")"
+            retry docker pull --quiet --platform "linux/$arch" "${image%:*}@$signed"
+            id="$(docker create --pull never --platform "linux/$arch" "${image%:*}@$signed")"
             docker cp "$id:/whitehat" "from-image-$arch"
             docker rm "$id" > /dev/null
             is="$(sha256sum "from-image-$arch" | cut -d" " -f1)"
@@ -174,21 +206,35 @@ jobs:
             test -n "$listed"; test "$is" = "$listed"
           done
       - name: Nothing is known against it by now
+        id: known
         if: steps.which.outputs.check
         working-directory: tag
         run: |
-          go install "$GOVULNCHECK"
-          GOOS=windows govulncheck ./...
-          GOOS=linux govulncheck ./...
+          retry go install "$GOVULNCHECK"
+          GOOS=windows retry govulncheck ./...
+          GOOS=linux retry govulncheck ./...
+      - name: What went wrong
+        id: why
+        if: failure()
+        env:
+          FETCHED: ${{ steps.fetch.outcome }}
+          KNOWN: ${{ steps.known.outcome }}
+        run: |
+          # Nothing was compared yet, or the network did not answer.
+          if [ -e "$RUNNER_TEMP/unreached" ] || [ "$FETCHED" != success ]; then why=unreached
+          elif [ "$KNOWN" = failure ]; then why=vulnerable
+          else why=wrong; fi
+          echo "why=$why" >> "$GITHUB_OUTPUT"
 
   draft:
     name: try the fix out
     needs: code
     if: always() && needs.code.outputs.vulnerable == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     outputs:
       go: ${{ steps.try.outputs.go }}
+      why: ${{ steps.why.outputs.why }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,20 +247,30 @@ jobs:
       - name: The newest Go release
         id: try
         run: |
-          new="$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '[.[] | select(.stable)][0].version')"
-          printf '%s' "$new" | grep -Eq '^go[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a Go release: $new" >&2; exit 1; }
+          PATH="$GITHUB_WORKSPACE/.github/bin:$PATH"
+          new="$(retry curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '[.[] | select(.stable)][0].version')"
+          [[ "$new" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a Go release: $new" >&2; exit 1; }
           old="$(awk '$1 == "toolchain" {print $2}' go.mod)"
           if [ "$old" = "$new" ]; then
             echo "main already uses $new, the newest Go release; the fix is not out yet." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           export GOTOOLCHAIN="$new"
+          retry go version
           go mod edit "-toolchain=$new"
           go vet ./...
           go test ./...
-          go install "$GOVULNCHECK"
-          for os in windows linux darwin; do GOOS=$os govulncheck ./...; done
+          retry go install "$GOVULNCHECK"
+          for os in windows linux darwin; do GOOS=$os retry govulncheck ./...; done
           echo "go=$new" >> "$GITHUB_OUTPUT"
+      - name: What went wrong
+        id: why
+        if: failure()
+        env:
+          TRIED: ${{ steps.try.outcome }}
+        run: |
+          if [ -e "$RUNNER_TEMP/unreached" ] || [ "$TRIED" = skipped ]; then why=unreached; else why=wrong; fi
+          echo "why=$why" >> "$GITHUB_OUTPUT"
 
   propose:
     name: propose the fix
@@ -234,23 +290,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NEW: ${{ needs.draft.outputs.go }}
         run: |
-          printf '%s' "$NEW" | grep -Eq '^go[0-9]+\.[0-9]+\.[0-9]+$'
+          [[ "$NEW" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
           branch="fix/$NEW"
-          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
-            echo "$branch is there already and waits for you."; exit 0
+          heads="$(git ls-remote --heads origin "$branch")"
+          if [ -n "$heads" ]; then
+            echo "$branch is there already."
+          else
+            sed -i -E "s/^toolchain go[0-9.]+\$/toolchain $NEW/" go.mod
+            # The image's builder: the same release, named by its digest. When it
+            # is not out yet the line stays; the build fetches the Go of go.mod.
+            if digest="$(docker buildx imagetools inspect "golang:${NEW#go}" --format '{{.Manifest.Digest}}')" &&
+              [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              sed -i -E "s/golang:[0-9.]+@sha256:[0-9a-f]{64}/golang:${NEW#go}@$digest/" deploy/docker/Dockerfile
+            fi
+            git switch -c "$branch"
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Build with ${NEW#go}, which fixes a known vulnerability"
+            git push origin "$branch"
           fi
-          sed -i -E "s/^toolchain go[0-9.]+\$/toolchain $NEW/" go.mod
-          # The image's builder: the same release, named by its digest. When it
-          # is not out yet the line stays; the build fetches the Go of go.mod.
-          if digest="$(docker buildx imagetools inspect "golang:${NEW#go}" --format '{{.Manifest.Digest}}')" &&
-            printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
-            sed -i -E "s/golang:[0-9.]+@sha256:[0-9a-f]{64}/golang:${NEW#go}@$digest/" deploy/docker/Dockerfile
-          fi
-          git switch -c "$branch"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -am "Build with ${NEW#go}, which fixes a known vulnerability"
-          git push origin "$branch"
-          gh issue create --title "A fix is ready: build whitehat with $NEW" --body "The daily check found a known vulnerability in the Go release whitehat is built with. $NEW fixes it: with it the tests pass and the scan finds nothing.
+          # Looked for by itself: the day before may have ended between the
+          # branch and the issue. One that the owner closed is not opened again.
+          title="A fix is ready: build whitehat with $NEW"
+          titles="$(gh issue list --state all --limit 1000 --json title --jq '.[].title')"
+          if grep -Fxq -- "$title" <<< "$titles"; then echo "said already: $title"; exit 0; fi
+          gh issue create --title "$title" --body "The daily check found a known vulnerability in the Go release whitehat is built with. $NEW fixes it: with it the tests pass and the scan finds nothing.
 
           Look at the change and open it as a pull request here: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1
 
@@ -260,40 +323,72 @@ jobs:
 
   tell:
     name: say what failed
-    needs: [code, release, draft]
-    if: always() && (needs.code.result == 'failure' || needs.release.result == 'failure' || (needs.code.outputs.vulnerable == 'true' && needs.draft.outputs.go == ''))
+    needs: [code, release, draft, propose]
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      - name: Open an issue, once
+      - name: Open an issue for what is wrong, and close what is settled
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           CODE: ${{ needs.code.result }}
-          RELEASE: ${{ needs.release.result }}
+          CODE_WHY: ${{ needs.code.outputs.why }}
           VULNERABLE: ${{ needs.code.outputs.vulnerable }}
+          RELEASE: ${{ needs.release.result }}
+          RELEASE_WHY: ${{ needs.release.outputs.why }}
+          VERSION: ${{ needs.release.outputs.version }}
           FIX: ${{ needs.draft.outputs.go }}
           DRAFT: ${{ needs.draft.result }}
+          DRAFT_WHY: ${{ needs.draft.outputs.why }}
+          PROPOSE: ${{ needs.propose.result }}
         run: |
+          run="The run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          open="$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | "\(.number) \(.title)"')"
+          number() { awk -v t="$1" '{n = $1; sub(/^[0-9]+ /, "")} $0 == t {print n; exit}' <<< "$open"; }
+          # again: an issue that is open already gets a comment, because what is
+          # wrong today need not be what was wrong then. once: it does not.
           say() {
-            if gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json title --jq '.[].title' | grep -Fxq "$1"; then
-              echo "already open: $1"; return
-            fi
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$1" --body "$2
+            n="$(number "$2")"
+            if [ -z "$n" ]; then
+              gh issue create --title "$2" --body "$3
 
-          The run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          }
-          if [ "$CODE" = failure ]; then
-            say "The daily check of the code failed" "A scan, a code check or a fuzz test did not pass on main. The run shows which."
-          fi
-          if [ "$VULNERABLE" = true ] && [ -z "$FIX" ]; then
-            if [ "$DRAFT" = failure ]; then
-              say "A known vulnerability, and the newest Go does not settle it" "The daily check found a known vulnerability in main. It tried the newest Go release, and the tests or the scan did not pass with it. The run shows why."
+          $run"
+            elif [ "$1" = again ]; then
+              gh issue comment "$n" --body "Still so, or so again. $run"
             else
-              say "A known vulnerability has no fix yet" "The daily check found a known vulnerability in main, and main already uses the newest Go release. The check looks again every day and proposes the fix when it is out."
+              echo "already open: $2"
             fi
+          }
+          settled() {
+            n="$(number "$1")"
+            if [ -n "$n" ]; then gh issue close "$n" --comment "It could be checked again. $run"; fi
+          }
+
+          unread="The daily check of the code could not be made"
+          case "$CODE/$CODE_WHY" in
+            success/*) settled "$unread" ;;
+            failure/wrong | failure/) say again "The daily check of the code failed" "A code check or a fuzz test did not pass on main. The run shows which." ;;
+            *) say again "$unread" "Something the check needs did not answer or took too long, also when it was tried again. This says nothing about the code yet. When the next check goes through, this issue is closed by itself." ;;
+          esac
+
+          if [ "$VULNERABLE" = true ] && [ -z "$FIX" ]; then
+            case "$DRAFT/$DRAFT_WHY" in
+              success/*) say once "A known vulnerability has no fix yet" "The daily check found a known vulnerability in main, and main already uses the newest Go release. The check looks again every day and proposes the fix when it is out." ;;
+              failure/wrong | failure/) say again "A known vulnerability, and the newest Go does not settle it" "The daily check found a known vulnerability in main. It tried the newest Go release, and the tests or the scan did not pass with it. The run shows why." ;;
+              *) say again "A known vulnerability, and the newest Go could not be tried" "The daily check found a known vulnerability in main. Fetching the newest Go release to try it out did not work, also when it was tried again. The check tries again tomorrow." ;;
+            esac
           fi
-          if [ "$RELEASE" = failure ]; then
-            say "The daily check of the newest release failed" "The newest release did not pass: its signature, its files, the programs built again from its source, its image, or what is known about it by now. The run shows which. Until you know why, do not install it on another computer."
+          if [ -n "$FIX" ] && [ "$PROPOSE" != success ]; then
+            say again "A fix is ready and could not be put forward: $FIX" "The daily check found a known vulnerability in main. With $FIX the tests pass and the scan finds nothing, but the branch or the issue for it could not be made. Change the toolchain line of go.mod to $FIX yourself, or wait for the next check."
           fi
+
+          unread="The newest release could not be checked"
+          case "$RELEASE/$RELEASE_WHY" in
+            success/*) settled "$unread" ;;
+            failure/vulnerable) say once "A vulnerability is known in release $VERSION" "Release $VERSION is what its owner signed, but a vulnerability became known in it since. A new release with the fix settles it. The run shows which vulnerability." ;;
+            failure/wrong | failure/) say again "Release $VERSION is not what it should be" "The newest release did not pass: its signature, its files, the programs built again from its source, or its image. The run shows which. Until you know why, do not install it on another computer." ;;
+            *) say again "$unread" "Something the check needs did not answer or took too long, also when it was tried again. This says nothing about the release yet. If it stays like this for days, look whether the files and the image of the release are still there. When the next check goes through, this issue is closed by itself." ;;
+          esac

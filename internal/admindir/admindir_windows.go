@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -40,11 +41,60 @@ const (
 // an administrator writes it again. A link or a file at that name is
 // refused. It needs administrator rights.
 func Ensure(dir string) error {
+	return ensure(dir, protectedSDDL, func() bool { return Problem(dir) == "" })
+}
+
+// privateSDDL is the folder as EnsurePrivate makes it: that of protectedSDDL,
+// and nobody else may read either.
+const privateSDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// EnsurePrivate is Ensure for a folder that nobody but SYSTEM and
+// Administrators may read. Whoever may read a file may also open it and let
+// nobody else at it for as long as they like, and so keep whitehat from its
+// own notes; in such a folder no other account can.
+func EnsurePrivate(dir string) error {
+	private := func() bool { return rules(dir) == plain(privateSDDL) }
+	if err := ensure(dir, privateSDDL, private); err != nil {
+		return err
+	}
+	if !private() {
+		return refused(dir, errNotPrivate.Error())
+	}
+	return nil
+}
+
+// rules is the owner and access rules of a plain folder, or "".
+func rules(dir string) string {
+	p, err := syscall.UTF16PtrFromString(dir)
+	if err != nil {
+		return ""
+	}
+	h, err := open(p, readControl)
+	if err != nil {
+		return ""
+	}
+	defer syscall.CloseHandle(h)
+	if plainFolder(h) != nil {
+		return ""
+	}
+	sddl, _ := securityOf(h)
+	return plain(sddl)
+}
+
+// plain leaves out whether the rules were given out by way of inheritance
+// (AI), which Windows notes or not and which changes nothing about them.
+func plain(sddl string) string {
+	return strings.Replace(sddl, "D:PAI(", "D:P(", 1)
+}
+
+// ensure makes dir with the rules of sddl, or gives them to the folder that
+// is there unless fine says that this one will do.
+func ensure(dir, sddl string, fine func() bool) error {
 	p, err := syscall.UTF16PtrFromString(dir)
 	if err != nil {
 		return err
 	}
-	sd, err := fromSDDL(protectedSDDL)
+	sd, err := fromSDDL(sddl)
 	if err != nil {
 		return err
 	}
@@ -60,7 +110,7 @@ func Ensure(dir string) error {
 	case !errors.Is(err, syscall.ERROR_ALREADY_EXISTS):
 		return fmt.Errorf("%s could not be made: %v", dir, err)
 	}
-	if Problem(dir) == "" {
+	if fine() {
 		return nil
 	}
 	// Taken over through a handle to the folder itself, opened without

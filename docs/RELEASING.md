@@ -39,9 +39,14 @@ go run .\cmd\whitehat-sign keygen -name spare -out <a USB stick>\whitehat-spare.
 ## The order of a release
 
 1. Set the version, commit, push, and let the checks pass.
-2. `.\build.ps1`, on exactly that commit. It comes before the image, because it
-   refuses what is not fit to be released, and a published image can never be
-   replaced.
+2. `.\build.ps1`, on exactly that commit. It stops when the folder holds
+   anything that the commit does not (a change, a file more, other line
+   endings), and at the end it builds the programs once more from a fresh copy
+   of the commit and compares. It names the commit: that one gets the tag in
+   step 6, and no later one. It comes before the image, because it refuses
+   what is not fit to be released, and a published image can never be
+   replaced. (`.\build.ps1 -Trial` builds the folder as it is, to try
+   something out. Those programs say `<version>-trial` and cannot be signed.)
 3. Publish the container image of the same commit: Actions, "image", Run
    workflow, with the version. It prints the digest, and the SHA-256 of the
    program in the image for each processor. Those must be the two
@@ -54,8 +59,9 @@ go run .\cmd\whitehat-sign keygen -name spare -out <a USB stick>\whitehat-spare.
    passphrase. It cannot check the image; that was step 3. It refuses a key the
    last release does not carry, because no installed whitehat would take it:
    `go run .\cmd\whitehat-sign sign -version <version> -key <the key file>`
-6. Publish the release `v<version>` with every file of `dist\`, among them
-   `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. Upload them to a draft and
+6. Publish the release `v<version>`, its tag on the commit of step 2, with
+   every file of `dist\`, among them `SHA256SUMS.txt` and
+   `SHA256SUMS.txt.sig`. Upload them to a draft and
    publish that, so that no computer sees a release that is half there.
 
 If something has to be fixed after step 3, the fix needs a new version number:
@@ -74,10 +80,13 @@ again from the source of the tag (`whitehat-sign rebuild`; the same source
 and Go release give the same bytes on any computer), the image and the program
 in it against the list, and what is known about it by now.
 
-When something fails it opens an issue. When a newer Go release fixes a
-vulnerability, it tries that release out, puts the change on a branch and
-opens an issue with the link that makes it a pull request. It merges and
-releases nothing: that stays with you. GitHub stops scheduled runs in a
+When something is wrong it opens an issue. What needs the network is tried
+four times; when it still does not answer, the issue says that the check could
+not be made, which is not the same, and the next check that goes through closes
+it. The other issues stay open until you close them, and get a comment each day
+it is still so. When a newer Go release fixes a vulnerability, it tries that
+release out, puts the change on a branch and opens an issue with the link that
+makes it a pull request. It merges and releases nothing: that stays with you. GitHub stops scheduled runs in a
 repository without any activity for 60 days; press "Enable" on the Actions
 page then.
 

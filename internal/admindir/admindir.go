@@ -27,6 +27,9 @@ import (
 // ErrHeld: another program has the lock (Lock).
 var ErrHeld = errors.New("another whitehat is at it right now")
 
+// errNotPrivate: EnsurePrivate could not keep others from reading a folder.
+var errNotPrivate = errors.New("it could not be closed to other accounts")
+
 // Dir is whitehat's machine-wide folder: ProgramData\whitehat on Windows,
 // as Windows names ProgramData (see winps), or "" when it does not say;
 // /var/lib/whitehat elsewhere.

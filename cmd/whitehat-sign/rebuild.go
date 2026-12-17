@@ -113,12 +113,12 @@ func goBuild(version, goos, goarch, out, pkg string) error {
 	for _, e := range os.Environ() {
 		k, _, _ := strings.Cut(e, "=")
 		switch strings.ToUpper(k) {
-		case "GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK", "GOEXPERIMENT", "GOAMD64", "GOARM64", "GOFIPS140":
+		case "GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED", "GOWORK", "GOEXPERIMENT", "GOAMD64", "GOARM64", "GOFIPS140", "GOENV":
 		default:
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOWORK=off")
+	cmd.Env = append(cmd.Env, "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOWORK=off", "GOENV=off")
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("building %s for %s/%s: %w", pkg, goos, goarch, err)
 	}

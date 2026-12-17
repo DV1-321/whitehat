@@ -208,3 +208,68 @@ func TestReplaceARunningProgram(t *testing.T) {
 		t.Errorf("afterwards: %v, older copies %v", err, OldCopies(dst))
 	}
 }
+
+// A virus scanner, or any program of an account that may read the folder, can
+// have the new file open, and the one moved aside too, so that Windows renames
+// neither. There must be a whole program at the name all the same.
+func TestReplaceFileWhileItsFilesAreHeldOpen(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("elsewhere an open file can be renamed")
+	}
+	data := bytes.Repeat([]byte("v2"), 1<<20)
+	// hold opens a file as soon as it is there, and keeps it open.
+	hold := func(path string, stop, done chan struct{}) {
+		defer close(done)
+		for {
+			if f, err := os.Open(path); err == nil {
+				<-stop
+				f.Close()
+				return
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}
+	for name, there := range map[string]map[string]string{
+		"a first install":                       {},
+		"after a power cut between the renames": {".old": "v1"},
+		"a program that runs":                   {"": "v1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dst := filepath.Join(t.TempDir(), "whitehat.exe")
+			for end, content := range there {
+				os.WriteFile(dst+end, []byte(content), 0o755)
+			}
+			stop := make(chan struct{})
+			var waits []chan struct{}
+			for _, end := range []string{".new", ".old"} {
+				if there[end] != "" {
+					continue
+				}
+				done := make(chan struct{})
+				waits = append(waits, done)
+				go hold(dst+end, stop, done)
+			}
+			if there[""] != "" {
+				// What runs can be renamed and not replaced.
+				f, err := openToRename(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+			}
+			err := ReplaceFile(dst, data)
+			b, _ := os.ReadFile(dst)
+			close(stop)
+			for _, done := range waits {
+				<-done
+			}
+			if err != nil || !bytes.Equal(b, data) {
+				t.Errorf("%v; %d bytes at the name, want %d", err, len(b), len(data))
+			}
+		})
+	}
+}

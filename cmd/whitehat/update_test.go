@@ -79,10 +79,10 @@ func newPC(t *testing.T, running string) *aPC {
 	}
 	pc.priv = priv
 	oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR := Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases
-	oWW, oRW, oUP, oTT, oSF, oSM := watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway
+	oWW, oRW, oUP, oTT, oSF, oSM, oPr := watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway, adminPrivate
 	t.Cleanup(func() {
 		Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases = oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR
-		watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway = oWW, oRW, oUP, oTT, oSF, oSM
+		watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway, adminPrivate = oWW, oRW, oUP, oTT, oSF, oSM, oPr
 	})
 	Version, thisOS = running, "windows"
 	takeTurn = func() (func(), error) {
@@ -98,6 +98,7 @@ func newPC(t *testing.T, running string) *aPC {
 	elevated = func() bool { return true }
 	adminDir = func() string { return own }
 	adminEnsure = func(d string) error { return os.MkdirAll(d, 0o750) }
+	adminPrivate = adminEnsure
 	adminProblem = func(p string) string {
 		if pc.unsafe[filepath.Base(p)] {
 			return "someone else may change it"
@@ -154,6 +155,9 @@ func newPC(t *testing.T, running string) *aPC {
 	if err := os.WriteFile(pc.exe, []byte("whitehat "+running), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(pc.env, "CHARTER.md"), []byte(reachCharter), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	pc.publish(running)
 	return pc
 }
@@ -202,7 +206,7 @@ func TestUpdateInstallsANewerSignedRelease(t *testing.T) {
 	if n.State != "done" || n.From != "0.4.0" || n.To != "0.5.0" || n.Previous != shaOf([]byte("setup 0.4.0")) {
 		t.Errorf("the note: %+v", n)
 	}
-	if b, _ := os.ReadFile(filepath.Join(adminDir(), previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
+	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
 		t.Error("the way back was not put by")
 	}
 	for _, want := range []string{"0.5.0 version", "0.5.0 drill", "0.5.0 charter"} {
@@ -255,7 +259,7 @@ func TestUpdateRunsNothingUnsigned(t *testing.T) {
 				t.Fatalf("something was installed: %v", pc.ran)
 			}
 			n := loadUpdate()
-			if n.State != "failed" || n.Tries != updateTries || n.Why == "" {
+			if n.State != "" || n.Try.To != v || n.Try.Tries != updateTries || n.Try.Why == "" {
 				t.Errorf("the note: %+v", n)
 			}
 			if !strings.Contains(updateTrouble(n, now), "was not installed") {
@@ -365,10 +369,10 @@ func TestUpdateSetupFails(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	pc.publish("0.5.0")
 	pc.fails["setup 0.5.0"] = true
-	if hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "failed" {
+	if hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "" || loadUpdate().Try.To != "0.5.0" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
-	if _, err := os.Stat(filepath.Join(adminDir(), "update-0.5.0.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(adminDir(), updateFolder, "update-0.5.0.exe")); err == nil {
 		t.Error("the setup program was left behind")
 	}
 }
@@ -379,7 +383,7 @@ func TestUpdateInterrupted(t *testing.T) {
 	pc := newPC(t, "0.5.0") // the new version is installed and runs
 	pc.publish("0.4.0")
 	keepSetup([]byte("setup 0.4.0"), shaOf([]byte("setup 0.4.0")), previousSetup("0.4.0"))
-	note := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "checking", Previous: shaOf([]byte("setup 0.4.0"))}
+	note := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "checking", Previous: shaOf([]byte("setup 0.4.0")), Charter: true}
 	if err := saveUpdate(note); err != nil {
 		t.Fatal(err)
 	}
@@ -398,8 +402,8 @@ func TestUpdateInterrupted(t *testing.T) {
 	}
 
 	pc = newPC(t, "0.4.0") // it never got as far as installing
-	saveUpdate(updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "installing", Tries: 1})
-	if hourly(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "failed" {
+	saveUpdate(updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "installing"})
+	if hourly(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "" || loadUpdate().Try.To != "0.5.0" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 }

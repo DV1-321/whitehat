@@ -1,8 +1,32 @@
 # Builds whitehat for Windows, Linux and macOS into .\bin and writes SHA256SUMS.txt.
 # Run from the repository folder in PowerShell:  .\build.ps1
+#
+#   .\build.ps1 -Trial   builds the folder as it is, with changes that are not
+#                        committed yet. The programs say <version>-trial, and
+#                        whitehat-sign signs none of them.
+param([switch]$Trial)
 $ErrorActionPreference = 'Stop'
 $version = '0.3.63'
 Set-Location $PSScriptRoot
+
+# A release is built from exactly what one commit holds, because the source of
+# its tag must give the same programs on any computer. A file that is not
+# committed, or one with other line endings than the repository's (git does not
+# call that a change), ends up in the programs and nobody else could build them.
+if (-not (Test-Path .git)) {
+  Write-Warning 'this folder is not a git repository, so nothing can say which source this is: building a trial'
+  $Trial = $true
+}
+if ($Trial) { $version += '-trial' } else {
+  $commit = git rev-parse --verify HEAD
+  if ($LASTEXITCODE -ne 0) { throw 'git could not name the commit; nothing was built' }
+  $loose = @(git status --porcelain --untracked-files=all)
+  if ($LASTEXITCODE -ne 0) { throw 'git could not compare the folder with the commit; nothing was built' }
+  if ($loose) { throw "these files are not as commit $commit holds them; commit them, put them elsewhere, or use -Trial. Nothing was built:`n$($loose -join "`n")" }
+  $endings = @(git ls-files --eol | Where-Object { $_ -match '\sw/(crlf|mixed)\s' })
+  if ($LASTEXITCODE -ne 0) { throw 'git could not read the line endings; nothing was built' }
+  if ($endings) { throw "these files have other line endings than the repository; delete them and run ""git checkout -- ."". Nothing was built:`n$($endings -join "`n")" }
+}
 
 # Secret scan: stop before building if a password, key or token is in the tree
 # or anywhere in the git history. Skipped with a warning when gitleaks is not
@@ -68,6 +92,9 @@ function Add-Signature([string]$file) {
 $minGo = (Select-String -Path go.mod -Pattern '^toolchain go(\d+\.\d+(?:\.\d+)?)\s*$' | Select-Object -First 1).Matches.Groups[1].Value
 if (-not $minGo) { throw 'go.mod has no toolchain line; nothing was built' }
 $env:GOTOOLCHAIN = "go$minGo"
+# What this computer is set to must not change what is built.
+$env:GOENV = 'off'
+foreach ($n in 'GOFLAGS', 'GOOS', 'GOARCH', 'GOWORK', 'GOEXPERIMENT', 'GOAMD64', 'GOARM64', 'GOFIPS140') { Remove-Item "Env:$n" -ErrorAction SilentlyContinue }
 function Assert-GoVersion([string]$file) {
   $line = go version $file
   if ($LASTEXITCODE -ne 0 -or "$line" -notmatch 'go(\d+\.\d+(?:\.\d+)?)\s*$') { throw "could not read which Go built $file; nothing more was built" }
@@ -221,4 +248,22 @@ ManifestVersion: $schema
 "@)
 Write-Host "wrote the winget manifest to dist\winget (PackageIdentifier Tenkai.whitehat)"
 Write-Host ''
+if ($Trial) { Write-Host "A trial of $version, not for release."; return }
+
+# The proof, before anything is published or signed: a fresh copy of the commit
+# gives the same programs.
+if ($signing) { Write-Warning 'the Windows programs are signed, so they were not compared with a build from a fresh copy' } else {
+  Write-Host 'Building the same from a fresh copy of the commit...'
+  $again = Join-Path ([IO.Path]::GetTempPath()) "whitehat-again-$PID"
+  git clone --quiet --no-checkout . $again
+  if ($LASTEXITCODE -ne 0) { throw 'could not copy the repository; do not release this' }
+  try {
+    git -C $again checkout --quiet --detach $commit
+    if ($LASTEXITCODE -ne 0) { throw 'could not check the commit out; do not release this' }
+    go -C $again run ./cmd/whitehat-sign rebuild -version $version -sums (Join-Path $dist 'SHA256SUMS.txt')
+    if ($LASTEXITCODE -ne 0) { throw "commit $commit does not give these programs; do not release them" }
+  } finally { Remove-Item -Recurse -Force -LiteralPath $again -ErrorAction SilentlyContinue }
+}
+Write-Host ''
+Write-Host "Built from commit $commit. The release must be tagged on exactly that one."
 Write-Host "Not signed yet. Next: add the container image to dist\SHA256SUMS.txt, then sign the list (docs\RELEASING.md)."

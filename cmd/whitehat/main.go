@@ -815,6 +815,13 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if !remediate.Supported {
 		return fmt.Errorf("the remediation catalogue covers Windows and Linux only so far")
 	}
+	// An update of whitehat that was cut short comes before everything else, the
+	// charter included: the version it left here may not be able to read it.
+	if *auto && *apply && !*user && *undo == "" && *env != "" {
+		if dir, err := filepath.Abs(*env); err == nil && finishFirst(ctx, dir, time.Now().UTC()) {
+			return nil // the rest of this run is the other version's, an hour from now
+		}
+	}
 	// The charter decides. Without an environment folder there is no charter:
 	// then only a person at this keyboard, confirming by hand, can apply.
 	// The log is read back to undo a change, with administrator rights: its
@@ -1805,7 +1812,11 @@ func cmdCharter(args []string) error {
 	for _, h := range c.Hosts {
 		fmt.Printf("  %-12s %-8s %-9s %s\n", h.Name, h.OS, h.Criticality, h.Role)
 	}
-	return nil
+	dir, err := filepath.Abs(*env)
+	if err != nil {
+		return err
+	}
+	return sealGate(dir)
 }
 
 func cmdInit(args []string) error {
