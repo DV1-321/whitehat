@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"whitehat/internal/health"
+	"whitehat/internal/startup"
 )
 
 // registerTrial is a computer whose tasks a test registers.
@@ -29,8 +30,9 @@ type registerTrial struct {
 func newRegisterTrial(t *testing.T) *registerTrial {
 	t.Helper()
 	r := &registerTrial{t: t, home: t.TempDir(), exe: `C:\Program Files\whitehat\whitehat.exe`}
-	oL, oI, oW, oR := listTasks, installedCopy, whoami, runSchedule
-	t.Cleanup(func() { listTasks, installedCopy, whoami, runSchedule = oL, oI, oW, oR })
+	oL, oI, oW, oR, oOS := listTasks, installedCopy, whoami, runSchedule, thisOS
+	t.Cleanup(func() { listTasks, installedCopy, whoami, runSchedule, thisOS = oL, oI, oW, oR, oOS })
+	thisOS = "windows"
 	for _, v := range []string{"HOME", "USERPROFILE"} {
 		t.Setenv(v, r.home)
 	}
@@ -184,8 +186,80 @@ func TestTasksAskForAdministratorRights(t *testing.T) {
 	if err := cmdTasks(context.Background(), []string{"-remove"}); err != nil || r.switches != "-Remove" {
 		t.Errorf("-remove: %v, %q", err, r.switches)
 	}
-	thisOS = "linux"
-	if err := cmdTasks(context.Background(), []string{"-register"}); err == nil || !strings.Contains(err.Error(), "Windows only") {
-		t.Errorf("on Linux: %v", err)
+
+	// On Linux and macOS it is sudo, in this terminal, and the folder and the
+	// model go along; sudo itself says who asked.
+	thisOS, elevated = "linux", func() bool { return false }
+	oSudo := withSudo
+	defer func() { withSudo = oSudo }()
+	withSudo = func(exe string, args []string) error { asked = args; return nil }
+	asked = nil
+	if err := cmdTasks(context.Background(), []string{"-register", "-env", env}); err != nil || !slices.Equal(asked, []string{"tasks", "-register", "-for", `PC1\pat`, "-env", env}) {
+		t.Errorf("on Linux: %v, %q", err, asked)
+	}
+}
+
+// On Linux and macOS root sets the jobs up for the person who asked: their
+// folder, made when it is not there, and their account.
+func TestRegisterJobs(t *testing.T) {
+	self, _ := os.Hostname()
+	if self = strings.ToLower(self); !taskHostRe.MatchString(self) {
+		t.Skipf("this computer's name cannot stand in a charter: %s", self)
+	}
+	r := newRegisterTrial(t)
+	r.exe = "/opt/whitehat/whitehat"
+	oEl, oF, oJ, oRm, oW := elevated, forWhom, registerJobs, removeJobs, watchWord
+	defer func() { elevated, forWhom, registerJobs, removeJobs, watchWord = oEl, oF, oJ, oRm, oW }()
+	thisOS, elevated, watchWord = "linux", func() bool { return true }, 0
+	asked := ""
+	forWhom = func(asker string) (account, error) { asked = asker; return account{"pat", r.home}, nil }
+	var got startup.Plan
+	var fails error
+	registerJobs = func(_ context.Context, _ io.Writer, p startup.Plan) error {
+		got = p
+		r.runs++
+		return fails
+	}
+	removed := false
+	removeJobs = func(context.Context, io.Writer) error { removed = true; return nil }
+
+	out, err := r.register("", "", "pat")
+	own, _ := filepath.EvalSymlinks(filepath.Join(r.home, "whitehat"))
+	if err != nil || got != (startup.Plan{Exe: r.exe, Env: own, Host: self, User: "pat", Home: r.home}) || blankCharter(own) || asked != "pat" {
+		t.Fatalf("%v, %+v, for %q", err, got, asked)
+	}
+	for _, s := range []string{"whitehat now starts with this computer", "As pat:", "has not reported in yet", "tasks -remove"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("without %q:\n%s", s, out)
+		}
+	}
+	// Registered again, the folder and the model stay.
+	old, _ := filepath.EvalSymlinks(r.folder("old"))
+	r.tasks = []health.Task{
+		{Name: health.WatchTask, Program: r.exe, Arguments: `watch -env "` + old + `" -host ` + self},
+		{Name: health.RoundTask, Program: r.exe, Arguments: `agent -env "` + old + `" -model 'mistral'`},
+	}
+	if _, err := r.register("", "", ""); err != nil || got.Env != old || got.Model != "mistral" {
+		t.Errorf("%v, %+v", err, got)
+	}
+	fails = errors.New("no")
+	if out, err := r.register("", "", ""); err == nil || strings.Contains(out, "now starts") {
+		t.Errorf("a failure was reported as done: %s", out)
+	}
+	r.exe, r.runs = "", 0
+	if err := registerTasks(context.Background(), io.Discard, "", "", "", noon); err == nil || !strings.Contains(err.Error(), "install") || r.runs != 0 {
+		t.Errorf("without an installed copy: %v", err)
+	}
+	if err := removeTasks(context.Background(), io.Discard); err != nil || !removed {
+		t.Errorf("remove: %v", err)
+	}
+}
+
+// A Linux without systemd is told what to put into cron.
+func TestCrontab(t *testing.T) {
+	got := crontab(startup.Plan{Exe: "/opt/whitehat/whitehat", Env: "/home/pat/50%", Host: "pc1"})
+	if want := "  @reboot /opt/whitehat/whitehat watch -env \"/home/pat/50\\%\" -host pc1 >/dev/null 2>&1\n" +
+		"  5 * * * * /opt/whitehat/whitehat remediate -apply -auto -env \"/home/pat/50\\%\" >/dev/null 2>&1\n"; got != want {
+		t.Errorf("%s", got)
 	}
 }

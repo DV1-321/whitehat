@@ -118,9 +118,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		case *noCheck:
 			fmt.Println("\nCollect from " + p.Host.Name + " and assess again to see the finding clear.")
 		case p.Local:
-			err = recheckAfter(ctx, dir, *data, tr)
+			err = recheckAfter(ctx, dir, dataOf(*data, dir), tr)
 		default:
-			err = recheckOtherAfter(ctx, dir, *data, p.Host.Name, tr)
+			err = recheckOtherAfter(ctx, dir, dataOf(*data, dir), p.Host.Name, tr)
 		}
 		finish(tr, dir, p, *noCheck, err)
 	}
@@ -145,7 +145,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if *key != "" || *proposal != "" || *undo || *list || *propose {
 			return fmt.Errorf("-all goes by itself: it takes no -key, -proposal, -undo, -list or -propose")
 		}
-		return fixAll(ctx, dir, *data, allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
+		return fixAll(ctx, dir, dataOf(*data, dir), allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
 
 	case *list:
 		findings, err := fix.Latest(dir)

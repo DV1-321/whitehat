@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/health"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
+	"whitehat/internal/watch"
 )
 
 // Where the charter says self_repair: alone, one of whitehat's own scheduled
@@ -74,7 +75,7 @@ func retaskKey(task string) string { return task + " (registered again)" }
 // them, does the others. The same task is not tried again within six hours.
 func retask(ctx context.Context, dir string, tasks []health.Task, problems []health.Problem, elevated, dry bool, now time.Time) []agent.Step {
 	want := installedCopy()
-	if want == "" {
+	if want == "" || thisOS != "windows" {
 		return nil
 	}
 	why := map[string]string{}
@@ -122,5 +123,14 @@ func retaskAdmin(ctx context.Context, dir string, now time.Time) {
 	if err != nil {
 		return
 	}
-	retask(ctx, dir, tasks, problems, true, false, now)
+	if thisOS == "windows" {
+		retask(ctx, dir, tasks, problems, true, false, now)
+		return
+	}
+	// On Linux and macOS the jobs all start one fixed program, so none needs
+	// another command. But the round, which starts a stopped watch again on
+	// Windows, has not the rights for it there: this does it.
+	if st, ok := watch.LoadStatus(dir); ok && !st.Once && !st.Running(now) {
+		revive(ctx, dir, tasks, problems, agent.State{Now: now, WatchStopped: true}, false, now)
+	}
 }

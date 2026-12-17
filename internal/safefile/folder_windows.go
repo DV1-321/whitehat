@@ -43,6 +43,9 @@ func (d *folder) open(name string, flag int, perm os.FileMode) (*os.File, error)
 // MkdirAll makes dir and the folders above it that are not there.
 func MkdirAll(dir string, perm os.FileMode) error { return os.MkdirAll(dir, perm) }
 
+// Owner is for Linux and macOS: Windows gives accounts no number.
+func Owner(string) (uid int, ok bool) { return 0, false }
+
 func read(path string, most int64) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {

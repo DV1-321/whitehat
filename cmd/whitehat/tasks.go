@@ -37,8 +37,8 @@ func selfTasks(ctx context.Context) ([]health.Task, []health.Problem, error) {
 func cmdTasks(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("tasks", flag.ExitOnError)
 	quiet := fs.Bool("quiet", false, "print only what is wrong, and nothing when all is well (the setup program uses this)")
-	register := fs.Bool("register", false, "have whitehat start with this computer: register its tasks for the installed copy, or register them again (asks Windows for administrator rights)")
-	remove := fs.Bool("remove", false, "remove whitehat's tasks, so that nothing of it starts by itself (asks Windows for administrator rights)")
+	register := fs.Bool("register", false, "have whitehat start with this computer: register its tasks for the installed copy, or register them again (asks for administrator rights)")
+	remove := fs.Bool("remove", false, "remove whitehat's tasks, so that nothing of it starts by itself (asks for administrator rights)")
 	env := fs.String("env", "", "with -register: environment folder (without it: the one the tasks name now, else the folder in WHITEHAT_ENV, else \"whitehat\" in your home folder, made on first use)")
 	model := fs.String("model", "", "with -register: the local model for the agent's round (without it: the one the tasks name now, if any)")
 	asker := fs.String("for", "", "used by whitehat itself: the account that asked for this")
@@ -96,8 +96,14 @@ func cmdTasks(ctx context.Context, args []string) error {
 		}
 		for _, t := range tasks {
 			last := "has not run yet"
-			if t.Last != "" {
+			if thisOS != "windows" { // the system forgets it when it starts
+				last = "has not run since power-on"
+			}
+			switch {
+			case t.Last != "":
 				last = "last run " + t.Last + ", result " + fmt.Sprint(t.Result)
+			case t.Runs > 0:
+				last = fmt.Sprintf("ran %d times since power-on, last result %d", t.Runs, t.Result)
 			}
 			exe := t.Exe()
 			if exe == "" {

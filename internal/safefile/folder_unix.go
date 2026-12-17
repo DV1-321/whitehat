@@ -31,6 +31,17 @@ func hold(dir string) (*folder, error) {
 	return enter(dir, false, 0)
 }
 
+// Owner is the number of the account that path belongs to; a link at its end
+// is not followed.
+func Owner(path string) (uid int, ok bool) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return 0, false
+	}
+	uid, _, _ = ownerOf(st)
+	return uid, uid >= 0
+}
+
 func ownerOf(st os.FileInfo) (uid, gid int, links uint64) {
 	if s, ok := st.Sys().(*syscall.Stat_t); ok {
 		return int(s.Uid), int(s.Gid), uint64(s.Nlink)

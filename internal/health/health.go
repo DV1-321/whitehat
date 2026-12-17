@@ -31,11 +31,14 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/feeds"
 	"whitehat/internal/remediate"
+	"whitehat/internal/startup"
 	"whitehat/internal/watch"
 	"whitehat/internal/winps"
 )
 
-// Task is one of whitehat's scheduled tasks, as Windows lists it.
+// Task is one of whitehat's scheduled tasks, as Windows lists it. On Linux
+// and macOS it is one of whitehat's jobs under systemd or launchd, put in the
+// same words (internal/startup).
 type Task struct {
 	Name      string `json:"name"`
 	State     string `json:"state"` // Ready, Running, Disabled, Queued
@@ -47,7 +50,14 @@ type Task struct {
 	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
 	Logon     string `json:"logon"`  // Interactive: only while that account is signed in; S4U: whether or not
 	Boot      bool   `json:"boot"`   // it starts when the computer does
+
+	// Linux and macOS only.
+	Ended string `json:"-"` // how the last run ended when that was not with a code of its own
+	Runs  int    `json:"-"` // how often it ran since the computer started: a Mac says that, not when
 }
+
+// Ran reports whether the task is known to have run.
+func (t Task) Ran() bool { return t.Last != "" || t.Runs > 0 }
 
 // FromStart reports whether the task runs from the moment the computer is
 // switched on, also before anyone signs in.
@@ -111,17 +121,40 @@ const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction 
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
 
-// ReadTasks lists whitehat's scheduled tasks on this computer. Only Windows
-// has them; elsewhere the list is empty.
+// ReadTasks lists whitehat's scheduled tasks on this computer, or on Linux
+// and macOS its jobs under systemd or launchd. Where neither is, the list is
+// empty.
 func ReadTasks(ctx context.Context) ([]Task, error) {
 	if runtime.GOOS != "windows" {
-		return nil, nil
+		s, err := startup.Here()
+		if err != nil {
+			return nil, nil // nothing here starts anything of whitehat
+		}
+		jobs, err := s.Tasks(ctx)
+		return fromJobs(jobs), err
 	}
 	out, err := remediate.Local(ctx, readTasks, "")
 	if err != nil {
 		return nil, err
 	}
 	return parseTasks(out)
+}
+
+// fromJobs puts the jobs of Linux and macOS in the words of Windows' tasks:
+// root is "Highest", and every one of them runs whether or not anyone is
+// signed in.
+func fromJobs(jobs []startup.Task) []Task {
+	var out []Task
+	for _, j := range jobs {
+		t := Task{Name: j.Name, State: j.State, Program: j.Program, Arguments: j.Arguments, User: j.User, Level: "Limited",
+			Result: j.Result, Last: j.Last, Logon: "S4U", Boot: j.Boot, Ended: j.Ended, Runs: j.Runs}
+		if j.User == "" {
+			t.User, t.Level = "root", "Highest"
+		}
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func parseTasks(out string) ([]Task, error) {
@@ -247,6 +280,9 @@ var trailingSlashes = regexp.MustCompile(`(\\+)$`)
 func (t Task) Own(want, env string) bool {
 	if want == "" || env == "" {
 		return false
+	}
+	if strings.HasPrefix(want, "/") {
+		return startup.Own(t.Program, t.Arguments, want, env)
 	}
 	w, e := regexp.QuoteMeta(want), regexp.QuoteMeta(env)
 	quoted := regexp.QuoteMeta(trailingSlashes.ReplaceAllString(env, `$1$1`))
@@ -398,7 +434,16 @@ func clean(s string, max int) string {
 }
 
 // Fix is what puts the tasks right.
-const Fix = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run \"whitehat tasks -register\": that registers every task again for the installed whitehat, with the folder and the model the tasks name now. Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1 (in the zip of the release), from an elevated PowerShell, with the switches you used before"
+var Fix = fixFor(runtime.GOOS)
+
+func fixFor(goos string) string {
+	if goos != "windows" {
+		return "press \"Start with this computer\" on whitehat's page, or run \"sudo " + installedUnix + " tasks -register\": that sets every one of them up again for the installed whitehat, with the folder and the model they name now"
+	}
+	return fixWindows
+}
+
+const fixWindows = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run \"whitehat tasks -register\": that registers every task again for the installed whitehat, with the folder and the model the tasks name now. Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1 (in the zip of the release), from an elevated PowerShell, with the switches you used before"
 
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's
@@ -406,7 +451,7 @@ const Fix = "press \"Start with this computer\" on whitehat's page (Windows asks
 // winps). On Linux and macOS "whitehat install" puts it in /opt/whitehat.
 func Installed() string {
 	if runtime.GOOS != "windows" {
-		return "/opt/whitehat/whitehat"
+		return installedUnix
 	}
 	root := winps.ProgramFiles()
 	if root == "" {
@@ -414,6 +459,9 @@ func Installed() string {
 	}
 	return filepath.Join(root, "whitehat", "whitehat.exe")
 }
+
+// installedUnix is the installed whitehat on Linux and macOS.
+const installedUnix = "/opt/whitehat/whitehat"
 
 // Want is the program the tasks should start: the installed copy when there
 // is one, else the copy that is asking (self).
@@ -427,6 +475,9 @@ func Want(self string) string {
 }
 
 func samePath(a, b string) bool {
+	if strings.HasPrefix(a, "/") { // Linux and macOS: a capital may be another file
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
@@ -499,8 +550,15 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 			// a problem it does not know as the task's name and its detail.
 			out = append(out, Problem{t.Name, "via-powershell", "it still runs, but starts with administrator rights through PowerShell; register it again"})
 		}
-		if !Fine(t.Result) && t.Last != "" {
-			out = append(out, Problem{t.Name, "failed", "its last run, at " + t.Last + ", ended with code " + strconv.FormatInt(t.Result, 10)})
+		if !Fine(t.Result) && t.Ran() {
+			at, how := "", "with code "+strconv.FormatInt(t.Result, 10)
+			if t.Last != "" {
+				at = ", at " + t.Last + ","
+			}
+			if t.Ended != "" {
+				how = "early (" + t.Ended + ")"
+			}
+			out = append(out, Problem{t.Name, "failed", "its last run" + at + " ended " + how})
 		}
 	}
 	return out
@@ -540,12 +598,13 @@ func Rows(env, version, want string, tasks []Task, problems []Problem) []map[str
 	return rows
 }
 
-// Names of the tasks whose silence is told apart (scripts/Schedule-Reports.ps1).
+// Names of the tasks whose silence is told apart (scripts/Schedule-Reports.ps1
+// on Windows, internal/startup on Linux and macOS).
 const (
-	RoundTask = "whitehat agent round"
-	NewsTask  = "whitehat threat news"
-	WatchTask = "whitehat live watch"
-	AloneTask = "whitehat auto remediation"
+	RoundTask = startup.Round
+	NewsTask  = startup.News
+	WatchTask = startup.Watch
+	AloneTask = startup.Alone
 )
 
 // Startable says whether a round may start that task of whitehat's again by

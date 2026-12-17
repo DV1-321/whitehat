@@ -989,6 +989,7 @@ func worksHere(ctx context.Context, dir string, n updateNote, want string) strin
 		return ""
 	}
 	doing("waiting for a round of the agent under " + n.To + " (20 minutes at most)")
+	before, _ := ownTask(tasks, health.RoundTask)
 	began := time.Now().UTC().Truncate(time.Second)
 	if err := startTask(ctx, health.RoundTask); err != nil {
 		return ""
@@ -1000,7 +1001,7 @@ func worksHere(ctx context.Context, dir string, n updateNote, want string) strin
 		}
 		if tasks, err := listTasks(ctx); err == nil {
 			t, ok := ownTask(tasks, health.RoundTask)
-			broken = ok && ranSince(t, began) && !strings.EqualFold(t.State, "Running") && !health.Fine(t.Result)
+			broken = ok && (ranSince(t, began) || t.Runs > before.Runs) && !strings.EqualFold(t.State, "Running") && !health.Fine(t.Result)
 		}
 		return broken
 	})
@@ -1039,7 +1040,7 @@ func watchRuns(ctx context.Context, dir, version string) bool {
 		return true
 	}
 	t, ok := ownTask(tasks, health.WatchTask)
-	return !ok || !strings.EqualFold(t.State, "Running") && !ranSince(t, began)
+	return !ok || !strings.EqualFold(t.State, "Running") && !ranSince(t, began) && t.Runs == 0
 }
 
 // asBefore notes what ran by itself here before an update, so that a version
@@ -1056,7 +1057,7 @@ func (n *updateNote) asBefore(ctx context.Context, dir string, now time.Time) {
 	}
 	if tasks, err := listTasks(ctx); err == nil {
 		t, ok := ownTask(tasks, health.RoundTask)
-		n.Rounds = ok && t.Last != "" && health.Fine(t.Result)
+		n.Rounds = ok && t.Ran() && health.Fine(t.Result)
 	}
 }
 

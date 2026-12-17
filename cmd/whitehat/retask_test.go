@@ -12,8 +12,8 @@ import (
 func TestRetask(t *testing.T) {
 	env := t.TempDir()
 	const want, old = `C:\Program Files\whitehat\whitehat.exe`, `C:\old\whitehat.exe`
-	defer func(o func() string) { installedCopy = o }(installedCopy)
-	installedCopy = func() string { return want }
+	defer func(o func() string, s string) { installedCopy, thisOS = o, s }(installedCopy, thisOS)
+	installedCopy, thisOS = func() string { return want }, "windows"
 	type set struct{ name, program, arguments string }
 	var sets []set
 	fail := false

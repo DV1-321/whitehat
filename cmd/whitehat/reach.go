@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/health"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
+	"whitehat/internal/startup"
 )
 
 // What a round does beyond its own folder (internal/agent, reach.go): it
@@ -26,8 +27,16 @@ import (
 var awayRun = func(dest string) remediate.Runner { return remediate.SSH(dest) }
 
 // startTask starts one of whitehat's own scheduled tasks by its fixed name;
-// a test puts its own here.
+// a test puts its own here. On Linux and macOS a job that keeps running is
+// ended first, so that the one running afterwards is the installed program.
 var startTask = func(ctx context.Context, name string) error {
+	if thisOS != "windows" {
+		s, err := startup.Here()
+		if err != nil {
+			return err
+		}
+		return s.Start(ctx, name)
+	}
 	// The name is one of two constants of internal/health; nothing read from
 	// a task, a host or a file goes into the command.
 	_, err := remediate.Local(ctx, "Start-ScheduledTask -TaskName '"+name+"' -ErrorAction Stop; 'ok'", "")
@@ -214,6 +223,9 @@ func updatesAway(ctx context.Context, dir, data string) {
 // health.Startable is started, and the same one not again within six hours:
 // a task that will not stay up is for the owner, and the list says so.
 func revive(ctx context.Context, dir string, tasks []health.Task, problems []health.Problem, st agent.State, dry bool, now time.Time) []agent.Step {
+	if thisOS != "windows" && !elevated() {
+		return nil // only root starts a job there: the hourly look does it
+	}
 	self, _ := os.Executable()
 	want := health.Want(self)
 	due := map[string]string{}

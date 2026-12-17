@@ -149,7 +149,7 @@ func main() {
 	case "assess":
 		err = cmdAssess(ctx, os.Args[2:])
 	case "report":
-		err = cmdReport(os.Args[2:])
+		err = cmdReport(ctx, os.Args[2:])
 	case "dashboard":
 		err = cmdDashboard(os.Args[2:])
 	case "ui":
@@ -553,7 +553,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 		return err
 	}
 	snaps, previous := snapshot.Newest(hist)
-	fd := feeds.NewStore(*data).Load(feeds.LoadOptions{MSRCMonths: c.Rules.MSRCMonths})
+	fd := feeds.NewStore(dataOf(*data, *env)).Load(feeds.LoadOptions{MSRCMonths: c.Rules.MSRCMonths})
 	sc, scanProblems := scan.LoadLatest(filepath.Join(*env, "scans"), at)
 	for _, p := range scanProblems {
 		fmt.Fprintln(os.Stderr, "scan file not used:", p)
@@ -998,11 +998,11 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// for an inventory to confirm it: a fix counts when the computer was
 		// read again, not when the fix said it worked.
 		if target != "" && local != "" && !*noCheck && !*user && (!*auto || (unattended && (n["fixed"] > 0 || confirmDue(target, local, now)))) {
-			recheckAfter(ctx, target, *data, nil)
+			recheckAfter(ctx, target, dataOf(*data, target), nil)
 		} else if *auto && unattended && target != "" && local != "" && !*noCheck && !*user && upgradeDue(target, local, now) {
 			// After an upgrade the computer is read again with the new
 			// version's checks, and not first at the next daily collection.
-			if err := recheckNow(ctx, target, *data, "by itself: this whitehat is newer than the one that read this computer last", "", nil); err != nil {
+			if err := recheckNow(ctx, target, dataOf(*data, target), "by itself: this whitehat is newer than the one that read this computer last", "", nil); err != nil {
 				fmt.Fprintln(os.Stderr, "whitehat could not read this computer again after the upgrade:", err)
 			}
 		}
@@ -1169,7 +1169,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md, inventory/ and reports/)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	fs.Parse(args)
-	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: *data, Version: Version, Now: time.Now().UTC()}))
+	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: dataOf(*data, *env), Version: Version, Now: time.Now().UTC()}))
 	return nil
 }
 
@@ -1395,13 +1395,19 @@ func addrInUse(err error) bool {
 
 // cmdReport writes a digest over the assessments already saved in an
 // environment. It collects and assesses nothing itself.
-func cmdReport(args []string) error {
+func cmdReport(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
 	env := fs.String("env", pickEnv("."), "environment folder (holds reports/)")
 	period := fs.String("period", "weekly", "daily, weekly or monthly")
 	withPDF := fs.Bool("pdf", false, "also write the digest as a PDF file")
 	now := fs.String("now", "", "end of the period, RFC3339 (default: now)")
+	first := fs.Bool("assess", false, "make a new assessment first, so that the digest is of today")
 	fs.Parse(args)
+	if *first {
+		if err := cmdAssess(ctx, []string{"-env", *env}); err != nil {
+			return err
+		}
+	}
 	at := time.Now().UTC()
 	if *now != "" {
 		var err error
@@ -1936,8 +1942,16 @@ func writeStarter(env string) (host string, err error) {
 func blankCharter(env string) bool { return charter.Blank(env) }
 
 // homeEnv is the environment folder of a person who named none: "whitehat" in
-// their own folder. It is what the Start menu entry opens.
+// their own folder. It is what the Start menu entry opens. With sudo it is
+// still that person's, not root's.
 func homeEnv() (string, error) {
+	if thisOS != "windows" && elevated() && os.Getenv("SUDO_USER")+os.Getenv("PKEXEC_UID") != "" {
+		who, err := forWhom("")
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(who.Home, "whitehat"), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("your home folder was not found (%v); pass -env <folder>", err)

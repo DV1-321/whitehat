@@ -51,7 +51,7 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return recheckNow(ctx, dir, *data, "you asked", strings.ToLower(strings.TrimSpace(*other)), nil)
+	return recheckNow(ctx, dir, dataOf(*data, dir), "you asked", strings.ToLower(strings.TrimSpace(*other)), nil)
 }
 
 // recheckHost names the charter host this computer is, if whitehat can

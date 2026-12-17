@@ -154,6 +154,11 @@ func TestRevive(t *testing.T) {
 	watch := health.Task{Name: health.WatchTask, State: "Ready", Program: `C:\Windows\System32\conhost.exe`, Level: "Highest",
 		Arguments: `--headless "` + want + `" watch -popup -env "` + env + `"`}
 	alone := health.Task{Name: health.AloneTask, State: "Ready", Program: want, Level: "Highest", Arguments: `remediate -apply -auto -env "` + env + `"`}
+	if thisOS != "windows" { // a job of systemd or launchd, which only root starts
+		watch.Program, watch.Arguments = want, `watch -env "`+env+`" -host pc1`
+		defer func(o func() bool) { elevated = o }(elevated)
+		elevated = func() bool { return true }
+	}
 	if why := health.Startable(watch, want, env, nil); why != "" {
 		t.Fatalf("the watch as the script registers it cannot be started: %s", why)
 	}
@@ -187,6 +192,9 @@ func TestRevive(t *testing.T) {
 	disabled, running, other, edited := watch, watch, watch, watch
 	disabled.State, running.State = "Disabled", "Running"
 	other.Arguments = `--headless "C:\Users\me\whitehat.exe" watch -popup -env "` + env + `"`
+	if thisOS != "windows" {
+		other.Program, other.Arguments = "/home/me/whitehat", watch.Arguments
+	}
 	edited.Arguments += ` & calc.exe`
 	for name, task := range map[string]health.Task{"disabled": disabled, "running": running, "another copy": other, "an edited command": edited} {
 		if s := revive(ctx, env, []health.Task{task}, nil, stopped, false, now); len(s) != 0 || len(started) != 0 {
@@ -215,6 +223,13 @@ func TestRevive(t *testing.T) {
 	s = revive(ctx, env, []health.Task{watch, alone}, nil, silent, false, now)
 	if strings.Join(started, ",") != health.AloneTask || len(s) != 1 || s[0].OK || !strings.Contains(s[0].Note, "access is denied") {
 		t.Errorf("started %v, steps %+v", started, s)
+	}
+	if thisOS != "windows" {
+		elevated = func() bool { return false }
+		if started = nil; len(revive(ctx, t.TempDir(), []health.Task{watch}, nil, stopped, false, now)) != 0 || len(started) != 0 {
+			t.Error("a job of root was started without root's rights")
+		}
+		elevated = func() bool { return true }
 	}
 	// With acting alone off in the charter its task is left be.
 	started = nil
