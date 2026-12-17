@@ -18,6 +18,8 @@
 package selfcheck
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -29,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -60,6 +63,38 @@ func ExeName(goos, goarch string) string {
 		n += ".exe"
 	}
 	return n
+}
+
+// ZipName is the package of a release for one platform, as published.
+func ZipName(version, goos, goarch string) string {
+	return "whitehat-" + version + "-" + goos + "-" + goarch + ".zip"
+}
+
+// Unpack takes the whitehat program out of the package of a release for Linux
+// or macOS, at most most bytes of it. It reads that one file and no other, and
+// writes nothing.
+func Unpack(pkg []byte, version, goos, goarch string, most int64) ([]byte, error) {
+	r, err := zip.NewReader(bytes.NewReader(pkg), int64(len(pkg)))
+	if err != nil {
+		return nil, fmt.Errorf("the package of the release cannot be read: %v", err)
+	}
+	name := strings.TrimSuffix(ZipName(version, goos, goarch), ".zip") + "/whitehat"
+	for _, f := range r.File {
+		if strings.ReplaceAll(f.Name, `\`, "/") != name {
+			continue
+		}
+		in, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer in.Close()
+		b, err := io.ReadAll(io.LimitReader(in, most+1))
+		if err == nil && int64(len(b)) > most {
+			err = errors.New("the program in the package is larger than it should be")
+		}
+		return b, err
+	}
+	return nil, errors.New("the package of the release holds no " + name)
 }
 
 // ParseSums reads a list of hashes: lines of 64 hex characters, two spaces
@@ -171,6 +206,21 @@ func (r Result) Differs() bool {
 // Bad reports whether the check found something wrong.
 func (r Result) Bad() bool { return r.Differs() || r.Folder != "" || r.Unsigned != "" }
 
+// repairHow and installer name the command and the installer of this system.
+func repairHow() string {
+	if runtime.GOOS == "windows" {
+		return "whitehat selfcheck -repair (from an elevated prompt)"
+	}
+	return "sudo /opt/whitehat/whitehat selfcheck -repair"
+}
+
+func installer() string {
+	if runtime.GOOS == "windows" {
+		return "its setup program"
+	}
+	return "\"sudo ./whitehat install\" of a release you downloaded"
+}
+
 // Text says how the check went, for a person.
 func (r Result) Text() string {
 	var b strings.Builder
@@ -197,9 +247,9 @@ func (r Result) Text() string {
 	}
 	switch {
 	case r.Differs():
-		b.WriteString("A file that differs was damaged or replaced after the install. To put the published files back: whitehat selfcheck -repair (from an elevated prompt), or \"Self-repair\" on the page.\n")
+		b.WriteString("A file that differs was damaged or replaced after the install. To put the published files back: " + repairHow() + ", or \"Self-repair\" on the page.\n")
 	case r.Folder != "":
-		b.WriteString("Install whitehat again with its setup program, which makes the folder one only administrators can change.\n")
+		b.WriteString("Install whitehat again with " + installer() + ", which makes the folder one only administrators can change.\n")
 	case r.Unsigned != "":
 		b.WriteString("Either the release was published without its signature, or somebody changed what is published. Do not install from the release page until you know which.\n")
 	case r.Skipped == "":

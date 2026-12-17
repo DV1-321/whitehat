@@ -161,6 +161,10 @@ func base(p string) string {
 // build's whitehat-windows-amd64.exe; the same names exeIn takes.
 var whitehatName = regexp.MustCompile(`(?i)^[^\\/"]*whitehat[^\\/"]*\.exe$`)
 
+// unixName is whitehat's program on Linux and macOS, with its whole path:
+// whitehat, or a build's whitehat-linux-amd64.
+var unixName = regexp.MustCompile(`^/(?:[^"]*/)?whitehat(?:-[a-z0-9]+-[a-z0-9]+)?$`)
+
 // consoleHost reports whether p is Windows' own console host, in Windows'
 // own folder: the only one a task with administrator rights may start
 // whitehat through.
@@ -195,7 +199,7 @@ func (t Task) start() (exe, how string) {
 		}
 		return "", ""
 	}
-	if whitehatName.MatchString(base(t.Program)) {
+	if whitehatName.MatchString(base(t.Program)) || unixName.MatchString(t.Program) {
 		return strings.Trim(t.Program, `"`), direct
 	}
 	return "", ""
@@ -399,8 +403,11 @@ const Fix = "press \"Start with this computer\" on whitehat's page (Windows asks
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's
 // environment does, which any program running as the account can set (see
-// winps). "" elsewhere.
+// winps). On Linux and macOS "whitehat install" puts it in /opt/whitehat.
 func Installed() string {
+	if runtime.GOOS != "windows" {
+		return "/opt/whitehat/whitehat"
+	}
 	root := winps.ProgramFiles()
 	if root == "" {
 		return ""

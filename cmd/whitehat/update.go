@@ -52,6 +52,10 @@ import (
 //     window is closed, the task is ended) is finished by the next hourly run
 //     or the next "whitehat update -apply", from the step it was at.
 //
+// On Linux and macOS there is no setup program: the program itself is fetched,
+// put by and put in place (carrier.go). What is said here of a setup program
+// holds for it too.
+//
 // Its note and the setup programs are in a folder that nobody but an
 // administrator may even read: whoever may read a file can also keep whitehat
 // from it. A copy of the note, which nothing with administrator rights goes
@@ -118,7 +122,7 @@ func ownFileOnly(path string) error {
 		return nil
 	}
 	if why := adminProblem(path); why != "" {
-		return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not use it. Delete it from an elevated prompt; whitehat makes it again", path, why)
+		return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not use it. Delete it with administrator rights; whitehat makes it again", path, why)
 	}
 	return nil
 }
@@ -231,7 +235,7 @@ func loadNote() (updateNote, error) {
 		return updateNote{}, nil
 	}
 	if err != nil {
-		return updateNote{}, fmt.Errorf("the note of its last update, %s, cannot be used (%v). If this stays so, delete it from an elevated prompt; whitehat then updates itself again, without a way back to the version before", p, err)
+		return updateNote{}, fmt.Errorf("the note of its last update, %s, cannot be used (%v). If this stays so, delete it with administrator rights; whitehat then updates itself again, without a way back to the version before", p, err)
 	}
 	return n, nil
 }
@@ -332,14 +336,15 @@ func (n updateNote) busy() bool { return n.underWay() && n.within(75*time.Minute
 
 // setupMayRun reports whether the setup program of an update that was cut
 // short may still be running: it goes on when the window of the whitehat that
-// started it is closed.
+// started it is closed. Where whitehat itself puts the program in place,
+// nothing goes on after it.
 func (n updateNote) setupMayRun() bool {
-	return (n.State == upInstalling || n.State == upUndoing) && n.within(setupLimit)
+	return bySetup() && (n.State == upInstalling || n.State == upUndoing) && n.within(setupLimit)
 }
 
 // previousSetup is the file that holds the setup program of version, the way
 // back.
-func previousSetup(version string) string { return "previous-" + version + ".exe" }
+func previousSetup(version string) string { return kept("previous", version) }
 
 // doing says what is being done now: an update takes minutes.
 func doing(text string) { fmt.Fprintln(os.Stderr, "whitehat: "+text+"...") }
@@ -509,10 +514,12 @@ func isInstalled() bool {
 // notHere says why this whitehat cannot update itself at all, or "".
 func notHere() string {
 	switch {
-	case thisOS != "windows":
-		return "whitehat updates itself on Windows only so far; releases are at " + feeds.ReleasesPage
+	case thisOS != "windows" && thisOS != "linux" && thisOS != "darwin":
+		return "whitehat updates itself on Windows, Linux and macOS only; releases are at " + feeds.ReleasesPage
 	case !selfcheck.Released(Version):
 		return "this is a build of your own (" + Version + "), which does not update itself"
+	case !isInstalled() && !bySetup():
+		return "this is not the installed whitehat, or its folder can be changed by others than root. Run " + installPath() + ", or install a release you downloaded from " + feeds.ReleasesPage + " with: sudo ./whitehat install"
 	case !isInstalled():
 		return "this is not the installed whitehat, or its folder can be changed without administrator rights. Run the one in Program Files, or install the newest release with its setup program from " + feeds.ReleasesPage
 	}
@@ -695,11 +702,11 @@ func resumeUpdate(ctx context.Context, dir string, n updateNote, now time.Time) 
 			case err == nil:
 				n.to(upInstalling, "")
 				if err := runSetup(context.WithoutCancel(ctx), path, want); err != nil {
-					say(takeBack(ctx, dir, n, "its setup program did not finish"))
+					say(takeBack(ctx, dir, n, "its setup did not finish"))
 					return true, false
 				}
 			case now.Sub(n.At) < agent.Day:
-				fmt.Fprintln(os.Stderr, "whitehat: its setup program could not be fetched again, so this waits:", err)
+				fmt.Fprintln(os.Stderr, "whitehat: its "+carrier()+" could not be fetched again, so this waits:", err)
 				return false, true
 			}
 		}
@@ -721,8 +728,8 @@ func (n updateNote) givenUp() {
 }
 
 // putBy keeps the setup program of the version that runs now, as the way back.
-// The copy beside the program is used when it is the published one; otherwise
-// it is downloaded again.
+// The copy beside the program (on Linux and macOS the installed program) is
+// used when it is the published one; otherwise it is downloaded again.
 func putBy(ctx context.Context) (sha string, err error) {
 	sums, unsigned, err := signedSums(ctx, Version)
 	if err != nil {
@@ -735,7 +742,7 @@ func putBy(ctx context.Context) (sha string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if b, err := os.ReadFile(filepath.Join(filepath.Dir(installedCopy()), "whitehat-setup.exe")); err == nil {
+	if b, err := besideOrInstalled(); err == nil {
 		if _, err := keepSetup(b, want, previousSetup(Version)); err == nil {
 			return want, nil
 		}
@@ -752,7 +759,7 @@ func (n updateNote) onlyNamed() {
 	if n.Before != nil {
 		keep = append(keep, previousSetup(n.Before.From))
 	}
-	there, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*.exe"))
+	there, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*"+keptEnd()))
 	for _, p := range there {
 		if !slices.Contains(keep, filepath.Base(p)) {
 			os.Remove(p)
@@ -764,7 +771,7 @@ func (n updateNote) onlyNamed() {
 type notSigned struct{ error }
 
 // fetchRelease fetches the setup program of a release its owner signed. want
-// is its hash and program that of the whitehat.exe it installs, both from the
+// is its hash and program that of the whitehat it installs, both from the
 // signed list.
 func fetchRelease(ctx context.Context, version string) (path, want, program string, err error) {
 	sums, unsigned, err := signedSums(ctx, version)
@@ -774,10 +781,10 @@ func fetchRelease(ctx context.Context, version string) (path, want, program stri
 	if unsigned != "" {
 		return "", "", "", notSigned{fmt.Errorf("release %s is not installed: %s", version, unsigned)}
 	}
-	if program = sums[selfcheck.ExeName("windows", "amd64")]; program == "" {
-		return "", "", "", fmt.Errorf("the signed list of release %s does not name whitehat.exe", version)
+	if program = sums[selfcheck.ExeName(thisOS, thisArch)]; program == "" {
+		return "", "", "", fmt.Errorf("the signed list of release %s does not name %s", version, selfcheck.ExeName(thisOS, thisArch))
 	}
-	path, want, err = fetchSetup(ctx, version, sums, "update-"+version+".exe")
+	path, want, err = fetchSetup(ctx, version, sums, kept("update", version))
 	return path, want, program, err
 }
 
@@ -810,7 +817,7 @@ func installRelease(ctx context.Context, dir, version string, last updateNote, a
 		}
 		return fail(err)
 	}
-	doing("putting the setup program of " + Version + " by, as the way back")
+	doing("putting the " + carrier() + " of " + Version + " by, as the way back")
 	if n.Previous, err = putBy(ctx); err != nil {
 		return fail(fmt.Errorf("there would be no way back, so nothing was installed: %w", err))
 	}
@@ -836,9 +843,9 @@ func installRelease(ctx context.Context, dir, version string, last updateNote, a
 			// computer that went to sleep or was shut down meanwhile looks like,
 			// so it says nothing about the version: the setup program is run
 			// once more later (resumeUpdate).
-			return true, fmt.Errorf("release %s was put there, and its setup program did not come to its end (%w). One of the next hourly runs starts it once more; or, in half an hour, run: whitehat update -apply", version, err)
+			return true, fmt.Errorf("release %s was put there, and its setup did not come to its end (%w). One of the next hourly runs does it once more; or, in half an hour, run: whitehat update -apply", version, err)
 		}
-		return true, takeBack(ctx, dir, n, "its setup program did not finish")
+		return true, takeBack(ctx, dir, n, "its setup did not finish")
 	}
 	return true, finishUpdate(ctx, dir, n, program)
 }
@@ -872,7 +879,7 @@ func finishUpdate(ctx context.Context, dir string, n updateNote, program string)
 		// Unreachable or not signed any more: the setup program was checked
 		// against the signed list before it ran, and the other checks remain.
 		sums, _, _ := signedSums(ctx, n.To)
-		program = sums[selfcheck.ExeName("windows", "amd64")]
+		program = sums[selfcheck.ExeName(thisOS, thisArch)]
 	}
 	problem := worksHere(ctx, dir, n, program)
 	if ctx.Err() != nil {
@@ -1092,7 +1099,7 @@ func updateText(n updateNote) string {
 	case upUndone:
 		return fmt.Sprintf("The update to %s at %s was taken back, and %s was installed again: %s. It is not tried again by itself.", n.To, at, n.From, why)
 	case upStuck:
-		return fmt.Sprintf("The update to %s at %s went wrong: %s; and %s could not be put back: %s. Install whitehat again with its setup program.", n.To, at, why, n.From, strings.TrimSuffix(n.Back, "."))
+		return fmt.Sprintf("The update to %s at %s went wrong: %s; and %s could not be put back: %s. Install whitehat again from its release page.", n.To, at, why, n.From, strings.TrimSuffix(n.Back, "."))
 	}
 	return ""
 }
@@ -1121,7 +1128,7 @@ func updateTrouble(n updateNote, now time.Time) string {
 	lately := func(at time.Time) bool { return now.Sub(at) <= 7*agent.Day }
 	switch {
 	case n.underWay() && (n.From == Version || n.To == Version) && !n.busy() && now.Sub(n.At) > agent.Day:
-		say = append(say, updateText(n)+" To finish it, from an elevated PowerShell: whitehat update -apply")
+		say = append(say, updateText(n)+" To finish it: "+asAdminHint("update -apply"))
 	case n.State == upUndone && n.From == Version && !n.TakenBack && lately(n.At):
 		say = append(say, updateText(n))
 	}
@@ -1192,7 +1199,7 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 		return errors.New(why)
 	}
 	if !elevated() {
-		return fmt.Errorf("this needs administrator rights; run it from an elevated prompt, or press \"Update now\" on the page")
+		return fmt.Errorf("this needs administrator rights. Run it %s, or press \"Update now\" on the page", asAdminHint("update "+map[bool]string{true: "-apply", false: "-undo"}[*apply]))
 	}
 	release, err := takeTurn()
 	if errors.Is(err, admindir.ErrHeld) {
@@ -1251,7 +1258,7 @@ func updateStatus(dir, rule, data string, now time.Time) {
 	}
 	if why := notYet(dir, version, rule, n, now); why != "" {
 		fmt.Println("It is not installed by itself now: " + why + ".")
-		fmt.Println("To install it now, from an elevated prompt: whitehat update -apply")
+		fmt.Println("To install it now, " + asAdminHint("update -apply"))
 		return
 	}
 	fmt.Println("The hourly task with administrator rights installs it by itself, where whitehat starts with the computer (whitehat tasks -register).")

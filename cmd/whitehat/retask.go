@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/agent"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
@@ -50,6 +52,11 @@ var setTask = func(ctx context.Context, name, program, arguments string) error {
 var installedCopy = func() string {
 	want := health.Installed()
 	if want == "" || collect.BinaryProblem(want) != "" {
+		return ""
+	}
+	// Elsewhere that check lets the account's own files pass, for a copy of
+	// one's own; the installed one is root's.
+	if runtime.GOOS != "windows" && admindir.Problem(want) != "" {
 		return ""
 	}
 	if _, err := os.Stat(want); err != nil {

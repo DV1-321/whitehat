@@ -95,7 +95,7 @@ func installed(exe string) bool {
 	if thisOS == "windows" {
 		return strings.Contains(p, "/program files/")
 	}
-	return strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/opt/")
+	return strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/opt/whitehat/")
 }
 
 // What these functions ask of the computer; a test puts its own here.
@@ -146,7 +146,7 @@ func selfLook(ctx context.Context, now time.Time) (selfcheck.Result, map[string]
 	if err != nil {
 		return selfcheck.Result{}, nil, err
 	}
-	opt := selfcheck.Options{Exe: exe, Version: Version, GOOS: thisOS, GOARCH: runtime.GOARCH,
+	opt := selfcheck.Options{Exe: exe, Version: Version, GOOS: thisOS, GOARCH: thisArch,
 		Folder: adminProblem, Installed: installed(exe), Now: now}
 	if selfcheck.Released(Version) {
 		var err error
@@ -161,39 +161,55 @@ func selfLook(ctx context.Context, now time.Time) (selfcheck.Result, map[string]
 	return r, opt.Sums, nil
 }
 
-// setupSum is the hash the signed list sums names for a release's setup
-// program.
+// setupSum is the hash the signed list sums names for what is kept of a
+// release on this system (carrier.go).
 func setupSum(version string, sums map[string]string) (string, error) {
-	want := sums[selfcheck.SetupName(version)]
+	want := sums[carrierName(version)]
 	if want == "" {
-		return "", fmt.Errorf("release %s names no hash for %s in a list signed by its owner, so whitehat does not run it", version, selfcheck.SetupName(version))
+		return "", fmt.Errorf("release %s names no hash for %s in a list signed by its owner, so whitehat does not run it", version, carrierName(version))
 	}
 	return want, nil
 }
 
-// fetchSetup downloads the setup program of a release, checks it against the
-// signed list sums, and puts it under name in whitehat's own folder, where
-// only administrators can change it.
+// fetchSetup downloads what a release brings for this system (its setup
+// program; on Linux and macOS its package, of which the program is kept),
+// checks it against the signed list sums, and puts it under name in whitehat's
+// own folder, where only administrators can change it.
 func fetchSetup(ctx context.Context, version string, sums map[string]string, name string) (path, want string, err error) {
 	if want, err = setupSum(version, sums); err != nil {
 		return "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	b, err := selfFetch(ctx, selfcheck.Base+"v"+version+"/"+selfcheck.SetupName(version), setupMost)
+	file := carrierName(version)
+	if !bySetup() {
+		file = selfcheck.ZipName(version, thisOS, thisArch)
+	}
+	b, err := selfFetch(ctx, selfcheck.Base+"v"+version+"/"+file, setupMost)
 	if err != nil {
-		return "", "", fmt.Errorf("the setup program of release %s could not be fetched: %s", version, feeds.Clean(err.Error()))
+		return "", "", fmt.Errorf("the %s of release %s could not be fetched: %s", carrier(), version, feeds.Clean(err.Error()))
+	}
+	if !bySetup() {
+		// The package is checked before it is opened: what reads it runs as
+		// root.
+		if h := sha256.Sum256(b); hex.EncodeToString(h[:]) != sums[file] {
+			return "", "", fmt.Errorf("the package of release %s is not the one its owner signed; nothing was opened", version)
+		}
+		if b, err = selfcheck.Unpack(b, version, thisOS, thisArch, setupMost); err != nil {
+			return "", "", err
+		}
 	}
 	path, err = keepSetup(b, want, name)
 	return path, want, err
 }
 
-// keepSetup writes the setup program b, which must have the hash want, under
-// name in whitehat's own folder for administrators only.
+// keepSetup writes b, a setup program or (Linux, macOS) a whitehat program,
+// which must have the hash want, under name in whitehat's own folder for
+// administrators only.
 func keepSetup(b []byte, want, name string) (string, error) {
 	h := sha256.Sum256(b)
 	if got := hex.EncodeToString(h[:]); got != want {
-		return "", fmt.Errorf("the setup program is not the one its owner signed (its hash is %s, the signed list says %s); nothing was run", got, want)
+		return "", fmt.Errorf("the %s is not the one its owner signed (its hash is %s, the signed list says %s); nothing was run", carrier(), got, want)
 	}
 	dir, err := updateDir()
 	if err != nil {
@@ -203,9 +219,10 @@ func keepSetup(b []byte, want, name string) (string, error) {
 	return path, safefile.Write(path, b, 0o700)
 }
 
-// runSetup runs a setup program kept in whitehat's own folder, after checking
+// runSetup installs the file kept in whitehat's own folder, after checking
 // that it is still the one with the hash want and that nobody without
-// administrator rights could change it.
+// administrator rights could change it: a setup program is run, a program is
+// put in place of the installed one.
 func runSetup(ctx context.Context, path, want string) error {
 	if why := adminProblem(path); why != "" {
 		return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not run it", path, why)
@@ -215,7 +232,14 @@ func runSetup(ctx context.Context, path, want string) error {
 		return err
 	}
 	if got != want {
-		return fmt.Errorf("%s is not the setup program its owner signed (its hash is %s, not %s); nothing was run", path, got, want)
+		return fmt.Errorf("%s is not the %s its owner signed (its hash is %s, not %s); nothing was run", path, carrier(), got, want)
+	}
+	if !bySetup() {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return putInPlace(ctx, b)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
@@ -226,18 +250,18 @@ func runSetup(ctx context.Context, path, want string) error {
 }
 
 // selfRepair puts the published files of this release back: it downloads the
-// release's setup program, checks it against the list its owner signed, and
-// runs it. It needs administrator rights and an installed copy.
+// release again, checks it against the list its owner signed, and installs
+// it. It needs administrator rights and an installed copy.
 func selfRepair(ctx context.Context, sums map[string]string) error {
 	switch {
-	case thisOS != "windows":
-		return fmt.Errorf("whitehat repairs itself on Windows only so far; install release %s again from %s", Version, feeds.ReleasesPage)
 	case !selfcheck.Released(Version):
 		return fmt.Errorf("this is a build of your own (%s), and there is no release to put back", Version)
+	case !bySetup() && !isInstalled():
+		return fmt.Errorf("this is not the installed whitehat, so there is nothing to put right here; releases are at %s", feeds.ReleasesPage)
 	case !elevated():
-		return fmt.Errorf("this needs administrator rights; run it from an elevated prompt, or press \"Self-repair\" on the page")
+		return fmt.Errorf("this needs administrator rights. Run it %s, or press \"Self-repair\" on the page", asAdminHint("selfcheck -repair"))
 	}
-	path, want, err := fetchSetup(ctx, Version, sums, "repair-"+Version+".exe")
+	path, want, err := fetchSetup(ctx, Version, sums, kept("repair", Version))
 	if path != "" {
 		defer os.Remove(path)
 	}
@@ -378,7 +402,7 @@ func selfHeal(ctx context.Context, dir string, now time.Time) {
 func cmdSelfcheck(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("selfcheck", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (optional: the result is noted there for the page)")
-	repair := fs.Bool("repair", false, "when a program file differs from the published one: download this release's setup program, check it against the list its owner signed, and run it (needs administrator rights)")
+	repair := fs.Bool("repair", false, "when a program file differs from the published one: fetch this release again, check it against the list its owner signed, and put it in place (needs administrator rights)")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	fs.Parse(args)
 	if *pause {
@@ -422,7 +446,7 @@ func cmdSelfcheck(ctx context.Context, args []string) (err error) {
 	if n.underWay() {
 		return fmt.Errorf("an update of whitehat has not ended yet, and nothing was repaired; finish it with: whitehat update -apply")
 	}
-	fmt.Println("Fetching the setup program of release " + Version + " and checking it against the list its owner signed...")
+	fmt.Println("Fetching release " + Version + " again and checking it against the list its owner signed...")
 	if err := selfRepair(ctx, sums); err != nil {
 		return err
 	}

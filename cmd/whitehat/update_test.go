@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -24,7 +26,8 @@ import (
 // aPC is a made-up computer with whitehat installed and a made-up release
 // page. An installed program is a file that says "whitehat <version>", a
 // setup program one that says "setup <version>"; running the setup program
-// writes the installed one.
+// writes the installed one. Where pcOS is linux or darwin there is no setup
+// program: the release is a package with the program in it.
 type aPC struct {
 	t         *testing.T
 	env       string
@@ -80,11 +83,27 @@ func newPC(t *testing.T, running string) *aPC {
 	pc.priv = priv
 	oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR := Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases
 	oWW, oRW, oUP, oTT, oSF, oSM, oPr := watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway, adminPrivate
+	oAr, oIn, oIP := thisArch, putInPlace, installPath
 	t.Cleanup(func() {
 		Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases = oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR
 		watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway, adminPrivate = oWW, oRW, oUP, oTT, oSF, oSM, oPr
+		thisArch, putInPlace, installPath = oAr, oIn, oIP
 	})
-	Version, thisOS = running, "windows"
+	Version, thisOS, thisArch = running, pcOS, "amd64"
+	installPath = func() string { return pc.exe }
+	putInPlace = func(_ context.Context, b []byte) error {
+		v := strings.TrimPrefix(string(b), "whitehat ")
+		if pc.cut != nil {
+			if err := pc.cut(v + " -quiet"); err != nil {
+				return err
+			}
+		}
+		pc.ran = append(pc.ran, "setup "+v)
+		if pc.fails["setup "+v] {
+			return errors.New("the disk is full")
+		}
+		return os.WriteFile(pc.exe, b, 0o750)
+	}
 	takeTurn = func() (func(), error) {
 		if pc.held {
 			return nil, admindir.ErrHeld
@@ -162,14 +181,57 @@ func newPC(t *testing.T, running string) *aPC {
 	return pc
 }
 
+// pcOS is the system the made-up computers of these tests run.
+var pcOS = "windows"
+
+// way is the file kept of a release: on Windows its setup program, elsewhere
+// the program itself.
+func way(v string) []byte {
+	if bySetup() {
+		return []byte("setup " + v)
+	}
+	return []byte("whitehat " + v)
+}
+
+// carrierURL is where a release's setup program or package is published.
+func carrierURL(v string) string {
+	name := selfcheck.SetupName(v)
+	if !bySetup() {
+		name = selfcheck.ZipName(v, thisOS, thisArch)
+	}
+	return selfcheck.Base + "v" + v + "/" + name
+}
+
+// released is what is published there.
+func (pc *aPC) released(v string) []byte {
+	if bySetup() {
+		return way(v)
+	}
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, f := range [][2]string{{"README.md", "x"}, {"whitehat", "whitehat " + v}} {
+		w, err := z.Create(strings.TrimSuffix(selfcheck.ZipName(pc.newest, thisOS, thisArch), ".zip") + "/" + f[0])
+		if err == nil {
+			_, err = w.Write([]byte(f[1]))
+		}
+		if err != nil {
+			pc.t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		pc.t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 // publish puts a release on the page, signed by the owner.
 func (pc *aPC) publish(v string) {
 	pc.newest = v
-	setup, exe := []byte("setup "+v), []byte("whitehat "+v)
-	list := shaOf(setup) + "  " + selfcheck.SetupName(v) + "\n" + shaOf(exe) + "  " + selfcheck.ExeName("windows", "amd64") + "\n"
+	setup, exe := pc.released(v), []byte("whitehat "+v)
+	list := shaOf(setup) + "  " + filepath.Base(carrierURL(v)) + "\n" + shaOf(exe) + "  " + selfcheck.ExeName(thisOS, thisArch) + "\n"
 	pc.page[selfcheck.SumsURL(v)] = []byte(list)
 	pc.page[selfcheck.SigURL(v)] = signAs(pc.t, pc.priv, v, []byte(list))
-	pc.page[selfcheck.Base+"v"+v+"/"+selfcheck.SetupName(v)] = setup
+	pc.page[carrierURL(v)] = setup
 }
 
 func (pc *aPC) installed() string {
@@ -203,10 +265,10 @@ func TestUpdateInstallsANewerSignedRelease(t *testing.T) {
 		t.Fatalf("the newer release was not installed: %v", pc.ran)
 	}
 	n := loadUpdate()
-	if n.State != "done" || n.From != "0.4.0" || n.To != "0.5.0" || n.Previous != shaOf([]byte("setup 0.4.0")) {
+	if n.State != "done" || n.From != "0.4.0" || n.To != "0.5.0" || n.Previous != shaOf(way("0.4.0")) {
 		t.Errorf("the note: %+v", n)
 	}
-	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
+	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != string(way("0.4.0")) {
 		t.Error("the way back was not put by")
 	}
 	for _, want := range []string{"0.5.0 version", "0.5.0 drill", "0.5.0 charter"} {
@@ -230,12 +292,12 @@ func TestUpdateRunsNothingUnsigned(t *testing.T) {
 			pc.page[selfcheck.SigURL(v)] = signAs(pc.t, other, v, pc.page[selfcheck.SumsURL(v)])
 		},
 		"a changed list and setup program": func(pc *aPC) {
-			bad := []byte("setup evil")
-			pc.page[selfcheck.Base+"v"+v+"/"+selfcheck.SetupName(v)] = bad
-			pc.page[selfcheck.SumsURL(v)] = []byte(strings.Replace(string(pc.page[selfcheck.SumsURL(v)]), shaOf([]byte("setup "+v)), shaOf(bad), 1))
+			bad := pc.released("evil")
+			pc.page[carrierURL(v)] = bad
+			pc.page[selfcheck.SumsURL(v)] = []byte(strings.Replace(string(pc.page[selfcheck.SumsURL(v)]), shaOf(pc.released(v)), shaOf(bad), 1))
 		},
 		"a changed setup program": func(pc *aPC) {
-			pc.page[selfcheck.Base+"v"+v+"/"+selfcheck.SetupName(v)] = []byte("setup evil")
+			pc.page[carrierURL(v)] = pc.released("evil")
 		},
 		"the old release under a new number": func(pc *aPC) {
 			pc.page[selfcheck.SumsURL(v)] = pc.page[selfcheck.SumsURL("0.4.0")]
@@ -243,7 +305,7 @@ func TestUpdateRunsNothingUnsigned(t *testing.T) {
 		},
 		"no way back": func(pc *aPC) { delete(pc.page, selfcheck.SigURL("0.4.0")) },
 		"a folder others can change": func(pc *aPC) {
-			pc.unsafe["update-"+v+".exe"] = true
+			pc.unsafe[kept("update", v)] = true
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -372,7 +434,7 @@ func TestUpdateSetupFails(t *testing.T) {
 	if hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "" || loadUpdate().Try.To != "0.5.0" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
-	if _, err := os.Stat(filepath.Join(adminDir(), updateFolder, "update-0.5.0.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(adminDir(), updateFolder, kept("update", "0.5.0"))); err == nil {
 		t.Error("the setup program was left behind")
 	}
 }
@@ -382,8 +444,8 @@ func TestUpdateInterrupted(t *testing.T) {
 	ctx := context.Background()
 	pc := newPC(t, "0.5.0") // the new version is installed and runs
 	pc.publish("0.4.0")
-	keepSetup([]byte("setup 0.4.0"), shaOf([]byte("setup 0.4.0")), previousSetup("0.4.0"))
-	note := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "checking", Previous: shaOf([]byte("setup 0.4.0")), Charter: true}
+	keepSetup(way("0.4.0"), shaOf(way("0.4.0")), previousSetup("0.4.0"))
+	note := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "checking", Previous: shaOf(way("0.4.0")), Charter: true}
 	if err := saveUpdate(note); err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +525,7 @@ func TestSelfRepairNeedsTheSignature(t *testing.T) {
 	// The same page, changed by someone who does not hold the key.
 	os.WriteFile(pc.exe, []byte("whitehat changed"), 0o750)
 	bad := []byte("setup evil")
-	pc.page[selfcheck.Base+"v0.4.0/"+selfcheck.SetupName("0.4.0")] = bad
+	pc.page[carrierURL("0.4.0")] = bad
 	pc.page[selfcheck.SumsURL("0.4.0")] = []byte(shaOf(bad) + "  " + selfcheck.SetupName("0.4.0") + "\n")
 	ran := pc.setups()
 	r, sums, _ = selfLook(ctx, noon)

@@ -13,7 +13,6 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/seal"
-	"whitehat/internal/selfcheck"
 	"whitehat/internal/testutil"
 )
 
@@ -26,7 +25,7 @@ func TestFailedTryKeepsTheLastUpdate(t *testing.T) {
 	ctx := context.Background()
 	pc, _ := after04(t, upDone)
 	pc.publish("0.6.0")
-	setup := selfcheck.Base + "v0.6.0/" + selfcheck.SetupName("0.6.0")
+	setup := carrierURL("0.6.0")
 	b := pc.page[setup]
 	delete(pc.page, setup)
 	hourly(ctx, pc.env, "alone", noon)
@@ -279,7 +278,7 @@ func TestAnotherVersionInstalledByHand(t *testing.T) {
 		startedFrom.path, startedFrom.stamp = pc.exe, fileStamp(pc.exe)
 		inner := selfFetch
 		selfFetch = func(c context.Context, url string, limit int64) ([]byte, error) {
-			if strings.HasSuffix(url, ".exe") {
+			if url == carrierURL("0.5.0") || url == carrierURL("0.4.0") {
 				byHand(pc)
 			}
 			return inner(c, url, limit)
@@ -359,11 +358,11 @@ func TestLeftOverSetupPrograms(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	pc.publish("0.5.0")
 	dir, _ := updateDir()
-	for _, f := range []string{"update-0.3.0.exe", "repair-0.4.0.exe", previousSetup("0.2.0")} {
+	for _, f := range []string{kept("update", "0.3.0"), kept("repair", "0.4.0"), previousSetup("0.2.0")} {
 		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o750)
 	}
 	hourly(context.Background(), pc.env, "alone", noon)
-	left, _ := filepath.Glob(filepath.Join(dir, "*.exe"))
+	left, _ := filepath.Glob(filepath.Join(dir, "*"+keptEnd()))
 	if len(left) != 1 || filepath.Base(left[0]) != previousSetup("0.4.0") {
 		t.Errorf("left: %v", left)
 	}
@@ -374,12 +373,12 @@ func TestWhatRunsIsWhatWasSigned(t *testing.T) {
 	ctx := context.Background()
 	// The file in the folder is changed after it was fetched.
 	pc := newPC(t, "0.4.0")
-	path, err := keepSetup([]byte("setup 0.5.0"), shaOf([]byte("setup 0.5.0")), "update-0.5.0.exe")
+	path, err := keepSetup(way("0.5.0"), shaOf(way("0.5.0")), kept("update", "0.5.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(path, []byte("setup evil"), 0o750)
-	if err := runSetup(ctx, path, shaOf([]byte("setup 0.5.0"))); err == nil || len(pc.ran) > 0 {
+	if err := runSetup(ctx, path, shaOf(way("0.5.0"))); err == nil || len(pc.ran) > 0 {
 		t.Errorf("%v, ran %v", err, pc.ran)
 	}
 	// The setup program puts another file there than the one the list names.

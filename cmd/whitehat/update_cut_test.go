@@ -40,7 +40,7 @@ func after04(t *testing.T, state string) (*aPC, updateNote) {
 	pc := newPC(t, "0.5.0")
 	pc.publish("0.4.0")
 	pc.newest = "0.5.0"
-	old := []byte("setup 0.4.0")
+	old := way("0.4.0")
 	if _, err := keepSetup(old, shaOf(old), previousSetup("0.4.0")); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestUndoCutShort(t *testing.T) {
 	// The old version is back, and the note was never ended.
 	pc = newPC(t, "0.4.0")
 	pc.publish("0.5.0")
-	old := []byte("setup 0.4.0")
+	old := way("0.4.0")
 	keepSetup(old, shaOf(old), previousSetup("0.4.0"))
 	pc.note(updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: upUndoing, Why: "it did not pass the drill", Previous: shaOf(old), Never: []string{"0.5.0"}})
 	if !hourly(ctx, pc.env, "alone", noon.Add(time.Hour)) || loadUpdate().State != upUndone || !slices.Equal(pc.told, []string{notify.Undone}) {
@@ -212,6 +212,14 @@ func TestUpdateStoppedByThePerson(t *testing.T) {
 			}
 		}
 		return inner(c, path, args...)
+	}
+	put := putInPlace
+	putInPlace = func(c context.Context, b []byte) error {
+		stop()
+		if c.Err() != nil {
+			return errors.New("the program was not put there whole")
+		}
+		return put(c, b)
 	}
 	installRelease(ctx, pc.env, "0.5.0", updateNote{}, true, noon)
 	if n := loadUpdate(); pc.installed() != "0.5.0" || n.State != upChecking {
@@ -279,7 +287,7 @@ func TestUpdateLeftLying(t *testing.T) {
 	if got := updateTrouble(n, noon.Add(3*time.Hour)); got != "" {
 		t.Errorf("said at once: %q", got)
 	}
-	if got := updateTrouble(n, noon.Add(25*time.Hour)); !strings.Contains(got, "whitehat update -apply") {
+	if got := updateTrouble(n, noon.Add(25*time.Hour)); !strings.Contains(got, " update -apply") {
 		t.Errorf("not said: %q", got)
 	}
 }
@@ -452,11 +460,11 @@ func TestTheWayBackIsTheNotesOwn(t *testing.T) {
 	ctx := context.Background()
 	pc, n := after04(t, upDone)
 	pc.publish("0.6.0")
-	delete(pc.page, selfcheck.Base+"v0.6.0/"+selfcheck.SetupName("0.6.0"))
+	delete(pc.page, carrierURL("0.6.0"))
 	if _, err := installRelease(ctx, pc.env, "0.6.0", n, false, noon); err == nil {
 		t.Fatal("there was nothing to install")
 	}
-	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
+	if b, _ := os.ReadFile(filepath.Join(adminDir(), updateFolder, previousSetup("0.4.0"))); string(b) != string(way("0.4.0")) {
 		t.Error("the way back of the last update was replaced by one that installed nothing")
 	}
 	n = loadUpdate()
@@ -464,7 +472,7 @@ func TestTheWayBackIsTheNotesOwn(t *testing.T) {
 	if _, err := installRelease(ctx, pc.env, "0.6.0", n, false, noon); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*.exe"))
+	left, _ := filepath.Glob(filepath.Join(adminDir(), updateFolder, "*"+keptEnd()))
 	if len(left) != 1 || filepath.Base(left[0]) != previousSetup("0.5.0") {
 		t.Errorf("kept: %v", left)
 	}
@@ -561,11 +569,11 @@ func TestNotHere(t *testing.T) {
 	if why := notHere(); why != "" {
 		t.Errorf("the installed copy: %q", why)
 	}
-	thisOS = "linux"
-	if !strings.Contains(notHere(), "Windows only") {
+	thisOS = "freebsd"
+	if !strings.Contains(notHere(), "Linux and macOS only") {
 		t.Error(notHere())
 	}
-	thisOS, Version = "windows", "0.4.0-dev"
+	thisOS, Version = pcOS, "0.4.0-dev"
 	if !strings.Contains(notHere(), "your own") {
 		t.Error(notHere())
 	}
