@@ -92,6 +92,12 @@ makes it a pull request. It merges and releases nothing: that stays with you. Gi
 repository without any activity for 60 days; press "Enable" on the Actions
 page then.
 
+`.github/workflows/update.yml` runs after each release and once a week. It
+installs the release before the newest on Windows, Linux and macOS computers of
+GitHub's and lets its hourly run bring it up to date, as it does for everyone
+who said yes to that. Look at it before you count on a release arriving by
+itself.
+
 If the Windows programs are signed as described next, the bytes change with
 the signature, and the daily rebuild would report them as different: compare
 them without their signature before switching that on.
