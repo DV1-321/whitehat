@@ -21,7 +21,20 @@ name="whitehat-$old-$os-$arch"
 work="$(mktemp -d)"
 
 say() { printf '\n== %s\n' "$*"; }
-log() { if [ "$os" = linux ]; then sudo journalctl --no-pager -o cat -u whitehat-auto-remediation.service | tail -n 60; fi; }
+# On a Mac what the jobs write is kept in these files (see below).
+jobs="auto-remediation agent-round"
+kept() { echo "/var/log/whitehat-$1.log"; }
+log() {
+  if [ "$os" = linux ]; then
+    sudo journalctl --no-pager -o cat -u whitehat-auto-remediation.service | tail -n 60
+    return
+  fi
+  for j in $jobs; do
+    echo "-- whitehat.$j"
+    sudo launchctl print "system/whitehat.$j" | grep -E '^[[:space:]]*(state|runs|pid|last exit code|last terminating signal) =' || true
+    sudo tail -n 80 "$(kept "$j")" || true
+  done
+}
 ended() {
   status=$?
   if [ "$status" != 0 ]; then
@@ -29,6 +42,7 @@ ended() {
     say "what the system says"
     log
     "$program" update
+    cat /var/lib/whitehat/update.json
     "$program" tasks
     cat "$env/watch-status.json"
   fi
@@ -71,6 +85,22 @@ sudo chmod go-w /opt
 if [ "$os" = linux ]; then sudo chmod go-w /usr/local/bin; fi
 (cd "$HOME/$name" && sudo ./whitehat install -startup yes -updates yes)
 grep -q '^| self_update | alone |' "$env/CHARTER.md" || fail "the charter does not say that whitehat updates itself"
+if [ "$os" = darwin ]; then
+  # launchd throws away what the jobs write. Here it is kept, to be shown when
+  # something goes wrong; each job is loaded again for it, and starts again.
+  for j in $jobs; do
+    p="/Library/LaunchDaemons/whitehat.$j.plist"
+    sudo touch "$(kept "$j")"
+    if [ "$j" = agent-round ]; then sudo chown "$(id -un)" "$(kept "$j")"; fi
+    sudo /usr/libexec/PlistBuddy -c "Add :StandardErrorPath string $(kept "$j")" -c "Add :StandardOutPath string $(kept "$j")" "$p"
+    sudo launchctl bootout "system/whitehat.$j" || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if sudo launchctl bootstrap system "$p" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    sudo launchctl print "system/whitehat.$j" > /dev/null || fail "launchd did not take whitehat.$j up again"
+  done
+fi
 within 90 "the live watch reports in" test -e "$env/watch-status.json"
 
 say "the hourly job brings it up to date"
@@ -85,8 +115,10 @@ for try in 1 2 3 4; do
   echo "still $old after try $try"
 done
 runs "$new" || fail "whitehat did not update itself to $new"
-went() { "$program" update | tee "$work/went" | grep -q "from $old to $new .* went well"; }
-within 1500 "it was tried out, and went well" went
+went() { "$program" update > "$work/went" 2>&1 && grep -q "from $old to $new .* went well" "$work/went"; }
+# Trying it out waits for the live watch and a round of the agent under the new
+# version: 40 minutes at most.
+within 2700 "it was tried out, and went well" went
 cat "$work/went"
 log
 
