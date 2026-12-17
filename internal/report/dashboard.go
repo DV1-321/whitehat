@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"os"
@@ -31,6 +32,11 @@ const staleDays = 7
 
 // trendRuns is how many assessments the trend chart shows.
 const trendRuns = 14
+
+// ErrNoAssessment is why WriteDashboard wrote nothing in an environment that
+// has not been assessed yet: there is nothing for the overview to show, which
+// is not a failure (the round's list already asks for the first inventory).
+var ErrNoAssessment = errors.New("no assessment found")
 
 // WriteDashboard writes reports/dashboard.html: one page that says how the
 // environment is doing, what to do first and how each host stands. It is a
@@ -291,7 +297,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		v = dashView{Environment: filepath.Base(abs), Written: now.UTC().Format("2006-01-02 15:04 UTC"), Class: "note",
 			Headline: "No assessment yet", Subline: "Collect an inventory from each host, then press Re-assess now. Run doctor shows what is missing."}
 	default:
-		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+		return nil, fmt.Errorf("%w in %s; run: whitehat assess -env %s", ErrNoAssessment, filepath.Join(env, "reports"), env)
 	}
 	v.Alone = aloneView(env, now)
 	v.Agent = agentView(env, now)

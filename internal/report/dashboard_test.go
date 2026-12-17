@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,8 @@ import (
 func TestDashboard(t *testing.T) {
 	env := t.TempDir()
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	if _, err := WriteDashboard(env, now); err == nil {
-		t.Fatal("a dashboard with no assessments should fail")
+	if _, err := WriteDashboard(env, now); !errors.Is(err, ErrNoAssessment) || !strings.Contains(err.Error(), "no assessment found in ") {
+		t.Fatalf("a dashboard with no assessments should fail with ErrNoAssessment, got %v", err)
 	}
 	saveRun(t, env, now.AddDate(0, 0, -12), "stays/a", "fixed/b")
 	// The newest run carries text a hostile host or feed could have supplied.

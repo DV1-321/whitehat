@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -549,7 +550,9 @@ func cmdAgent(ctx context.Context, args []string) error {
 	}
 	before, hadRound := agent.Last(dir)
 	if len(round.Steps) > 0 || !st.Assessed.IsZero() {
-		if _, err := report.WriteDashboard(dir, time.Now().UTC()); err != nil && len(round.Steps) > 0 {
+		// Before the first assessment there is no overview to write, and that
+		// is not a step that failed: the list below asks for the first inventory.
+		if _, err := report.WriteDashboard(dir, time.Now().UTC()); err != nil && len(round.Steps) > 0 && !errors.Is(err, report.ErrNoAssessment) {
 			round.Steps = append(round.Steps, agent.Step{ID: "overview", Why: "the round changed what it shows", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
 		}
 	}
