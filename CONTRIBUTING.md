@@ -19,7 +19,7 @@ merged.
 - **Actions come from a fixed list.** Whatever changes a computer
   (remediation, isolation) is a fixed entry in the code, is allowed or
   forbidden by the charter, and can be undone. The charter is written by the
-  owner. The program writes three rows of it, share_decisions, notifications and auto_actions_also, and only when the owner presses that switch on the Settings page or runs "whitehat notify -setup" or "whitehat alone" (internal/charter/share.go). auto_actions_also takes only names of a fixed list, needs the owner's own auto_actions: safe, and on a sealed charter needs the seal's passphrase.
+  owner. The program writes four rows of it, share_decisions, notifications, auto_actions_also and self_update, and only when the owner presses that switch on the Settings page, answers yes to the install's question about updates, or runs "whitehat notify -setup", "whitehat alone" or "whitehat update -auto" (internal/charter/share.go). auto_actions_also takes only names of a fixed list and needs the owner's own auto_actions: safe; it and self_update need the seal's passphrase on a sealed charter.
 - **Secret files: metadata only.** Owner, permissions and size, never
   contents.
 - **No private data in the repository.** No real inventories, charters,

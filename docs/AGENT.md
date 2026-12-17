@@ -172,7 +172,8 @@ for five days without a word.
 So the tasks are now read from outside them:
 
 - A round reads whitehat's own scheduled tasks on its computer (the names
-  that begin `whitehat `): which copy each starts, whether a person without
+  that begin `whitehat `; on Linux and macOS its jobs under systemd or
+  launchd): which copy each starts, whether a person without
   administrator rights could replace that copy, whether one is disabled, and
   whether its last run ended with an error. `whitehat tasks` prints the same,
   and `whitehat doctor` checks it.

@@ -129,9 +129,10 @@ owner knows. From then on:
   with messages on and without sharing, and whitehat finds `share_decisions`
   set to `pool`, it sends one message saying so, in the same way and with
   the same limits.
-- **Every other row needs the passphrase.** The row `auto_actions_also` is
-  written only when the owner types the passphrase of the seal, and the
-  charter is then sealed again with it. whitehat writes no other row.
+- **Every other row needs the passphrase.** The rows `auto_actions_also` and
+  `self_update` are written only when the owner types the passphrase of the
+  seal, and the charter is then sealed again with it. whitehat writes no other
+  row.
 - **A charter that is a symbolic link becomes a normal file.** When whitehat
   writes a row it writes a new file and puts it in the charter's place; it
   never writes through a link. If your CHARTER.md is a link to a file kept
@@ -168,11 +169,12 @@ seal on a real environment folder (only on a scratch copy and in tests).
 
 - **Do not install the osquery service** for Phase 1. Use the portable binaries,
   as `scripts/Install-Whitehat.ps1` and `scripts/install-whitehat.sh` do.
-- **Verify the download.** Both scripts check the SHA-256 of the release
-  archive; cross-check the hash on https://osquery.io/downloads. The Windows
-  script also shows the Authenticode signature status.
-- **Location:** Windows `C:\Program Files\whitehat\`, Linux `/opt/whitehat/`
-  (root-owned, mode 0755).
+- **Verify the download.** The setup program, `whitehat install` and both
+  scripts check the SHA-256 of the release archive; cross-check the hash on
+  https://osquery.io/downloads. On Windows the Authenticode signature status
+  is shown too.
+- **Location:** Windows `C:\Program Files\whitehat\`, Linux and macOS
+  `/opt/whitehat/` (root-owned, mode 0755).
 - **If osquery was installed earlier with the MSI or a package**, stop and
   disable its service unless you use it on purpose:
   Windows `Stop-Service osqueryd; Set-Service osqueryd -StartupType Disabled`,
@@ -718,9 +720,10 @@ tick it for the hourly task as above.
   computer. On Debian and Ubuntu, when there are no lists, or no
   `apt-get update` has refreshed them in 7 days, the answer is "could not
   be checked" and never "ok"; nothing is installed until they are fresh.
-- **It needs root and a schedule of your own.** whitehat registers no task
-  on Linux. A line for root's crontab:
-  `17 * * * * /usr/local/bin/whitehat remediate -apply -auto -env /srv/whitehat-env`
+- **It needs root.** "Start with this computer" (`sudo whitehat tasks
+  -register`) registers the hourly run that does this, under systemd. On a
+  Linux without systemd, a line for root's crontab:
+  `17 * * * * /opt/whitehat/whitehat remediate -apply -auto -env /srv/whitehat-env`
 - **Where it has run:** in Ubuntu 24.04 and Fedora 41 containers. On Ubuntu
   it installed 32 pending security updates. On Fedora only the check ran,
   because nothing was pending. It has not run on a real Linux host.
@@ -953,8 +956,20 @@ end by naming one: a kind from the catalogue and a target.
 The hourly task with administrator rights (`whitehat tasks -register`)
 installs a newer release by itself where the charter says
 `self_update`. "Update now" on the page and `whitehat update -apply` do the
-same at once, behind one Windows prompt. Windows only, and only the installed
-copy in Program Files.
+same at once, behind one Windows prompt or, on Linux and macOS, your password.
+Only the installed copy is updated: the one in Program Files, or in
+`/opt/whitehat`.
+
+- **Who writes that row.** You, or whitehat when you say yes to the question
+  of the install, press "Keep whitehat up to date by itself" under Settings,
+  or run `whitehat update -auto yes` (`no`, `follow`). It is one of the four
+  rows whitehat may write. Nothing a model, a finding or a schedule says gets
+  there, and on a sealed charter it takes the passphrase of the seal.
+- **On Linux and macOS** there is no setup program. whitehat takes its own
+  program out of the signed package of the release, compares it with the
+  signed list, and puts it in place of the old one at once or not at all. The
+  way back is the program that was there before. Everything below holds there
+  too.
 
 What it keeps to:
 
@@ -1252,10 +1267,11 @@ a computer you only reach remotely you will need its keyboard to reconnect.
 
 ## whitehat starts with the computer
 
-"Start with this computer" on the page, the question the setup program asks,
-and `whitehat tasks -register` do the same: behind one Windows prompt they
+"Start with this computer" on the page, the question the install asks, and
+`whitehat tasks -register` do the same: behind one Windows prompt they
 register whitehat's scheduled tasks for the installed copy
-(`scripts\Schedule-Reports.ps1`, which the program carries).
+(`scripts\Schedule-Reports.ps1`, which the program carries). On Linux and
+macOS they set up the same jobs; see the end of this section.
 
 | From the moment it is switched on, before anyone signs in | While you are signed in |
 |---|---|
@@ -1279,6 +1295,32 @@ register whitehat's scheduled tasks for the installed copy
   sign-in: they use your own programs and settings (a local model, SSH keys).
 - **Undoing.** `whitehat tasks -remove` removes every one of these tasks and
   ends the two that keep running. Nothing of whitehat starts by itself then.
+
+On Linux and macOS:
+
+- **What is set up.** Units of systemd in `/etc/systemd/system`
+  (`whitehat-live-watch.service` and so on), or jobs of launchd in
+  `/Library/LaunchDaemons` (`whitehat.live-watch.plist`). Only root can change
+  those folders, and each job starts the installed program by its whole path,
+  which only root can change either.
+- **As whom.** The live watch and the hourly look run as root. The agent's
+  round, the check for news and the reports run as the person who asked, with
+  no more rights than they have, and from power-on too: these systems need no
+  sign-in for that. A local model or an SSH key that only works while you are
+  signed in is not there before that.
+- **Root in a person's folder.** The environment folder stays yours. What root
+  writes there belongs to you afterwards, and root follows no link in it: a
+  program running as you cannot lead it to a file elsewhere.
+- **The password.** A button that needs root's rights shows the command in the
+  terminal window the page was opened from and asks for your password there
+  each time, also when `sudo` still remembers it. Without such a window the
+  page names the command to run instead.
+- **A Mac and your folders.** macOS lets no program that starts by itself read
+  Documents, Desktop, Downloads or iCloud Drive, so whitehat refuses to start
+  with the computer for an environment folder in one of them. The one in your
+  home folder is fine.
+- **No message boxes.** The live watch's warning is on the overview, in
+  `watch-alerts.jsonl` and on your phone if you set that up.
 
 ## Live watch (`whitehat watch`): awareness between collections
 
@@ -1362,8 +1404,9 @@ Limits to be honest about:
   failed sign-ins) and the network cannot be cut.
 - Cutting the network stops traffic, not processes. Ransomware already running
   keeps encrypting local files.
-- Windows is where it has been run. The Linux and macOS query sets exist but
-  have not been tried, and the emergency stop is Windows only.
+- Windows is where it has been run for weeks. On Linux and macOS it runs for
+  a few minutes in the checks at every push, where no attack has been tried on
+  it, and the emergency stop is Windows only.
 
 ## Decoys that report reads and sign-ins (`whitehat decoy account`, `audit`)
 

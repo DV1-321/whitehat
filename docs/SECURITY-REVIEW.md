@@ -369,12 +369,13 @@ charter's permission it can also change computers: switch protections back
 on, disable a service, task or startup item (also when a local model picked
 that built-in fix and a person approved it), or cut the computer off the
 network. It runs
-on Windows, Linux and macOS; changes are Windows-only today. See
+on Windows, Linux and macOS; most changes are for Windows only today. On all
+three it can start with the computer and update itself. See
 [DESIGN.md](DESIGN.md) and [HARDENING.md](HARDENING.md).
 
 ### Assets
 
-1. Administrator or SYSTEM rights on each computer whitehat runs on.
+1. Administrator, SYSTEM or root rights on each computer whitehat runs on.
 2. The person's SSH access to other hosts (used for remote fixes).
 3. The environment folder: inventories (a map of the network's weak spots),
    the charter (what whitehat may do), and the sign-in state.
@@ -417,8 +418,11 @@ flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
    the environment folder, or plant text that the report shows as a finding?
 6. **Log trimming.** Can a crafted file name or link make `whitehat trim`
    remove something it does not own?
-7. **Setup program and install scripts.** Are the downloads, hash checks,
-   signature checks and file permissions right on Windows, Linux and macOS?
+7. **Setup program, `whitehat install` and the install scripts.** Are the
+   downloads, hash checks, signature checks and file permissions right on
+   Windows, Linux and macOS? On Linux and macOS, can a program running as the
+   person get root to write, or hand over, a file outside their environment
+   folder (`internal/safefile/folder_unix.go`)?
 8. **Updating itself.** whitehat can install its own newer releases
    (`self_update`) and put its files back (`self_repair`), with administrator
    rights and nobody watching. Can anything but a release signed with the

@@ -1,6 +1,8 @@
 # Releasing: the release key, signing and winget
 
-`build.ps1` builds every package into `dist\`. This page covers the release
+`build.ps1` builds every package into `dist\`. The zips for Linux and macOS are
+made by `whitehat-sign pack`, because their programs have to be marked as ones
+that can be started, which Windows' own zip cannot do. This page covers the release
 key that whitehat trusts, the order of a release, Windows code signing, and
 listing the release in winget.
 
@@ -149,7 +151,9 @@ Get-AuthenticodeSignature dist\whitehat-setup-*-windows-amd64.exe
 ```
 
 Not signed by this: the Linux and macOS programs. macOS has its own signing
-and notarisation, which this script does not do.
+and notarisation, which this script does not do; the README says how to
+download whitehat there without it. The list of hashes that the owner signs
+covers them all the same, and an update on those systems goes by that.
 
 ## winget
 

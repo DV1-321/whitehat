@@ -119,6 +119,16 @@ sudo "$program" recheck -env "$env" | grep -v /knowledge/
 ls "$env"/reports/*-findings.json
 owned "after a reading"
 
+if [ "$os" = darwin ]; then
+  say "the firewall of the Mac is read as it is"
+  firewall() { sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate "$1"; }
+  firewall off
+  sudo "$program" recheck -env "$env" > "$work/off" 2>&1 || { cat "$work/off"; fail "the second reading failed"; }
+  firewall on
+  sudo "$program" recheck -env "$env" > "$work/on" 2>&1 || { cat "$work/on"; fail "the third reading failed"; }
+  grep 'gone: .*macOS firewall is off' "$work/on" || { cat "$work/off" "$work/on"; fail "whitehat does not see that the firewall was turned on"; }
+fi
+
 say "a newer version over it"
 (cd "$new" && sudo ./whitehat install -quiet)
 within 90 "the live watch runs the newer version" watches 90.0.2
