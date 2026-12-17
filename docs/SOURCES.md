@@ -171,8 +171,17 @@ published whitehat versions (`https://api.github.com/repos/DV1-321/whitehat/rele
 one request that sends nothing about your computer beyond the program's
 version in the User-Agent. Only version numbers are read from the reply. When
 a newer one exists, the live overview shows "Update available" with a link to
-its release page. whitehat never downloads or installs a release. Leave it out
-with `-sources kev,epss,osv,msrc,ssvc`.
+its release page. Leave it out with `-sources kev,epss,osv,msrc,ssvc`.
+
+Nothing in that reply is trusted beyond the number. What may be installed is
+decided by the signature of the release's owner over its list of hashes, which
+whitehat fetches from the release page when it compares its own files with the
+release (every six hours in a round), repairs itself, updates itself, or moves
+its collector in a cluster: `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`, and for
+a repair or an update the setup program. Those requests, too, say nothing about
+your computer beyond the program's version. The hourly task with administrator
+rights keeps its own copy of the list of versions, which only administrators can
+change. See RELEASING.md and "whitehat updates itself" in HARDENING.md.
 
 ## Curated facts in the code
 

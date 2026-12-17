@@ -85,3 +85,43 @@ func TestInRepository(t *testing.T) {
 		t.Error("a folder of a repository was not seen as one")
 	}
 }
+
+// The flags rebuild uses are those of build.ps1 and of the container image;
+// with others no published program could come out the same.
+func TestBuildFlags(t *testing.T) {
+	want := strings.Join(buildFlags("V")[:3], " ")
+	for file, n := range map[string]int{"build.ps1": 2, filepath.Join("deploy", "docker", "Dockerfile"): 1} {
+		b, err := os.ReadFile(filepath.Join("..", "..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(b), `-ldflags="`, `-ldflags "`)
+		if got := strings.Count(text, "go "+want+` -ldflags "-s -w -X main.Version=$`); got != n {
+			t.Errorf("%s builds %d times with the flags of rebuild, want %d", file, got, n)
+		}
+	}
+}
+
+func TestImage(t *testing.T) {
+	dir := t.TempDir()
+	list := filepath.Join(dir, listName)
+	os.WriteFile(list, []byte(strings.Repeat("a", 64)+"  x.zip\n"), 0o644)
+	good := "sha256:" + strings.Repeat("b", 64)
+	for _, bad := range []string{"", strings.Repeat("b", 64), "sha256:b", good + "\n" + strings.Repeat("c", 64) + "  y.zip"} {
+		if image([]string{"-version", v, "-digest", bad, "-dist", dir}) == nil {
+			t.Errorf("%q was taken as a digest", bad)
+		}
+	}
+	for range 2 { // the second time it is there already
+		if err := image([]string{"-version", v, "-digest", good, "-dist", dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if image([]string{"-version", v, "-digest", "sha256:" + strings.Repeat("c", 64), "-dist", dir}) == nil {
+		t.Error("a second image was taken for the same version")
+	}
+	b, _ := os.ReadFile(list)
+	if got := selfcheck.ParseSums(b); len(got) != 2 || got[relsign.ImagePrefix+v] != strings.Repeat("b", 64) {
+		t.Errorf("the list: %s", b)
+	}
+}

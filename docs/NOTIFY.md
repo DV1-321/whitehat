@@ -15,6 +15,11 @@ is ever in a message. These are all four messages:
 | A round of the agent has urgent things that were not there the round before | "whitehat on *name* has *N* urgent thing(s) for you that were not there before. Open the overview and read the agent's list." |
 | The live watch saw two or more signs of an attack, or a decoy that was tripped (a decoy file read, a sign-in attempt on the decoy account), and did not cut the network | "whitehat on *name* saw signs of an attack in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect that computer." |
 | The live watch is about to cut the network (`emergency_isolation: auto`) | "whitehat on *name* saw two or more signs of an attack and is cutting that computer off the network now. Programs already running there keep running." |
+| whitehat's own program files were not the published ones, and it put them back (`self_repair`) | "The program files of whitehat on *name* were not the published ones, and whitehat put the published files of its release back. ..." |
+| whitehat installed a newer release of itself (`self_update`) | "whitehat on *name* installed its newest release by itself, as its charter allows, and checked that it works." |
+| That release did not work there, and the one before it was put back | "whitehat on *name* installed its newest release, found that it did not work there, and put the version before it back. ..." |
+| Neither worked | "whitehat on *name* could not finish an update of itself, and could not put the version before it back either. ..." |
+| What is published as a release is not signed by its owner | "What is published as a release of whitehat is not signed with its owner's key. whitehat on *name* installs nothing from it. ..." |
 | You asked for a test | "This is a test from whitehat on *name*. ..." |
 
 Without a name, a message says "a computer".

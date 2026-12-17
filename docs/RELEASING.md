@@ -1,8 +1,79 @@
-# Releasing: signing and winget
+# Releasing: the release key, signing and winget
 
-`build.ps1` builds every package into `dist\`. Two parts of a Windows release
-are covered here: signing the programs, and listing the release in winget.
+`build.ps1` builds every package into `dist\`. This page covers the release
+key that whitehat trusts, the order of a release, Windows code signing, and
+listing the release in winget.
 
+## The release key
+
+An installed whitehat repairs itself (`self_repair`), updates itself
+(`self_update`) and moves its collector in a cluster (`cluster_collector`)
+from the release page. Files on that page can be changed by whoever can write
+to the repository: a stolen token is enough. So whitehat does not believe the
+page. It believes a signature: the owner signs the list of hashes of each
+release (`SHA256SUMS.txt`) with a key only they hold, and the public half of
+that key is compiled into whitehat. A list without a signature for exactly
+that version is refused, and so is every file the list does not name.
+
+There is no certificate authority in this, inside the house or outside it:
+one more computer that could sign would be one more to attack.
+
+Make the key once, from the folder of the repository:
+
+```powershell
+go run .\cmd\whitehat-sign keygen -name main  -out <a folder outside the repository>\whitehat-main.key
+go run .\cmd\whitehat-sign keygen -name spare -out <a USB stick>\whitehat-spare.key
+```
+
+- The private half is written to the file you name, locked with a passphrase
+  you type. Nothing stores the passphrase.
+- The public half goes to `internal\relsign\keys\<name>.pub`. Commit it: it
+  is no secret.
+- Keep the spare somewhere else. When the main key or its passphrase is lost,
+  sign with the spare; every installed whitehat knows both. When both are
+  lost, every computer needs the next release installed by hand.
+- When a key was stolen, remove its `.pub`, add a new one, and sign that
+  release with the other key. Computers that already run whitehat trust the
+  stolen key until they have that release.
+
+## The order of a release
+
+1. Set the version, commit, push, and let the checks pass.
+2. Publish the container image: Actions, "image", Run workflow, with the
+   version. It prints the digest.
+3. `.\build.ps1`
+4. Add the image to the list:
+   `go run .\cmd\whitehat-sign image -version <version> -digest sha256:<digest>`
+5. Sign, in your own window. The tool checks every file in `dist\` against
+   the list first, then asks for the version and the passphrase:
+   `go run .\cmd\whitehat-sign sign -version <version> -key <the key file>`
+6. Publish the release `v<version>` with every file of `dist\`, among them
+   `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. Upload them to a draft and
+   publish that, so that no computer sees a release that is half there.
+
+Every computer whose charter says `self_update` installs what you signed, so
+the signature is the release. Nothing else is asked of anyone.
+
+## What is checked every day
+
+`.github/workflows/daily.yml` runs once a day and after each release. It
+scans the code of `main` for known vulnerabilities, runs the code checks and
+feeds garbage to everything that reads a file (fuzzing). It also checks the
+newest release: the signature, the files against the list, the programs built
+again from the source of the tag (`whitehat-sign rebuild`; the same source
+and Go release give the same bytes on any computer), the image against the
+list, and what is known about it by now.
+
+When something fails it opens an issue. When a newer Go release fixes a
+vulnerability, it tries that release out, puts the change on a branch and
+opens an issue with the link that makes it a pull request. It merges and
+releases nothing: that stays with you. GitHub stops scheduled runs in a
+repository without any activity for 60 days; press "Enable" on the Actions
+page then.
+
+If the Windows programs are signed as described next, the bytes change with
+the signature, and the daily rebuild would report them as different: compare
+them without their signature before switching that on.
 ## Signing the Windows programs
 
 Unsigned, the setup program shows "Unknown publisher" and Windows SmartScreen

@@ -1,4 +1,4 @@
-# Runs on every push and pull request: tests with coverage, a vulnerability
+# Runs on every push and pull request (daily.yml looks every day): tests with coverage, a vulnerability
 # scan and a secret scan. The numbers are written to the run's summary page.
 #
 # Each action is pinned to the commit of a release, so a moved tag cannot
@@ -63,6 +63,10 @@ jobs:
           go-version: stable
       - name: Scan
         run: |
+          # The Go a release is built with, and no other: a newer one on the
+          # runner would hide what is known about it.
+          GOTOOLCHAIN="$(awk '$1 == "toolchain" {print $2}' go.mod)"
+          export GOTOOLCHAIN
           # A named version, which the go command checks against the public
           # checksum log; "latest" would run whatever was published last.
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0

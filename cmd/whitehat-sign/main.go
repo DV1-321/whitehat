@@ -2,17 +2,21 @@
 // not part of a release and is run from the source:
 //
 //	go run ./cmd/whitehat-sign keygen -name main -out <file outside this repository>
+//	go run ./cmd/whitehat-sign image  -version 1.2.3 -digest sha256:<hex>
 //	go run ./cmd/whitehat-sign sign   -version 1.2.3 -key <that file>
 //	go run ./cmd/whitehat-sign verify -version 1.2.3
+//	go run ./cmd/whitehat-sign rebuild -version 1.2.3
 //
 // keygen makes a key: the private half goes into the file named, locked with a
 // passphrase, and the public half into internal/relsign/keys, from where it is
-// compiled into whitehat. sign first checks that the packages in dist are the
+// compiled into whitehat. image adds the container image to the list. sign first checks that the packages in dist are the
 // ones the list names, then asks for the passphrase and writes the signature
 // beside the list. verify says whether a key of this source signed the list.
+// rebuild builds the programs again and compares them with the list.
 //
 // It reads the passphrase from the keyboard and nowhere else, stores it
-// nowhere, and reaches no network. See docs/RELEASING.md.
+// nowhere, and reaches no network (the go command that rebuild runs may fetch
+// the Go release that go.mod names). See docs/RELEASING.md.
 package main
 
 import (
@@ -39,7 +43,7 @@ import (
 const listName = "SHA256SUMS.txt"
 
 func main() {
-	err := errors.New("usage: whitehat-sign keygen | sign | verify (-h after one of them for its options)")
+	err := errors.New("usage: whitehat-sign keygen | image | sign | verify | rebuild (-h after one of them for its options)")
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "keygen":
@@ -48,6 +52,10 @@ func main() {
 			err = sign(os.Args[2:])
 		case "verify":
 			err = verify(os.Args[2:])
+		case "image":
+			err = image(os.Args[2:])
+		case "rebuild":
+			err = rebuild(os.Args[2:])
 		}
 	}
 	if err != nil {

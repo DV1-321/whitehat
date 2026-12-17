@@ -763,8 +763,9 @@ elevated does the fixes that run as you.
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
 | `remote_fixes \| alone` | `off` | What `ssh` allows, and: what whitehat puts right alone on this computer (`auto_actions \| safe`, `auto_actions_also`) it puts right alone on those hosts too. Needs `auto_actions \| safe`. |
 | `scheduled_collection \| hosts` | `off` | What `daily` allows, and: a round of the agent reads another Windows host again over that SSH access when its inventory is more than a day old. Read-only. |
-| `cluster_collector \| update` | `off` | A round of the agent moves whitehat's own collector inside a cluster (the CronJob `whitehat-collect` of `deploy/k8s-collector`) to the image of the whitehat that runs the round, with your kubectl access to the cluster kubectl reaches by itself. It changes the image of that one CronJob, once for each version, and only when the CronJob runs the image of an older release, collects for a cluster of this charter, and the new image is published. It names the image by the digest the registry gives for that version, so the pod runs what was published when the round looked. An image you built yourself is left alone. To go back: `kubectl -n whitehat-collector set image cronjob/whitehat-collect collect=ghcr.io/dv1-321/whitehat:<older version>`. |
-| `self_repair \| alone` | `off` | whitehat's hourly task with administrator rights puts the published files of the installed release back when its own program files differ from them. It downloads that release's setup program, checks it against the release's published hash, and runs it. It rests on trust in the published release and its hash file: whoever can publish a release under this version could have this computer install it. From 0.3.62 it also registers again one of whitehat's own scheduled tasks that starts another copy of whitehat than the installed one, a copy that is gone, or whitehat with administrator rights through PowerShell: only the task's command changes, to the one the scripts of the release write. A task you disabled or removed, and one whose command is not whitehat's own, are left to you. |
+| `cluster_collector \| update` | `off` | A round of the agent moves whitehat's own collector inside a cluster (the CronJob `whitehat-collect` of `deploy/k8s-collector`) to the image of the whitehat that runs the round, with your kubectl access to the cluster kubectl reaches by itself. It changes the image of that one CronJob, once for each version, and only when the CronJob runs the image of an older release, collects for a cluster of this charter, and the new image is published. It names the image by the digest in the release's signed list, and only when the registry offers that same image, so the pod runs what the release's owner signed. An image you built yourself is left alone. To go back: `kubectl -n whitehat-collector set image cronjob/whitehat-collect collect=ghcr.io/dv1-321/whitehat:<older version>`. |
+| `self_repair \| alone` | `off` | whitehat's hourly task with administrator rights puts the published files of the installed release back when its own program files differ from them. It downloads that release's setup program, checks it against the list of hashes the release's owner signed, and runs it. From 0.3.64 a list without that signature is refused, whatever the release page says (RELEASING.md); before, whoever could change the files of the release could have had this computer install theirs. From 0.3.62 it also registers again one of whitehat's own scheduled tasks that starts another copy of whitehat than the installed one, a copy that is gone, or whitehat with administrator rights through PowerShell: only the task's command changes, to the one the scripts of the release write. A task you disabled or removed, and one whose command is not whitehat's own, are left to you. |
+| `self_update \| alone` or `follow` | `off` | whitehat installs its own newer releases by itself, tries each out, and puts the version before it back when it does not work. `follow` waits until another host of this charter has run the release for a day without trouble. See "whitehat updates itself" below. |
 | `finding_fixes \| alone` | `off` | whitehat applies by itself what "Fix all" applies at one press: the built-in fix of each open finding of medium severity or worse, the most severe first, where that fix can be undone or installs an update. What changes this computer runs in the hourly task with administrator rights; what runs as you, or on another host over your SSH access (only with `remote_fixes \| alone`), runs in the round. Needs `auto_actions \| safe`. Each fix is logged as made alone, listed on the overview, counted in one phone message, and tried at most three times (at once, six hours later, a day later); after that the finding is on the round's list as urgent. It never applies a fix that removes something for good, a model's pick, or anything for a finding you expect. What it widens: a finding is built from an inventory. Whoever can write a host's inventory can have whitehat apply, on that host, a built-in fix that host's findings name: switch a service off, install an update. It cannot word a command: the fix and its target are checked against the compiled-in list. |
 | `auto_answers \| alike` | `off` | A finding you answered "I expect this" three times in a row, each confirmed with administrator rights at this computer, is set aside when it shows something more, as "Always expect this here" would. The overview and the round's list name each one, and "I do not expect this" ends it. Never a critical finding, a warning sign, a finding about someone acting on the host, or one more severe than at your last answer. What it widens: something new inside a kind of finding you have always accepted is not put to you as a question. It is still listed. |
 | `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes. It writes no command, and its pick runs only after you have read it and approved it. |
@@ -944,6 +945,49 @@ end by naming one: a kind from the catalogue and a target.
   run from a temporary or per-user folder?) is then the only thing between
   the choice and a disabled service, besides you. Read the name.
 
+### whitehat updates itself
+
+The hourly task with administrator rights (`scripts\Schedule-Reports.ps1
+-AutoRemediate`) installs a newer release by itself where the charter says
+`self_update`. "Update now" on the page and `whitehat update -apply` do the
+same at once, behind one Windows prompt. Windows only, and only the installed
+copy in Program Files.
+
+What it keeps to:
+
+- **Only what the owner signed.** The list of hashes of the release must
+  carry the owner's signature for that version (RELEASING.md). The setup
+  program must be the one the list names. Both are checked again just before
+  the setup program runs, in a folder only administrators can change.
+- **Only forward.** An older release is never installed as an update, signed
+  or not: an attacker who cannot sign could otherwise offer an old release
+  with a known weakness.
+- **Always a way back.** The setup program of the version that runs now is
+  put by first. Without it there is no update.
+- **The old version judges the new one.** The program that ran the update
+  checks that the new one is the signed file, starts, passes the drill and
+  reads your charter, that the live watch runs under it if it ran before, and
+  that a round of the agent ends without an error if the last one did. What
+  cannot be looked at, such as a round while nobody is signed in, is not held
+  against it.
+- **Taken back, it stays away.** A version that fails is replaced by the one
+  before it and not tried again by itself; the next release is. An update
+  that was cut short is checked, or noted as failed, by the next hourly run.
+
+Your phone gets a message when an update was installed, taken back, could not
+be taken back, or was refused because it is not signed (NOTIFY.md). The
+agent's list names an update that failed, and `whitehat update` shows how the
+last one went. `whitehat update -undo` puts the version before it back.
+
+With more than one computer, let one go first: `self_update | alone` there,
+and `self_update | follow` on the others. They go by the inventories that
+computer sends, so they need to see it read for a day on the new version.
+
+What this does not stop: whoever holds the release key and its passphrase can
+install a program on every computer that updates itself. That is the one
+secret all of this rests on. And a program running as you can end the live
+watch or a round at the right moment and so have a good update taken back;
+you get a message when that happens.
 ## Investigating a finding (`whitehat investigate`): a model that reads, and only reads
 
 This is the one place where a model decides what happens next, so what it can

@@ -30,7 +30,7 @@ ARG TARGETARCH
 ENV GOTOOLCHAIN=auto
 # The tests run inside the build: an image is only produced if they pass.
 RUN CGO_ENABLED=0 go test ./... \
- && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
+ && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false -ldflags="-s -w -X main.Version=${VERSION}" -o /out/whitehat ./cmd/whitehat
 
 # Static, no shell, no package manager, runs as uid 65532.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5

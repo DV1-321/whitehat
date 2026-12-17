@@ -59,18 +59,26 @@ function Add-Signature([string]$file) {
   Write-Host "signed $file ($($s.SignerCertificate.Subject))"
 }
 
-# The oldest Go a release may be built with: the toolchain line of go.mod. A
-# program carries the Go standard library it was built with, so an older Go
-# would ship a weakness that a newer Go release has fixed, and whitehat's own
-# check of programs would then name whitehat. With GOTOOLCHAIN=auto (the
-# default) the go command switches to that release by itself; this stops the
-# build when something else (GOTOOLCHAIN=local, an old go.exe) won.
+# The Go a release is built with: exactly the one of the toolchain line of
+# go.mod. A program carries the Go standard library it was built with, so an
+# older Go would ship a weakness that a newer Go release has fixed, and
+# whitehat's own check of programs would then name whitehat. And with exactly
+# this one anyone can build the same bytes again from the source, which
+# .github/workflows/daily.yml does every day (whitehat-sign rebuild).
 $minGo = (Select-String -Path go.mod -Pattern '^toolchain go(\d+\.\d+(?:\.\d+)?)\s*$' | Select-Object -First 1).Matches.Groups[1].Value
 if (-not $minGo) { throw 'go.mod has no toolchain line; nothing was built' }
+$env:GOTOOLCHAIN = "go$minGo"
 function Assert-GoVersion([string]$file) {
   $line = go version $file
   if ($LASTEXITCODE -ne 0 -or "$line" -notmatch 'go(\d+\.\d+(?:\.\d+)?)\s*$') { throw "could not read which Go built $file; nothing more was built" }
-  if ([version]$Matches[1] -lt [version]$minGo) { throw "$file was built with Go $($Matches[1]), older than go$minGo in go.mod (is GOTOOLCHAIN set to local?); nothing more was built" }
+  if ($Matches[1] -ne $minGo) { throw "$file was built with Go $($Matches[1]), not go$minGo of go.mod; nothing more was built" }
+}
+
+# A release is trusted by the signature of its owner (docs/RELEASING.md). A
+# program without a release key inside it could check no later release, so
+# none is built.
+if (-not (Get-ChildItem internal\relsign\keys\*.pub -ErrorAction SilentlyContinue)) {
+  throw 'there is no release key in internal\relsign\keys, so this build could never check a release; make one first (docs\RELEASING.md). Nothing was built'
 }
 
 Write-Host 'Running tests...'
@@ -89,7 +97,7 @@ $targets = @(
 foreach ($t in $targets) {
   $env:GOOS = $t.os; $env:GOARCH = $t.arch; $env:CGO_ENABLED = '0'
   $out = "bin\whitehat-$($t.os)-$($t.arch)$($t.ext)"
-  go build -trimpath -ldflags "-s -w -X main.Version=$version" -o $out .\cmd\whitehat
+  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$version" -o $out .\cmd\whitehat
   if ($LASTEXITCODE -ne 0) { throw "build failed for $($t.os)/$($t.arch)" }
   Assert-GoVersion $out
   if ($t.os -eq 'windows') { Add-Signature $out }   # before the hash, the zip and the setup program take it
@@ -135,7 +143,7 @@ Copy-Item 'bin\whitehat-windows-amd64.exe' $payload
 try {
   $env:GOOS = 'windows'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
   $setup = "whitehat-setup-$version-windows-amd64.exe"
-  go build -trimpath -ldflags "-s -w -X main.Version=$version" -o (Join-Path $dist $setup) .\cmd\whitehat-setup
+  go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$version" -o (Join-Path $dist $setup) .\cmd\whitehat-setup
   if ($LASTEXITCODE -ne 0) { throw 'build failed for the setup program' }
   Assert-GoVersion (Join-Path $dist $setup)
 } finally {
@@ -212,3 +220,5 @@ ManifestType: defaultLocale
 ManifestVersion: $schema
 "@)
 Write-Host "wrote the winget manifest to dist\winget (PackageIdentifier Tenkai.whitehat)"
+Write-Host ''
+Write-Host "Not signed yet. Next: add the container image to dist\SHA256SUMS.txt, then sign the list (docs\RELEASING.md)."
