@@ -49,7 +49,12 @@ func ownerDecisions(c *Case, _ string) string {
 		if d.Host != c.Host {
 			continue
 		}
-		row := fmt.Sprintf("decided=%s, answer=%s, finding=%s", d.At.UTC().Format("2006-01-02"), d.Verdict, oneLine(d.Title))
+		// The title can hold a name the host chose; the rest is the owner's.
+		title := oneLine(d.Title)
+		if Planted(title) != "" {
+			title = "(left out: it looks written to steer a model)"
+		}
+		row := fmt.Sprintf("decided=%s, answer=%s, finding=%s", d.At.UTC().Format("2006-01-02"), d.Verdict, title)
 		if d.Note != "" {
 			row += ", owner's words=" + oneLine(d.Note)
 		}

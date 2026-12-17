@@ -25,6 +25,9 @@ type Lookup struct {
 	// findings about a computer, "phone" findings about a phone, "cluster"
 	// findings about a Kubernetes cluster.
 	about string
+	// owners: the result holds the words of the owner and of whitehat, and no
+	// row of the inventory. It is not searched for words planted by a host.
+	owners bool
 }
 
 // notNetwork is the first part of the key of every kind of finding that has
@@ -89,7 +92,7 @@ var Lookups = []Lookup{
 		}},
 	{ID: "port-history", about: "listeners", Arg: "a port number", Text: "in how many of the kept inventories that port was listening, since when, and by which programs", valid: portRe, run: portHistory},
 	{ID: "usual-port", about: "listeners", Arg: "a port number", Text: "what normally uses that port (general knowledge, not from the host)", valid: portRe, run: usualPort},
-	{ID: "expected-listeners", about: "listeners", Text: "the listening ports the owner wrote down as expected on this host",
+	{ID: "expected-listeners", about: "listeners", owners: true, Text: "the listening ports the owner wrote down as expected on this host",
 		run: func(c *Case, _ string) string {
 			var out []string
 			for _, l := range c.Charter.Listeners {
@@ -102,8 +105,8 @@ var Lookups = []Lookup{
 			}
 			return "From the owner's charter:\n  " + strings.Join(out, "\n  ") + "\n"
 		}},
-	{ID: "owner-decisions", Text: "what the owner decided earlier about findings on this host, in the owner's own words", run: ownerDecisions},
-	{ID: "peer-decisions", Text: "what other people the owner shares decisions with answered about this kind of finding on their own networks (theirs, not the owner's)", run: peerDecisions},
+	{ID: "owner-decisions", owners: true, Text: "what the owner decided earlier about findings on this host, in the owner's own words", run: ownerDecisions},
+	{ID: "peer-decisions", owners: true, Text: "what other people the owner shares decisions with answered about this kind of finding on their own networks (theirs, not the owner's)", run: peerDecisions},
 	{ID: "program-ports", about: "listeners", Arg: "part of a program's name", Text: "every port that program listens on", valid: wordRe,
 		run: func(c *Case, arg string) string {
 			return c.search([]string{"listening_ports"}, has(arg, "process", "process_path"))

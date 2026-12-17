@@ -95,6 +95,10 @@ func Load(path string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decode(path, raw)
+}
+
+func decode(path string, raw []byte) (*Snapshot, error) {
 	b, err := toUTF8(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

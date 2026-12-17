@@ -38,6 +38,7 @@ func TestSDDLProblem(t *testing.T) {
 		{"O:BAD:(A;;ZZ;;;BU)", unread},
 		{"O:BAD:(A;;0xZZ;;;BU)", unread},
 		{"O:BAD:(A;;FA;;BU)", unread},
+		{"O:BAD:(A;;FX;FA;;;WD)", unread},
 		{"O:BAD:(AU;SA;FA;;;BU)", unread},
 		{`O:BAD:(XA;;FA;;;BU;(@User.x == "y"))`, unread},
 	} {

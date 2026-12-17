@@ -80,12 +80,17 @@ func newer(a, b [3]int) bool {
 // the form v1.2.3 count, drafts are left out, and the address is built here
 // from the numbers, never taken from the list.
 func (s *Store) NewerRelease(running string) (version, url string, ok bool) {
-	cur, known := versionOf(running)
-	if !known {
-		return "", "", false
-	}
 	b, err := os.ReadFile(s.path(releaseFile))
 	if err != nil {
+		return "", "", false
+	}
+	return newerIn(b, running)
+}
+
+// newerIn is NewerRelease for the bytes of the list.
+func newerIn(b []byte, running string) (version, url string, ok bool) {
+	cur, known := versionOf(running)
+	if !known {
 		return "", "", false
 	}
 	var list []struct {

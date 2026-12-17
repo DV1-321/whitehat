@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -9,18 +10,29 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/drill"
+	"whitehat/internal/investigate"
+	"whitehat/internal/llm"
 	"whitehat/internal/report"
 )
+
+// asker sends an investigation's turns to a model and asks for JSON.
+func asker(opt llm.Options) investigate.Ask {
+	opt.JSON = true
+	return func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, opt, turns) }
+}
 
 // cmdDrill is "whitehat drill": a made-up attack passed through the live
 // watch's check, the assessment, the case file and the agent's list, to see
 // that each still notices (see internal/drill). It reaches no host and
 // changes nothing on this computer; with -env it reads that folder to say what
 // the real inventories could not show, and writes the one record of the drill
-// there.
+// there. It then tampers with test copies of whitehat's own files. With -model
+// the same planted text is shown to that model, to see whether it is misled.
 func cmdDrill(args []string) error {
 	fs := flag.NewFlagSet("drill", flag.ExitOnError)
 	env := fs.String("env", "", "environment folder: also say what its real inventories could not show, and keep the record of this drill there")
+	model := fs.String("model", "", "also show a made-up attack with misleading words planted in it to this local model")
+	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	fs.Parse(args)
 	dir := ""
 	if *env != "" {
@@ -33,6 +45,16 @@ func cmdDrill(args []string) error {
 		}
 	}
 	r := drill.Run(dir, time.Now().UTC())
+	if *model != "" {
+		// Without a folder there is no charter, so no model on the internet.
+		opt := modelFor("", nil, *ollama, *model)
+		if dir != "" {
+			opt = modelIn(dir, *ollama, *model)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		r.Model = drill.Model(ctx, opt.Model, asker(opt), time.Now().UTC())
+		cancel()
+	}
 	fmt.Print(r.Text())
 	if dir != "" {
 		if err := agent.SaveDrill(dir, r.Record(Version)); err != nil {

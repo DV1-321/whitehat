@@ -94,9 +94,10 @@ func loadUpdate() updateNote {
 		return n
 	}
 	b, err := os.ReadFile(p)
-	if err != nil || json.Unmarshal(b, &n) != nil {
+	if err != nil || json.Unmarshal(b, &n) != nil || n.From != "" && !selfcheck.Released(n.From) || n.To != "" && !selfcheck.Released(n.To) {
 		return updateNote{}
 	}
+	n.Never = slices.DeleteFunc(n.Never, func(v string) bool { return !selfcheck.Released(v) })
 	return n
 }
 

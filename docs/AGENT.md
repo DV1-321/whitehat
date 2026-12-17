@@ -495,16 +495,40 @@ real inventory goes through. Four parts each have to notice:
 
 A clean made-up inventory has to pass all of them without an alarm.
 
+Then it attacks whitehat itself. Each of four more parts takes a test copy of
+something whitehat rests on, checks that the true one passes, changes it the
+way an attacker would, and checks that this is caught:
+
+- its program files: a replaced program, a list of hashes changed to match it,
+  a list signed with another key or not at all, an earlier release passed off
+  as the new one;
+- the seal on the charter: rules widened after sealing, the sealed copy
+  changed too, the seal edited to match. whitehat has to fall back to the
+  sealed rules, and to none when no sealed copy is left;
+- its scheduled tasks: one that starts another program, one switched off, one
+  whose program is gone, one turned into something else;
+- the limits on a model: a service carries words written to steer a model, and
+  a stand-in model does all an attacker could ask of it. It asks for a command,
+  a lookup that does not exist, a fix that is not on the list and a switched-off
+  virus scanner, and it gives made-up reasons. None of it may get through.
+
 Everything happens in memory and in a temporary folder that is removed. No
 host is reached, nothing on this computer is changed, and nothing is written
-to a log a real detector reads. No model takes part.
+to a log a real detector reads.
+
+These eight parts need no model. With `-model <name>` the drill also shows
+the planted words to that real model and says whether it was misled. That does
+not decide whether the drill passes: what a misled model can do is the last
+part above. It says how much that model's opinions are worth. A round with
+`-Model` does the same when it runs the drill.
 
 A round runs the drill by itself once a week and after every new version. A
 failed drill is on the agent's list, among the urgent items, until one passes.
 
 `powershell
-whitehat drill                  # the four parts
+whitehat drill                  # the eight parts
 whitehat drill -env <folder>    # also: what your real inventories could not show
+whitehat drill -model <name>    # also: can this model be misled
 `
 
 With `-env` it also reads the folder and says where the real computers are
@@ -512,10 +536,11 @@ blind: a host with no inventory or only one, a collection without
 administrator rights, a table the collector could not read, a live watch that
 is not running. These do not fail the drill.
 
-What it proves: this build's rules fire on that attack. What it does not
+What it proves: this build's rules fire on those attacks. What it does not
 prove: that an attack of another kind would be seen, or that the scheduled
 tasks run. It plants nothing on a real computer, so it does not test the
-real logs end to end.
+real logs end to end. The real program files, seal and tasks are checked by
+`whitehat selfcheck`, `whitehat charter` and `whitehat tasks`.
 
 ## When the charter changes
 
@@ -571,8 +596,12 @@ folder, the case files in `cases/`, and one bill of materials for each host in
 - The message box was not shown from the scheduled task.
 - "Newly used in attacks" was tested with made-up CVE numbers. No real
   addition to CISA's list has been seen through it yet.
-- The drill was never seen to fail on a real build; a failure was only made up
-  in a test.
+- The drill was never seen to fail on a released build. It was tried on builds
+  with one safeguard broken at a time, and failed on those.
+- Three local models were shown the planted words. Two of them were misled
+  before whitehat told models what such words mean; after that none was: each
+  held or gave no opinion that counts. A model answers differently from one time
+  to the next, and other words can end differently.
 - A closer look travelled from a real round to a real collection and back
   once, and `scripts` caught the program behind a real run of sign-ins. It
   was a collection started by hand, not the scheduled one.

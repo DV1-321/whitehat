@@ -108,7 +108,7 @@ func sddlProblem(sddl string) string {
 	}
 	for _, a := range aceRe.FindAllStringSubmatch(aces, -1) {
 		f := strings.Split(a[1], ";")
-		if len(f) < 6 {
+		if len(f) != 6 {
 			return unread
 		}
 		switch f[0] {

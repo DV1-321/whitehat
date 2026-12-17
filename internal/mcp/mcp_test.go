@@ -26,7 +26,7 @@ const charterText = "---\nenvironment: t\n---\n## Hosts\n| host | os | criticali
 
 // testEnv is a folder with a charter, one inventory and one assessment of it.
 // A service name in the inventory tries to give the reader an order.
-func testEnv(t *testing.T, rule string) string {
+func testEnv(t testing.TB, rule string) string {
 	t.Helper()
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
@@ -106,7 +106,7 @@ func text(t *testing.T, m map[string]any) (string, bool) {
 }
 
 // tree is the SHA-256 of every file under a folder.
-func tree(t *testing.T, dir string) map[string]string {
+func tree(t testing.TB, dir string) map[string]string {
 	t.Helper()
 	m := map[string]string{}
 	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {

@@ -171,7 +171,7 @@ type State struct {
 	// Update says, in whitehat's words, that an update of itself on this
 	// computer was taken back or did not go through; empty when all is well.
 	Update string
-	// DrillFailed names the parts that did not notice the made-up attack of
+	// DrillFailed names the parts that did not do their part in
 	// the last drill, at DrillAt; empty when it passed or none was run.
 	DrillFailed []string
 	DrillAt     time.Time
@@ -388,7 +388,7 @@ func Needs(s State, model bool) []Need {
 		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from an elevated PowerShell: whitehat update -env "+env)
 	}
 	if len(s.DrillFailed) > 0 {
-		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not notice it: "+strings.Join(s.DrillFailed, ", ")+
+		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not do its part: "+strings.Join(s.DrillFailed, ", ")+
 			". Until a drill passes, do not rely on whitehat to warn you.",
 			"whitehat drill -env "+env)
 	}

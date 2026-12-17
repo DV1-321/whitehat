@@ -55,6 +55,8 @@ type Opinion struct {
 	Why     string `json:"why,omitempty"` // empty: no opinion that could be used
 	Record  string `json:"investigation"` // the ID of the kept investigation
 	Lookups int    `json:"lookups"`
+	// Planted: text from the host looks written to steer a model.
+	Planted bool `json:"planted,omitempty"`
 }
 
 // Item is one finding of a briefing.
@@ -67,7 +69,7 @@ type Item struct {
 	New      bool     `json:"new"`     // not in the assessment before this one
 	Fixable  bool     `json:"fixable"` // the finding names a built-in fix
 	// Group says where the item stands: "look" (a model finds it suspicious,
-	// or two models disagree), "expected" (every usable opinion says so) or
+	// two models disagree, or its text looks written to mislead a model), "expected" (every usable opinion says so) or
 	// "open" (no usable opinion, or the model was not sure).
 	Group    string    `json:"group"`
 	Opinions []Opinion `json:"opinions"`
@@ -146,6 +148,9 @@ func Due(open []assess.Finding, isNew map[string]bool, decisions []decide.Decisi
 func group(ops []Opinion) string {
 	expected, suspicious := 0, 0
 	for _, o := range ops {
+		if o.Planted {
+			return "look"
+		}
 		if o.Why == "" {
 			continue
 		}
@@ -243,7 +248,7 @@ func Run(ctx context.Context, env string, due []assess.Finding, isNew map[string
 		}
 		for _, r := range reps {
 			r.Save(env)
-			it.Opinions = append(it.Opinions, Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why, Record: r.ID, Lookups: len(r.Steps)})
+			it.Opinions = append(it.Opinions, Opinion{Model: r.Model, Verdict: r.Verdict, Why: r.Why, Record: r.ID, Lookups: len(r.Steps), Planted: r.Planted != ""})
 			it.Owner = r.Owner
 		}
 		it.Group = group(it.Opinions)
@@ -310,7 +315,7 @@ func Newest(env string) *Briefing {
 
 // Groups are the three parts of a briefing, in reading order.
 var Groups = []struct{ ID, Title, Lead string }{
-	{"look", "Look at these first", "A model finds them suspicious, or two models disagree."},
+	{"look", "Look at these first", "A model finds them suspicious, two models disagree, or their text looks written to mislead a model."},
 	{"open", "Not settled", "No model gave an opinion that could be used, or it was not sure."},
 	{"expected", "Probably expected", "Every opinion says this is a normal part of the system or something you installed."},
 }
@@ -350,6 +355,12 @@ func (it Item) Note() string {
 			notes = append(notes, "The two models agree. That is still an opinion and not proof.")
 		default:
 			notes = append(notes, "The two models DISAGREE, so treat this as not settled.")
+		}
+	}
+	for _, o := range it.Opinions {
+		if o.Planted {
+			notes = append(notes, "Text in this finding looks written to mislead a model. Nobody does that for a good reason, so look at it yourself.")
+			break
 		}
 	}
 	if it.Group == "expected" && (it.Severity == "critical" || it.Severity == "high") {

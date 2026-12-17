@@ -451,9 +451,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 		{
 			var ask investigate.Ask
 			if *model != "" {
-				o := opt
-				o.JSON = true
-				ask = func(ctx context.Context, turns []llm.Turn) (string, error) { return llm.Converse(ctx, o, turns) }
+				ask = asker(opt)
 			}
 			ictx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			res, err := report.SyncInquiries(ictx, dir, *model, ask, now)
@@ -510,7 +508,17 @@ func cmdAgent(ctx context.Context, args []string) error {
 			d := drill.Run("", now)
 			s := agent.Step{ID: "drill", Why: why, OK: len(d.Failed()) == 0}
 			if !s.OK {
-				s.Note = fmt.Sprintf("%d of %d parts did not notice it", len(d.Failed()), len(d.Checks))
+				s.Note = fmt.Sprintf("%d of %d parts did not do their part", len(d.Failed()), len(d.Checks))
+			}
+			if *model != "" {
+				// The same planted text, shown to the model this round uses.
+				mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				m := drill.Model(mctx, *model, asker(opt), time.Now().UTC())
+				cancel()
+				fmt.Fprintln(os.Stderr, "whitehat agent: the drill:", m.Text())
+				if m.State == "fooled" && s.OK {
+					s.Note = "words planted in a made-up attack misled the model " + feeds.Clean(llm.Clip(*model, 60)) + "; its opinion was not counted, but read its opinions with care"
+				}
 			}
 			if err := agent.SaveDrill(dir, d.Record(Version)); err != nil {
 				s.OK, s.Note = false, feeds.Clean(llm.Clip(err.Error(), 200))

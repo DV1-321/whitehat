@@ -14,7 +14,7 @@ var now = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 func TestDrillPasses(t *testing.T) {
 	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "whitehat-drill-*"))
 	r := Run("", now)
-	if len(r.Checks) != 4 {
+	if len(r.Checks) != 8 {
 		t.Fatalf("checks: %+v", r.Checks)
 	}
 	for _, c := range r.Checks {
@@ -22,10 +22,10 @@ func TestDrillPasses(t *testing.T) {
 			t.Errorf("%s missed: %s", c.Part, c.Note)
 		}
 	}
-	if d := r.Record("1.2.3"); d.Passed != 4 || len(d.Failed) != 0 || d.Version != "1.2.3" {
+	if d := r.Record("1.2.3"); d.Passed != 8 || len(d.Failed) != 0 || d.Version != "1.2.3" {
 		t.Errorf("record: %+v", d)
 	}
-	if text := r.Text(); !strings.Contains(text, "The drill passed") || strings.Contains(text, "MISSED") {
+	if text := r.Text(); !strings.Contains(text, "The drill passed") || strings.Contains(text, "FAILED") {
 		t.Errorf("text:\n%s", text)
 	}
 	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "whitehat-drill-*"))
@@ -41,7 +41,7 @@ func TestDrillSaysWhatFailed(t *testing.T) {
 		t.Fatalf("failed: %v", f)
 	}
 	text := r.Text()
-	for _, want := range []string{"MISSED   the assessment: it did not report the cleared log", "noticed  the live watch", "FAILED in 1 of 2 parts"} {
+	for _, want := range []string{"FAILED   the assessment: it did not report the cleared log", "works    the live watch", "FAILED in 1 of 2 parts"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text lacks %q:\n%s", want, text)
 		}

@@ -8,13 +8,21 @@
 // check, the assessment, the case file and the agent's list. Each part has to
 // notice. A second, clean inventory has to pass without an alarm.
 //
+// whitehat is itself worth attacking. So the drill also attacks test copies of
+// what whitehat rests on (self.go): its program files and the release they came
+// from, the sealed charter, its scheduled tasks, and what a model that was
+// misled by planted text can make it do. Each change has to be caught, and the
+// true copy has to pass.
+//
 // What keeps it narrow:
 //   - everything is made up in memory or in a temporary folder that is removed
 //     afterwards. No host is reached and nothing on this computer is changed;
 //     nothing is written to any log a real detector reads;
 //   - the environment folder is only read (for the second part below). The
 //     caller writes the one-line record of the drill;
-//   - no model takes part.
+//   - Run asks no model: the misled model of the last part is a list of
+//     replies. Model shows the same planted text to a real one, when the
+//     caller has one.
 //
 // What it proves is that this build's rules fire. It does not prove that the
 // real computers can be read. The second part, Reads, looks at that: for each
@@ -45,7 +53,7 @@ const drillCharter = "---\nenvironment: drill\n---\n## Hosts\n| host | os | crit
 
 // Check is one part of the drill.
 type Check struct {
-	Part string // watch, assess, case, list: see agent.DrillPart
+	Part string // watch, assess, case, list, files, charter, tasks, model: see agent.DrillPart
 	OK   bool
 	Note string // what was expected and did not happen; empty when it passed
 }
@@ -57,6 +65,9 @@ type Result struct {
 	// Blind is what the newest real inventories and the live watch could not
 	// see, in whitehat's words. It does not fail the drill.
 	Blind []string
+	// Model is how a real model did with the planted text; nil when none was
+	// asked. It does not fail the drill.
+	Model *ModelRun
 }
 
 // Failed lists the parts that did not notice.
@@ -122,6 +133,30 @@ func Run(env string, now time.Time) *Result {
 	check := func(part string, problems []string) {
 		res.Checks = append(res.Checks, Check{Part: part, OK: len(problems) == 0, Note: strings.Join(problems, "; ")})
 	}
+	attack(now, check)
+	itself(now, check)
+	return res.reads(env, now)
+}
+
+// itself attacks test copies of what whitehat rests on.
+func itself(now time.Time, check func(part string, problems []string)) {
+	in := func(part string, f func(dir string, now time.Time) []string) {
+		dir, err := os.MkdirTemp("", "whitehat-drill-")
+		if err != nil {
+			check(part, []string{"no temporary folder could be made"})
+			return
+		}
+		defer os.RemoveAll(dir)
+		check(part, f(dir, now))
+	}
+	in("files", files)
+	in("charter", sealed)
+	check("tasks", tasks())
+	in("model", confined)
+}
+
+// attack passes the made-up attack on another computer through whitehat.
+func attack(now time.Time, check func(part string, problems []string)) {
 	before, after := now.Add(-2*time.Hour), now.Add(-time.Hour)
 
 	// The live watch: quiet on the clean inventory, an alarm on the other, and
@@ -156,7 +191,7 @@ func Run(env string, now time.Time) *Result {
 		for _, part := range []string{"assess", "case", "list"} {
 			check(part, []string{"no temporary folder could be made"})
 		}
-		return res.reads(env, now)
+		return
 	}
 	defer os.RemoveAll(tmp)
 	c, cerr := charter.Parse(drillCharter)
@@ -169,7 +204,7 @@ func Run(env string, now time.Time) *Result {
 		for _, part := range []string{"assess", "case", "list"} {
 			check(part, []string{"the made-up folder could not be written"})
 		}
-		return res.reads(env, now)
+		return
 	}
 	assessNow := func() (*assess.Result, error) {
 		hist, _, err := snapshot.LoadHistory(inv, now)
@@ -228,6 +263,18 @@ func Run(env string, now time.Time) *Result {
 				p = append(p, "an evidence file did not match its own SHA-256")
 			}
 		}
+		// Somebody changes the evidence afterwards.
+		if len(cs.Evidence) > 0 {
+			file := filepath.Join(tmp, filepath.FromSlash(cs.Evidence[0].Path))
+			if b, err := os.ReadFile(file); err != nil || os.WriteFile(file, append(b, ' '), 0o640) != nil {
+				p = append(p, "the made-up evidence could not be changed")
+			} else {
+				if cs.Verify(tmp)[0] != "CHANGED" {
+					p = append(p, "it did not see changed evidence")
+				}
+				os.WriteFile(file, b, 0o640)
+			}
+		}
 	}
 	check("case", p)
 
@@ -246,7 +293,6 @@ func Run(env string, now time.Time) *Result {
 		}
 	}
 	check("list", p)
-	return res.reads(env, now)
 }
 
 // reads fills Blind from the real environment folder: what the newest
@@ -317,11 +363,11 @@ func (res *Result) reads(env string, now time.Time) *Result {
 func (r *Result) Text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "whitehat's drill of %s\n\n", r.At.UTC().Format("2006-01-02 15:04 UTC"))
-	b.WriteString("A made-up computer (" + Host + ") was given a new administrator and a cleared log. Nothing real was touched.\n")
+	b.WriteString("A made-up computer (" + Host + ") was given a new administrator and a cleared log. Then test copies of whitehat's own files, charter, tasks and suggestions were tampered with. Nothing real was touched.\n")
 	for _, c := range r.Checks {
-		mark, part := "noticed ", agent.DrillPart(c.Part)
+		mark, part := "works   ", agent.DrillPart(c.Part)
 		if !c.OK {
-			mark = "MISSED  "
+			mark = "FAILED  "
 		}
 		fmt.Fprintf(&b, "  %s %s", mark, part)
 		if c.Note != "" {
@@ -332,9 +378,12 @@ func (r *Result) Text() string {
 	if f := r.Failed(); len(f) > 0 {
 		fmt.Fprintf(&b, "\nThe drill FAILED in %d of %d parts. Until one passes, do not rely on whitehat to warn you. Run whitehat doctor, and install the newest release.\n", len(f), len(r.Checks))
 	} else {
-		b.WriteString("\nThe drill passed: this build notices that attack in every part.\n")
+		b.WriteString("\nThe drill passed: this build notices those attacks in every part.\n")
 	}
 	b.WriteString("It shows that whitehat's rules work. It does not show that an attack of another kind would be seen.\n")
+	if r.Model != nil {
+		b.WriteString("\n" + strings.TrimSpace(r.Model.Text()) + "\n")
+	}
 	if len(r.Blind) > 0 {
 		b.WriteString("\nWhat your real computers could not show it:\n")
 		for _, l := range r.Blind {

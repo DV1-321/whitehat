@@ -378,6 +378,7 @@ on Windows, Linux and macOS; changes are Windows-only today. See
 3. The environment folder: inventories (a map of the network's weak spots),
    the charter (what whitehat may do), and the sign-in state.
 4. The integrity of reports: a hidden finding is a missed attack.
+5. The key releases are signed with.
 
 ### Who could attack, and from where
 
@@ -389,6 +390,7 @@ on Windows, Linux and macOS; changes are Windows-only today. See
 | A compromised host in the lab | Its inventory: names, versions, text that a model will read |
 | A threat-data publisher, or someone between | Downloaded feeds |
 | A member of a decision-sharing group | Their signed bundle, and the git repository |
+| Someone who controls the place whitehat is published | The release's files, its list of hashes, the container image |
 
 Out of scope: anyone who already has administrator rights on the computer;
 flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
@@ -416,6 +418,12 @@ flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
    remove something it does not own?
 7. **Setup program and install scripts.** Are the downloads, hash checks,
    signature checks and file permissions right on Windows, Linux and macOS?
+8. **Updating itself.** whitehat can install its own newer releases
+   (`self_update`) and put its files back (`self_repair`), with administrator
+   rights and nobody watching. Can anything but a release signed with the
+   owner's key get installed that way: an earlier one, one whose list was
+   changed, one swapped between the check and the install? Can a failed update
+   leave a computer without a working whitehat?
 
 ### Where to start
 
@@ -430,9 +438,13 @@ flaws in osquery, Ollama, nmap, git or OpenSSH themselves.
 | Feeds | `internal/feeds/feeds.go`, `sources.go`, `data.go`, `msrc.go` |
 | Pool | `internal/pool/pool.go`, `git.go` |
 | Collector | `internal/collect` |
+| Release signatures, self-repair, self-update | `internal/relsign`, `internal/selfcheck`, `cmd/whitehat/update.go` |
 
 `go test ./...` runs everywhere; `testdata/` holds a sample environment and
-sample feeds. A Windows computer is needed for the elevated paths.
+sample feeds. What reads a file or an answer from outside has a fuzz test
+(`fuzz_test.go` in its package), which a workflow runs for a while every day:
+`go test ./internal/snapshot -run '^$' -fuzz FuzzDecode`. `whitehat drill`
+attacks test copies of whitehat's own files, charter, tasks and model. A Windows computer is needed for the elevated paths.
 
 ### What to send back
 

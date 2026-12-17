@@ -64,6 +64,9 @@ var (
 	ip6Re     = regexp.MustCompile(`(?i)[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}`)
 	privDomRe = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)+(?:ts\.net|home\.arpa|localdomain|local|lan|internal)\b`)
 	standRe   = regexp.MustCompile(`(?i)\b(?:host|user|name|lan-address|tailnet-address|internet-address|mac-address|sid)-\d+\b`)
+	// shownRe is a stand-in wherever it stands: hide also puts one beside an
+	// underscore, where \b sees no edge.
+	shownRe   = regexp.MustCompile(`(?i)(?:host|user|name|lan-address|tailnet-address|internet-address|mac-address|sid)-\d+`)
 	versionRe = regexp.MustCompile(`(?i)(version|ver|installed|fixed|release|build|update|upgrade|latest|patch)\W{0,4}$`)
 )
 
@@ -191,12 +194,21 @@ var commonLabel = map[string]bool{"svc": true, "cluster": true, "pod": true, "de
 // show swaps the stand-ins in a reply back for what they stand for. A
 // stand-in the model made up is left as it is.
 func (h *hider) show(s string) string {
-	return standRe.ReplaceAllStringFunc(s, func(m string) string {
-		if orig, ok := h.back[strings.ToLower(m)]; ok {
-			return orig
+	var b strings.Builder
+	last := 0
+	for _, loc := range shownRe.FindAllStringIndex(s, -1) {
+		i, j := loc[0], loc[1]
+		if i > 0 && s[i-1] < 0x80 && s[i-1] != '_' && wordByte(s[i-1]) && s[i-1] != '-' {
+			continue // the end of a longer word ("localhost-1")
 		}
-		return m
-	})
+		if orig, ok := h.back[strings.ToLower(s[i:j])]; ok {
+			b.WriteString(s[last:i])
+			b.WriteString(orig)
+			last = j
+		}
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // used reports whether anything was hidden.

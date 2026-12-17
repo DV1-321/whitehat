@@ -155,8 +155,8 @@ func parseEPSSCSV(r io.Reader) (*EPSS, error) {
 		}
 		s, err1 := strconv.ParseFloat(f[1], 64)
 		p, err2 := strconv.ParseFloat(f[2], 64)
-		if err1 != nil || err2 != nil {
-			continue
+		if err1 != nil || err2 != nil || !(s >= 0 && s <= 1) || !(p >= 0 && p <= 1) {
+			continue // also "NaN", which no comparison would ever rank
 		}
 		e.scores[strings.ToUpper(f[0])] = EPSSScore{Score: s, Percentile: p}
 	}
