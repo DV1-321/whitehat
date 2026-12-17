@@ -1,0 +1,64 @@
+# whitehat brings itself up to date, for real: the release before the newest is
+# installed on Windows, Linux and macOS, and its hourly run fetches the newest
+# one, checks who signed it, puts it in place and tries it out. That is what
+# happens on the computers of people who said yes to it, so it has to work after
+# every release, and still when nothing here changed: GitHub's answers and the
+# systems change too.
+#
+# It installs published releases only and its token can only read. GitHub tells
+# the owner when it fails.
+name: update
+
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: "47 10 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/update.yml
+      - .github/bin/trial-update
+      - .github/bin/trial-update.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: it updates itself (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: runner.os != 'Windows'
+        with:
+          go-version: stable
+      - name: The newest release and the one before it
+        shell: bash
+        run: |
+          echo "$GITHUB_WORKSPACE/.github/bin" >> "$GITHUB_PATH"
+          .github/bin/retry gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' > tags.txt
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' tags.txt | sort -rV | head -n 2 > two.txt
+          new="$(sed -n 1p two.txt)"; old="$(sed -n 2p two.txt)"
+          echo "from $old to $new"
+          echo "NEW=${new#v}" >> "$GITHUB_ENV"
+          echo "OLD=${old#v}" >> "$GITHUB_ENV"
+      - name: It updates itself
+        if: runner.os != 'Windows'
+        run: .github/bin/trial-update "$OLD" "$NEW"
+      - name: It updates itself (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .github/bin/trial-update.ps1 -Old $env:OLD -New $env:NEW

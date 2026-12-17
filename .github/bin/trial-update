@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# trial-update <the release before> <the newest release>
+#
+# Installs the release before the newest on this computer, a runner of GitHub's
+# with Linux or macOS, and has whitehat bring itself up to date: the hourly job
+# fetches the newest release, checks its owner's signature, puts it in place
+# and tries it out. Nothing is made up here: it is the published release, and
+# nobody presses anything. Never run it on a computer that has whitehat.
+set -euo pipefail
+
+[ "${CI:-}" = true ] || { echo "this is for a runner of GitHub's only" >&2; exit 1; }
+[ ! -e /opt/whitehat ] || { echo "whitehat is installed here" >&2; exit 1; }
+
+old="$1"
+new="$2"
+os="$(go env GOOS)"
+arch="$(go env GOARCH)"
+env="$HOME/whitehat"
+program=/opt/whitehat/whitehat
+name="whitehat-$old-$os-$arch"
+work="$(mktemp -d)"
+
+say() { printf '\n== %s\n' "$*"; }
+log() { if [ "$os" = linux ]; then sudo journalctl --no-pager -o cat -u whitehat-auto-remediation.service | tail -n 60; fi; }
+ended() {
+  status=$?
+  if [ "$status" != 0 ]; then
+    set +e
+    say "what the system says"
+    log
+    "$program" update
+    "$program" tasks
+    cat "$env/watch-status.json"
+  fi
+  exit "$status"
+}
+trap ended EXIT
+fail() { echo "FAILED: $*" >&2; exit 1; }
+# within <seconds> <what> <command>: the command has to work within that time.
+within() {
+  local end=$((SECONDS + $1)) what="$2"
+  shift 2
+  until "$@" > "$work/last" 2>&1; do
+    if [ "$SECONDS" -ge "$end" ]; then cat "$work/last"; fail "$what"; fi
+    sleep 2
+  done
+  echo "ok: $what"
+}
+runs() { [ "$("$program" version)" = "whitehat $1" ]; }
+watches() { grep -q "\"version\": \"$1\"" "$env/watch-status.json"; }
+
+if [ "$old" = 0.3.64 ]; then
+  # The last release that could not install itself on Linux or macOS. The
+  # program of today under its number stands in for it.
+  mkdir -p "$work/$name/scripts"
+  CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$old" -o "$work/$name/whitehat" ./cmd/whitehat
+  cp scripts/*.sh "$work/$name/scripts/"
+else
+  retry gh release download "v$old" --repo "$GITHUB_REPOSITORY" --pattern "$name.zip" --dir "$work" --clobber
+  (cd "$work" && unzip -q "$name.zip")
+fi
+retry gh release download "v$new" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir "$work" --clobber
+cp -R "$work/$name" "$HOME/$name"
+chmod 0755 "$HOME/$name/whitehat"
+
+say "install $old"
+# Everybody may write in these on a runner, and whitehat refuses that.
+sudo mkdir -p /opt
+sudo chown root /opt
+sudo chmod go-w /opt
+if [ "$os" = linux ]; then sudo chmod go-w /usr/local/bin; fi
+(cd "$HOME/$name" && sudo ./whitehat install -startup yes -updates yes)
+grep -q '^| self_update | alone |' "$env/CHARTER.md" || fail "the charter does not say that whitehat updates itself"
+within 90 "the live watch reports in" test -e "$env/watch-status.json"
+
+say "the hourly job brings it up to date"
+for try in 1 2 3 4; do
+  if [ "$os" = linux ]; then
+    sudo systemctl start whitehat-auto-remediation.service || true
+  else
+    sudo launchctl kickstart system/whitehat.auto-remediation || true
+  fi
+  for _ in $(seq 1 60); do if runs "$new"; then break 2; fi; sleep 2; done
+  # GitHub answers a runner with "too many requests" now and then.
+  echo "still $old after try $try"
+done
+runs "$new" || fail "whitehat did not update itself to $new"
+went() { "$program" update | tee "$work/went" | grep -q "from $old to $new .* went well"; }
+within 1500 "it was tried out, and went well" went
+cat "$work/went"
+log
+
+say "it is the program the owner signed, and it works"
+is="$(shasum -a 256 "$program" | cut -d' ' -f1)"
+want="$(tr -d '\r' < "$work/SHA256SUMS.txt" | awk -v n="whitehat-$os-$arch" '$2 == n {print $1}')"
+echo "here: $is"; echo "list: $want"
+if [ -z "$want" ] || [ "$is" != "$want" ]; then fail "the installed program is not the one of the list"; fi
+within 120 "the live watch runs $new" watches "$new"
+"$program" tasks | tee "$work/tasks"
+grep -q 'starts when this computer is switched on' "$work/tasks" || fail "the live watch does not start with the computer any more"
+grep -q 'none ended with an error' "$work/tasks" || fail "a job is not as it should be"
+
+if [ "$old" != 0.3.64 ]; then
+  say "and back again"
+  sudo "$program" update -undo
+  runs "$old" || fail "$old was not put back"
+  within 120 "the live watch runs $old" watches "$old"
+fi
+say "all of it went well"
