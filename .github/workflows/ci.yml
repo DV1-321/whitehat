@@ -103,6 +103,7 @@ jobs:
       - name: The tests as root
         run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/root-cache" "GOFLAGS=-buildvcs=false" "$(command -v go)" test ./internal/safefile ./internal/admindir ./internal/startup ./internal/isolate ./internal/health ./cmd/whitehat
       - name: Install, run, replace, remove
+        if: ${{ !cancelled() }}
         run: .github/bin/trial
 
   vulnerabilities:

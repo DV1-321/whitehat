@@ -27,6 +27,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
+	"whitehat/internal/hostname"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
 )
@@ -114,24 +115,43 @@ func Latest(env string) ([]assess.Finding, error) {
 }
 
 // LocalHost names the charter host that is this computer, or "". It goes by
-// the computer name each host's newest inventory reported.
+// the computer name each host's newest inventory reported, then by the
+// charter's own names. Where neither is this computer's name to the letter (a
+// Mac gets another domain on another network), the one host that can be this
+// computer is it; with two such hosts none is.
 func LocalHost(env string, c *charter.Charter, now time.Time) string {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	said := func(h charter.Host) string {
+		if s := snaps[h.Name]; s != nil {
+			return s.First("system_info")["hostname"]
+		}
 		return ""
 	}
-	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
 	for _, h := range c.Hosts {
-		if s := snaps[h.Name]; s != nil && strings.EqualFold(s.First("system_info")["hostname"], self) {
+		if hostname.Exactly(said(h)) {
 			return h.Name
 		}
 	}
 	for _, h := range c.Hosts {
-		if strings.EqualFold(h.Name, self) {
+		if hostname.Exactly(h.Name) {
 			return h.Name
 		}
 	}
-	return ""
+	one := ""
+	for _, h := range c.Hosts {
+		name := said(h)
+		if name == "" {
+			name = h.Name
+		}
+		if !hostname.Is(name) {
+			continue
+		}
+		if one != "" {
+			return ""
+		}
+		one = h.Name
+	}
+	return one
 }
 
 // For builds the plan for one finding of the newest assessment. local is the

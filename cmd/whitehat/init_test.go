@@ -31,6 +31,12 @@ func TestStarterCharterIsValidAsWritten(t *testing.T) {
 			t.Errorf("%s: a new charter lets whitehat act: %q", goos, c.Rules.AutoActions)
 		}
 	}
+	// The longest name a charter takes.
+	long := strings.Repeat("a", 55) + "-bbbbbbb"
+	text, host := starterCharter(charterTemplate, long, "darwin", now)
+	if c, err := charter.Parse(text); err != nil || host != long || len(c.Hosts) != 1 || c.Hosts[0].Name != long {
+		t.Errorf("a long name: %q, %v", host, err)
+	}
 	// A name or a system that cannot stand in a charter: the example stays, and it is still valid.
 	for _, tc := range [][2]string{{"bad name", "windows"}, {"pc", "plan9"}, {"", "linux"}} {
 		text, host := starterCharter(charterTemplate, tc[0], tc[1], now)

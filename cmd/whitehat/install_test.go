@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"whitehat/internal/health"
+	"whitehat/internal/hostname"
 	"whitehat/internal/setup"
 	"whitehat/internal/startup"
 )
@@ -32,16 +33,20 @@ type installTrial struct {
 
 func newInstallTrial(t *testing.T) *installTrial {
 	t.Helper()
-	i := &installTrial{registerTrial: newRegisterTrial(t), top: t.TempDir()}
+	top, err := filepath.EvalSymlinks(t.TempDir()) // on a Mac, /var is a link
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &installTrial{registerTrial: newRegisterTrial(t), top: top}
 	i.exe = filepath.Join(i.top, "opt", "whitehat", "whitehat")
 	if runtime.GOOS == "windows" {
 		i.exe += ".exe" // else no task could start it there
 	}
 	oEl, oF, oJ, oRm, oW, oS, oP, oIP, oD, oE := elevated, forWhom, registerJobs, removeJobs, watchWord, selfExe, putInPlace, installPath, adminDir, adminEnsure
-	oB, oM, oA, oFO, oH, oL := binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem
+	oB, oM, oA, oFO, oH, oL, oPl := binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem, placeProblem
 	t.Cleanup(func() {
 		elevated, forWhom, registerJobs, removeJobs, watchWord, selfExe, putInPlace, installPath, adminDir, adminEnsure = oEl, oF, oJ, oRm, oW, oS, oP, oIP, oD, oE
-		binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem = oB, oM, oA, oFO, oH, oL
+		binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem, placeProblem = oB, oM, oA, oFO, oH, oL, oPl
 	})
 	thisOS, watchWord = "linux", 0
 	elevated = func() bool { return true }
@@ -68,6 +73,7 @@ func newInstallTrial(t *testing.T) *installTrial {
 		}
 	}
 	linkProblem = func(string) string { return "" }
+	placeProblem = func(string) string { return "" }
 	hasOsquery = func(context.Context, string) string { return i.had }
 	fetchOsquery = func(context.Context) ([]byte, error) {
 		i.downloads++
@@ -129,9 +135,8 @@ func tarOf(t *testing.T, files map[string]string) []byte {
 }
 
 func TestInstall(t *testing.T) {
-	self, _ := os.Hostname()
-	if self = strings.ToLower(self); !taskHostRe.MatchString(self) {
-		t.Skipf("this computer's name cannot stand in a charter: %s", self)
+	if hostname.Own() == "" {
+		t.Skip("this computer has no name")
 	}
 	i := newInstallTrial(t)
 	osqueryd := filepath.Join(filepath.Dir(i.exe), "osqueryd")
@@ -260,6 +265,29 @@ func TestInstallLeavesAnothersCommand(t *testing.T) {
 	linkProblem = func(string) string { return "everybody can change it" }
 	if out, err := i.install("-", installing{skip: true}); err != nil || !strings.Contains(out, "everybody can change it") {
 		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// Where everybody may write to the folder whitehat's own would lie in,
+// anybody could put another program in its place: nothing is installed, and
+// the person is told what puts that right.
+func TestInstallWhereAnybodyWrites(t *testing.T) {
+	i := newInstallTrial(t)
+	opt := filepath.Dir(filepath.Dir(i.exe))
+	if err := os.MkdirAll(opt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	placeProblem = func(d string) string {
+		if strings.HasPrefix(d, opt) {
+			return d + " is writable by group or others"
+		}
+		return ""
+	}
+	if out, err := i.install("\n\n", installing{}); err == nil || !strings.Contains(err.Error(), "sudo chown root "+opt+" && sudo chmod go-w "+opt) || out != "" || i.downloads != 0 {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if _, err := os.Lstat(filepath.Dir(i.exe)); err == nil {
+		t.Error("a folder was made all the same")
 	}
 }
 

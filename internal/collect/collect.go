@@ -27,6 +27,7 @@ import (
 
 	"whitehat/internal/admindir"
 	"whitehat/internal/decoy"
+	"whitehat/internal/hostname"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/winps"
 )
@@ -174,8 +175,7 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 	flags := HardenedFlags(opt.Platform, tmp, tablesOf(queries))
 	host := opt.Host
 	if host == "" {
-		h, _ := os.Hostname()
-		host = strings.ToLower(h)
+		host = hostname.Own()
 	}
 	who := ""
 	if u, err := user.Current(); err == nil {

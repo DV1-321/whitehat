@@ -8,17 +8,17 @@ import (
 	"testing"
 	"time"
 
+	"whitehat/internal/hostname"
 	"whitehat/internal/recheck"
 )
 
 // The button that reads this computer again starts one fixed elevated
 // command, and the page reloads itself while that check runs.
 func TestRecheckButton(t *testing.T) {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	self := hostname.Own()
+	if self == "" {
 		t.Skip("this computer has no name")
 	}
-	self = strings.ToLower(self)
 	write := func(env, hostName string) {
 		os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 		charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| " + hostName + " | windows | high |\n\n" +

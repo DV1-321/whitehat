@@ -39,6 +39,8 @@ var (
 	// linkProblem says why a command in that folder could be replaced by
 	// somebody without root's rights.
 	linkProblem = admindir.Problem
+	// placeProblem says the same of a folder and all those it lies in.
+	placeProblem = collect.BinaryProblem
 	// fetchOsquery downloads osquery for this computer.
 	fetchOsquery = func(ctx context.Context) ([]byte, error) {
 		url, sha, err := setup.OsqueryUnix(thisOS, thisArch)
@@ -131,6 +133,9 @@ func install(ctx context.Context, w io.Writer, in *bufio.Reader, want installing
 		return err
 	}
 	dst := installPath()
+	if err := placeFor(filepath.Dir(dst)); err != nil {
+		return err
+	}
 	fmt.Fprintf(w, "Installing whitehat %s to %s, for %s\n", Version, filepath.Dir(dst), who.Name)
 	before := want.before(ctx, who)
 	choice, err := setup.Ask(in, w, before, want.said)
@@ -254,6 +259,29 @@ func (i installing) folder(ctx context.Context, who account) string {
 		}
 	}
 	return filepath.Join(who.Home, "whitehat")
+}
+
+// placeFor says why whitehat cannot be installed in dir: somebody other than
+// root could put another program in its place there, which root would then
+// start. What is not there yet is made later, by root.
+func placeFor(dir string) error {
+	up := []string{dir}
+	for d := filepath.Dir(dir); d != up[0]; d = filepath.Dir(d) {
+		up = append([]string{d}, up...)
+	}
+	for _, d := range up {
+		st, err := os.Lstat(d)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err == nil && st.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("nothing was installed: %s is a link to another place, and whitehat goes into a folder of its own only where no link leads", d)
+		}
+		if why := placeProblem(d); why != "" {
+			return fmt.Errorf("nothing was installed: %s, so somebody without root's rights could put another program in whitehat's place there, and the computer would start it as root. To put that right, and then install again:\n  sudo chown root %s && sudo chmod go-w %[2]s", why, d)
+		}
+	}
+	return nil
 }
 
 // openDir makes whitehat's folder: only root changes it, and everybody may

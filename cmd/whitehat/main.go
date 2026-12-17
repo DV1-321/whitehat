@@ -39,6 +39,7 @@ import (
 	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/health"
+	"whitehat/internal/hostname"
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
 	"whitehat/internal/llm"
@@ -350,8 +351,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 		}
 		name := strings.ToLower(*host)
 		if name == "" {
-			h, _ := os.Hostname()
-			name = strings.ToLower(h)
+			name = hostname.Own()
 		}
 		h, ok := c.Host(name)
 		if !ok || h.Collector != "osquery" {
@@ -399,8 +399,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 	if *env != "" {
 		name := strings.ToLower(*host)
 		if name == "" {
-			h, _ := os.Hostname()
-			name = strings.ToLower(h)
+			name = hostname.Own()
 		}
 		for _, l := range collect.Asked(*env, name, runtimeOS(), time.Now().UTC()) {
 			fmt.Fprintf(os.Stderr, "closer look %q: the agent's round asked for it in %s\n", l, *env)
@@ -1064,8 +1063,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 	}
 	name := strings.ToLower(*host)
 	if name == "" {
-		h, _ := os.Hostname()
-		name = strings.ToLower(h)
+		name = hostname.Own()
 	}
 	var known []string
 	found := false
@@ -1956,8 +1954,7 @@ func writeStarter(env string) (host string, err error) {
 			return "", err
 		}
 	}
-	name, _ := os.Hostname()
-	text, host := starterCharter(charterTemplate, name, runtime.GOOS, time.Now())
+	text, host := starterCharter(charterTemplate, hostname.Own(), runtime.GOOS, time.Now())
 	return host, safefile.Write(filepath.Join(env, "CHARTER.md"), []byte(text), 0o640)
 }
 
@@ -2027,7 +2024,13 @@ func starterCharter(tmpl, hostname, goos string, now time.Time) (text, host stri
 		return text, ""
 	}
 	text = strings.Replace(text, hostRow, "| "+host+" | this computer | "+osName+" | high | osquery | |\n", 1)
-	text = strings.Replace(text, jewelRow, "| "+host+"-kernel | "+host+" | kernel | running kernel | everything on the host depends on it |\n", 1)
+	// The id of a crown jewel may be no longer than a host's name.
+	const kernel = "-kernel"
+	id := host
+	if len(id) > 63-len(kernel) {
+		id = strings.TrimRight(id[:63-len(kernel)], "._-")
+	}
+	text = strings.Replace(text, jewelRow, "| "+id+kernel+" | "+host+" | kernel | running kernel | everything on the host depends on it |\n", 1)
 	// The example expects SSH. Nobody said this computer runs it, so the table
 	// starts without a row; a port that listens is then reported, not excused.
 	text = strings.Replace(text, listenRow, "", 1)

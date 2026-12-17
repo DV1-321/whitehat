@@ -10,6 +10,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/health"
+	"whitehat/internal/remediate"
 	"whitehat/internal/seal"
 )
 
@@ -42,6 +43,10 @@ func soloCharter(acts, update string) string {
 func TestHourlyRunLooksAfterItselfAlone(t *testing.T) {
 	ctx := context.Background()
 	for _, acts := range []string{"none", "approve"} {
+		why := "your charter says auto_actions: " + acts
+		if !remediate.Supported { // a Mac
+			why = "the protections it can put right by itself are those of"
+		}
 		pc := newPC(t, "0.4.0")
 		run := func(update string) string {
 			t.Helper()
@@ -54,7 +59,7 @@ func TestHourlyRunLooksAfterItselfAlone(t *testing.T) {
 		}
 		pc.publish("0.5.0")
 		for _, update := range []string{"off", "follow"} {
-			if out := run(update); pc.installed() != "0.4.0" || !strings.Contains(out, "looked after itself only: your charter says auto_actions: "+acts) {
+			if out := run(update); pc.installed() != "0.4.0" || !strings.Contains(out, "looked after itself only: "+why) {
 				t.Errorf("%s, %s: installed %s, said %q", acts, update, pc.installed(), out)
 			}
 		}

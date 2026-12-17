@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"whitehat/internal/health"
+	"whitehat/internal/hostname"
 	"whitehat/internal/startup"
 )
 
@@ -80,10 +81,9 @@ func (r *registerTrial) folder(name string) string {
 }
 
 func TestRegisterTasks(t *testing.T) {
-	self, _ := os.Hostname()
-	self = strings.ToLower(self)
-	if !taskHostRe.MatchString(self) {
-		t.Skipf("this computer's name cannot stand in a charter: %s", self)
+	self := hostname.Own()
+	if self == "" {
+		t.Skip("this computer has no name")
 	}
 	r := newRegisterTrial(t)
 
@@ -202,9 +202,9 @@ func TestTasksAskForAdministratorRights(t *testing.T) {
 // On Linux and macOS root sets the jobs up for the person who asked: their
 // folder, made when it is not there, and their account.
 func TestRegisterJobs(t *testing.T) {
-	self, _ := os.Hostname()
-	if self = strings.ToLower(self); !taskHostRe.MatchString(self) {
-		t.Skipf("this computer's name cannot stand in a charter: %s", self)
+	self := hostname.Own()
+	if self == "" {
+		t.Skip("this computer has no name")
 	}
 	r := newRegisterTrial(t)
 	r.exe = "/opt/whitehat/whitehat"

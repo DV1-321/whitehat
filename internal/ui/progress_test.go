@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"whitehat/internal/decoy"
+	"whitehat/internal/hostname"
 	"whitehat/internal/progress"
 	"whitehat/internal/remediate"
 	"whitehat/internal/wording"
@@ -29,11 +30,10 @@ func said(windows, other string) string {
 // background, says plainly that it is the person's turn, follows the steps
 // the fix reports, and says how it ended.
 func TestProgressLocalFix(t *testing.T) {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	name := hostname.Own()
+	if name == "" {
 		t.Skip("no computer name")
 	}
-	name := strings.ToLower(self)
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| " + name + " | windows | high |\n\n" +
@@ -113,11 +113,10 @@ func TestProgressLocalFix(t *testing.T) {
 // "Fix all" starts what changes this computer behind one Windows prompt, then
 // what reaches the other host here, and both keep one note.
 func TestFixAllButton(t *testing.T) {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	name := hostname.Own()
+	if name == "" {
 		t.Skip("no computer name")
 	}
-	name := strings.ToLower(self)
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| " + name + " | windows | high | |\n| other | windows | high | me@other.example |\n\n" +
@@ -189,11 +188,10 @@ func TestProgressView(t *testing.T) {
 // holds, and "Yes, I set these up" starts "whitehat fix" elevated with the
 // SHA-256 of exactly what was shown.
 func TestDecoyListButton(t *testing.T) {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	name := hostname.Own()
+	if name == "" {
 		t.Skip("no computer name")
 	}
-	name := strings.ToLower(self)
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| " + name + " | windows | high |\n| other | windows | high |\n\n" +
@@ -295,11 +293,10 @@ func TestDecoyListButton(t *testing.T) {
 // without Windows' prompt, shows one step, and offers no fix of another
 // host's Python, which is changed on that host's own page.
 func TestPythonLineButton(t *testing.T) {
-	self, err := os.Hostname()
-	if err != nil || self == "" {
+	name := hostname.Own()
+	if name == "" {
 		t.Skip("no computer name")
 	}
-	name := strings.ToLower(self)
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	charter := "---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| " + name + " | windows | high | |\n| other | windows | high | me@10.0.0.2 |\n\n" +

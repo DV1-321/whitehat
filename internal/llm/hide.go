@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"whitehat/internal/hostname"
 )
 
 // Private are names a service on the internet should not see, by kind. The
@@ -99,6 +101,9 @@ func newHider(p Private, msgs []message) *hider {
 		h.words = append(h.words, hidden{s, kind})
 	}
 	if name, err := os.Hostname(); err == nil {
+		add(strings.SplitN(name, ".", 2)[0], "host")
+	}
+	for _, name := range hostname.Names() { // a Mac has one more
 		add(strings.SplitN(name, ".", 2)[0], "host")
 	}
 	if u, err := user.Current(); err == nil {

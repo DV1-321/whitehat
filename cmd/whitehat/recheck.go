@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/fix"
+	"whitehat/internal/hostname"
 	"whitehat/internal/progress"
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
@@ -59,8 +60,7 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 func recheckHost(dir string, c *charter.Charter, now time.Time) (string, error) {
 	name := fix.LocalHost(dir, c, now)
 	if name == "" {
-		h, _ := os.Hostname()
-		name = strings.ToLower(h)
+		name = hostname.Own()
 	}
 	h, ok := c.Host(name)
 	if !ok || h.Collector != "osquery" {

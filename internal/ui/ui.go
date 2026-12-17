@@ -15,12 +15,13 @@
 //   - no button collects from another host or scans one. Those stay steps
 //     the person starts from a terminal. One button, "Check this computer
 //     again", collects the computer the page runs on and assesses, after
-//     Windows' own administrator prompt (see recheck); a fix made from this
-//     page on this computer ends the same way;
+//     Windows' own administrator prompt, or the password in the terminal
+//     window on Linux and macOS (see recheck); a fix made from this page on
+//     this computer ends the same way;
 //   - one pair of buttons changes something: Emergency stop and Reconnect
 //     (see internal/isolate). They act on this computer only, need the
 //     charter's emergency_isolation rule, a second press, and Windows'
-//     own administrator prompt;
+//     own administrator prompt. Only Windows has them;
 //   - a finding can carry a Fix button (see fix.go). It too needs the
 //     charter's leave and a second press, after showing what it would do;
 //   - with a local model, a finding also carries an Investigate button. The

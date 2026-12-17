@@ -79,15 +79,22 @@ func TestAloneBoxes(t *testing.T) {
 			break
 		}
 	}
-	want := []string{"guest-off", "smb1-off", upd}
-	sort.Strings(want)
-	_, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "also": {upd}})
-	if upd == "" || also() != strings.Join(want, ",") || !strings.Contains(page, `value="`+upd+`" checked`) {
-		t.Fatalf("an updater of this system (%q): %q", upd, also())
+	want := []string{"smb1-off"}
+	if upd == "" { // a Mac: whitehat runs no updater there yet
+		if strings.Contains(page, "Manage all updates") || !strings.Contains(page, "does not install updates on this system yet") {
+			t.Error("the page offers updates it cannot install")
+		}
+	} else {
+		want = append(want, "guest-off", upd)
+		sort.Strings(want)
+		_, page, _ = ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"updates"}, "also": {upd}})
+		if also() != strings.Join(want, ",") || !strings.Contains(page, `value="`+upd+`" checked`) {
+			t.Fatalf("an updater of this system (%q): %q", upd, also())
+		}
+		want = []string{"smb1-off", upd}
+		sort.Strings(want)
 	}
 	// Unticking takes it back.
-	want = []string{"smb1-off", upd}
-	sort.Strings(want)
 	if ask(s, jar, "POST", "/settings/alone/set", url.Values{"part": {"other"}, "also": {"smb1-off"}}); also() != strings.Join(want, ",") {
 		t.Errorf("unticking one: %q", also())
 	}

@@ -72,10 +72,24 @@ fine() {
   grep -q 'none ended with an error' "$work/tasks" || fail "a job is not as it should be"
 }
 
+say "a place where everybody may write is refused, and the person is told what to do"
+sudo mkdir -p /opt
+sudo chmod go+w /opt
+if (cd "$old" && sudo ./whitehat install -quiet) > "$work/refused" 2>&1; then fail "it was installed where anybody can replace it"; fi
+cat "$work/refused"
+[ ! -e /opt/whitehat ] || fail "a folder was made all the same"
+# The command it names.
+sh -c "$(grep -o "sudo chown root .*" "$work/refused")"
+# On a runner everybody may write here too; on a computer of a person not.
+if [ "$os" = linux ]; then sudo chmod go-w /usr/local/bin; fi
+
 say "install"
 (cd "$old" && sudo ./whitehat install -startup yes -updates yes)
 "$program" version
-[ "$(command -v whitehat)" = /usr/local/bin/whitehat ] || echo "note: the command whitehat was not made"
+if [ "$(command -v whitehat)" != /usr/local/bin/whitehat ]; then
+  [ "$os" != linux ] || fail "the command whitehat was not made"
+  echo "note: the command whitehat was not made"
+fi
 grep -q '^| self_update | alone |' "$env/CHARTER.md" || fail "the charter does not say that whitehat updates itself"
 owned "after the install"
 within 90 "the live watch reports in" watches 90.0.1

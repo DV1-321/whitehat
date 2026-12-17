@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -76,6 +77,7 @@ type phoneUpdaters struct {
 type updatesView struct {
 	Itself    *selfUpdateView
 	All       bool         // every name of charter.Updates is ticked
+	None      bool         // whitehat can run no updater on this system yet: a Mac
 	Items     []updateItem // the names that work on this computer's system
 	Elsewhere []updateItem // the names for the other system
 	Others    []remediate.Found
@@ -134,9 +136,10 @@ func (s *Server) userTask(ctx context.Context, register bool) (string, bool, err
 }
 
 func (s *Server) updatesView(ctx context.Context) *updatesView {
-	v := &updatesView{Env: s.Env, System: map[string]string{"windows": "Windows", "linux": "Linux"}[remediate.ThisOS()]}
+	v := &updatesView{Env: s.Env, System: map[string]string{"windows": "Windows", "linux": "Linux"}[remediate.ThisOS()],
+		None: !slices.ContainsFunc(charter.Updates, remediate.ForThisSystem)}
 	if v.System == "" {
-		v.System = "this system"
+		v.System = "kind of" // a Mac: "on this kind of computer"
 	}
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
 	if err != nil {
