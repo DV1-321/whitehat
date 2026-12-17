@@ -271,6 +271,9 @@ func (t Task) Reform(want, env string) (program, arguments string, ok bool) {
 // threat news task does this every five minutes by design).
 var fine = map[int64]bool{0: true, 267008: true, 267009: true, 267010: true, 267011: true, 267014: true, 3221225786: true, 1073807364: true, 2147946720: true}
 
+// Fine reports whether the result of a task's last run is not a failure.
+func Fine(result int64) bool { return fine[result] }
+
 // Problem is one thing wrong with a task.
 type Problem struct {
 	Task string
@@ -430,7 +433,7 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 			// a problem it does not know as the task's name and its detail.
 			out = append(out, Problem{t.Name, "via-powershell", "it still runs, but starts with administrator rights through PowerShell; register it again"})
 		}
-		if !fine[t.Result] && t.Last != "" {
+		if !Fine(t.Result) && t.Last != "" {
 			out = append(out, Problem{t.Name, "failed", "its last run, at " + t.Last + ", ended with code " + strconv.FormatInt(t.Result, 10)})
 		}
 	}

@@ -281,6 +281,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	look := func() (agent.State, error) {
 		st, err := report.AgentState(dir, time.Now().UTC())
 		st.Self = append(self, st.Self...)
+		st.Update = updateTrouble(loadUpdate(), time.Now().UTC())
 		st.Env, st.FeedsAt, st.FeedsNew = *env, feedsAge(*data), feeds.NewStore(*data).Changed()
 		// A host whose inventory an older whitehat made is read again, once
 		// for each version of this one.
@@ -293,7 +294,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	round := &agent.Round{At: now, Model: *model}
+	round := &agent.Round{At: now, Model: *model, Version: Version}
 	step := func(id, why string, run func() error) {
 		if *dry {
 			fmt.Printf("would: %s, because %s\n", agent.Step{ID: id, OK: true}.Did(), why)

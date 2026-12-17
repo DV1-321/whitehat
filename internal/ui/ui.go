@@ -47,6 +47,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -237,7 +238,9 @@ var actions = []action{
 	{Action: confirmAnswers},
 	{Action: report.Action{ID: "selfcheck", Label: "Self-check", Hint: "Compare the program's own files with the published release, and check that only administrators can change its folder."},
 		args: func(s *Server) []string { return []string{"selfcheck", "-env", s.Env} }},
-	{Action: report.Action{ID: "self-repair", Label: "Self-repair", Hint: "When its own files differ from the published release: fetch that release's setup program, check it against the published hash, and install it again. Windows asks for administrator approval."}}, {Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: report.Action{ID: "self-repair", Label: "Self-repair", Hint: "When its own files differ from the published release: fetch that release's setup program, check it against the list its owner signed, and install it again. Windows asks for administrator approval."}},
+	{Action: report.Action{ID: "update-now", Label: "Update now", Hint: "Install the newest release, if there is one and its owner signed it, and try it out. If it does not work here, this version is put back. Windows asks for administrator approval; takes a few minutes."}},
+	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
 	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
 	{Action: report.Action{ID: "stop", Label: "Stop this page", Hint: "Shut the local server down. The saved overview file stays."}},
 	{Action: confirmStop, hidden: true},
@@ -475,6 +478,7 @@ func (s *Server) now() time.Time {
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
 	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
+	live.CanUpdate = live.Update != "" && runtime.GOOS == "windows"
 	live.Self, live.SelfFix = s.selfView(), health.Fix
 	live.SelfWeak = health.Weak(live.Self)
 	if st := isolate.Load(s.Env); st.Active {
@@ -600,6 +604,12 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
 			res.Output = "Approve the Windows prompt. A window shows what was compared and, when a file differs, puts the published files back."
+		}
+	case id == "update-now":
+		if err := s.elevate([]string{"update", "-apply", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {
+			res.Output, res.Failed = sentence(err.Error()), true
+		} else {
+			res.Output = "Approve the Windows prompt. A window shows each step. When it says the update went well, press Stop this page and open whitehat again from the Start menu: this page still runs the version it was started with."
 		}
 	case id == "confirm-answers":
 		n := len(decide.Waiting(s.Env))

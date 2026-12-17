@@ -175,6 +175,9 @@ func TestUpdateLink(t *testing.T) {
 	if !strings.Contains(p, `href="https://example.test/releases/tag/v0.4.0"`) || !strings.Contains(p, "Update available: v0.4.0") || !strings.Contains(p, `rel="noopener noreferrer"`) {
 		t.Error("the update link is missing")
 	}
+	if strings.Contains(p, "/run/update-now") || !strings.Contains(page(&Live{Update: "0.4.0", CanUpdate: true}), "/run/update-now") {
+		t.Error("the button that installs it is not where it should be")
+	}
 	if strings.Contains(page(&Live{}), "Update available") || strings.Contains(page(nil), "Update available") {
 		t.Error("an update link without an update")
 	}

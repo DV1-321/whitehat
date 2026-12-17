@@ -12,12 +12,15 @@ import (
 	"whitehat/internal/health"
 )
 
+// listTasks reads the task list; a test puts its own here.
+var listTasks = health.ReadTasks
+
 // selfTasks reads whitehat's own scheduled tasks on this computer and says
 // what is wrong with them (internal/health). It reads; it changes nothing.
 func selfTasks(ctx context.Context) ([]health.Task, []health.Problem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	tasks, err := health.ReadTasks(ctx)
+	tasks, err := listTasks(ctx)
 	if err != nil {
 		return nil, nil, err
 	}

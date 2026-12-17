@@ -7,13 +7,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The "release" source: the list of whitehat's own published releases, so the
 // overview can say that a newer version exists. It is fetched with the threat
 // data and like it: one GET, nothing about this computer is sent, and what
-// comes back is only read. whitehat never downloads or installs a release;
-// the page shows a link and the person decides.
+// comes back is only read: this package takes version numbers from it and
+// nothing else. What may be installed is decided by the signature of the
+// release's owner (internal/relsign, cmd/whitehat/update.go).
 
 // ReleasesPage is where a person reads about and downloads releases.
 const ReleasesPage = "https://github.com/DV1-321/whitehat/releases"
@@ -38,6 +40,12 @@ func ReleaseSource() Source {
 			return json.Unmarshal(b, &list)
 		},
 	}
+}
+
+// ReleasesAt is when the list of releases was last fetched; zero: never.
+func (s *Store) ReleasesAt() time.Time {
+	m, _ := s.ReadMeta(releaseFile)
+	return m.CheckedAt
 }
 
 var releaseTagRe = regexp.MustCompile(`^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$`)

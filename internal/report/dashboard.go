@@ -119,8 +119,10 @@ type Live struct {
 	// Auto says what the page does by itself about assessments, in words.
 	Auto string
 	// Update is set when a newer whitehat was published: its version and the
-	// address of its page. The page only links to it.
+	// address of its page. CanUpdate puts a button beside it that installs it
+	// (whitehat update -apply, which checks its owner's signature).
 	Update, UpdateURL string
+	CanUpdate         bool
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.
@@ -136,7 +138,7 @@ var actionGroup = map[string]string{
 	"hunt": "Check and assess", "charter": "Check and assess", "collect-help": "Check and assess", "brief": "Check and assess",
 	"daily": "Reports", "weekly": "Reports", "monthly": "Reports",
 	"recheck": "This computer", "protect-check": "This computer", "protect-fix": "This computer", "watch-status": "This computer", "decoy-status": "This computer",
-	"emergency": "Emergency", "reconnect": "Emergency", "confirm-answers": "This computer", "self-repair": "This computer", "selfcheck": "Check and assess",
+	"emergency": "Emergency", "reconnect": "Emergency", "confirm-answers": "This computer", "self-repair": "This computer", "update-now": "This computer", "selfcheck": "Check and assess",
 	"trim": "Housekeeping", "stop": "Housekeeping",
 }
 

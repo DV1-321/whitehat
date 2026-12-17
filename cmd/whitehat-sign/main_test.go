@@ -1,0 +1,87 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"whitehat/internal/relsign"
+	"whitehat/internal/selfcheck"
+)
+
+const v = "1.2.3"
+
+// release fills a folder as build.ps1 does and returns the list.
+func release(t *testing.T, dir string) string {
+	t.Helper()
+	var list strings.Builder
+	put := func(name string, b []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&list, "%s  %s\n", sum(b), name)
+	}
+	for _, p := range targets {
+		program := []byte("program for " + p[0] + " " + p[1])
+		var z bytes.Buffer
+		zw := zip.NewWriter(&z)
+		name := "whitehat"
+		if p[0] == "windows" {
+			name += ".exe"
+			put(selfcheck.SetupName(v), append([]byte("setup["), append(program, ']')...))
+		}
+		w, _ := zw.Create("whitehat-x/" + name)
+		w.Write(program)
+		zw.Create("whitehat-x/README.md")
+		zw.Close()
+		put(fmt.Sprintf("whitehat-%s-%s-%s.zip", v, p[0], p[1]), z.Bytes())
+		fmt.Fprintf(&list, "%s  %s\n", sum(program), selfcheck.ExeName(p[0], p[1]))
+	}
+	fmt.Fprintf(&list, "%s  %s%s\n", strings.Repeat("a", 64), relsign.ImagePrefix, v)
+	return list.String()
+}
+
+func TestCheckDist(t *testing.T) {
+	dir := t.TempDir()
+	list := release(t, dir)
+	lines, err := checkDist(dir, v, []byte(list))
+	if err != nil || len(lines) != 12 {
+		t.Fatalf("a release as it should be: %v (%d lines)", err, len(lines))
+	}
+	exe := selfcheck.ExeName("linux", "amd64")
+	for name, bad := range map[string]string{
+		"another file's name on the list": list + strings.Repeat("b", 64) + "  extra.exe\n",
+		"a line that is no hash":          list + "hello\n",
+		"no image":                        strings.Split(list, strings.Repeat("a", 64))[0],
+		"another program than the package holds": strings.Replace(list, sum([]byte("program for linux amd64"))+"  "+exe,
+			strings.Repeat("c", 64)+"  "+exe, 1),
+	} {
+		if _, err := checkDist(dir, v, []byte(bad)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := checkDist(dir, "1.2.4", []byte(list)); err == nil {
+		t.Error("the list was accepted for another version")
+	}
+	if err := os.WriteFile(filepath.Join(dir, selfcheck.SetupName(v)), []byte("swapped"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkDist(dir, v, []byte(list)); err == nil {
+		t.Error("a setup program that was swapped was accepted")
+	}
+}
+
+func TestInRepository(t *testing.T) {
+	dir := t.TempDir()
+	if inRepository(filepath.Join(dir, "a", "key")) {
+		t.Skip("the temporary folder is inside a repository")
+	}
+	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+	if !inRepository(filepath.Join(dir, "a", "key")) {
+		t.Error("a folder of a repository was not seen as one")
+	}
+}

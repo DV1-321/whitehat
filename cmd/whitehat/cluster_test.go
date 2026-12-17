@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/charter"
+	"whitehat/internal/relsign"
+	"whitehat/internal/selfcheck"
 )
 
 func clusterCharter(t *testing.T, rule string) (string, *charter.Charter) {
@@ -81,6 +84,22 @@ func TestUpdateCluster(t *testing.T) {
 	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	published := digest
 	imagePublished = func(context.Context, string) (string, error) { return published, nil }
+	// The list of hashes of this release, signed by its owner.
+	oldF, oldKeys := selfFetch, releaseKeys
+	defer func() { selfFetch, releaseKeys = oldF, oldKeys }()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseKeys = func() []relsign.Key { return []relsign.Key{{Name: "main", Pub: pub}} }
+	list := []byte(strings.TrimPrefix(digest, "sha256:") + "  whitehat-image-1.2.3\n")
+	sig := signAs(t, priv, "1.2.3", list)
+	selfFetch = func(_ context.Context, url string, _ int64) ([]byte, error) {
+		if url == selfcheck.SigURL("1.2.3") {
+			return sig, nil
+		}
+		return list, nil
+	}
 	sets := func() int {
 		n := 0
 		for _, r := range ran {
@@ -141,10 +160,20 @@ func TestUpdateCluster(t *testing.T) {
 	if _, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(7*time.Hour)); did || sets() != 0 {
 		t.Fatalf("no digest: %v", ran)
 	}
+	// Nor is an image that is not the one its owner signed, whichever of the
+	// two was changed.
+	published = "sha256:" + strings.Repeat("ab", 32)
+	if s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(14*time.Hour)); !did || s.OK || sets() != 0 {
+		t.Fatalf("another image: %+v %v", s, ran)
+	}
+	published, sig = digest, []byte("nothing")
+	if s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(21*time.Hour)); !did || s.OK || sets() != 0 {
+		t.Fatalf("not signed: %+v %v", s, ran)
+	}
+	sig = signAs(t, priv, "1.2.3", list)
 	// Published: the one CronJob is moved, by a command of constants, this
 	// version and the image's digest, and only once.
-	published = digest
-	s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(14*time.Hour))
+	s, did := updateCluster(context.Background(), dir, c, hosts, false, false, now.Add(28*time.Hour))
 	want := "-n whitehat-collector set image cronjob/whitehat-collect collect=" + clusterImage + ":1.2.3@" + digest
 	if !did || !s.OK || s.Note != "from whitehat 1.2.0 to 1.2.3" || sets() != 1 || ran[len(ran)-1] != want {
 		t.Fatalf("update: %+v %v %v", s, did, ran)

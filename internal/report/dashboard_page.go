@@ -54,6 +54,7 @@ p{margin:0 0 8px}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ver{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 .upd{color:var(--warn);font-weight:600}
+.updnow{margin:0}
 .card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
 .bad{--c:var(--bad);--cb:var(--bad-bg)}.warn{--c:var(--warn);--cb:var(--warn-bg)}
 .note{--c:var(--note);--cb:var(--note-bg)}.good{--c:var(--good);--cb:var(--good-bg)}
@@ -153,7 +154,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}
 </nav>
 <main id="top">
-<div class="head"><h1>Tenkai Security Overview</h1>{{if .Version}}<span class="ver" title="The version of whitehat that wrote this page">whitehat v{{.Version}}{{with .Live}}{{if .Update}} · <a class="upd" href="{{.UpdateURL}}" target="_blank" rel="noopener noreferrer" title="Opens the release page. whitehat does not download or install anything by itself.">Update available: v{{.Update}}</a>{{end}}{{end}}</span>{{end}}</div>
+<div class="head"><h1>Tenkai Security Overview</h1>{{if .Version}}<span class="ver" title="The version of whitehat that wrote this page">whitehat v{{.Version}}{{with .Live}}{{if .Update}} · <a class="upd" href="{{.UpdateURL}}" target="_blank" rel="noopener noreferrer" title="Opens the page of that release, which says what is new">Update available: v{{.Update}}</a>{{end}}{{end}}</span>{{with .Live}}{{if .CanUpdate}}<form class="updnow" method="post" action="/run/update-now"><button>Update now</button></form>{{end}}{{end}}{{end}}</div>
 <p class="muted">{{if .Checked}}Last assessment {{.Checked}}{{if .AgeDays}} ({{.AgeDays}} {{if eq .AgeDays 1}}day{{else}}days{{end}} ago){{end}}. {{end}}Page written {{.Written}}.</p>
 {{if .Likely}}<details class="alert" open><summary><span class="when-open">Close this warning</span><span class="when-closed">Likely compromise: show the warning again</span></summary>
 <div class="box"><h2>Likely compromise</h2>

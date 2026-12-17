@@ -171,10 +171,18 @@ type Rules struct {
 	// SelfRepair is "off" (the default) or "alone". With alone, whitehat's
 	// hourly task with administrator rights may put the published files of the
 	// installed release back when its own program files differ from them: it
-	// downloads that release's setup program, checks it against the release's
-	// published hash, and runs it. With off it only says so, and a person
-	// starts the repair.
+	// downloads that release's setup program, checks it against the list of
+	// hashes the release's owner signed, and runs it. With off it only says so,
+	// and a person starts the repair.
 	SelfRepair string
+	// SelfUpdate is "off" (the default), "alone" or "follow". With alone,
+	// whitehat's hourly task with administrator rights installs whitehat's own
+	// newer releases by itself: only one whose list of hashes its owner signed,
+	// and it puts the version before it back when the new one does not work
+	// here. With follow it waits until another host of this charter has run that
+	// release for a day without trouble. With off the overview only says that a
+	// newer release exists.
+	SelfUpdate string
 	// FindingFixes is "off" (the default) or "alone". With alone, whitehat
 	// applies by itself the built-in fix of an open finding of medium severity
 	// or worse, where that fix would start at one press of "Fix this": one that
@@ -239,7 +247,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair", "finding_fixes", "auto_answers")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair", "self_update", "finding_fixes", "auto_answers")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -341,7 +349,7 @@ func careful(c *Charter) {
 	c.Rules.EmergencyIsolation, c.Rules.RemoteFixes, c.Rules.ModelFixes, c.Rules.ShareDecisions = "off", "off", "off", "off"
 	c.Rules.Containment, c.Rules.DecoyPort, c.Rules.CloudModels = "off", "off", nil
 	c.Rules.RemoteView, c.Rules.RemoteAnswers, c.Rules.MCP = "off", "off", "off"
-	c.Rules.ClusterCollector, c.Rules.SelfRepair = "off", "off"
+	c.Rules.ClusterCollector, c.Rules.SelfRepair, c.Rules.SelfUpdate = "off", "off", "off"
 	c.Rules.FindingFixes, c.Rules.AutoAnswers = "off", "off"
 }
 
@@ -639,6 +647,7 @@ func Parse(text string) (*Charter, error) {
 		RemoteFixes:         "off",
 		ClusterCollector:    "off",
 		SelfRepair:          "off",
+		SelfUpdate:          "off",
 		FindingFixes:        "off",
 		AutoAnswers:         "off",
 		ModelFixes:          "off",
@@ -703,6 +712,11 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.SelfRepair = strings.ToLower(v)
 				if v := c.Rules.SelfRepair; v != "off" && v != "alone" {
 					bad(ln, "self_repair must be off or alone")
+				}
+			case "self_update":
+				c.Rules.SelfUpdate = strings.ToLower(v)
+				if v := c.Rules.SelfUpdate; v != "off" && v != "alone" && v != "follow" {
+					bad(ln, "self_update must be off, alone or follow")
 				}
 			case "finding_fixes":
 				c.Rules.FindingFixes = strings.ToLower(v)

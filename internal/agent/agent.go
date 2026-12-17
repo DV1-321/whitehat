@@ -168,6 +168,9 @@ type State struct {
 	// Exploited are open weaknesses that became known as used in attacks
 	// within the last week (exploited.go).
 	Exploited []Exploit
+	// Update says, in whitehat's words, that an update of itself on this
+	// computer was taken back or did not go through; empty when all is well.
+	Update string
 	// DrillFailed names the parts that did not notice the made-up attack of
 	// the last drill, at DrillAt; empty when it passed or none was run.
 	DrillFailed []string
@@ -380,6 +383,9 @@ func Needs(s State, model bool) []Need {
 			" on CISA's list of weaknesses used in real attacks, and "+map[bool]string{true: "was", false: "were"}[len(e.CVEs) == 1]+" not when whitehat looked before "+e.Since.UTC().Format(stamp)+": "+listCVEs(e.CVEs)+
 			". Either the list grew or a new inventory showed it. Attackers are using "+map[bool]string{true: "it", false: "these"}[len(e.CVEs) == 1]+" now, so the update for it comes before the other findings.",
 			"The finding that names it is under Findings on the overview, with the update to install.")
+	}
+	if s.Update != "" {
+		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from an elevated PowerShell: whitehat update -env "+env)
 	}
 	if len(s.DrillFailed) > 0 {
 		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not notice it: "+strings.Join(s.DrillFailed, ", ")+
@@ -608,8 +614,10 @@ type Step struct {
 type Round struct {
 	At    time.Time `json:"at"`
 	Model string    `json:"model,omitempty"`
-	Steps []Step    `json:"steps"`
-	Needs []Need    `json:"needs"`
+	// Version is the whitehat that made the round.
+	Version string `json:"version,omitempty"`
+	Steps   []Step `json:"steps"`
+	Needs   []Need `json:"needs"`
 }
 
 // Save writes the round as the last one and adds a line to the record, from

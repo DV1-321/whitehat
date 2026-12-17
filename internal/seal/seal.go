@@ -133,7 +133,8 @@ func (s Status) Tripped() bool { return s.Sealed && len(s.Broken) > 0 }
 // Why is the reasons in one sentence.
 func (s Status) Why() string { return strings.Join(s.Broken, "; ") }
 
-func pbkdf2(pass, salt []byte, n int) []byte {
+// PBKDF2 makes a 32-byte key from a passphrase (RFC 8018, HMAC-SHA-256).
+func PBKDF2(pass, salt []byte, n int) []byte {
 	h := hmac.New(sha256.New, pass)
 	h.Write(salt)
 	h.Write([]byte{0, 0, 0, 1})
@@ -151,7 +152,7 @@ func pbkdf2(pass, salt []byte, n int) []byte {
 }
 
 func keyFrom(pass string, salt []byte, n int) ed25519.PrivateKey {
-	return ed25519.NewKeyFromSeed(pbkdf2([]byte(pass), salt, n))
+	return ed25519.NewKeyFromSeed(PBKDF2([]byte(pass), salt, n))
 }
 
 func keyID(pub []byte) string {

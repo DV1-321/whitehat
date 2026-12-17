@@ -7,10 +7,13 @@
 // only administrators can change the program folder. One GET fetches the
 // list; nothing about this computer is sent.
 //
-// What it shows: the files are the published ones, so they were not damaged
-// or swapped after the install. What it cannot show: that the publication
-// itself is honest (the list and the files come from the same place), or
-// that a program with administrator rights has not changed this check too.
+// The list must be signed with the owner's release key (internal/relsign): the
+// list and the files come from the same place, so without that whoever can
+// change the one could change the other.
+//
+// What it shows: the files are the ones the owner released, so they were not
+// damaged or swapped after the install. What it cannot show: that a program
+// with administrator rights has not changed this check too.
 // A second computer comparing this one's hash is the stronger witness.
 package selfcheck
 
@@ -44,6 +47,9 @@ func Released(version string) bool { return releaseRe.MatchString(version) }
 // SumsURL is the address of a release's list of hashes.
 func SumsURL(version string) string { return Base + "v" + version + "/SHA256SUMS.txt" }
 
+// SigURL is the address of the signature of that list.
+func SigURL(version string) string { return SumsURL(version) + ".sig" }
+
 // SetupName is the setup program of a release for Windows, as published.
 func SetupName(version string) string { return "whitehat-setup-" + version + "-windows-amd64.exe" }
 
@@ -67,6 +73,9 @@ func ParseSums(b []byte) map[string]string {
 	}
 	return out
 }
+
+// ErrNotThere means that the release publishes no file of that name.
+var ErrNotThere = errors.New("the release publishes no such file")
 
 // Fetch gets one published file over HTTPS, at most limit bytes of it.
 func Fetch(ctx context.Context, url, agent string, limit int64) ([]byte, error) {
@@ -93,6 +102,9 @@ func Fetch(ctx context.Context, url, agent string, limit int64) ([]byte, error) 
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotThere
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("the release page answered HTTP %d", resp.StatusCode)
 	}
@@ -137,6 +149,10 @@ type Result struct {
 	// Skipped says why nothing was compared: not a release, or the list could
 	// not be fetched.
 	Skipped string `json:"skipped,omitempty"`
+	// Unsigned says why the release's list of hashes is not the owner's word,
+	// or "". Nothing is compared with such a list, and nothing is installed
+	// from that release.
+	Unsigned string `json:"unsigned,omitempty"`
 	// Folder says why someone other than an administrator could change the
 	// program folder of an installed copy, or "".
 	Folder string `json:"folder,omitempty"`
@@ -153,13 +169,16 @@ func (r Result) Differs() bool {
 }
 
 // Bad reports whether the check found something wrong.
-func (r Result) Bad() bool { return r.Differs() || r.Folder != "" }
+func (r Result) Bad() bool { return r.Differs() || r.Folder != "" || r.Unsigned != "" }
 
 // Text says how the check went, for a person.
 func (r Result) Text() string {
 	var b strings.Builder
 	if r.Skipped != "" {
 		b.WriteString("whitehat's own files were not compared: " + r.Skipped + ".\n")
+	}
+	if r.Unsigned != "" {
+		b.WriteString("NOT SIGNED  the list of hashes of release " + r.Version + " cannot be trusted: " + r.Unsigned + ". Nothing was compared with it, and whitehat installs nothing from that release.\n")
 	}
 	for _, f := range r.Files {
 		switch f.State {
@@ -181,6 +200,8 @@ func (r Result) Text() string {
 		b.WriteString("A file that differs was damaged or replaced after the install. To put the published files back: whitehat selfcheck -repair (from an elevated prompt), or \"Self-repair\" on the page.\n")
 	case r.Folder != "":
 		b.WriteString("Install whitehat again with its setup program, which makes the folder one only administrators can change.\n")
+	case r.Unsigned != "":
+		b.WriteString("Either the release was published without its signature, or somebody changed what is published. Do not install from the release page until you know which.\n")
 	case r.Skipped == "":
 		all := len(r.Files) > 0
 		for _, f := range r.Files {
@@ -203,6 +224,8 @@ type Options struct {
 	GOARCH  string
 	Sums    map[string]string // the release's list; nil with SumsErr
 	SumsErr error
+	// Unsigned: the list was fetched, and its signature does not hold.
+	Unsigned string
 	// Folder says why a path could be changed without administrator rights,
 	// or "". nil: not checked.
 	Folder func(path string) string
@@ -224,6 +247,10 @@ func Check(opt Options) Result {
 		return r
 	case opt.SumsErr != nil:
 		r.Skipped = "the list of hashes of release " + opt.Version + " could not be fetched (" + opt.SumsErr.Error() + ")"
+		return r
+	}
+	if opt.Unsigned != "" {
+		r.Unsigned = opt.Unsigned
 		return r
 	}
 	one := func(name, path, listed string) {

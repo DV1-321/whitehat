@@ -78,6 +78,8 @@ Usage:
   whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
   whitehat view     -env dir [-port n] [-new-link] [-off]     the overview without buttons, served on this computer's Tailscale address for your phone, behind a private link (charter: remote_view)
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
+  whitehat selfcheck [-env dir] [-repair]                     compare whitehat's own program files with the release they say they are; -repair (elevated) puts the published files back
+  whitehat update   [-env dir] [-apply | -undo]               whitehat's own newer release: whether there is one and how the last update went; -apply (elevated) installs it if its owner signed it, tries it out, and goes back if it does not work (by itself: charter self_update)
   whitehat tasks                                              Windows: the scheduled tasks that start whitehat on this computer, which copy each starts and how its last run ended; reads only
   whitehat recheck  [-env dir] [-data dir] [-host name]     elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one. With -host: another Windows host of the charter, over your own SSH access to it
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
@@ -154,6 +156,8 @@ func main() {
 		err = cmdDoctor(ctx, os.Args[2:])
 	case "selfcheck":
 		err = cmdSelfcheck(ctx, os.Args[2:])
+	case "update":
+		err = cmdUpdate(ctx, os.Args[2:])
 	case "tasks":
 		err = cmdTasks(ctx, os.Args[2:])
 	case "recheck":
@@ -822,6 +826,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	var also []string
 	healsItself := false // the charter lets whitehat put its own published files back
+	updates := "off"     // and whether it installs its own newer releases
 	unattended := false  // the charter lets whitehat collect this computer by itself
 	now := time.Now().UTC()
 	if *env != "" {
@@ -831,7 +836,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 		mode, also = c.Rules.AutoActions, c.Rules.AutoAlso
 		unattended = c.Rules.CollectsAlone()
-		healsItself = c.Rules.SelfRepair == "alone"
+		healsItself, updates = c.Rules.SelfRepair == "alone", c.Rules.SelfUpdate
 		if target, err = filepath.Abs(*env); err != nil {
 			return err
 		}
@@ -888,9 +893,16 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
-	if *auto && *apply && !*user && healsItself && collect.Elevated() {
-		selfHeal(ctx, target, now)
-		retaskAdmin(ctx, target, now)
+	if *auto && *apply && !*user && collect.Elevated() && !loadUpdate().busy(now) {
+		if healsItself {
+			selfHeal(ctx, target, now)
+			retaskAdmin(ctx, target, now)
+		}
+		// The update comes first: the rest of this run is then the new
+		// version's, an hour from now.
+		if selfUpdate(ctx, target, updates, now) {
+			return nil
+		}
 	}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was

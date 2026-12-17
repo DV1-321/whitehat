@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hidden
 
 import (
 	"os"
@@ -8,9 +8,9 @@ import (
 	"unsafe"
 )
 
-// hideInput stops the console from showing what is typed. restore puts it
+// Input stops the console from showing what is typed. restore puts it
 // back; hidden is false when the input is not a console (a pipe).
-func hideInput() (restore func(), hidden bool) {
+func Input() (restore func(), hidden bool) {
 	const echo = 0x0004 // ENABLE_ECHO_INPUT
 	k := syscall.NewLazyDLL("kernel32.dll")
 	get, set := k.NewProc("GetConsoleMode"), k.NewProc("SetConsoleMode")

@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
+	"whitehat/internal/relsign"
 	"whitehat/internal/safefile"
 )
 
@@ -36,15 +37,16 @@ import (
 //   - that release is older than this whitehat;
 //   - the host it collects for (-host) is a host of this charter with
 //     collector k8s;
-//   - the image of this version is published, so the pod can pull it.
+//   - the image of this version is published, so the pod can pull it, and is
+//     the one the owner of the release signed (internal/relsign).
 //
 // The command it then runs is made of constants, this program's own version
-// and the digest the registry gives for that version's image, which must be
+// and the digest of that version's image from the signed list, which must be
 // "sha256:" and 64 hex digits. Nothing read from the cluster, a host or a
 // file goes into it. The image is named by that digest, so the pod runs what
-// was published when the round looked, also if the version is published
-// again later. Once for each version; to go back: kubectl set image with the
-// older version.
+// the owner signed, whatever the registry offers under that version later.
+// Once for each version; to go back: kubectl set image with the older
+// version.
 
 const (
 	clusterImage     = "ghcr.io/dv1-321/whitehat"
@@ -137,7 +139,7 @@ var imagePublished = func(ctx context.Context, version string) (string, error) {
 type clusterTried struct {
 	As   string    `json:"as"`
 	At   time.Time `json:"at"`
-	How  string    `json:"how"` // updated, current, own-image, other-host, unpublished, unreachable, failed
+	How  string    `json:"how"` // updated, current, own-image, other-host, unpublished, unreachable, unsigned, failed
 	From string    `json:"from,omitempty"`
 }
 
@@ -156,7 +158,8 @@ func loadClusterTried(dir string) clusterTried {
 // yet, or what stood in the way then may have passed. A cluster that was not
 // reached and an image that was not published yet are asked about again by the
 // next hourly round: both pass by themselves and asking costs one request. A
-// change that failed waits six hours.
+// change that failed waits six hours, and so does an image its owner did not
+// sign.
 const clusterSoon = 50 * time.Minute
 
 func clusterDue(c *charter.Charter, hosts []agent.Host, tried clusterTried, now time.Time) (bool, string) {
@@ -178,7 +181,7 @@ func clusterDue(c *charter.Charter, hosts []agent.Host, tried clusterTried, now 
 		switch tried.How {
 		case "unreachable", "unpublished":
 			wait = clusterSoon
-		case "failed":
+		case "failed", "unsigned":
 			wait = agent.ReachRetry
 		}
 		if wait < 0 || now.Sub(tried.At) < wait {
@@ -285,8 +288,22 @@ func updateCluster(ctx context.Context, dir string, c *charter.Charter, hosts []
 		note("unpublished", from)
 		return agent.Step{}, false
 	}
+	sums, unsigned, err := signedSums(ctx, Version)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat agent: the signed list of release "+Version+" could not be fetched, so the collector in the cluster stays on "+from)
+		note("unreachable", from)
+		return agent.Step{}, false
+	}
+	if unsigned == "" && digest != "sha256:"+sums[relsign.ImagePrefix+Version] {
+		unsigned = "the image in the registry is not the one in the list its owner signed"
+	}
+	if unsigned != "" {
+		s.OK, s.Note = false, "the image of whitehat "+Version+" was not used: "+feeds.Clean(unsigned)
+		note("unsigned", from)
+		return s, true
+	}
 	// Constants, this program's own version, checked above to be digits and
-	// dots, and the registry's digest, checked to be hex digits.
+	// dots, and the signed digest, checked to be hex digits.
 	if _, err := kubectl(ctx, "-n", clusterNamespace, "set", "image", "cronjob/"+clusterJob, clusterContainer+"="+clusterImage+":"+Version+"@"+digest); err != nil {
 		s.OK, s.Note = false, feeds.Clean(llm.Clip(err.Error(), 200))
 		note("failed", from)

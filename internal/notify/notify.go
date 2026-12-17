@@ -59,6 +59,14 @@ const (
 	Self = "self"
 	// Repaired: whitehat put its published program files back alone.
 	Repaired = "repaired"
+	// Unsigned: what is published as whitehat's release is not signed by its owner.
+	Unsigned = "unsigned"
+	// Updated: whitehat installed its newest release alone.
+	Updated = "updated"
+	// Undone: it took that update back, because the new version did not work.
+	Undone = "undone"
+	// Stuck: an update did not work, and neither did taking it back.
+	Stuck = "stuck"
 	// FixedAlone: whitehat applied the fix of a finding by itself.
 	FixedAlone = "fixed"
 )
@@ -232,6 +240,14 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: its own files changed", "The program files of whitehat on " + on + " are not the ones of the release it says it is, or its program folder can be changed without administrator rights. Until that is put right, do not rely on what it reports from that computer. Run \"whitehat selfcheck\" there.", true
 	case Repaired:
 		return "whitehat: repaired itself", "The program files of whitehat on " + on + " were not the published ones, and whitehat put the published files of its release back. Something on that computer changed them: look at what else changed there.", true
+	case Unsigned:
+		return "whitehat: a release is not signed", "What is published as a release of whitehat is not signed with its owner's key. whitehat on " + on + " installs nothing from it. Do not install it by hand either until you know why.", true
+	case Updated:
+		return "whitehat: updated itself", "whitehat on " + on + " installed its newest release by itself, as its charter allows, and checked that it works.", true
+	case Undone:
+		return "whitehat: took an update back", "whitehat on " + on + " installed its newest release, found that it did not work there, and put the version before it back. It does not try that release again.", true
+	case Stuck:
+		return "whitehat: an update went wrong", "whitehat on " + on + " could not finish an update of itself, and could not put the version before it back either. Until you install whitehat there again, do not rely on it on that computer.", true
 	case FixedAlone:
 		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %d problem(s) by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, count), true
 	case Test:

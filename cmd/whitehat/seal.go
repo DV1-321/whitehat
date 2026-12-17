@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/hidden"
 	"whitehat/internal/notify"
 	"whitehat/internal/seal"
 )
@@ -247,10 +248,10 @@ var keyboard = bufio.NewReader(os.Stdin)
 // readPassphrase reads one line from the keyboard without showing it.
 func readPassphrase(prompt string) (string, error) {
 	fmt.Fprint(os.Stderr, prompt)
-	restore, hidden := hideInput()
+	restore, unseen := hidden.Input()
 	line, err := keyboard.ReadString('\n')
 	restore()
-	if hidden {
+	if unseen {
 		fmt.Fprintln(os.Stderr)
 	}
 	if err != nil && line == "" {
