@@ -189,9 +189,12 @@ jobs:
         env:
           VERSION: ${{ steps.which.outputs.version }}
         run: |
+          # The hash the list gives for a name. The lists up to 0.3.64 were written
+          # on Windows: without tr the name would end in a carriage return.
+          listed() { tr -d '\r' < dist/SHA256SUMS.txt | awk -v n="$1" '$2 == n {print $1}'; }
           image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):$VERSION"
           is="$(retry docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')"
-          signed="sha256:$(awk -v n="whitehat-image-$VERSION" '$2 == n {print $1}' dist/SHA256SUMS.txt)"
+          signed="sha256:$(listed "whitehat-image-$VERSION")"
           echo "in the registry: $is"; echo "in the list:     $signed"
           test "$is" = "$signed"
           # And the program in it is the one the list names for that processor.
@@ -201,9 +204,9 @@ jobs:
             docker cp "$id:/whitehat" "from-image-$arch"
             docker rm "$id" > /dev/null
             is="$(sha256sum "from-image-$arch" | cut -d" " -f1)"
-            listed="$(awk -v n="whitehat-linux-$arch" '$2 == n {print $1}' dist/SHA256SUMS.txt)"
-            echo "$arch, in the image: $is"; echo "$arch, in the list:  $listed"
-            test -n "$listed"; test "$is" = "$listed"
+            want="$(listed "whitehat-linux-$arch")"
+            echo "$arch, in the image: $is"; echo "$arch, in the list:  $want"
+            test -n "$want"; test "$is" = "$want"
           done
       - name: Nothing is known against it by now
         id: known
