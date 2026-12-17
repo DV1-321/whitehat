@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Installs whitehat for real on this computer, a runner of GitHub's with Linux
+# or macOS, has it start with the computer, puts a newer version over it, and
+# takes it away again. The tests use a system of their own making for all of
+# that; this is the one place where the real systemd, launchd and osquery
+# answer. Never run it on a computer that has whitehat.
+set -euo pipefail
+
+[ "${CI:-}" = true ] || { echo "this is for a runner of GitHub's only" >&2; exit 1; }
+[ ! -e /opt/whitehat ] || { echo "whitehat is installed here" >&2; exit 1; }
+
+os="$(go env GOOS)"
+env="$HOME/whitehat"
+program=/opt/whitehat/whitehat
+work="$(mktemp -d)"
+
+say() { printf '\n== %s\n' "$*"; }
+logs() {
+  set +e
+  say "what the system says"
+  if [ "$os" = linux ]; then
+    sudo journalctl --no-pager -u 'whitehat-*' | tail -n 80
+  else
+    ls -l /Library/LaunchDaemons/whitehat.* /opt/whitehat
+    for j in live-watch agent-round; do sudo launchctl print "system/whitehat.$j" | head -n 60; done
+  fi
+  "$program" tasks
+  ls -la "$env"
+  cat "$env/watch-status.json"
+}
+ended() {
+  status=$?
+  if [ "$status" != 0 ]; then logs; fi
+  exit "$status"
+}
+trap ended EXIT
+fail() { echo "FAILED: $*" >&2; exit 1; }
+# within <seconds> <what> <command>: the command has to work within that time.
+within() {
+  local end=$((SECONDS + $1)) what="$2"
+  shift 2
+  until "$@" > "$work/last" 2>&1; do
+    if [ "$SECONDS" -ge "$end" ]; then cat "$work/last"; fail "$what"; fi
+    sleep 2
+  done
+  echo "ok: $what"
+}
+
+# A package as a release has it, unpacked the way a person does.
+package() {
+  local name
+  name="whitehat-$1-$os-$(go env GOARCH)"
+  mkdir -p "$work/$name/scripts"
+  CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Version=$1" -o "$work/$name/whitehat" ./cmd/whitehat
+  chmod 0644 "$work/$name/whitehat" # as on Windows, where releases are built
+  cp scripts/*.sh "$work/$name/scripts/"
+  go run ./cmd/whitehat-sign pack -dir "$work/$name" -out "$work/$name.zip" -time 2026-01-02T15:04:05Z
+  (cd "$HOME" && unzip -q "$work/$name.zip")
+}
+# Version numbers no release has.
+package 90.0.1
+package 90.0.2
+old="$HOME/whitehat-90.0.1-$os-$(go env GOARCH)"
+new="$HOME/whitehat-90.0.2-$os-$(go env GOARCH)"
+
+owned() { [ -z "$(find "$env" ! -user "$(id -un)")" ] || fail "files of the folder belong to somebody else $1"; }
+watches() { grep -q "\"version\": \"$1\"" "$env/watch-status.json"; }
+fine() {
+  # Without root's rights: the page asks the same way.
+  "$program" tasks | tee "$work/tasks"
+  grep -q 'starts when this computer is switched on' "$work/tasks" || fail "the live watch is not seen to start with the computer"
+  grep -q 'none ended with an error' "$work/tasks" || fail "a job is not as it should be"
+}
+
+say "install"
+(cd "$old" && sudo ./whitehat install -startup yes -updates yes)
+"$program" version
+[ "$(command -v whitehat)" = /usr/local/bin/whitehat ] || echo "note: the command whitehat was not made"
+grep -q '^| self_update | alone |' "$env/CHARTER.md" || fail "the charter does not say that whitehat updates itself"
+owned "after the install"
+within 90 "the live watch reports in" watches 90.0.1
+
+say "what whitehat says of its own jobs"
+fine
+
+say "the live watch is started again when it is killed"
+pid() {
+  if [ "$os" = linux ]; then
+    systemctl show -p MainPID --value whitehat-live-watch.service
+  else
+    sudo launchctl print system/whitehat.live-watch | awk '$1 == "pid" {print $3}'
+  fi
+}
+was="$(pid)"
+sudo kill -9 "$was"
+again() {
+  local now
+  now="$(pid)"
+  [ -n "$now" ] && [ "$now" != 0 ] && [ "$now" != "$was" ]
+}
+within 90 "it runs again" again
+
+say "read this computer, as the button on the page does"
+sudo "$program" recheck -env "$env" | grep -v /knowledge/
+ls "$env"/reports/*-findings.json
+owned "after a reading"
+
+say "a newer version over it"
+(cd "$new" && sudo ./whitehat install -quiet)
+within 90 "the live watch runs the newer version" watches 90.0.2
+fine
+
+say "remove"
+sudo "$program" install -remove
+for left in /opt/whitehat /usr/local/bin/whitehat "/Applications/Tenkai whitehat.app" /usr/share/applications/whitehat.desktop; do
+  [ ! -e "$left" ] || fail "$left was left"
+done
+if ls /Library/LaunchDaemons/whitehat.* /etc/systemd/system/whitehat-* 2> /dev/null; then fail "jobs were left"; fi
+if pgrep -fl "$program"; then fail "it still runs"; fi
+[ -e "$env/CHARTER.md" ] || fail "the environment folder went too"
+say "all of it went well"

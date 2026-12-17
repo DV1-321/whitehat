@@ -72,6 +72,39 @@ jobs:
         run: |
           if LC_ALL=C.UTF-8 git grep -nIP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]'; then exit 1; fi
 
+  test-macos:
+    name: tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Test
+        run: go test ./...
+
+  # The real systemd, launchd, sudo and osquery: whitehat is installed, starts
+  # with the computer, is replaced by a newer version and is taken away again.
+  trial:
+    name: a real install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      # They do more, or something else, with root's rights.
+      - name: The tests as root
+        run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/root-cache" "GOFLAGS=-buildvcs=false" "$(command -v go)" test ./internal/safefile ./internal/admindir ./internal/startup ./internal/isolate ./internal/health ./cmd/whitehat
+      - name: Install, run, replace, remove
+        run: .github/bin/trial
+
   vulnerabilities:
     name: known vulnerabilities (govulncheck)
     runs-on: ubuntu-latest
@@ -91,7 +124,8 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           GOOS=windows govulncheck ./...
           GOOS=linux govulncheck ./...
-          echo "### Known vulnerabilities: none found (Windows and Linux builds)" >> "$GITHUB_STEP_SUMMARY"
+          GOOS=darwin govulncheck ./...
+          echo "### Known vulnerabilities: none found (Windows, Linux and macOS builds)" >> "$GITHUB_STEP_SUMMARY"
 
   secrets:
     name: secrets (gitleaks)
