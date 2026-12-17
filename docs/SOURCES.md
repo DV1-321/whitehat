@@ -169,7 +169,12 @@ files and the case file.
 With the threat data, `whitehat feeds update` also asks GitHub for the list of
 published whitehat versions (`https://api.github.com/repos/DV1-321/whitehat/releases`),
 one request that sends nothing about your computer beyond the program's
-version in the User-Agent. Only version numbers are read from the reply. When
+version in the User-Agent. Only version numbers are read from the reply.
+GitHub answers that address at most 60 times an hour for computers that share
+one internet address and are not signed in; when it refuses, whitehat reads
+the version from the newest release's list of hashes instead
+(`https://github.com/DV1-321/whitehat/releases/latest/download/SHA256SUMS.txt`),
+which GitHub does not limit that way. When
 a newer one exists, the live overview shows "Update available" with a link to
 its release page. Leave it out with `-sources kev,epss,osv,msrc,ssvc`.
 

@@ -11,6 +11,7 @@ import (
 func FuzzNewerRelease(f *testing.F) {
 	f.Add([]byte(`[{"tag_name":"v0.3.14"},{"tag_name":"v0.4.0","draft":true},{"tag_name":"v9.9.9-evil"}]`), "0.3.13")
 	f.Add([]byte(`{"message":"rate limit"}`), "0.3.13-dev")
+	f.Add([]byte(strings.Repeat("0", 64)+"  whitehat-0.3.14-linux-amd64.zip\n"+strings.Repeat("f", 64)+" *whitehat-image-0.3.14\n"), "0.3.13")
 	f.Fuzz(func(t *testing.T, b []byte, running string) {
 		v, url, ok := newerIn(b, running)
 		if !ok {
