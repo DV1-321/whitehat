@@ -68,6 +68,10 @@ const (
 	lines = "rounds.jsonl"
 )
 
+// startAll has the owner register whitehat's own scheduled tasks, or register
+// them again, on the computer they sit at.
+const startAll = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run: whitehat tasks -register"
+
 // Host is what a round knows about one host of the charter.
 type Host struct {
 	Name      string
@@ -352,7 +356,7 @@ func Needs(s State, model bool) []Need {
 		if len(n.Lines) == 0 {
 			continue
 		}
-		const fix = "scripts\\Schedule-Reports.ps1 again with the switches you used before (-HostName and -Model too, if you gave them), and scripts\\Schedule-Collect.ps1 for the daily collection, from an elevated PowerShell (both are in the zip of the release); then: whitehat doctor"
+		const fix = startAll + ". Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1, from an elevated PowerShell (in the zip of the release). Then: whitehat doctor"
 		if n.Weak {
 			where, how := "this computer", fix
 			if n.Host != "" {
@@ -394,7 +398,7 @@ func Needs(s State, model bool) []Need {
 	}
 	if s.WatchStopped {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
-			"scripts\\Schedule-Reports.ps1 -Watch, from an elevated PowerShell, or: whitehat watch -env "+env)
+			startAll+". Only now, in an elevated PowerShell: whitehat watch -env "+env)
 	}
 	// A stretch in which the computer was switched off or restarted properly
 	// is not said: nothing is wrong, and nothing is the owner's to do.
@@ -499,7 +503,7 @@ func Needs(s State, model bool) []Need {
 		}
 		if h.Fixes && h.Reach.FixWhy == "no-admin" {
 			add(9, "reach-fix", h.Name, "The charter lets whitehat put protections right on "+h.Name+" by itself, but your SSH access there has no administrator rights, so it changes nothing there.",
-				"Either give that account administrator rights on "+h.Name+", or let the whitehat installed there do it: scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell on "+h.Name+".")
+				"Either give that account administrator rights on "+h.Name+", or let the whitehat installed there do it. On "+h.Name+": "+startAll+".")
 		}
 	}
 	reads := map[string]bool{}
@@ -557,7 +561,7 @@ func Needs(s State, model bool) []Need {
 	}
 	if s.AloneOn && (s.AloneRun.IsZero() || s.Now.Sub(s.AloneRun) > Quiet) {
 		add(9, "alone", "", "The charter lets whitehat switch protections back on by itself, but no run is recorded in the last day. The scheduled task for it may have stopped or was never registered.",
-			"scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
+			startAll)
 	}
 	for _, a := range s.Alone {
 		asOf := ""
@@ -583,7 +587,7 @@ func Needs(s State, model bool) []Need {
 				"On "+a.Host+": start the program again (Docker Desktop from the Start menu; Tailscale from an elevated prompt: Start-Service Tailscale). \"What whitehat did by itself\" on the overview says which it was.")
 		case "silent":
 			add(9, "alone-host", a.Host, "The charter on "+a.Host+" lets whitehat switch protections back on by itself there, but"+asOf+" no run is recorded in the day before. The scheduled task on that computer may have stopped or was never registered.",
-				"On "+a.Host+", from an elevated PowerShell: scripts\\Schedule-Reports.ps1 -AutoRemediate")
+				"On "+a.Host+": "+startAll)
 		}
 	}
 	switch {

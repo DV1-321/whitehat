@@ -8,8 +8,11 @@
 #
 # Run from PowerShell:   .\scripts\Schedule-Reports.ps1 -EnvDir C:\envs\home
 # Remove the tasks:      .\scripts\Schedule-Reports.ps1 -Remove
+# The installed whitehat carries this script: "whitehat tasks -register", or
+# "Start with this computer" on its page, runs it with -AutoRemediate -Watch
+# -Agent for the folder and the computer it finds.
 param(
-  [string]$EnvDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab'),
+  [string]$EnvDir = $(if ($PSScriptRoot) { Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab' }),
   [string]$Whitehat = '',
   # Also register a task that runs "whitehat remediate -apply -auto" every
   # hour with administrator rights: whitehat acting alone. It acts only while
@@ -26,8 +29,9 @@ param(
   # other way. Run it on its own, from a PowerShell that is not elevated:
   #   .\scripts\Schedule-Reports.ps1 -EnvDir C:\envs\home -UserUpdates
   [switch]$UserUpdates,
-  # Also register the live watch: "whitehat watch" starts when you sign in, with
-  # administrator rights, and checks this computer every minute. It shows a
+  # Also register the live watch: "whitehat watch" starts when the computer is
+  # switched on, before anyone signs in, with administrator rights, and checks
+  # this computer every minute. It shows a
   # message box on two or more signs of an attack, and cuts the network by
   # itself only while CHARTER.md says emergency_isolation: auto. Needs an
   # elevated PowerShell to register, and -HostName if this computer's name in
@@ -60,8 +64,18 @@ $names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly re
 if ($Model -and $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$') { throw '-Model must be a model name as "ollama list" shows it' }
 if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
 if ($Remove) {
-  foreach ($n in $names) { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
-  Write-Host 'Removed the whitehat report tasks.'
+  # The live watch and the check for news keep running until they are ended.
+  foreach ($n in $names) {
+    $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue
+    if (-not $t) { continue }
+    Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
+    $want = @{ 'whitehat live watch' = '\swatch\s+-popup\s'; 'whitehat threat news' = '\sagent\s+-news\s' }[$n]
+    if ($want) { Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.CommandLine -match $want } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+  }
+  $left = @($names | Where-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue })
+  if ($left) { throw "Not removed: $($left -join ', '). Open PowerShell with 'Run as administrator' and run this again." }
+  Write-Host 'Removed the whitehat tasks. Nothing of whitehat starts by itself now.'
   return
 }
 if ($UserUpdates -and ($AutoRemediate -or $Watch -or $Agent -or $Notify)) {
@@ -78,7 +92,7 @@ if (-not $Whitehat) {
   $Whitehat = Join-Path $pf 'whitehat\whitehat.exe'
 }
 if (-not (Test-Path $Whitehat)) { throw "whitehat.exe not found at $Whitehat; pass -Whitehat <path>" }
-if (-not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
+if (-not $EnvDir -or -not (Test-Path (Join-Path $EnvDir 'CHARTER.md'))) { throw "no CHARTER.md in $EnvDir; pass -EnvDir <folder>" }
 $EnvDir = (Resolve-Path $EnvDir).Path
 $Whitehat = (Resolve-Path $Whitehat).Path
 # Both go into every task's command between single quotes: a quote of any kind
@@ -180,14 +194,14 @@ if ($Agent) {
   Write-Host "registered and started: $($names[6]) (asks CISA every 5 minutes and Microsoft every hour whether their lists changed; downloads data only, installs nothing)"
 }
 if ($Watch) {
-  # whitehat.exe itself (see Format-Arg), in your session for its message
-  # boxes, through Windows' console host without a window (--headless, Windows
-  # 10 1809 and later). The console host does not pass on the watch's exit
-  # code: a watch that cannot start says so in a message box (-popup).
+  # whitehat.exe itself (see Format-Arg). S4U: as you, from the moment the
+  # computer is on, whether or not you are signed in, with no stored password
+  # and no window. Such a sign-in has no network credentials, so the
+  # environment folder must be on a local disk. The watch shows its message
+  # boxes on the desktop of whoever is signed in.
   $wargs = 'watch -popup -env ' + (Format-Arg $EnvDir)
   if ($HostName) { $wargs += " -host $HostName" }
-  if ([Environment]::OSVersion.Version.Build -lt 17763) { throw 'This Windows is older than Windows 10 1809, whose console host cannot start the watch without a window. Nothing more was registered.' }
-  $action = New-ScheduledTaskAction -Execute (Join-Path ([Environment]::SystemDirectory) 'conhost.exe') -Argument ('--headless ' + (Format-Arg $Whitehat) + ' ' + $wargs)
+  $action = New-ScheduledTaskAction -Execute $Whitehat -Argument $wargs
   # No time limit; start again if it stops; keep running on battery.
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -198,7 +212,11 @@ if ($Watch) {
   $old = Get-WatchProcess
   foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($old) { Write-Host "stopped the live watch that was running ($($old.Count)), so the new one takes over" }
-  Register-ScheduledTask -TaskName $names[4] -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) -Settings $settings -RunLevel Highest -Force | Out-Null
+  # When the computer starts, and once more when you sign in, in case it could
+  # not start before (a disk that was not there yet). It never runs twice.
+  $when = (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn -User $me)
+  $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType S4U -RunLevel Highest
+  Register-ScheduledTask -TaskName $names[4] -Action $action -Trigger $when -Settings $settings -Principal $principal -Force | Out-Null
   $since = [DateTime]::UtcNow.AddSeconds(-2)
   Start-ScheduledTask -TaskName $names[4]
   # The watch writes watch-status.json a few seconds after it starts.
@@ -210,11 +228,11 @@ if ($Watch) {
   }
   $mine = "$(& $Whitehat version)" -replace '^whitehat\s+', ''
   if ($st -and "$($st.version)" -eq $mine) {
-    Write-Host "registered and started: $($names[4]), whitehat $($st.version), process $($st.pid) (cuts the network by itself only while the charter says emergency_isolation: auto)"
+    Write-Host "registered and started: $($names[4]), whitehat $($st.version), process $($st.pid) (starts when the computer is switched on, before anyone signs in; cuts the network by itself only while the charter says emergency_isolation: auto)"
   } elseif ($st) {
     Write-Warning "registered: $($names[4]), but the watch that started says it is whitehat $($st.version), and $Whitehat is $mine. Check which program the task runs."
   } else {
-    Write-Warning "registered: $($names[4]), but no watch has reported in after 30 seconds. It starts at your next sign-in; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
+    Write-Warning "registered: $($names[4]), but no watch has reported in after 30 seconds. It starts when the computer is switched on; to start it now: Start-ScheduledTask -TaskName '$($names[4])'"
   }
   Write-Host "Check it with: & '$Whitehat' watch -status -env '$EnvDir'"
 }

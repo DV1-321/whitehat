@@ -340,8 +340,8 @@ pressing or typing something at that moment. It is off until you write
   nothing a model chose, and reaches no other host. Those stay
   fixes you ask for. (Another host is reached only with the separate rule
   `remote_fixes | alone`; see "By itself on other hosts" below.)
-- **Who starts it.** A scheduled task you register from an elevated
-  PowerShell (`scripts\Schedule-Reports.ps1 -AutoRemediate`), once an hour. No
+- **Who starts it.** A scheduled task you register with "Start with this
+  computer" on the page, or `whitehat tasks -register`, once an hour. No
   model, briefing, finding, inventory or page starts a run or adds to the
   list. The page only shows what was done. The updaters of your own folder
   (scoop, npm) have a second task, "whitehat updates as you", which runs them
@@ -374,8 +374,8 @@ pressing or typing something at that moment. It is off until you write
   firewall or antivirus off; do that in Windows Security if you meant it, and
   answer "I expect this" on the finding.
 - **Stopping.** Set the rule back to `auto_actions | approve`. The task then
-  refuses to act at its next run. `scripts\Schedule-Reports.ps1 -Remove`
-  removes the task.
+  refuses to act at its next run. `whitehat tasks -remove` removes the task,
+  and whitehat's others with it.
 
 What can go wrong:
 
@@ -950,8 +950,8 @@ end by naming one: a kind from the catalogue and a target.
 
 ### whitehat updates itself
 
-The hourly task with administrator rights (`scripts\Schedule-Reports.ps1
--AutoRemediate`) installs a newer release by itself where the charter says
+The hourly task with administrator rights (`whitehat tasks -register`)
+installs a newer release by itself where the charter says
 `self_update`. "Update now" on the page and `whitehat update -apply` do the
 same at once, behind one Windows prompt. Windows only, and only the installed
 copy in Program Files.
@@ -1244,6 +1244,36 @@ your approval at the UAC prompt.
 
 Limits: it stops traffic, not processes. It also cuts SSH and Tailscale, so on
 a computer you only reach remotely you will need its keyboard to reconnect.
+
+## whitehat starts with the computer
+
+"Start with this computer" on the page, the question the setup program asks,
+and `whitehat tasks -register` do the same: behind one Windows prompt they
+register whitehat's scheduled tasks for the installed copy
+(`scripts\Schedule-Reports.ps1`, which the program carries).
+
+| From the moment it is switched on, before anyone signs in | While you are signed in |
+|---|---|
+| the live watch; the hourly look at protections, updates and whitehat itself | the agent's round; the check for news; the daily, weekly and monthly reports |
+
+- **As whom.** As the account that approved the prompt, without a stored
+  password. The first two have administrator rights, and Windows starts
+  whitehat.exe for them directly: no PowerShell, no window. The others have
+  none. If another account approves the prompt than the one that asked, nothing
+  is registered: whitehat would look after the wrong folder.
+- **What it may do.** Registering changes no rule. What whitehat does by itself
+  is still what your charter says, and the charter is read at each run.
+- **Message boxes.** A watch that runs before anyone signs in has no desktop.
+  Windows shows its warnings to whoever is signed in at that moment. Nobody
+  there means nobody sees the box: the warning is on the overview for a day, in
+  `watch-alerts.jsonl`, and on your phone if you set that up (NOTIFY.md).
+- **The folder must be on a disk of this computer.** Such a start has no
+  network sign-in, so it cannot read a folder on another one. On a disk that
+  is unlocked only after you sign in, the watch starts at your sign-in.
+- **Not at power-on.** The agent's round and the check for news wait for your
+  sign-in: they use your own programs and settings (a local model, SSH keys).
+- **Undoing.** `whitehat tasks -remove` removes every one of these tasks and
+  ends the two that keep running. Nothing of whitehat starts by itself then.
 
 ## Live watch (`whitehat watch`): awareness between collections
 

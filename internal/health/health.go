@@ -45,12 +45,68 @@ type Task struct {
 	Level     string `json:"level"`  // Highest: with administrator rights; Limited
 	Result    int64  `json:"result"` // of the last run
 	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
+	Logon     string `json:"logon"`  // Interactive: only while that account is signed in; S4U: whether or not
+	Boot      bool   `json:"boot"`   // it starts when the computer does
+}
+
+// FromStart reports whether the task runs from the moment the computer is
+// switched on, also before anyone signs in.
+func (t Task) FromStart() bool {
+	return t.Boot && strings.EqualFold(t.Logon, "S4U") && !strings.EqualFold(t.State, "Disabled")
+}
+
+// WatchFromStart reports whether the live watch has a task here, and whether
+// that task starts it with the computer.
+func WatchFromStart(tasks []Task) (there, fromStart bool) {
+	for _, t := range tasks {
+		if t.Name == WatchTask && t.Exe() != "" {
+			return true, t.FromStart()
+		}
+	}
+	return false, false
+}
+
+// envIn and modelIn are the environment folder and the model a command of
+// whitehat's scripts names.
+var (
+	envIn   = regexp.MustCompile(`(?i)\s-env\s+(?:'([^']+)'|"([^"]+)")`)
+	modelIn = regexp.MustCompile(`\s-model '([A-Za-z0-9][A-Za-z0-9._:/-]{0,99})'`)
+)
+
+// Set is what whitehat's tasks on this computer were registered with: the
+// environment folder, the model of the agent's round and this computer's name
+// in the charter. A part the tasks do not name is "". Only tasks that start
+// want are asked.
+func Set(tasks []Task, want string) (env, model, host string) {
+	for _, name := range []string{WatchTask, AloneTask, RoundTask, NewsTask} {
+		for _, t := range tasks {
+			if t.Name != name || !samePath(t.Exe(), want) {
+				continue
+			}
+			if m := envIn.FindStringSubmatch(t.Arguments); m != nil && env == "" {
+				env = m[1]
+				if m[2] != "" { // a trailing backslash is doubled in double quotes (Format-Arg)
+					if env = m[2]; strings.HasSuffix(env, `\\`) {
+						env = env[:len(env)-1]
+					}
+				}
+			}
+			if m := modelIn.FindStringSubmatch(t.Arguments); m != nil && model == "" {
+				model = m[1]
+			}
+			if m := hostIn.FindStringSubmatch(t.Arguments); m != nil && host == "" {
+				host = m[1]
+			}
+		}
+	}
+	return env, model, host
 }
 
 // The tasks are named by scripts/Schedule-*.ps1, all beginning "whitehat ".
 const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
 	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
 	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; level = "$($_.Principal.RunLevel)"; ` +
+	`logon = "$($_.Principal.LogonType)"; boot = [bool]@($_.Triggers | ForEach-Object { "$($_.CimClass.CimClassName)" } | Where-Object { $_ -eq 'MSFT_TaskBootTrigger' }).Count; ` +
 	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
@@ -88,9 +144,10 @@ func parseTasks(out string) ([]Task, error) {
 
 var exeIn = regexp.MustCompile(`(?i)&\s*'([^']*whitehat[^'\\/]*\.exe)'`)
 
-// headless is how a task with administrator rights that needs the person's
-// session starts whitehat without a window: Windows' console host, with
-// --headless and then whitehat's path (scripts/Schedule-Reports.ps1).
+// headless is how the live watch was started without a window, in the
+// person's session, by tasks registered before 0.3.65: through Windows'
+// console host, with --headless and then whitehat's path. Such a task goes on
+// working; registered again it starts whitehat itself, with the computer.
 var headless = regexp.MustCompile(`(?i)^\s*--headless\s+(?:"([^"]+)"|([^\s"]+))`)
 
 // base is the name after the last separator of a Windows path, read on any
@@ -197,7 +254,7 @@ func (t Task) Own(want, env string) bool {
 	case consoleHost(program):
 		pattern = `--headless "` + w + `" watch -popup -env "` + quoted + `"` + ownHost
 	case samePath(program, want):
-		pattern = `(?:remediate -apply -auto -env "` + quoted + `"|collect -scheduled -env "` + quoted + `"` + ownHost + `)`
+		pattern = `(?:remediate -apply -auto -env "` + quoted + `"|(?:collect -scheduled|watch -popup) -env "` + quoted + `"` + ownHost + `)`
 	default:
 		return false
 	}
@@ -240,6 +297,8 @@ func (t Task) Reform(want, env string) (program, arguments string, ok bool) {
 		case AloneTask:
 			program, arguments = want, "remediate -apply -auto -env "+quoted
 		case WatchTask:
+			// Only the command is changed, and the task still runs in the
+			// person's session: the console host keeps it without a window.
 			sys := winps.System32()
 			if sys == "" {
 				return "", "", false
@@ -335,7 +394,7 @@ func clean(s string, max int) string {
 }
 
 // Fix is what puts the tasks right.
-const Fix = "from an elevated PowerShell, run scripts\\Schedule-Reports.ps1 again with the switches you used before (-EnvDir, and those you had of -AutoRemediate, -UserUpdates, -Watch, -HostName, -Agent, -Model, -Notify), and scripts\\Schedule-Collect.ps1 -EnvDir -HostName if you have the daily collection (both are in the zip of the release): they register every task again for the installed whitehat"
+const Fix = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run \"whitehat tasks -register\": that registers every task again for the installed whitehat, with the folder and the model the tasks name now. Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1 (in the zip of the release), from an elevated PowerShell, with the switches you used before"
 
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's
@@ -477,6 +536,7 @@ func Rows(env, version, want string, tasks []Task, problems []Problem) []map[str
 // Names of the tasks whose silence is told apart (scripts/Schedule-Reports.ps1).
 const (
 	RoundTask = "whitehat agent round"
+	NewsTask  = "whitehat threat news"
 	WatchTask = "whitehat live watch"
 	AloneTask = "whitehat auto remediation"
 )

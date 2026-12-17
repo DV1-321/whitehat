@@ -259,7 +259,7 @@ func Run(ctx context.Context, opt Options) []Item {
 	// The live watch. It is optional, so "never ran" is information; one that
 	// ran and went quiet is a warning, because stopping it is what an intruder
 	// with administrator rights would do.
-	const startWatch = "on the computer to watch, in an elevated prompt: whitehat watch -env <folder> -host <name>   (or scripts/Schedule-Reports.ps1 -Watch)"
+	const startWatch = "on the computer to watch, press \"Start with this computer\" on whitehat's page, or run: whitehat tasks -register"
 	switch st, ok := watch.LoadStatus(opt.Env); {
 	case !ok || st.Once:
 		add("info", "live watch", "not running; without it whitehat sees a computer only when you collect from it", startWatch)
@@ -268,7 +268,7 @@ func Run(ctx context.Context, opt Options) []Item {
 	case st.Error != "":
 		add("warn", "live watch", fmt.Sprintf("running on %s, but its last check failed: %s", st.Host, st.Error), "run: whitehat watch -once -dry-run -env "+opt.Env+" -host "+st.Host)
 	case st.Level == 0 && st.Version != "" && st.Version != opt.Version:
-		add("warn", "live watch", fmt.Sprintf("running on %s, but it is whitehat %s and this is %s: it was not started again after the upgrade", st.Host, st.Version, opt.Version), "stop and start the task \"whitehat live watch\", or run scripts/Schedule-Reports.ps1 -Watch again from an elevated PowerShell")
+		add("warn", "live watch", fmt.Sprintf("running on %s, but it is whitehat %s and this is %s: it was not started again after the upgrade", st.Host, st.Version, opt.Version), "stop and start the task \"whitehat live watch\" in an elevated PowerShell, or run: whitehat tasks -register")
 	case st.Level > 0:
 		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+opt.Env)
 	default:
@@ -330,7 +330,7 @@ func Run(ctx context.Context, opt Options) []Item {
 	}
 	if c != nil && c.Rules.AutoActions == "safe" {
 		if r, ok := remediate.LastRun(opt.Env); !ok {
-			add("warn", "acting alone", "the charter allows it (auto_actions: safe), but no run is recorded", "scripts/Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell")
+			add("warn", "acting alone", "the charter allows it (auto_actions: safe), but no run is recorded", "press \"Start with this computer\" on whitehat's page, or run: whitehat tasks -register")
 		} else if opt.Now.Sub(r.At) > health.RoundQuiet {
 			add("warn", "acting alone", "the charter allows it, but the last run was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat tasks   and, elevated: whitehat remediate -apply -auto -env "+opt.Env)
 		} else {

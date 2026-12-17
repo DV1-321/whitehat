@@ -24,7 +24,7 @@ func TestNeedsAboutWhitehatItself(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("want one need for this computer and one for den, have %v", got)
 	}
-	if got[0].Host != "" || got[0].Rank != urgentRank || !strings.Contains(got[0].Text, "on this computer") || !strings.Contains(got[0].How, "Schedule-Reports.ps1") {
+	if got[0].Host != "" || got[0].Rank != urgentRank || !strings.Contains(got[0].Text, "on this computer") || !strings.Contains(got[0].How, "whitehat tasks -register") {
 		t.Errorf("this computer: %+v", got[0])
 	}
 	if got[1].Host != "den" || !strings.Contains(got[1].Text, "as of its inventory of 2026-12-09 13:00 UTC") || !strings.Contains(got[1].Text, "that computer cannot tell you") {

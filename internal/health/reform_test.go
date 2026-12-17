@@ -28,6 +28,9 @@ func TestReform(t *testing.T) {
 		{"watch through the console host", Task{Name: WatchTask, Level: "Highest", Program: `C:\Windows\System32\conhost.exe`,
 			Arguments: `--headless "` + old + `" watch -popup -env "` + env + `" -host box`},
 			`C:\Windows\System32\conhost.exe`, `--headless "` + want + `" watch -popup -env "` + env + `" -host box`, true},
+		{"watch that starts with the computer", Task{Name: WatchTask, Level: "Highest", Program: old,
+			Arguments: `watch -popup -env "` + env + `" -host box`},
+			want, `watch -popup -env "` + env + `" -host box`, true},
 		// Not whitehat's own command: left for the owner.
 		{"something added", Task{Name: RoundTask, Level: "Limited", Program: "powershell.exe",
 			Arguments: ps + `& '` + old + `' agent -popup -env '` + env + `'; calc.exe"`}, "", "", false},

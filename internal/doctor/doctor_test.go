@@ -74,7 +74,7 @@ func TestDoctor(t *testing.T) {
 	}
 	got = byName(Run(context.Background(), opt))
 	if it := got["scheduled tasks"]; it.Status != "fail" || !strings.Contains(it.Note, `"whitehat agent round" starts another copy`) ||
-		!strings.Contains(it.Note, "ended with code 1") || strings.Contains(it.Note, "weekly") || !strings.Contains(it.Fix, "Schedule-Reports.ps1") {
+		!strings.Contains(it.Note, "ended with code 1") || strings.Contains(it.Note, "weekly") || !strings.Contains(it.Fix, "whitehat tasks -register") {
 		t.Errorf("stale tasks: %+v", it)
 	}
 	if it := got["agent round"]; it.Status != "warn" || !strings.Contains(it.Note, "no round is recorded") {

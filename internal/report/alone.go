@@ -149,7 +149,7 @@ func aloneView(env string, now time.Time) *dashAlone {
 	}
 	switch {
 	case !ran:
-		v.Silent, v.Last = true, "No run is recorded yet. The charter only allows this; a scheduled task has to start it (scripts\\Schedule-Reports.ps1 -AutoRemediate, from an elevated PowerShell)."
+		v.Silent, v.Last = true, "No run is recorded yet. The charter only allows this; a scheduled task has to start it. Press \"Start with this computer\" under This computer; Windows asks once."
 	default:
 		v.Last = lastLook(r, true)
 		if now.Sub(r.At) > aloneQuiet {

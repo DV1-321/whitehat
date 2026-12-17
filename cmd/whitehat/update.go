@@ -1145,7 +1145,7 @@ func updateStatus(dir, rule, data string, now time.Time) {
 		fmt.Println("To install it now, from an elevated prompt: whitehat update -apply")
 		return
 	}
-	fmt.Println("The hourly task with administrator rights installs it by itself, where you registered that task (scripts\\Schedule-Reports.ps1 -AutoRemediate).")
+	fmt.Println("The hourly task with administrator rights installs it by itself, where whitehat starts with the computer (whitehat tasks -register).")
 }
 
 // undoUpdate is "whitehat update -undo".

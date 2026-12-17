@@ -15,6 +15,44 @@ func task(name, exe, rest string, result int64) Task {
 		Arguments: `-NoProfile -NonInteractive -WindowStyle Hidden -Command "& '` + exe + `' ` + rest + `"`}
 }
 
+// The live watch counts as starting with the computer only when nobody has
+// to sign in for it.
+func TestWatchFromStart(t *testing.T) {
+	on := Task{Name: WatchTask, State: "Running", Program: installed, Arguments: `watch -popup -env "D:\e"`, Logon: "S4U", Boot: true}
+	signIn, off, atSignIn := on, on, on
+	signIn.Logon, off.State, atSignIn.Boot = "Interactive", "Disabled", false
+	for name, c := range map[string]struct {
+		tasks       []Task
+		there, from bool
+	}{
+		"with the computer": {[]Task{{Name: RoundTask}, on}, true, true},
+		"in the session":    {[]Task{signIn}, true, false},
+		"disabled":          {[]Task{off}, true, false},
+		"at sign-in":        {[]Task{atSignIn}, true, false},
+		"none":              {[]Task{{Name: RoundTask, Boot: true, Logon: "S4U"}}, false, false},
+	} {
+		if there, from := WatchFromStart(c.tasks); there != c.there || from != c.from {
+			t.Errorf("%s: %v, %v", name, there, from)
+		}
+	}
+}
+
+func TestSet(t *testing.T) {
+	round := task(RoundTask, installed, `agent -popup -env 'C:\my envs\home' -model 'llama3.1:8b'`, 0)
+	watch := Task{Name: WatchTask, Program: `C:\Windows\System32\conhost.exe`, Arguments: `--headless "` + installed + `" watch -popup -env "D:\\" -host pc1`}
+	if e, m, h := Set([]Task{round}, installed); e != `C:\my envs\home` || m != "llama3.1:8b" || h != "" {
+		t.Errorf("the round: %q %q %q", e, m, h)
+	}
+	// The live watch is asked first; its folder is written with a doubled
+	// backslash at the end.
+	if e, m, h := Set([]Task{round, watch}, installed); e != `D:\` || m != "llama3.1:8b" || h != "pc1" {
+		t.Errorf("both: %q %q %q", e, m, h)
+	}
+	if e, m, h := Set([]Task{round, watch, {Name: "whitehat extra", Program: installed, Arguments: `x -env "C:\x"`}}, `C:\other\whitehat.exe`); e+m+h != "" {
+		t.Errorf("tasks of another program: %q %q %q", e, m, h)
+	}
+}
+
 func TestParseAndExe(t *testing.T) {
 	tasks, err := parseTasks("noise\n" + `[{"name":"whitehat monthly report","state":"Ready","program":"powershell.exe","arguments":"-Command \"if ((Get-Date).Day -eq 1) { & 'C:\\Program Files\\whitehat\\whitehat.exe' report -period monthly -env 'D:\\e' }\"","result":0,"last":""},{"name":"whitehat live watch","state":"Running","program":"\"C:\\w\\whitehat.exe\"","arguments":"watch","result":267009,"last":"2026-12-09T14:58:32Z"}]` + "\n")
 	if err != nil || len(tasks) != 2 {
@@ -176,15 +214,16 @@ func TestOwn(t *testing.T) {
 	}
 	at := "& '" + installed + "' "
 	own := map[string]Task{
-		"round":   ps(at + "agent -popup -env '" + env + "' -model 'llama3.1:8b'"),
-		"news":    ps(at + "agent -news -every 5m -popup -env '" + env + "'"),
-		"daily":   ps(at + "assess -popup -env '" + env + "' -pdf; " + at + "report -period daily -env '" + env + "' -pdf"),
-		"monthly": ps("if ((Get-Date).Day -eq 1) { " + at + "report -period monthly -env '" + env + "' -pdf }"),
-		"as you":  ps(at + "remediate -apply -auto -user -env '" + env + "'"),
-		"auto":    {Program: installed, Arguments: `remediate -apply -auto -env "` + env + `"`},
-		"collect": {Program: `"` + installed + `"`, Arguments: `collect -scheduled -env "` + env + `" -host pc1`},
-		"watch":   {Program: `C:\WINDOWS\system32\conhost.exe`, Arguments: `--headless "` + installed + `" watch -popup -env "` + env + `" -host pc1`},
-		"case":    ps(strings.ToUpper(at) + "report -period weekly -env '" + strings.ToLower(env) + "' -pdf"),
+		"round":                    ps(at + "agent -popup -env '" + env + "' -model 'llama3.1:8b'"),
+		"news":                     ps(at + "agent -news -every 5m -popup -env '" + env + "'"),
+		"daily":                    ps(at + "assess -popup -env '" + env + "' -pdf; " + at + "report -period daily -env '" + env + "' -pdf"),
+		"monthly":                  ps("if ((Get-Date).Day -eq 1) { " + at + "report -period monthly -env '" + env + "' -pdf }"),
+		"as you":                   ps(at + "remediate -apply -auto -user -env '" + env + "'"),
+		"auto":                     {Program: installed, Arguments: `remediate -apply -auto -env "` + env + `"`},
+		"collect":                  {Program: `"` + installed + `"`, Arguments: `collect -scheduled -env "` + env + `" -host pc1`},
+		"watch, with the computer": {Program: installed, Arguments: `watch -popup -env "` + env + `" -host pc1`},
+		"watch":                    {Program: `C:\WINDOWS\system32\conhost.exe`, Arguments: `--headless "` + installed + `" watch -popup -env "` + env + `" -host pc1`},
+		"case":                     ps(strings.ToUpper(at) + "report -period weekly -env '" + strings.ToLower(env) + "' -pdf"),
 	}
 	for name, task := range own {
 		if !task.Own(installed, env) {
@@ -210,6 +249,7 @@ func TestOwn(t *testing.T) {
 		"another condition":     ps("if ($true) { " + at + "report -period monthly -env '" + env + "' -pdf }"),
 		"direct, more after":    {Program: installed, Arguments: `remediate -apply -auto -env "` + env + `" -only env-acl`},
 		"direct, another copy":  {Program: `D:\tools\whitehat.exe`, Arguments: `remediate -apply -auto -env "` + env + `"`},
+		"a watch, more after":   {Program: installed, Arguments: `watch -popup -env "` + env + `" -host pc1 -interval 24h`},
 		"a console host copy":   {Program: `C:\Users\pat\conhost.exe`, Arguments: own["watch"].Arguments},
 		"cmd.exe":               {Program: "cmd.exe", Arguments: "/c " + round.Arguments},
 	} {

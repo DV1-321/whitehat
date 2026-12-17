@@ -175,6 +175,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
 {{if .Self}}<div class="card signs">{{if .SelfWeak}}<b>whitehat's own scheduled tasks on this computer should be registered again.</b> They run; until they are registered again, a program running as your account could use them to gain administrator rights.{{else}}<b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.{{end}}
 <ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul>
+<form method="post" action="/run/start-with"><p><button>Start with this computer</button></p></form>
 <p class="muted">To put it right: {{.SelfFix}}. Run doctor shows the same list.</p></div>{{end}}
 {{if .Checked}}<div class="card checked {{or .CheckedTone "note"}}"><p>{{.Checked}}</p>{{with .CheckedLines}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
 {{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
@@ -366,7 +367,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
 <div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
 <span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
-<p class="muted">The buttons run whitehat on this computer, as you. Only Fix protections, Emergency stop and Reconnect change this computer, and only if the charter allows it. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p></section>{{end}}
+<p class="muted">The buttons run whitehat on this computer, as you. Fix protections, Emergency stop and Reconnect change this computer only if the charter allows it; Start with this computer, Update now and Self-repair change whitehat itself here. Windows asks you before each of them. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p></section>{{end}}
 
 <section class="page" id="about">
 <h2>What this page does not tell you</h2>

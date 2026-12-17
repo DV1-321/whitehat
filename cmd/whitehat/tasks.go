@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,11 +32,55 @@ func selfTasks(ctx context.Context) ([]health.Task, []health.Problem, error) {
 }
 
 // cmdTasks is "whitehat tasks": the scheduled tasks that start whitehat on
-// this computer, which program each starts and how its last run ended.
+// this computer, which program each starts and how its last run ended. With
+// -register it registers them, with -remove it removes them (register.go).
 func cmdTasks(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("tasks", flag.ExitOnError)
 	quiet := fs.Bool("quiet", false, "print only what is wrong, and nothing when all is well (the setup program uses this)")
+	register := fs.Bool("register", false, "have whitehat start with this computer: register its tasks for the installed copy, or register them again (asks Windows for administrator rights)")
+	remove := fs.Bool("remove", false, "remove whitehat's tasks, so that nothing of it starts by itself (asks Windows for administrator rights)")
+	env := fs.String("env", "", "with -register: environment folder (without it: the one the tasks name now, else the folder in WHITEHAT_ENV, else \"whitehat\" in your home folder, made on first use)")
+	model := fs.String("model", "", "with -register: the local model for the agent's round (without it: the one the tasks name now, if any)")
+	asker := fs.String("for", "", "used by whitehat itself: the account that asked for this")
+	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	fs.Parse(args)
+	if *register || *remove {
+		if *register && *remove {
+			return errors.New("-register or -remove, not both")
+		}
+		more := []string{"tasks", "-remove", "-pause"}
+		if *register {
+			more = []string{"tasks", "-register", "-pause", "-for", whoami()}
+			if *env != "" {
+				abs, err := filepath.Abs(*env)
+				if err != nil {
+					return err
+				}
+				more = append(more, "-env", abs)
+			}
+			if *model != "" {
+				more = append(more, "-model", *model)
+			}
+		}
+		again, err := asAdmin(more)
+		if err != nil || again {
+			return err
+		}
+		if *remove {
+			err = removeTasks(ctx, os.Stdout)
+		} else {
+			err = registerTasks(ctx, os.Stdout, *env, *model, *asker, time.Now().UTC())
+		}
+		if *pause {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "\nwhitehat:", err)
+				err = nil
+			}
+			fmt.Print("\nPress Enter to close this window.")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		return err
+	}
 	tasks, problems, err := selfTasks(ctx)
 	if err != nil {
 		if *quiet {
@@ -44,7 +91,7 @@ func cmdTasks(ctx context.Context, args []string) error {
 	if !*quiet {
 		if len(tasks) == 0 {
 			fmt.Println("No scheduled task of whitehat is registered on this computer, so nothing runs by itself here.")
-			fmt.Println("To register them: scripts\\Schedule-Reports.ps1 (in the zip of the release), from an elevated PowerShell.")
+			fmt.Println("To have it start with this computer: whitehat tasks -register")
 			return nil
 		}
 		for _, t := range tasks {
@@ -59,6 +106,14 @@ func cmdTasks(ctx context.Context, args []string) error {
 			fmt.Printf("%s: %s; %s\n  starts %s\n", t.Name, strings.ToLower(t.State), last, exe)
 		}
 		fmt.Println()
+		switch there, from := health.WatchFromStart(tasks); {
+		case from:
+			fmt.Println("The live watch starts when this computer is switched on, before anyone signs in.")
+		case there:
+			fmt.Println("The live watch starts only when you sign in. To have it start when this computer is switched on: whitehat tasks -register")
+		default:
+			fmt.Println("The live watch does not start by itself. To have it start when this computer is switched on: whitehat tasks -register")
+		}
 	}
 	if len(problems) == 0 {
 		if !*quiet {

@@ -33,7 +33,7 @@ func TestSelfCheckOnThePage(t *testing.T) {
 	}
 	_, body, _ := do(t, s, "GET", "/", nil)
 	if !strings.Contains(body, "own scheduled tasks are not working on this computer") || !strings.Contains(body, `C:\old\whitehat.exe &lt;b&gt;`) ||
-		!strings.Contains(body, "Schedule-Reports.ps1") {
+		!strings.Contains(body, `<form method="post" action="/run/start-with">`) {
 		t.Errorf("the page does not say what is wrong with the tasks:\n%s", body)
 	}
 	stop()

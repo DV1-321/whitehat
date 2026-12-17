@@ -243,6 +243,7 @@ var actions = []action{
 	{Action: report.Action{ID: "selfcheck", Label: "Self-check", Hint: "Compare the program's own files with the published release, and check that only administrators can change its folder."},
 		args: func(s *Server) []string { return []string{"selfcheck", "-env", s.Env} }},
 	{Action: report.Action{ID: "self-repair", Label: "Self-repair", Hint: "When its own files differ from the published release: fetch that release's setup program, check it against the list its owner signed, and install it again. Windows asks for administrator approval."}},
+	{Action: report.Action{ID: "start-with", Label: "Start with this computer", Hint: "Have whitehat start by itself from the moment this computer is switched on, before anyone signs in, and go on looking after it every hour. Press it again when a task of whitehat is gone or does not work. Windows asks for administrator approval once. What it may do by itself is what your charter says."}},
 	{Action: report.Action{ID: "update-now", Label: "Update now", Hint: "Install the newest release, if there is one and its owner signed it, and try it out. If it does not work here, this version is put back. Windows asks for administrator approval; takes a few minutes."}},
 	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
 	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
@@ -649,6 +650,12 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
 			res.Output = "Approve the Windows prompt. A window shows what was compared and, when a file differs, puts the published files back."
+		}
+	case id == "start-with":
+		if err := s.startWith(); err != nil {
+			res.Output, res.Failed = sentence(err.Error()), true
+		} else {
+			res.Output = "Approve the Windows prompt. A window shows what is registered and whether the live watch runs; it takes up to a minute. To undo it later, in PowerShell: whitehat tasks -remove"
 		}
 	case id == "update-now":
 		if err := s.elevate([]string{"update", "-apply", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {

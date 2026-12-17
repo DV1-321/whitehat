@@ -195,7 +195,8 @@ elevated scheduled tasks ran whitehat through PowerShell, so a program
 running as the person could have had code run with administrator rights
 (ATT&CK T1574.012). Fixed: the elevated tasks start whitehat.exe directly
 (collection and automatic remediation) or through `conhost.exe --headless`
-(the live watch), and every program whitehat starts gets an environment
+(the live watch; since 0.3.65 it too is started directly, with the computer),
+and every program whitehat starts gets an environment
 without those variables (`winps.Env`). `whitehat tasks` names an elevated
 task that still goes through PowerShell; tasks registered by earlier
 versions must be registered again with this version's scripts.

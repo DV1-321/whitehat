@@ -81,6 +81,7 @@ Usage:
   whitehat selfcheck [-env dir] [-repair]                     compare whitehat's own program files with the release they say they are; -repair (elevated) puts the published files back
   whitehat update   [-env dir] [-apply | -undo]               whitehat's own newer release: whether there is one and how the last update went; -apply (elevated) installs it if its owner signed it, tries it out, and goes back if it does not work (by itself: charter self_update)
   whitehat tasks                                              Windows: the scheduled tasks that start whitehat on this computer, which copy each starts and how its last run ended; reads only
+  whitehat tasks    -register [-env dir] [-model name] | -remove   Windows: have whitehat start with this computer (the live watch and the hourly look from power-on, the rest while you are signed in), or stop all of that; asks Windows for administrator rights once
   whitehat recheck  [-env dir] [-data dir] [-host name]     elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one. With -host: another Windows host of the charter, over your own SSH access to it
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
@@ -1119,6 +1120,10 @@ func popup(hosts int) {
 // nothing read from a host may go into it.
 func messageBox(title, text string) {
 	if runtime.GOOS != "windows" || strings.ContainsAny(title+text, "'\r\n") {
+		return
+	}
+	if unseen() {
+		boxForAll(title, text)
 		return
 	}
 	// The live watch shows these with administrator rights: Windows' own

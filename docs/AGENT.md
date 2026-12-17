@@ -573,15 +573,21 @@ whitehat can change both.
 
 ## Run it every hour
 
+Press **Start with this computer** on the page, or:
+
 ```powershell
-.\scripts\Schedule-Reports.ps1 -EnvDir <folder> -Agent -Model <name>
+whitehat tasks -register -env <folder> -model <name>
 ```
 
-The task runs as you, without administrator rights. Leave out `-Model` and
-the round neither briefs nor drafts. The same switch registers the check for
+That registers the round together with whitehat's other tasks ("whitehat
+starts with the computer" in HARDENING.md). For the round alone, from the zip
+of the release: `.\scripts\Schedule-Reports.ps1 -EnvDir <folder> -Agent -Model
+<name>`. The round runs as you, without administrator rights, while you are
+signed in. Without a model it neither briefs nor drafts. The same step
+registers the check for
 news ("whitehat threat news"): one program that keeps running and asks every
-5 minutes. Its task starts it again within 5 minutes when it stops. `-Remove` takes the task away with the
-others.
+5 minutes. Its task starts it again within 5 minutes when it stops.
+`whitehat tasks -remove` takes the task away with the others.
 
 ## What it keeps
 

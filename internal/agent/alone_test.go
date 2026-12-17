@@ -26,7 +26,7 @@ func TestNeedsFromTheRecordOfActingAlone(t *testing.T) {
 	if n := got["alone-failed den"]; n.Rank > urgentRank || !strings.Contains(n.Text, "as of its inventory of 2026-03-01 11:00 UTC") {
 		t.Errorf("failed: %+v", n)
 	}
-	if n := got["alone-host den"]; n.Rank <= urgentRank || !strings.Contains(n.How, "-AutoRemediate") {
+	if n := got["alone-host den"]; n.Rank <= urgentRank || !strings.Contains(n.How, "tasks -register") {
 		t.Errorf("silent: %+v", n)
 	}
 	// An update that did not finish is said, and is no message to the phone:
