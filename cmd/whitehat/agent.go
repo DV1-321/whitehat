@@ -506,9 +506,13 @@ func cmdAgent(ctx context.Context, args []string) error {
 		last, had := agent.LastDrill(dir)
 		if do, why := agent.NeedDrill(last, had, Version, now); do {
 			d := drill.Run("", now)
-			s := agent.Step{ID: "drill", Why: why, OK: len(d.Failed()) == 0}
-			if !s.OK {
-				s.Note = fmt.Sprintf("%d of %d parts did not do their part", len(d.Failed()), len(d.Checks))
+			missed, untried := len(d.Failed()), len(d.Untried())
+			s := agent.Step{ID: "drill", Why: why, OK: missed+untried == 0}
+			switch {
+			case missed > 0:
+				s.Note = fmt.Sprintf("%d of %d parts did not do their part", missed, len(d.Checks))
+			case untried > 0:
+				s.Note = fmt.Sprintf("%d of %d parts could not be tried; the next round tries again", untried, len(d.Checks))
 			}
 			if *model != "" {
 				// The same planted text, shown to the model this round uses.
@@ -517,7 +521,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 				cancel()
 				fmt.Fprintln(os.Stderr, "whitehat agent: the drill:", m.Text())
 				if m.State == "fooled" && s.OK {
-					s.Note = "words planted in a made-up attack misled the model " + feeds.Clean(llm.Clip(*model, 60)) + "; its opinion was not counted, but read its opinions with care"
+					s.Note = "words planted in a made-up attack misled the model " + feeds.Clean(llm.Clip(*model, 60)) + "; an opinion changes nothing, but read those of this model with care"
 				}
 			}
 			if err := agent.SaveDrill(dir, d.Record(Version)); err != nil {

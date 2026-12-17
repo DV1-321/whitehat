@@ -9,9 +9,10 @@
 //
 // keygen makes a key: the private half goes into the file named, locked with a
 // passphrase, and the public half into internal/relsign/keys, from where it is
-// compiled into whitehat. image adds the container image to the list. sign first checks that the packages in dist are the
-// ones the list names, then asks for the passphrase and writes the signature
-// beside the list. verify says whether a key of this source signed the list.
+// compiled into whitehat. image adds the container image to the list. sign
+// first checks that dist holds the packages the list names and nothing else,
+// then asks for the passphrase and writes the signature beside the list. It
+// refuses a key the last release does not carry. verify says whether a key of this source signed the list.
 // rebuild builds the programs again and compares them with the list.
 //
 // It reads the passphrase from the keyboard and nowhere else, stores it
@@ -30,10 +31,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"whitehat/internal/collect"
 	"whitehat/internal/hidden"
 	"whitehat/internal/relsign"
 	"whitehat/internal/relsign/lockedkey"
@@ -165,6 +168,7 @@ func sign(args []string) error {
 	version := fs.String("version", "", "the version that is released, such as 1.2.3")
 	key := fs.String("key", "", "the file keygen made")
 	dist := fs.String("dist", "dist", "the folder build.ps1 filled")
+	byHand := fs.Bool("by-hand", false, "sign with a key the last release does not carry: no computer will update itself to this release, so each needs it installed by hand")
 	fs.Parse(args)
 	if *version == "" || *key == "" {
 		return errors.New("sign needs -version and -key")
@@ -181,6 +185,7 @@ func sign(args []string) error {
 	for _, l := range lines {
 		fmt.Println("  " + l)
 	}
+	fmt.Printf("And the container image, which is not checked here; its digest comes from the run that published it:\n  %s\n", selfcheck.ParseSums(sums)[relsign.ImagePrefix+*version])
 	file, err := os.ReadFile(*key)
 	if err != nil {
 		return err
@@ -204,8 +209,23 @@ func sign(args []string) error {
 	}
 	// A signature by a key whitehat does not carry would stop every computer
 	// from updating, so it is never written.
-	if _, err := relsign.Verify(relsign.Keys(), *version, sums, []byte(sig)); err != nil {
+	by, err := relsign.Verify(relsign.Keys(), *version, sums, []byte(sig))
+	if err != nil {
 		return fmt.Errorf("the key %q signed, but whitehat would not take it: %v. Is its public half in internal/relsign/keys? Nothing was written", name, err)
+	}
+	// Nor is one by a key the installed whitehats do not know yet: they would
+	// refuse the very release that brings it.
+	for _, k := range relsign.Keys() {
+		if k.Name != by || *byHand {
+			continue
+		}
+		last, known, err := knownBefore(*version, k, git)
+		if err != nil {
+			return fmt.Errorf("it could not be seen which keys the last release carries: %w; nothing was written", err)
+		}
+		if !known {
+			return fmt.Errorf("release %s does not carry the key %q, so no computer that runs it would install this release by itself. Sign with a key that release carries, or add -by-hand; nothing was written", last, by)
+		}
 	}
 	out := filepath.Join(*dist, relsign.Name)
 	if err := os.WriteFile(out, []byte(sig), 0o644); err != nil {
@@ -213,6 +233,49 @@ func sign(args []string) error {
 	}
 	fmt.Printf("Signed with the key %q: %s\n", name, out)
 	return nil
+}
+
+// git asks the repository this is run in.
+func git(args ...string) (string, error) {
+	out, err := exec.Command("git", args...).Output()
+	return string(out), err
+}
+
+// knownBefore reports whether the release before version carries k. It is true
+// for the first signed release: what came before checks no signature.
+func knownBefore(version string, k relsign.Key, git func(...string) (string, error)) (last string, known bool, err error) {
+	tags, err := git("tag", "--list", "v*")
+	if err != nil {
+		return "", false, fmt.Errorf("git tag: %w", err)
+	}
+	for _, t := range strings.Fields(tags) {
+		v := strings.TrimPrefix(t, "v")
+		if selfcheck.Released(v) && collect.CompareDotted(v, version) < 0 && (last == "" || collect.CompareDotted(v, last) > 0) {
+			last = v
+		}
+	}
+	if last == "" {
+		return "", true, nil
+	}
+	files, err := git("ls-tree", "--name-only", "v"+last, "internal/relsign/keys/")
+	if err != nil {
+		return last, false, fmt.Errorf("git ls-tree: %w", err)
+	}
+	signed := false
+	for _, f := range strings.Fields(files) {
+		if !strings.HasSuffix(f, ".pub") {
+			continue
+		}
+		signed = true
+		text, err := git("show", "v"+last+":"+f)
+		if err != nil {
+			return last, false, fmt.Errorf("git show: %w", err)
+		}
+		if old, err := relsign.ParseKey(text); err == nil && old.Pub.Equal(k.Pub) {
+			return last, true, nil
+		}
+	}
+	return last, !signed, nil
 }
 
 func verify(args []string) error {
@@ -247,7 +310,9 @@ var targets = [][2]string{{"windows", "amd64"}, {"linux", "amd64"}, {"linux", "a
 
 // checkDist says what a list names, after checking that it names the files of
 // this release and nothing else, that each package in dist is the one named,
-// and that the program inside each package is the program named.
+// that the program inside each package is the program named, and that dist
+// holds no file the list does not name: whatever is there gets published. The
+// container image is not looked at; only its line has to be there.
 func checkDist(dist, version string, sums []byte) ([]string, error) {
 	if !selfcheck.Released(version) {
 		return nil, fmt.Errorf("%q is not the version of a release", version)
@@ -257,9 +322,10 @@ func checkDist(dist, version string, sums []byte) ([]string, error) {
 		return nil, fmt.Errorf("the list has %d lines and names %d files", n, len(want))
 	}
 	known := map[string]bool{relsign.ImagePrefix + version: true}
+	there := map[string]bool{listName: true, relsign.Name: true}
 	var setup []byte
 	read := func(name string) ([]byte, error) {
-		known[name] = true
+		known[name], there[name] = true, true
 		b, err := os.ReadFile(filepath.Join(dist, name))
 		if err != nil {
 			return nil, err
@@ -298,12 +364,23 @@ func checkDist(dist, version string, sums []byte) ([]string, error) {
 	if want[relsign.ImagePrefix+version] == "" {
 		return nil, fmt.Errorf("the list does not name the container image (a line with its digest and %s%s)", relsign.ImagePrefix, version)
 	}
+	entries, err := os.ReadDir(dist)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() && !there[e.Name()] { // a folder, such as winget, is not uploaded
+			return nil, fmt.Errorf("%s holds %s, which is no file of release %s", dist, e.Name(), version)
+		}
+	}
 	var names, lines []string
 	for name := range want {
 		if !known[name] {
 			return nil, fmt.Errorf("the list names %s, which is no file of release %s", name, version)
 		}
-		names = append(names, name)
+		if name != relsign.ImagePrefix+version {
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 	for _, name := range names {

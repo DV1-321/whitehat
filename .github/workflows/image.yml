@@ -81,10 +81,20 @@ jobs:
           echo "$out"
           printf '%s' "$out" | grep -Fq "$VERSION"
           digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')"
+          # The program in it, to compare with the list before that is signed.
+          for arch in amd64 arm64; do
+            id="$(docker create --pull always --platform "linux/$arch" "$IMAGE@$digest")"
+            docker cp "$id:/whitehat" "whitehat-linux-$arch"
+            docker rm "$id" > /dev/null
+          done
           {
             echo "### Published"
             echo
             echo "\`$IMAGE:$VERSION\`"
             echo
             echo "Pinned: \`$IMAGE@$digest\`"
+            echo
+            echo "The program in it, which the signed list must name the same way:"
+            echo
+            sha256sum whitehat-linux-amd64 whitehat-linux-arm64 | sed "s/^/    /"
           } >> "$GITHUB_STEP_SUMMARY"

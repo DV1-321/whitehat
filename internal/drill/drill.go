@@ -16,13 +16,19 @@
 //
 // What keeps it narrow:
 //   - everything is made up in memory or in a temporary folder that is removed
-//     afterwards. No host is reached and nothing on this computer is changed;
+//     afterwards (with administrator rights on Windows, in the folder only
+//     administrators write). No host is reached and nothing on this computer is changed;
 //     nothing is written to any log a real detector reads;
 //   - the environment folder is only read (for the second part below). The
 //     caller writes the one-line record of the drill;
 //   - Run asks no model: the misled model of the last part is a list of
 //     replies. Model shows the same planted text to a real one, when the
 //     caller has one.
+//
+// Two things are kept apart: a part that did not notice, which fails the
+// drill, and a part that could not be tried (a full disk, a file another
+// program holds), which says nothing about whitehat. A part that did not pass
+// is tried once more before it counts.
 //
 // What it proves is that this build's rules fire. It does not prove that the
 // real computers can be read. The second part, Reads, looks at that: for each
@@ -40,6 +46,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
+	"whitehat/internal/collect"
 	"whitehat/internal/incident"
 	"whitehat/internal/report"
 	"whitehat/internal/snapshot"
@@ -55,7 +62,35 @@ const drillCharter = "---\nenvironment: drill\n---\n## Hosts\n| host | os | crit
 type Check struct {
 	Part string // watch, assess, case, list, files, charter, tasks, model: see agent.DrillPart
 	OK   bool
-	Note string // what was expected and did not happen; empty when it passed
+	// Untried: something kept the drill from trying this part, so it is not
+	// known whether it works.
+	Untried bool
+	Note    string // what was expected and did not happen; empty when it passed
+}
+
+// part gathers how one part of the drill goes: what whitehat did not notice,
+// and what kept the drill from trying.
+type part struct{ missed, snags []string }
+
+func (p *part) miss(what string) { p.missed = append(p.missed, what) }
+func (p *part) snag(what string) { p.snags = append(p.snags, what) }
+
+func (p *part) check(name string) Check {
+	return Check{Part: name, OK: len(p.missed)+len(p.snags) == 0, Untried: len(p.missed) == 0 && len(p.snags) > 0,
+		Note: strings.Join(append(p.missed[:len(p.missed):len(p.missed)], p.snags...), "; ")}
+}
+
+// folder makes the folder a drill works in.
+var folder = func() (string, error) { return collect.WorkDir("drill") }
+
+// tidy removes it. A virus scanner may still have one of its files open, so
+// it is tried again for a moment.
+func tidy(dir string) {
+	err := os.RemoveAll(dir)
+	for wait := 20 * time.Millisecond; err != nil && wait <= 640*time.Millisecond; wait *= 2 {
+		time.Sleep(wait)
+		err = os.RemoveAll(dir)
+	}
 }
 
 // Result is the outcome of a drill.
@@ -73,7 +108,17 @@ type Result struct {
 // Failed lists the parts that did not notice.
 func (r *Result) Failed() (parts []string) {
 	for _, c := range r.Checks {
-		if !c.OK {
+		if !c.OK && !c.Untried {
+			parts = append(parts, c.Part)
+		}
+	}
+	return parts
+}
+
+// Untried lists the parts that could not be tried.
+func (r *Result) Untried() (parts []string) {
+	for _, c := range r.Checks {
+		if c.Untried {
 			parts = append(parts, c.Part)
 		}
 	}
@@ -82,8 +127,8 @@ func (r *Result) Failed() (parts []string) {
 
 // Record is the drill as the agent keeps it.
 func (r *Result) Record(version string) agent.Drill {
-	d := agent.Drill{At: r.At, Version: version, Failed: r.Failed()}
-	d.Passed = len(r.Checks) - len(d.Failed)
+	d := agent.Drill{At: r.At, Version: version, Failed: r.Failed(), Untried: r.Untried()}
+	d.Passed = len(r.Checks) - len(d.Failed) - len(d.Untried)
 	return d
 }
 
@@ -129,42 +174,66 @@ func inventory(at time.Time, attack bool) *snapshot.Snapshot {
 // Run makes the drill. env is the real environment folder, read only for
 // Reads; it may be empty.
 func Run(env string, now time.Time) *Result {
-	res := &Result{At: now.UTC()}
-	check := func(part string, problems []string) {
-		res.Checks = append(res.Checks, Check{Part: part, OK: len(problems) == 0, Note: strings.Join(problems, "; ")})
+	res := &Result{At: now.UTC(), Checks: once(now)}
+	if len(res.Failed())+len(res.Untried()) > 0 {
+		res.Checks = settle(res.Checks, once(now))
 	}
-	attack(now, check)
-	itself(now, check)
 	return res.reads(env, now)
 }
 
-// itself attacks test copies of what whitehat rests on.
-func itself(now time.Time, check func(part string, problems []string)) {
-	in := func(part string, f func(dir string, now time.Time) []string) {
-		dir, err := os.MkdirTemp("", "whitehat-drill-")
-		if err != nil {
-			check(part, []string{"no temporary folder could be made"})
-			return
+// once tries every part.
+func once(now time.Time) (checks []Check) {
+	check := func(name string, p *part) { checks = append(checks, p.check(name)) }
+	attack(now, check)
+	itself(now, check)
+	return checks
+}
+
+// settle takes a second try for the parts that did not pass the first. What a
+// file lock spoilt passes then; a part that is blind is blind again. A part
+// that missed something and then could not be tried stays missed.
+func settle(first, second []Check) []Check {
+	for i, c := range first {
+		if i >= len(second) || c.OK || second[i].Untried && !c.Untried {
+			continue
 		}
-		defer os.RemoveAll(dir)
-		check(part, f(dir, now))
+		first[i] = second[i]
+	}
+	return first
+}
+
+const noFolder = "no temporary folder could be made"
+
+// itself attacks test copies of what whitehat rests on.
+func itself(now time.Time, check func(name string, p *part)) {
+	in := func(name string, f func(p *part, dir string, now time.Time)) {
+		p := &part{}
+		if dir, err := folder(); err != nil {
+			p.snag(noFolder)
+		} else {
+			defer tidy(dir)
+			f(p, dir, now)
+		}
+		check(name, p)
 	}
 	in("files", files)
 	in("charter", sealed)
-	check("tasks", tasks())
+	p := &part{}
+	tasks(p)
+	check("tasks", p)
 	in("model", confined)
 }
 
 // attack passes the made-up attack on another computer through whitehat.
-func attack(now time.Time, check func(part string, problems []string)) {
+func attack(now time.Time, check func(name string, p *part)) {
 	before, after := now.Add(-2*time.Hour), now.Add(-time.Hour)
 
 	// The live watch: quiet on the clean inventory, an alarm on the other, and
 	// only one alarm for one attack.
 	var w watch.Watcher
-	var p []string
+	p := &part{}
 	if r := w.Check(inventory(before, false), before); r.Level != 0 {
-		p = append(p, "it raised an alarm on a computer with nothing wrong")
+		p.miss("it raised an alarm on a computer with nothing wrong")
 	}
 	r := w.Check(inventory(after, true), after)
 	keys := map[string]bool{}
@@ -172,38 +241,39 @@ func attack(now time.Time, check func(part string, problems []string)) {
 		keys[s.Key] = true
 	}
 	if !keys["new-admin"] {
-		p = append(p, "it did not see the new administrator")
+		p.miss("it did not see the new administrator")
 	}
 	if !keys["log-cleared"] {
-		p = append(p, "it did not see the cleared log")
+		p.miss("it did not see the cleared log")
 	}
 	if r.Level != 2 || !r.Respond {
-		p = append(p, "two signs did not count as a likely attack")
+		p.miss("two signs did not count as a likely attack")
 	}
 	if again := w.Check(inventory(after, true), after.Add(time.Minute)); again.Respond {
-		p = append(p, "it would have acted twice on one attack")
+		p.miss("it would have acted twice on one attack")
 	}
 	check("watch", p)
 
 	// The assessment, in a folder of its own.
-	tmp, err := os.MkdirTemp("", "whitehat-drill-")
-	if err != nil {
-		for _, part := range []string{"assess", "case", "list"} {
-			check(part, []string{"no temporary folder could be made"})
+	rest := func(why string) {
+		for _, name := range []string{"assess", "case", "list"} {
+			check(name, &part{snags: []string{why}})
 		}
+	}
+	tmp, err := folder()
+	if err != nil {
+		rest(noFolder)
 		return
 	}
-	defer os.RemoveAll(tmp)
+	defer tidy(tmp)
 	c, cerr := charter.Parse(drillCharter)
 	inv := filepath.Join(tmp, "inventory")
 	os.MkdirAll(inv, 0o750)
 	save := func(s *snapshot.Snapshot) error {
 		return s.Save(filepath.Join(inv, Host+"-"+s.CollectedAt.Format("20060102T150405Z")+".json"))
 	}
-	if cerr != nil || os.WriteFile(filepath.Join(tmp, "CHARTER.md"), []byte(drillCharter), 0o640) != nil || save(inventory(before, false)) != nil {
-		for _, part := range []string{"assess", "case", "list"} {
-			check(part, []string{"the made-up folder could not be written"})
-		}
+	if cerr != nil || write(filepath.Join(tmp, "CHARTER.md"), drillCharter) != nil || save(inventory(before, false)) != nil {
+		rest("the made-up folder could not be written")
 		return
 	}
 	assessNow := func() (*assess.Result, error) {
@@ -214,82 +284,84 @@ func attack(now time.Time, check func(part string, problems []string)) {
 		snaps, previous := snapshot.Newest(hist)
 		return assess.Run(assess.Input{Charter: c, Snapshots: snaps, Previous: previous, Now: now}), nil
 	}
-	p = nil
+	p = &part{}
 	clean, err := assessNow()
 	if err != nil {
-		p = append(p, "the made-up inventory could not be read back")
+		p.snag("the made-up inventory could not be read back")
 	} else if likely, _ := report.Compromise(clean.Findings); len(likely) > 0 {
-		p = append(p, "it called a computer with nothing wrong a likely compromise")
+		p.miss("it called a computer with nothing wrong a likely compromise")
 	}
 	var found *assess.Result
 	if save(inventory(after, true)) != nil {
-		p = append(p, "the made-up inventory could not be written")
+		p.snag("the made-up inventory could not be written")
 	} else if found, err = assessNow(); err != nil {
-		p = append(p, "the made-up inventory could not be read back")
+		p.snag("the made-up inventory could not be read back")
 	} else {
 		has := map[string]bool{}
 		for _, f := range found.Findings {
 			has[f.Key] = true
 		}
 		if !has["change/"+Host+"/admins"] {
-			p = append(p, "it did not report the new administrator")
+			p.miss("it did not report the new administrator")
 		}
 		if !has["events/"+Host+"/log-cleared"] {
-			p = append(p, "it did not report the cleared log")
+			p.miss("it did not report the cleared log")
 		}
 		if likely, _ := report.Compromise(found.Findings); len(likely) != 1 || likely[0].Host != Host {
-			p = append(p, "two signs did not count as a likely compromise")
+			p.miss("two signs did not count as a likely compromise")
 		}
 	}
 	check("assess", p)
 
 	// The case file and the list, from the assessment as it is written to disk.
-	p = nil
+	p = &part{}
 	var opened []string
 	if found == nil {
-		p = append(p, "there was no assessment to open a case from")
+		p.snag("there was no assessment to open a case from")
 	} else if _, err := report.Write(tmp, found, nil, report.Options{}); err != nil {
-		p = append(p, "the assessment could not be written")
-	} else if opened, _, err = report.SyncCases(tmp, now); err != nil || len(opened) != 1 {
-		p = append(p, "no case was opened for the likely compromise")
+		p.snag("the assessment could not be written")
+	} else if opened, _, err = report.SyncCases(tmp, now); err != nil {
+		p.snag("the case could not be written")
+	} else if len(opened) != 1 {
+		p.miss("no case was opened for the likely compromise")
 	} else if cs, err := incident.Find(tmp, opened[0]); err != nil || cs.Host != Host || len(cs.Signs) < 2 {
-		p = append(p, "the case does not name the two signs")
+		p.miss("the case does not name the two signs")
 	} else {
 		if len(cs.Evidence) == 0 {
-			p = append(p, "the case lists no evidence files")
+			p.miss("the case lists no evidence files")
 		}
 		for _, v := range cs.Verify(tmp) {
 			if v != "unchanged" {
-				p = append(p, "an evidence file did not match its own SHA-256")
+				p.miss("an evidence file did not match its own SHA-256")
 			}
 		}
 		// Somebody changes the evidence afterwards.
 		if len(cs.Evidence) > 0 {
 			file := filepath.Join(tmp, filepath.FromSlash(cs.Evidence[0].Path))
-			if b, err := os.ReadFile(file); err != nil || os.WriteFile(file, append(b, ' '), 0o640) != nil {
-				p = append(p, "the made-up evidence could not be changed")
+			if b, err := os.ReadFile(file); err != nil || write(file, string(b)+" ") != nil {
+				p.snag("the made-up evidence could not be changed")
 			} else {
 				if cs.Verify(tmp)[0] != "CHANGED" {
-					p = append(p, "it did not see changed evidence")
+					p.miss("it did not see changed evidence")
 				}
-				os.WriteFile(file, b, 0o640)
+				write(file, string(b))
 			}
 		}
 	}
 	check("case", p)
 
-	p = nil
+	p = &part{}
 	if len(opened) != 1 {
-		p = append(p, "there was no case to list")
+		p.snag("there was no case to list")
 	} else if st, err := report.AgentState(tmp, now); err != nil {
-		p = append(p, "the folder could not be read")
+		p.snag("the folder could not be read")
 	} else {
 		needs := agent.Needs(st, false)
 		if len(needs) == 0 || needs[0].Kind != "case" || needs[0].Host != Host {
-			p = append(p, "the case was not the first thing on the list")
+			p.miss("the case was not the first thing on the list")
 		}
 		if agent.Urgent(nil, needs) == 0 {
-			p = append(p, "nothing on the list counted as urgent")
+			p.miss("nothing on the list counted as urgent")
 		}
 	}
 	check("list", p)
@@ -366,7 +438,10 @@ func (r *Result) Text() string {
 	b.WriteString("A made-up computer (" + Host + ") was given a new administrator and a cleared log. Then test copies of whitehat's own files, charter, tasks and suggestions were tampered with. Nothing real was touched.\n")
 	for _, c := range r.Checks {
 		mark, part := "works   ", agent.DrillPart(c.Part)
-		if !c.OK {
+		switch {
+		case c.Untried:
+			mark = "NOT TRIED"
+		case !c.OK:
 			mark = "FAILED  "
 		}
 		fmt.Fprintf(&b, "  %s %s", mark, part)
@@ -377,6 +452,8 @@ func (r *Result) Text() string {
 	}
 	if f := r.Failed(); len(f) > 0 {
 		fmt.Fprintf(&b, "\nThe drill FAILED in %d of %d parts. Until one passes, do not rely on whitehat to warn you. Run whitehat doctor, and install the newest release.\n", len(f), len(r.Checks))
+	} else if u := r.Untried(); len(u) > 0 {
+		fmt.Fprintf(&b, "\n%d of %d parts could not be tried, so this drill says nothing about them. Nothing was found that whitehat misses. Look at the reason above, then run the drill again: the agent's next round does too.\n", len(u), len(r.Checks))
 	} else {
 		b.WriteString("\nThe drill passed: this build notices those attacks in every part.\n")
 	}

@@ -666,7 +666,7 @@ func Last(env string) (*Round, bool) {
 	return &r, true
 }
 
-// stepWords says a step in words.
+// stepWords says a step in words. Every step whitehat takes has its line here.
 var stepWords = map[string]string{
 	"feeds":    "fetched the public threat data",
 	"assess":   "assessed the inventories",
@@ -689,6 +689,7 @@ var stepWords = map[string]string{
 	"cluster":  "moved its own collector inside a cluster to the image of this version of whitehat",
 	"fix":      "applied the built-in fix of a finding by itself, as you or on another host over your SSH access",
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
+	"self":     "compared its own program files with the published release",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.

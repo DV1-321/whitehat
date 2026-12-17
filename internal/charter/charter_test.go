@@ -143,6 +143,14 @@ func TestReachRules(t *testing.T) {
 	if _, err = Parse(rules("| auto_actions | approve |\n| remote_fixes | alone |\n")); err == nil || !strings.Contains(err.Error(), "needs auto_actions: safe") {
 		t.Errorf("remote_fixes: alone without auto_actions: safe: %v", err)
 	}
+	for _, rule := range []string{"alone", "follow"} {
+		if c, err = Parse(rules("| auto_actions | safe |\n| self_update | " + rule + " |\n")); err != nil || c.Rules.SelfUpdate != rule {
+			t.Errorf("self_update: %s: %v", rule, err)
+		}
+		if _, err = Parse(rules("| auto_actions | approve |\n| self_update | " + rule + " |\n")); err == nil || !strings.Contains(err.Error(), "needs auto_actions: safe") {
+			t.Errorf("self_update: %s without auto_actions: safe: %v", rule, err)
+		}
+	}
 	if _, err = Parse(rules("| scheduled_collection | always |\n")); err == nil {
 		t.Error("an unknown value of scheduled_collection was accepted")
 	}

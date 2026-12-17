@@ -8,7 +8,7 @@ charter and an address, which one step can set together.
 
 Fixed words, a count, and a name for the computer that you chose yourself.
 Nothing else. No host name, user, address, path, finding or word of a model
-is ever in a message. These are all four messages:
+is ever in a message. These are all the messages there are:
 
 | When | Words |
 |---|---|
@@ -18,7 +18,7 @@ is ever in a message. These are all four messages:
 | whitehat's own program files were not the published ones, and it put them back (`self_repair`) | "The program files of whitehat on *name* were not the published ones, and whitehat put the published files of its release back. ..." |
 | whitehat installed a newer release of itself (`self_update`) | "whitehat on *name* installed its newest release by itself, as its charter allows, and checked that it works." |
 | That release did not work there, and the one before it was put back | "whitehat on *name* installed its newest release, found that it did not work there, and put the version before it back. ..." |
-| Neither worked | "whitehat on *name* could not finish an update of itself, and could not put the version before it back either. ..." |
+| The one before it could not be put back either (whitehat tries again every six hours) | "whitehat on *name* could not finish an update of itself, and could not put the version before it back either. ..." |
 | What is published as a release is not signed by its owner | "What is published as a release of whitehat is not signed with its owner's key. whitehat on *name* installs nothing from it. ..." |
 | You asked for a test | "This is a test from whitehat on *name*. ..." |
 

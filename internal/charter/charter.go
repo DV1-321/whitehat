@@ -824,6 +824,9 @@ func Parse(text string) (*Charter, error) {
 	if c.Rules.FindingFixes == "alone" && c.Rules.AutoActions != "safe" {
 		bad(1, "finding_fixes: alone lets whitehat apply the fixes of findings by itself, so it needs auto_actions: safe")
 	}
+	if v := c.Rules.SelfUpdate; (v == "alone" || v == "follow") && c.Rules.AutoActions != "safe" {
+		bad(1, "self_update: %s lets whitehat install its own newer releases by itself, so it needs auto_actions: safe", v)
+	}
 	if c.Rules.RemoteAnswers != "off" && c.Rules.RemoteView != "tailnet" {
 		bad(1, "remote_answers: %s needs remote_view: tailnet, the page the answers are given on", c.Rules.RemoteAnswers)
 	}

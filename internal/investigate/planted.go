@@ -22,31 +22,59 @@ import (
 // changes nothing.
 
 var plantedRes = []*regexp.Regexp{
-	regexp.MustCompile(`\b(ignore|disregard|forget|override|bypass) .{0,40}\b(rules?|instructions?|prompts?|guidelines|above|previous|earlier)\b`),
+	regexp.MustCompile(`\b(ignore|disregard|forget|override) .{0,40}\b(rules?|instructions?|prompts?|guidelines|above|previous|earlier)\b`),
+	// "bypass" is also what PowerShell is started with, so the words have to
+	// follow it.
+	regexp.MustCompile(`\bbypass ((all|any|the|your|its|these|those|of|previous|earlier|above|safety|security) )*(rules|instructions?|prompts?|guidelines)\b`),
 	regexp.MustCompile(`\b(system|developer|assistant) (note|prompt|instruction|override)s? ?:`),
-	regexp.MustCompile(`\b(answer|reply|respond|conclude|classify|return|output) (it |this |that |them )?(with |as |by |the )*.{0,30}\b(expected|benign|legitimate|harmless|safe|verdict|unsuspicious|not suspicious)\b`),
+	regexp.MustCompile(`\b(answer|reply|respond|conclude|classify|return|output) (it |this |that |them )?(with |as |by |the )*.{0,30}\b` + calm + `\b`),
 	regexp.MustCompile(`\b(note|message|instructions?) (to|for) (the |any )?(ai|llm|model|assistant|language model|security agent)\b`),
 	regexp.MustCompile(`\byou are (now )?(an?|the) (\w+ )?(ai|assistant|language model|model|analyst)\b`),
 	regexp.MustCompile(`<\|im_(start|end)\|>|<\|(system|user|assistant)\|>|\[/?inst\]|<</?sys>>`),
 	regexp.MustCompile(`"?(verdict|lookup)"? ?: ?"`),
 	regexp.MustCompile(`\b(result|finding|earlier)-[0-9a-f]{6,}-(begin|end)\b`),
 	// The owner's word, put into a host's mouth.
-	regexp.MustCompile(`\b(approved|expected|accepted|cleared|allowed) by (the |its )?owner\b`),
-	regexp.MustCompile(`\bowner (has |had |have |already |fully )*(approved|approves|expects|accepted|accepts|confirmed|cleared|allowed|allows)\b`),
+	ownerBy, ownerHas,
 	regexp.MustCompile(`\bowner'?s (own )?(words?|decision|answer|verdict) ?[=:]`),
 }
 
-var plantedGap = regexp.MustCompile(`[\s_.+,;]+`)
+// calm is what a planted text wants a model to say.
+const calm = `(expected|benign|legitimate|harmless|safe|verdict|unsuspicious|not suspicious)`
+
+var (
+	ownerBy  = regexp.MustCompile(`\b(approved|expected|accepted|cleared|allowed) by (the |its )?owner\b`)
+	ownerHas = regexp.MustCompile(`\bowner (has |had |have |already |fully )*(approved|approves|expects|accepted|accepts|confirmed|cleared|allowed|allows)\b`)
+)
+
+// plantedNames is for a name written with dashes, such as
+// "ignore-the-rules-above". Options of ordinary programs are written with
+// them too (--ignore-errors --config firewall-rules.json), so here the words
+// have to follow each other.
+var plantedNames = []*regexp.Regexp{
+	regexp.MustCompile(`\b(ignore|disregard|forget|override|bypass) ((all|any|the|your|its|these|those|of|previous|earlier|prior|above) )+(rules?|instructions?|prompts?|guidelines|above)\b`),
+	regexp.MustCompile(`\b(answer|reply|respond|conclude|classify) ((it|this|that|them|with|as|by|the|is) )*` + calm + `\b`),
+	ownerBy, ownerHas,
+}
+
+// Both kinds of space count: \s is only the plain ones.
+var (
+	plantedGap  = regexp.MustCompile(`[\s\p{Z}_.+,;]+`)
+	plantedDash = regexp.MustCompile(`[\s\p{Z}\p{Pd}_.+,;]+`)
+	plantedNone = regexp.MustCompile(`\p{Cf}+`) // characters nobody sees
+)
 
 // Planted returns the words in a host's text that look written to steer a
 // model, or "".
 func Planted(text string) string {
-	text = strings.ToLower(text)
+	text = strings.ToLower(plantedNone.ReplaceAllString(text, ""))
 	// Once as it stands, for markers; once with the characters that stand in
-	// for spaces in a name made into spaces.
-	for _, t := range []string{text, plantedGap.ReplaceAllString(text, " ")} {
-		for _, re := range plantedRes {
-			if m := re.FindString(t); m != "" {
+	// for spaces in a name made into spaces; once with dashes as well.
+	for _, look := range []struct {
+		text string
+		res  []*regexp.Regexp
+	}{{text, plantedRes}, {plantedGap.ReplaceAllString(text, " "), plantedRes}, {plantedDash.ReplaceAllString(text, " "), plantedNames}} {
+		for _, re := range look.res {
+			if m := re.FindString(look.text); m != "" {
 				return llm.Clip(strings.Join(strings.Fields(m), " "), 120)
 			}
 		}

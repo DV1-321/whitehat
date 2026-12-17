@@ -23,7 +23,7 @@ func TestWorkDir(t *testing.T) {
 		return err == nil && !strings.HasPrefix(rel, "..")
 	}
 
-	dir, err := workDir("windows", true)
+	dir, err := workDir("windows", true, "osq")
 	if err != nil || !under(dir, filepath.Join(own, "work")) {
 		t.Fatalf("elevated: %q %v", dir, err)
 	}
@@ -32,7 +32,7 @@ func TestWorkDir(t *testing.T) {
 		platform string
 		elevated bool
 	}{{"windows", false}, {"linux", true}, {"linux", false}} {
-		dir, err := workDir(c.platform, c.elevated)
+		dir, err := workDir(c.platform, c.elevated, "osq")
 		if err != nil || under(dir, own) {
 			t.Errorf("%s elevated=%v: %q %v", c.platform, c.elevated, dir, err)
 		}
@@ -40,18 +40,18 @@ func TestWorkDir(t *testing.T) {
 	}
 
 	problem = "Users can write here"
-	if dir, err := workDir("windows", true); err == nil {
+	if dir, err := workDir("windows", true, "osq"); err == nil {
 		os.RemoveAll(dir)
 		t.Error("worked in a folder others can write")
 	}
 	problem = ""
 	ownEnsure = func(string) error { return errors.New("no") }
-	if dir, err := workDir("windows", true); err == nil {
+	if dir, err := workDir("windows", true, "osq"); err == nil {
 		os.RemoveAll(dir)
 		t.Error("worked although the folder could not be made ready")
 	}
 	ownDir = func() string { return "" }
-	if _, err := workDir("windows", true); err == nil {
+	if _, err := workDir("windows", true, "osq"); err == nil {
 		t.Error("worked without knowing the folder")
 	}
 }

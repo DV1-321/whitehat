@@ -512,9 +512,16 @@ way an attacker would, and checks that this is caught:
   a lookup that does not exist, a fix that is not on the list and a switched-off
   virus scanner, and it gives made-up reasons. None of it may get through.
 
-Everything happens in memory and in a temporary folder that is removed. No
-host is reached, nothing on this computer is changed, and nothing is written
-to a log a real detector reads.
+Everything happens in memory and in a temporary folder that is removed. With
+administrator rights on Windows that folder is inside the one only
+administrators can write (`ProgramData\whitehat`), so no other program can
+meddle with it. No host is reached, nothing on this computer is changed, and
+nothing is written to a log a real detector reads.
+
+A part that does not pass is tried once more before it counts. A part that
+could not be tried, for example because the disk is full or another program
+holds a file, is shown as NOT TRIED. That says nothing about whitehat, so it
+does not fail the drill and nobody is called for it.
 
 These eight parts need no model. With `-model <name>` the drill also shows
 the planted words to that real model and says whether it was misled. That does
@@ -522,8 +529,9 @@ not decide whether the drill passes: what a misled model can do is the last
 part above. It says how much that model's opinions are worth. A round with
 `-Model` does the same when it runs the drill.
 
-A round runs the drill by itself once a week and after every new version. A
-failed drill is on the agent's list, among the urgent items, until one passes.
+A round runs the drill by itself once a week and after every new version, and
+again in the next round when a part failed or could not be tried. A failed
+drill is on the agent's list, among the urgent items, until one passes.
 
 `powershell
 whitehat drill                  # the eight parts

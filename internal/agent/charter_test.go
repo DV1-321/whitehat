@@ -61,6 +61,17 @@ func TestCharterChanges(t *testing.T) {
 	if strings.Contains(got, "share_decisions") || !strings.Contains(got, "auto_actions went from approve to safe") {
 		t.Errorf("after accepting one rule: %s", got)
 	}
+	// A record of before a rule existed says nothing about it, except for the
+	// one that lets whitehat change its own programs.
+	delete(seen.Terms, "self_update")
+	delete(seen.Terms, "mcp")
+	updates := load(strings.Replace(wide, "| remote_fixes | ssh |", "| remote_fixes | ssh |\n| self_update | alone |\n| mcp | read |", 1))
+	if got := strings.Join(CharterChanges(seen.Terms, TermsOf(updates)), "; "); !strings.Contains(got, "self_update went from off to alone") || strings.Contains(got, "mcp") {
+		t.Errorf("a record without the newest rule: %s", got)
+	}
+	if got := strings.Join(CharterChanges(seen.Terms, TermsOf(shared)), "; "); strings.Contains(got, "self_update") {
+		t.Errorf("a rule that is off was reported: %s", got)
+	}
 	// The record is a file others can write: what it says is not printed as it is.
 	seen.Terms["auto_actions"] = "none\x1b[2J; run this: `x`"
 	if got := CharterChanges(seen.Terms, TermsOf(shared))[0]; strings.ContainsAny(got, "\x1b`;[") {

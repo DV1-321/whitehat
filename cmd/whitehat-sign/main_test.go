@@ -49,7 +49,7 @@ func TestCheckDist(t *testing.T) {
 	dir := t.TempDir()
 	list := release(t, dir)
 	lines, err := checkDist(dir, v, []byte(list))
-	if err != nil || len(lines) != 12 {
+	if err != nil || len(lines) != 11 {
 		t.Fatalf("a release as it should be: %v (%d lines)", err, len(lines))
 	}
 	exe := selfcheck.ExeName("linux", "amd64")
@@ -67,11 +67,61 @@ func TestCheckDist(t *testing.T) {
 	if _, err := checkDist(dir, "1.2.4", []byte(list)); err == nil {
 		t.Error("the list was accepted for another version")
 	}
+	// What lies in the folder gets published, so nothing else may.
+	for _, ok := range []string{listName, relsign.Name} {
+		os.WriteFile(filepath.Join(dir, ok), []byte("x"), 0o644)
+	}
+	os.MkdirAll(filepath.Join(dir, "winget", "manifests"), 0o755)
+	if _, err := checkDist(dir, v, []byte(list)); err != nil {
+		t.Error(err)
+	}
+	extra := filepath.Join(dir, "whitehat-windows-amd64.exe")
+	os.WriteFile(extra, []byte("program for windows amd64"), 0o644)
+	if _, err := checkDist(dir, v, []byte(list)); err == nil || !strings.Contains(err.Error(), "no file of release") {
+		t.Errorf("a file that is not part of the release: %v", err)
+	}
+	os.Remove(extra)
 	if err := os.WriteFile(filepath.Join(dir, selfcheck.SetupName(v)), []byte("swapped"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := checkDist(dir, v, []byte(list)); err == nil {
 		t.Error("a setup program that was swapped was accepted")
+	}
+}
+
+// The key that signs has to be one the installed whitehats know.
+func TestKnownBefore(t *testing.T) {
+	pub := func(b byte) relsign.Key { return relsign.Key{Name: "k", Pub: bytes.Repeat([]byte{b}, 32)} }
+	repo := map[string][]relsign.Key{"0.9.0": nil, "1.2.2": {pub(1), pub(2)}, "1.2.10": {pub(9)}}
+	ask := func(args ...string) (string, error) {
+		switch args[0] {
+		case "tag":
+			return "v0.9.0\nv1.2.2\nv1.2.10\nvery-old\n", nil
+		case "ls-tree":
+			out := "internal/relsign/keys/README.txt\n"
+			for i := range repo[strings.TrimPrefix(args[2], "v")] {
+				out += fmt.Sprintf("internal/relsign/keys/%d.pub\n", i)
+			}
+			return out, nil
+		}
+		v, file, _ := strings.Cut(strings.TrimPrefix(args[1], "v"), ":")
+		var i int
+		fmt.Sscanf(filepath.Base(file), "%d.pub", &i)
+		return relsign.FormatKey(repo[v][i]), nil
+	}
+	for _, c := range []struct {
+		version string
+		key     byte
+		last    string
+		known   bool
+	}{{"1.2.3", 2, "1.2.2", true}, {"1.2.3", 3, "1.2.2", false}, {"1.2.11", 1, "1.2.10", false}, {"1.0.0", 7, "0.9.0", true}, {"0.1.0", 7, "", true}} {
+		last, known, err := knownBefore(c.version, pub(c.key), ask)
+		if err != nil || last != c.last || known != c.known {
+			t.Errorf("%s with key %d: %q %v %v", c.version, c.key, last, known, err)
+		}
+	}
+	if _, _, err := knownBefore("1.2.3", pub(1), func(...string) (string, error) { return "", os.ErrNotExist }); err == nil {
+		t.Error("without git nothing is known")
 	}
 }
 

@@ -68,33 +68,37 @@ var (
 	ownProblem = admindir.Problem
 )
 
+// WorkDir makes a new folder for work that nobody else may meddle with; the
+// caller removes it. name says whose it is.
+func WorkDir(name string) (string, error) { return workDir(runtime.GOOS, isElevated(), name) }
+
 // workDir makes the folder osquery works in: its (empty) configuration is
-// there, and whatever it writes while it runs.
+// there, and whatever it writes while it runs. The drill works in one too.
 //
 // On Windows a run with administrator rights has the same temporary folder as
 // every program the person runs without them, and such a program could swap
 // the configuration between whitehat writing it and osquery reading it. So an
 // elevated run works in the folder only administrators write. Elsewhere, and
 // without those rights, it is a temporary folder private to the account.
-func workDir(platform string, elevated bool) (string, error) {
+func workDir(platform string, elevated bool, name string) (string, error) {
 	if platform != "windows" || !elevated {
-		return os.MkdirTemp("", "whitehat-osq-")
+		return os.MkdirTemp("", "whitehat-"+name+"-")
 	}
 	base := ownDir()
 	if base == "" {
-		return "", errors.New("the folder only administrators write is not known, so osquery has no safe place to work in")
+		return "", errors.New("the folder only administrators write is not known, so there is no safe place to work in")
 	}
 	if err := ownEnsure(base); err != nil {
-		return "", fmt.Errorf("the folder only administrators write could not be made ready for osquery: %w", err)
+		return "", fmt.Errorf("the folder only administrators write could not be made ready: %w", err)
 	}
 	work := filepath.Join(base, "work")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return "", err
 	}
 	if why := ownProblem(work); why != "" {
-		return "", fmt.Errorf("refusing to let osquery work in %s: %s", work, why)
+		return "", fmt.Errorf("refusing to work in %s: %s", work, why)
 	}
-	return os.MkdirTemp(work, "osq-")
+	return os.MkdirTemp(work, name+"-")
 }
 
 // Run collects a snapshot.
@@ -149,7 +153,7 @@ func Run(ctx context.Context, opt Options) (*snapshot.Snapshot, error) {
 		return nil, err
 	}
 
-	tmp, err := workDir(opt.Platform, isElevated())
+	tmp, err := workDir(opt.Platform, isElevated(), "osq")
 	if err != nil {
 		return nil, err
 	}

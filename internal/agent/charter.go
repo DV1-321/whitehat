@@ -132,6 +132,12 @@ func CharterChanges(was, is Terms) []string {
 	for _, k := range termKeys {
 		a, known := was[k]
 		b := is[k]
+		if !known && k == "self_update" {
+			// The newest rule, and one that lets whitehat change its own
+			// programs: a record written before it existed means it was not
+			// allowed, so allowing it since is a change to tell of.
+			a, known = "off", true
+		}
 		if !known || a == b {
 			continue // a rule this record was written before: nothing to compare
 		}

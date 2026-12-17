@@ -39,17 +39,27 @@ go run .\cmd\whitehat-sign keygen -name spare -out <a USB stick>\whitehat-spare.
 ## The order of a release
 
 1. Set the version, commit, push, and let the checks pass.
-2. Publish the container image: Actions, "image", Run workflow, with the
-   version. It prints the digest.
-3. `.\build.ps1`
+2. `.\build.ps1`, on exactly that commit. It comes before the image, because it
+   refuses what is not fit to be released, and a published image can never be
+   replaced.
+3. Publish the container image of the same commit: Actions, "image", Run
+   workflow, with the version. It prints the digest, and the SHA-256 of the
+   program in the image for each processor. Those must be the two
+   `whitehat-linux-...` lines of `dist\SHA256SUMS.txt`: the same source gives
+   the same bytes there and here.
 4. Add the image to the list:
    `go run .\cmd\whitehat-sign image -version <version> -digest sha256:<digest>`
-5. Sign, in your own window. The tool checks every file in `dist\` against
-   the list first, then asks for the version and the passphrase:
+5. Sign, in your own window. The tool checks first that `dist\` holds the
+   files on the list and no other, then asks for the version and the
+   passphrase. It cannot check the image; that was step 3. It refuses a key the
+   last release does not carry, because no installed whitehat would take it:
    `go run .\cmd\whitehat-sign sign -version <version> -key <the key file>`
 6. Publish the release `v<version>` with every file of `dist\`, among them
    `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`. Upload them to a draft and
    publish that, so that no computer sees a release that is half there.
+
+If something has to be fixed after step 3, the fix needs a new version number:
+an image and a list that come from different source do not belong together.
 
 Every computer whose charter says `self_update` installs what you signed, so
 the signature is the release. Nothing else is asked of anyone.
@@ -61,8 +71,8 @@ scans the code of `main` for known vulnerabilities, runs the code checks and
 feeds garbage to everything that reads a file (fuzzing). It also checks the
 newest release: the signature, the files against the list, the programs built
 again from the source of the tag (`whitehat-sign rebuild`; the same source
-and Go release give the same bytes on any computer), the image against the
-list, and what is known about it by now.
+and Go release give the same bytes on any computer), the image and the program
+in it against the list, and what is known about it by now.
 
 When something fails it opens an issue. When a newer Go release fixes a
 vulnerability, it tries that release out, puts the change on a branch and
@@ -74,6 +84,7 @@ page then.
 If the Windows programs are signed as described next, the bytes change with
 the signature, and the daily rebuild would report them as different: compare
 them without their signature before switching that on.
+
 ## Signing the Windows programs
 
 Unsigned, the setup program shows "Unknown publisher" and Windows SmartScreen

@@ -6,8 +6,8 @@
 #            everything that reads a file or an answer from outside (fuzzing)
 #   release  the newest release: is its list signed by the owner, do the
 #            published files match it, does the source of its tag give the same
-#            programs when built again, is the image the one in the list, and is
-#            a vulnerability known in it by now
+#            programs when built again, is the image the one in the list and the
+#            program in it as well, and is a vulnerability known in it by now
 #   draft    when a vulnerability is found in main and a newer Go release fixes
 #            it: tries that release out (tests and the scan again)
 #   propose  then puts the change on a branch and opens an issue with the link
@@ -163,6 +163,16 @@ jobs:
           signed="sha256:$(awk -v n="whitehat-image-$VERSION" '$2 == n {print $1}' dist/SHA256SUMS.txt)"
           echo "in the registry: $is"; echo "in the list:     $signed"
           test "$is" = "$signed"
+          # And the program in it is the one the list names for that processor.
+          for arch in amd64 arm64; do
+            id="$(docker create --pull always --platform "linux/$arch" "${image%:*}@$signed")"
+            docker cp "$id:/whitehat" "from-image-$arch"
+            docker rm "$id" > /dev/null
+            is="$(sha256sum "from-image-$arch" | cut -d" " -f1)"
+            listed="$(awk -v n="whitehat-linux-$arch" '$2 == n {print $1}' dist/SHA256SUMS.txt)"
+            echo "$arch, in the image: $is"; echo "$arch, in the list:  $listed"
+            test -n "$listed"; test "$is" = "$listed"
+          done
       - name: Nothing is known against it by now
         if: steps.which.outputs.check
         working-directory: tag
