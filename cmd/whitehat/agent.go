@@ -282,6 +282,9 @@ func cmdAgent(ctx context.Context, args []string) error {
 		st, err := report.AgentState(dir, time.Now().UTC())
 		st.Self = append(self, st.Self...)
 		st.Update = updateTrouble(loadUpdate(), time.Now().UTC())
+		if t := followTrouble(dir, time.Now().UTC()); t != "" {
+			st.Update = strings.TrimSpace(st.Update + " " + t)
+		}
 		st.Env, st.FeedsAt, st.FeedsNew = *env, feedsAge(*data), feeds.NewStore(*data).Changed()
 		// A host whose inventory an older whitehat made is read again, once
 		// for each version of this one.

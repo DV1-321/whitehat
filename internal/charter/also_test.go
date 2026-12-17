@@ -113,6 +113,55 @@ func TestSetAutoAlso(t *testing.T) {
 
 // On a sealed charter the row is written only with the seal's passphrase, and
 // the charter is sealed again with the change in it.
+// The row self_update is written whatever auto_actions says, and on a sealed
+// charter only with the passphrase, which seals it again.
+func TestSetSelfUpdate(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, acts := range []string{"none", "approve", "safe"} {
+		env, path := alsoCharter(t, acts)
+		before, _ := os.ReadFile(path)
+		if SetSelfUpdate(path, "always", "a test", "", now) == nil {
+			t.Error("an unknown value was taken")
+		}
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Error("a refused value wrote to the charter")
+		}
+		if err := SetSelfUpdate(path, "alone", "a test", "", now); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path)
+		if err != nil || c.Rules.SelfUpdate != "alone" || c.Rules.AutoActions != acts {
+			t.Fatalf("%v %+v", err, c)
+		}
+		after, _ := os.ReadFile(path)
+		if strings.Count(string(after), "\n| self_update | alone |") != 1 {
+			t.Errorf("the row: %s", after)
+		}
+		if log, _ := os.ReadFile(filepath.Join(env, ChangesLog)); !strings.Contains(string(log), "self_update: off -> alone (the owner, from a test)") {
+			t.Errorf("log: %q", log)
+		}
+		const pass = "a long enough passphrase"
+		if _, err := seal.Make(env, pass, false, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetSelfUpdate(path, "off", "a test", "", now); err != ErrNeedsPassphrase {
+			t.Errorf("sealed, no passphrase: %v", err)
+		}
+		if err := SetSelfUpdate(path, "off", "a test", "not the passphrase", now); err != seal.ErrPassphrase {
+			t.Errorf("sealed, another passphrase: %v", err)
+		}
+		if c, _ := Load(path); c.Rules.SelfUpdate != "alone" || !c.Seal.Intact() {
+			t.Errorf("a refused change: %+v", c.Seal)
+		}
+		if err := SetSelfUpdate(path, "off", "a test", pass, now); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := Load(path); err != nil || c.Rules.SelfUpdate != "off" || !c.Seal.Intact() || c.FromSeal {
+			t.Errorf("after the change: %v %+v", err, c)
+		}
+	}
+}
+
 func TestSetAutoAlsoSealed(t *testing.T) {
 	seal.PinDir = t.TempDir()
 	t.Cleanup(func() { seal.PinDir = "" })

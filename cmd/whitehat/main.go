@@ -80,6 +80,7 @@ Usage:
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
   whitehat selfcheck [-env dir] [-repair]                     compare whitehat's own program files with the release they say they are; -repair (elevated) puts the published files back
   whitehat update   [-env dir] [-apply | -undo]               whitehat's own newer release: whether there is one and how the last update went; -apply (elevated) installs it if its owner signed it, tries it out, and goes back if it does not work (by itself: charter self_update)
+  whitehat update   -auto yes|no|follow [-env dir]            whether whitehat keeps itself up to date: writes the one row self_update of your charter; follow waits until another computer of the charter has run a release for a day
   whitehat tasks                                              Windows: the scheduled tasks that start whitehat on this computer, which copy each starts and how its last run ended; reads only
   whitehat tasks    -register [-env dir] [-model name] | -remove   Windows: have whitehat start with this computer (the live watch and the hourly look from power-on, the rest while you are signed in), or stop all of that; asks Windows for administrator rights once
   whitehat recheck  [-env dir] [-data dir] [-host name]     elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one. With -host: another Windows host of the charter, over your own SSH access to it
@@ -813,12 +814,15 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 		return nil
 	}
-	if !remediate.Supported {
+	// The hourly task's run. Looking after whitehat's own files and updates is
+	// its first part, and that works on every system and for every charter.
+	hourly := *auto && *apply && !*user && *undo == "" && *env != ""
+	if !remediate.Supported && !hourly {
 		return fmt.Errorf("the remediation catalogue covers Windows and Linux only so far")
 	}
 	// An update of whitehat that was cut short comes before everything else, the
 	// charter included: the version it left here may not be able to read it.
-	if *auto && *apply && !*user && *undo == "" && *env != "" {
+	if hourly {
 		if dir, err := filepath.Abs(*env); err == nil && finishFirst(ctx, dir, time.Now().UTC()) {
 			return nil // the rest of this run is the other version's, an hour from now
 		}
@@ -871,6 +875,20 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			}
 		}
 	}
+	if hourly && elevated() {
+		if keepItself(ctx, target, updates, healsItself, now) {
+			// An update comes first: the rest of this run is then the new
+			// version's, an hour from now.
+			return nil
+		}
+		// Whether whitehat also looks after this computer is another question.
+		// A no there is no failure of this run: the task is registered for
+		// every charter, so that whitehat can look after itself.
+		if why := onlyItself(mode, local); why != "" {
+			fmt.Println("whitehat looked after itself only: " + why + ".")
+			return nil
+		}
+	}
 	switch {
 	case *user && changing && *env == "":
 		// The log without an environment folder only administrators may write.
@@ -901,11 +919,6 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
-	if *auto && *apply && !*user && collect.Elevated() && keepItself(ctx, target, updates, healsItself, now) {
-		// An update comes first: the rest of this run is then the new
-		// version's, an hour from now.
-		return nil
-	}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.
@@ -999,6 +1012,21 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		fmt.Println("Nothing was changed.")
 	}
 	return nil
+}
+
+// onlyItself says why an hourly run does nothing for the computer it is on
+// beyond whitehat's own files and updates, or "" when it does more. mode is
+// the charter's auto_actions, local the host this computer is.
+func onlyItself(mode, local string) string {
+	switch {
+	case !remediate.Supported:
+		return "the protections it can put right by itself are those of Windows and Linux so far"
+	case mode != "safe":
+		return fmt.Sprintf("your charter says auto_actions: %s, and it acts on this computer by itself only when that row says safe", mode)
+	case local == "":
+		return "this computer is not one of the hosts of your charter"
+	}
+	return ""
 }
 
 // cmdWatch is the live mode: it re-checks this computer on a timer and reacts
@@ -1840,6 +1868,9 @@ func cmdCharter(args []string) error {
 		c.Environment, len(c.Hosts), len(c.Jewels), len(c.Listeners))
 	for _, h := range c.Hosts {
 		fmt.Printf("  %-12s %-8s %-9s %s\n", h.Name, h.OS, h.Criticality, h.Role)
+	}
+	if t := followTrouble(*env, time.Now().UTC()); t != "" {
+		fmt.Println(t)
 	}
 	dir, err := filepath.Abs(*env)
 	if err != nil {

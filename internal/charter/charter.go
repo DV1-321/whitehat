@@ -61,6 +61,37 @@ var tailnet4 = &net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(
 // the only view of it is a network scan from another machine.
 func (h Host) ScanOnly() bool { return (h.OS == "android" || h.OS == "ios") && h.Collector != "adb" }
 
+// RunsWhitehat reports whether whitehat itself could be installed on this
+// host and say so in its inventories: not on a phone or a cluster, and not on
+// a host that nothing is collected from.
+func (h Host) RunsWhitehat() bool {
+	switch h.OS {
+	case "android", "ios", "kubernetes":
+		return false
+	}
+	return h.Collector != "none"
+}
+
+// FollowsNobody reports whether self_update says follow while no other host
+// of the charter could run a release first, so that whitehat would wait for
+// good. local is the host this computer is, or "" when that is not known:
+// one of them is then taken to be this computer.
+func (c *Charter) FollowsNobody(local string) bool {
+	if c.Rules.SelfUpdate != "follow" {
+		return false
+	}
+	others := 0
+	for _, h := range c.Hosts {
+		if h.RunsWhitehat() && h.Name != local {
+			others++
+		}
+	}
+	if local == "" {
+		others--
+	}
+	return others < 1
+}
+
 // Jewel is something the owner asked the agent to guard closely.
 type Jewel struct {
 	ID     string
@@ -181,7 +212,8 @@ type Rules struct {
 	// and it puts the version before it back when the new one does not work
 	// here. With follow it waits until another host of this charter has run that
 	// release for a day without trouble. With off the overview only says that a
-	// newer release exists.
+	// newer release exists. It is about whitehat's own program files only, so
+	// it stands on its own: auto_actions may say anything.
 	SelfUpdate string
 	// FindingFixes is "off" (the default) or "alone". With alone, whitehat
 	// applies by itself the built-in fix of an open finding of medium severity
@@ -823,9 +855,6 @@ func Parse(text string) (*Charter, error) {
 	}
 	if c.Rules.FindingFixes == "alone" && c.Rules.AutoActions != "safe" {
 		bad(1, "finding_fixes: alone lets whitehat apply the fixes of findings by itself, so it needs auto_actions: safe")
-	}
-	if v := c.Rules.SelfUpdate; (v == "alone" || v == "follow") && c.Rules.AutoActions != "safe" {
-		bad(1, "self_update: %s lets whitehat install its own newer releases by itself, so it needs auto_actions: safe", v)
 	}
 	if c.Rules.RemoteAnswers != "off" && c.Rules.RemoteView != "tailnet" {
 		bad(1, "remote_answers: %s needs remote_view: tailnet, the page the answers are given on", c.Rules.RemoteAnswers)

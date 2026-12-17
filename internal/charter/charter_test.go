@@ -125,6 +125,31 @@ func TestCloudModels(t *testing.T) {
 	}
 }
 
+// With follow there has to be a computer to follow.
+func TestFollowsNobody(t *testing.T) {
+	const follow = "## Rules\n| rule | value |\n|---|---|\n| self_update | follow |\n"
+	hosts := func(rows string) *Charter {
+		c, err := Parse("---\nenvironment: t\n---\n## Hosts\n| host | os | criticality | collector |\n|---|---|---|---|\n" + rows + follow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	const pc, box, phone, lamp, cluster = "| pc | windows | high | |\n", "| box | linux | high | |\n", "| phone | android | low | adb |\n", "| lamp | linux | low | none |\n", "| pods | kubernetes | high | k8s |\n"
+	for rows, want := range map[string]bool{pc: true, pc + box: false, pc + phone + lamp + cluster: true, pc + phone + box: false} {
+		c := hosts(rows)
+		for _, local := range []string{"pc", ""} {
+			if got := c.FollowsNobody(local); got != want {
+				t.Errorf("%q, local %q: %v", rows, local, got)
+			}
+		}
+		c.Rules.SelfUpdate = "alone"
+		if c.FollowsNobody("pc") {
+			t.Error("a charter that says alone follows somebody")
+		}
+	}
+}
+
 // The two rules that let whitehat reach other hosts by itself are values the
 // owner writes, and acting alone there needs acting alone here.
 func TestReachRules(t *testing.T) {
@@ -143,12 +168,13 @@ func TestReachRules(t *testing.T) {
 	if _, err = Parse(rules("| auto_actions | approve |\n| remote_fixes | alone |\n")); err == nil || !strings.Contains(err.Error(), "needs auto_actions: safe") {
 		t.Errorf("remote_fixes: alone without auto_actions: safe: %v", err)
 	}
+	// Keeping itself up to date is about whitehat's own files: it stands on its
+	// own, and lets whitehat do nothing else.
 	for _, rule := range []string{"alone", "follow"} {
-		if c, err = Parse(rules("| auto_actions | safe |\n| self_update | " + rule + " |\n")); err != nil || c.Rules.SelfUpdate != rule {
-			t.Errorf("self_update: %s: %v", rule, err)
-		}
-		if _, err = Parse(rules("| auto_actions | approve |\n| self_update | " + rule + " |\n")); err == nil || !strings.Contains(err.Error(), "needs auto_actions: safe") {
-			t.Errorf("self_update: %s without auto_actions: safe: %v", rule, err)
+		for _, acts := range []string{"safe", "approve", "none"} {
+			if c, err = Parse(rules("| auto_actions | " + acts + " |\n| self_update | " + rule + " |\n")); err != nil || c.Rules.SelfUpdate != rule || c.Rules.AutoActions != acts {
+				t.Errorf("self_update: %s with auto_actions: %s: %v", rule, acts, err)
+			}
 		}
 	}
 	if _, err = Parse(rules("| scheduled_collection | always |\n")); err == nil {

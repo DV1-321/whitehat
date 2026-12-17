@@ -19,28 +19,32 @@ import (
 )
 
 // ChangesLog is the file, next to the charter, that records each time
-// whitehat changed one of the charter's three switch rows.
+// whitehat changed one of the charter's four switch rows.
 const ChangesLog = "charter-changes.log"
 
 var (
 	shareRowRe  = regexp.MustCompile(`(?i)^\s*\|\s*share_decisions\s*\|`)
 	notifyRowRe = regexp.MustCompile(`(?i)^\s*\|\s*notifications\s*\|`)
 	alsoRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*auto_actions_also\s*\|`)
+	updateRowRe = regexp.MustCompile(`(?i)^\s*\|\s*self_update\s*\|`)
 	ruleRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*([a-z_]+)\s*\|`)
 )
 
-// whitehat writes a charter in three places only, and each writes one row:
-// SetShareDecisions, SetNotifications and SetAutoAlso. They exist so the owner
-// can press a switch instead of editing a table, and each is reached only by
-// the owner's own press on the Settings page or the owner's own command.
-// Nothing a model, a finding, a feed or a schedule says reaches any of them.
+// whitehat writes a charter in four places only, and each writes one row:
+// SetShareDecisions, SetNotifications, SetAutoAlso and SetSelfUpdate. They
+// exist so the owner can press a switch instead of editing a table, and each
+// is reached only by the owner's own press on the Settings page, the owner's
+// own answer to the setup program or the owner's own command. Nothing a
+// model, a finding, a feed or a schedule says reaches any of them.
 //
 // The first two are about what leaves this computer in a fixed, narrow form.
-// SetAutoAlso is the only one that touches what whitehat may do to a computer,
-// and it is held tighter: it takes names from the fixed list AlsoAllowed and
-// nothing else, it works only while the owner's own row auto_actions already
-// says "safe" and never writes that row, and on a sealed charter it needs the
-// seal's passphrase, with which it seals the charter again.
+// The other two are about what whitehat may do by itself, and are held
+// tighter: on a sealed charter they need the seal's passphrase, with which
+// the charter is sealed again. SetAutoAlso touches what whitehat may do to a
+// computer: it takes names from the fixed list AlsoAllowed and nothing else,
+// and works only while the owner's own row auto_actions already says "safe",
+// a row it never writes. SetSelfUpdate touches whitehat's own program files
+// only: whether it installs its own newer releases, signed by their owner.
 //
 // Every other byte of the file stays as it was. The result is parsed again
 // before it replaces the file and must differ from the old charter in that
@@ -147,6 +151,16 @@ func SetAutoAlso(path string, names []string, by, pass string, now time.Time) er
 		},
 		withPass: true,
 	}, value, by, pass, now)
+}
+
+// SetSelfUpdate writes the row self_update, to "alone", "follow" or "off".
+// by says where the owner did it; pass is as in SetAutoAlso.
+func SetSelfUpdate(path, value, by, pass string, now time.Time) error {
+	if value != "alone" && value != "follow" && value != "off" {
+		return fmt.Errorf("self_update can be set to alone, follow or off, not to %q", value)
+	}
+	get, empty := word(func(r *Rules) *string { return &r.SelfUpdate })
+	return setRow(path, row{key: "self_update", re: updateRowRe, get: get, clear: empty, withPass: true}, value, by, pass, now)
 }
 
 func setRow(path string, rw row, value, by, pass string, now time.Time) error {

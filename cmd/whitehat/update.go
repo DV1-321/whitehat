@@ -367,7 +367,7 @@ func soaked(dir, version string, now time.Time) bool {
 	}
 	for _, h := range c.Hosts {
 		list := hist[h.Name]
-		if h.Name == local || len(list) == 0 {
+		if h.Name == local || !h.RunsWhitehat() || len(list) == 0 {
 			continue
 		}
 		last := list[len(list)-1]
@@ -391,6 +391,92 @@ func soaked(dir, version string, now time.Time) bool {
 	return false
 }
 
+// nobodyFirst is said where self_update says follow and there is nobody to
+// follow: whitehat would wait for good, and without this nothing would say so.
+const nobodyFirst = "your charter says self_update: follow, which waits until another computer has run a release for a day, and it names no other computer that could. For one computer, say: whitehat update -auto yes"
+
+// followsNobody reports whether whitehat here waits for a computer that the
+// charter in dir does not name.
+func followsNobody(dir string, now time.Time) bool {
+	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
+	return err == nil && c.FollowsNobody(fix.LocalHost(dir, c, now))
+}
+
+// followTrouble says that, as a sentence of its own, or "".
+func followTrouble(dir string, now time.Time) string {
+	if !followsNobody(dir, now) {
+		return ""
+	}
+	return "whitehat will not update itself here: " + nobodyFirst + "."
+}
+
+// autoAnswers is what "whitehat update -auto" takes, and what each writes into
+// the charter's row self_update.
+var autoAnswers = map[string]string{"yes": "alone", "no": "off", "follow": "follow"}
+
+// setAuto is "whitehat update -auto": the owner says whether whitehat keeps
+// itself up to date. It writes the one row self_update of the charter
+// (charter.SetSelfUpdate) and nothing else. On a sealed charter it asks for
+// the seal's passphrase at the keyboard and seals the changed charter with it.
+func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
+	value, ok := autoAnswers[strings.ToLower(strings.TrimSpace(answer))]
+	if !ok {
+		return fmt.Errorf("-auto takes yes, no or follow, not %q", answer)
+	}
+	if dir == "" {
+		return errors.New("-auto needs -env <folder>: no environment was found. To make yours: whitehat init")
+	}
+	path := filepath.Join(dir, "CHARTER.md")
+	c, err := charter.Load(path)
+	if err != nil {
+		return err
+	}
+	if c.Seal.Tripped() {
+		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
+	}
+	if c.Rules.SelfUpdate != value {
+		pass := ""
+		if c.Seal.Intact() {
+			if pass, err = askPass("The charter is sealed. Passphrase of the seal: "); err != nil {
+				return err
+			}
+		}
+		if err := charter.SetSelfUpdate(path, value, "the command whitehat update", pass, now); err != nil {
+			return err
+		}
+		if c, err = charter.Load(path); err != nil {
+			return err
+		}
+		agent.AcceptRule(dir, "self_update", c)
+		if c.Seal.Sealed {
+			fmt.Println("The charter is changed and sealed again with your passphrase.")
+		}
+	}
+	switch value {
+	case "off":
+		fmt.Println("whitehat does not update itself. The overview says when a newer release is published, and \"Update now\" there installs it.")
+		return nil
+	case "follow":
+		fmt.Println("whitehat updates itself once another computer of your charter has run a release for a day without trouble.")
+	default:
+		fmt.Println("whitehat keeps itself up to date: it installs only a release its owner signed, tries it out, and goes back if it does not work here.")
+	}
+	if t := followTrouble(dir, now); t != "" {
+		fmt.Println(t)
+	}
+	if why := notHere(); why != "" {
+		fmt.Println("For now it cannot: " + why + ".")
+	} else if tasks, err := listTasks(ctx); err == nil {
+		if _, ok := ownTask(tasks, health.AloneTask); !ok {
+			fmt.Println("It does that once an hour, where whitehat starts with the computer, and here it does not yet. To switch that on: whitehat tasks -register")
+		}
+	}
+	return nil
+}
+
+// askPass reads the seal's passphrase at the keyboard; a test answers here.
+var askPass = readPassphrase
+
 // notYet says why the newer release v should not be installed by itself now,
 // or "" when it should.
 func notYet(dir, v, rule string, n updateNote, now time.Time) string {
@@ -403,6 +489,8 @@ func notYet(dir, v, rule string, n updateNote, now time.Time) string {
 		return "the last try did not finish (" + n.Try.Why + "); it tries again within six hours"
 	case n.Try.To == v && !n.Try.At.After(now) && n.Try.Tries >= updateTries && now.Sub(n.Try.At) < agent.Day:
 		return fmt.Sprintf("%d tries did not finish (the last: %s); it now tries once a day", n.Try.Tries, n.Try.Why)
+	case rule == "follow" && followsNobody(dir, now):
+		return nobodyFirst
 	case rule == "follow" && !soaked(dir, v, now):
 		return "no other computer of the charter is known to have run it for a day without trouble yet"
 	}
@@ -1052,6 +1140,7 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, whose list of releases is read when neither -apply nor -undo is given")
 	apply := fs.Bool("apply", false, "install the newest release now, check that it works, and put this version back if it does not (needs administrator rights)")
 	undo := fs.Bool("undo", false, "put the version from before the last update back (needs administrator rights)")
+	auto := fs.String("auto", "", "yes, no or follow: whether whitehat installs its own newer releases by itself. It writes the one row self_update of your charter, and asks for the passphrase when the charter is sealed")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	fs.Parse(args)
 	if *pause {
@@ -1077,8 +1166,11 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	now := time.Now().UTC()
-	if *apply && *undo {
-		return fmt.Errorf("-apply and -undo do not go together")
+	if *apply && *undo || *auto != "" && (*apply || *undo) {
+		return fmt.Errorf("-apply, -undo and -auto do not go together")
+	}
+	if *auto != "" {
+		return setAuto(ctx, dir, *auto, now)
 	}
 	if !*apply && !*undo {
 		updateStatus(dir, rule, *data, now)
@@ -1126,6 +1218,11 @@ func updateStatus(dir, rule, data string, now time.Time) {
 	fmt.Println("This is whitehat " + Version + ".")
 	for _, t := range []string{n.Unusable, updateText(n), n.Try.text()} {
 		if t != "" {
+			fmt.Println(t)
+		}
+	}
+	if rule == "follow" {
+		if t := followTrouble(dir, now); t != "" {
 			fmt.Println(t)
 		}
 	}
