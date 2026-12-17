@@ -116,9 +116,30 @@ for try in 1 2 3 4; do
 done
 runs "$new" || fail "whitehat did not update itself to $new"
 went() { "$program" update > "$work/went" 2>&1 && grep -q "from $old to $new .* went well" "$work/went"; }
+# hourly starts the hourly job as its hour would, and leaves one that runs alone.
+hourly() {
+  if [ "$os" = linux ]; then
+    sudo systemctl start --no-block whitehat-auto-remediation.service || true
+  else
+    sudo launchctl kickstart system/whitehat.auto-remediation || true
+  fi
+}
 # Trying it out waits for the live watch and a round of the agent under the new
-# version: 40 minutes at most.
-within 2700 "it was tried out, and went well" went
+# version: 40 minutes at most. An update that stopped on the way is finished by
+# the next hourly run, as on any computer; here that run comes every ten
+# minutes, and the log says so.
+end=$((SECONDS + 2700))
+next=$((SECONDS + 600))
+until went; do
+  if [ "$SECONDS" -ge "$end" ]; then cat "$work/went"; fail "it was tried out, and went well"; fi
+  if [ "$SECONDS" -ge "$next" ]; then
+    echo "the hourly job once more, as at its next hour"
+    hourly
+    next=$((SECONDS + 600))
+  fi
+  sleep 5
+done
+echo "ok: it was tried out, and went well"
 cat "$work/went"
 log
 
