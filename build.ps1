@@ -108,6 +108,10 @@ if (-not (Get-ChildItem internal\relsign\keys\*.pub -ErrorAction SilentlyContinu
   throw 'there is no release key in internal\relsign\keys, so this build could never check a release; make one first (docs\RELEASING.md). Nothing was built'
 }
 
+# A line of the list of hashes. It ends in a line feed alone: with a carriage
+# return before it, the tools of Linux take that as part of the file's name.
+function Add-Sum([string]$list, [string]$line) { [IO.File]::AppendAllText((Join-Path $PSScriptRoot $list), "$line`n") }
+
 Write-Host 'Running tests...'
 go test ./...
 if ($LASTEXITCODE -ne 0) { throw 'tests failed; nothing was built' }
@@ -129,7 +133,7 @@ foreach ($t in $targets) {
   Assert-GoVersion $out
   if ($t.os -eq 'windows') { Add-Signature $out }   # before the hash, the zip and the setup program take it
   $h = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
-  Add-Content bin\SHA256SUMS.txt "$h  $(Split-Path $out -Leaf)"
+  Add-Sum bin\SHA256SUMS.txt "$h  $(Split-Path $out -Leaf)"
   Write-Host "built $out"
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
@@ -156,13 +160,13 @@ foreach ($t in $targets) {
   Compress-Archive -Path $stage -DestinationPath "$stage.zip"
   Remove-Item -Recurse -Force $stage
   $h = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
-  Add-Content (Join-Path $dist 'SHA256SUMS.txt') "$h  $name.zip"
+  Add-Sum dist\SHA256SUMS.txt "$h  $name.zip"
   Write-Host "packaged dist\$name.zip"
 }
 
 # The programs themselves, as an installed copy holds them, so that
 # "whitehat selfcheck" can compare its own file with the published one.
-Get-Content bin\SHA256SUMS.txt | Add-Content (Join-Path $dist 'SHA256SUMS.txt')
+foreach ($line in Get-Content bin\SHA256SUMS.txt) { Add-Sum dist\SHA256SUMS.txt $line }
 
 # Windows setup program: one file that carries whitehat.exe inside it.
 $payload = 'cmd\whitehat-setup\payload\whitehat.exe'
@@ -179,7 +183,7 @@ try {
 }
 Add-Signature (Join-Path $dist $setup)
 $h = (Get-FileHash (Join-Path $dist $setup) -Algorithm SHA256).Hash.ToLower()
-Add-Content (Join-Path $dist 'SHA256SUMS.txt') "$h  $setup"
+Add-Sum dist\SHA256SUMS.txt "$h  $setup"
 Write-Host "built dist\$setup"
 
 # winget manifest for this release, written next to the packages (a folder, so
