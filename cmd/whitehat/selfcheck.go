@@ -92,7 +92,7 @@ func replacedSince(exe string) bool {
 // only administrators should be able to change.
 func installed(exe string) bool {
 	p := strings.ToLower(filepath.ToSlash(exe))
-	if runtime.GOOS == "windows" {
+	if thisOS == "windows" {
 		return strings.Contains(p, "/program files/")
 	}
 	return strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/opt/")
@@ -145,7 +145,7 @@ func selfLook(ctx context.Context, now time.Time) (selfcheck.Result, map[string]
 	if err != nil {
 		return selfcheck.Result{}, nil, err
 	}
-	opt := selfcheck.Options{Exe: exe, Version: Version, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
+	opt := selfcheck.Options{Exe: exe, Version: Version, GOOS: thisOS, GOARCH: runtime.GOARCH,
 		Folder: adminProblem, Installed: installed(exe), Now: now}
 	if selfcheck.Released(Version) {
 		var err error

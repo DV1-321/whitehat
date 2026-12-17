@@ -61,7 +61,10 @@ func signAs(t *testing.T, priv ed25519.PrivateKey, version string, list []byte) 
 
 func newPC(t *testing.T, running string) *aPC {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir()) // as whitehat names its own file
+	if err != nil {
+		t.Fatal(err)
+	}
 	pc := &aPC{t: t, env: filepath.Join(root, "env"), exe: filepath.Join(root, "Program Files", "whitehat", "whitehat.exe"),
 		page: map[string][]byte{}, fails: map[string]bool{}, unsafe: map[string]bool{}}
 	own := filepath.Join(root, "own")
