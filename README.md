@@ -146,11 +146,24 @@ All commands from the repository folder in PowerShell unless noted. The examples
      a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
      Installed apps for removal. Removal also deletes whitehat's scheduled
      tasks; environments and threat data are left alone. It also adds
-     **whitehat** to the Start menu and a green shield, **Tenkai Security**,
-     to the desktop: both open the page, and the first time it makes your
-     environment folder (`whitehat` in your own folder) with a charter
-     filled in for that computer, so steps 3 onwards need no folder or file
-     made by hand. If your environment is somewhere else, set `WHITEHAT_ENV`
+     **whitehat** to the Start menu, and asks three things first:
+
+     | It asks | Enter, the first time | Enter, on an update |
+     |---|---|---|
+     | a green shield, **Tenkai Security**, on the desktop? | yes | as it is now |
+     | whitehat on the taskbar? Windows lets only you pin there, so the setup shows you how at the end | no | no |
+     | start whitehat when the computer is switched on? | yes | as it is now; if the live watch starts only when you sign in, yes |
+
+     To answer beforehand, add `-desktop yes` or `-desktop no`, and
+     `-startup yes` or `-startup no`; no takes away what is there.
+     What starts with the computer is in docs/HARDENING.md, "whitehat starts
+     with the computer"; the page has the same choice as a button, **Start
+     with this computer**.
+
+     The Start menu entry and the shield open the page, and the first time it
+     makes your environment folder (`whitehat` in your own folder) with a
+     charter filled in for that computer, so steps 3 onwards need no folder or
+     file made by hand. If your environment is somewhere else, set `WHITEHAT_ENV`
      for your account to that folder once, and both open it instead:
 
      ```powershell
@@ -164,7 +177,9 @@ All commands from the repository folder in PowerShell unless noted. The examples
 
      Over SSH, where there is no window, start it from an elevated shell
      with `-quiet` and without a new window, so that its text is shown and it
-     does not wait for Enter:
+     does not wait for Enter. It then asks nothing, and leaves the desktop and
+     what starts with the computer as they are unless you add the two switches
+     above:
      ```powershell
      Start-Process .\whitehat-setup-<version>-windows-amd64.exe -ArgumentList '-quiet' -Wait -NoNewWindow
      ```

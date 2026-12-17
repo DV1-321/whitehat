@@ -7,9 +7,16 @@
 //   - downloads the osquery portable zip from osquery's GitHub releases, checks
 //     its SHA-256 against a value fixed in this program and its Authenticode
 //     signature, and copies only osqueryi.exe next to whitehat.exe,
-//   - adds an entry to "Installed apps" so it can be removed.
+//   - adds an entry to "Installed apps" so it can be removed, and one to the
+//     Start menu,
+//   - asks whether to put a shield on the desktop, to have whitehat start with
+//     the computer, and to show how to keep it on the taskbar (Microsoft lets
+//     only the person pin there, not a setup program). Enter keeps what is
+//     there on an update. With -quiet, or without a desktop, it asks nothing
+//     and changes none of these, except as -desktop and -startup say.
 //
-// It installs no service and starts nothing. Environments (CHARTER.md,
+// It installs no service, and starts whitehat only when it was asked to have
+// it start with the computer. Environments (CHARTER.md,
 // snapshots, reports) and downloaded threat data are never touched, by the
 // install or by the removal.
 package main
@@ -24,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -31,6 +39,7 @@ import (
 	"unsafe"
 
 	"whitehat/internal/admindir"
+	"whitehat/internal/health"
 	"whitehat/internal/setup"
 	"whitehat/internal/winps"
 )
@@ -53,29 +62,42 @@ var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whi
 func main() {
 	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")
 	skipOsquery := flag.Bool("skip-osquery", false, "do not download osquery (collection will not work until osqueryi.exe is installed)")
-	quiet := flag.Bool("quiet", false, "do not wait for Enter at the end")
+	quiet := flag.Bool("quiet", false, "ask nothing and do not wait for Enter at the end")
+	desktop := flag.String("desktop", "", "yes or no: the shield on the desktop, without asking (no removes it)")
+	startup := flag.String("startup", "", "yes or no: have whitehat start when the computer is switched on, without asking (no stops that)")
+	asker := flag.String("as", "", "used by the setup itself: the account that started it")
 	flag.Parse()
+	for name, v := range map[string]string{"desktop": *desktop, "startup": *startup} {
+		if _, _, err := setup.Given(name, v); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat-setup:", err)
+			os.Exit(2)
+		}
+	}
 
 	if !isElevated() {
 		fmt.Println("Administrator rights are needed; asking Windows for them...")
-		if err := relaunchElevated(); err != nil {
+		if err := relaunchElevated(account()); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat-setup:", err)
 			os.Exit(1)
 		}
 		return
 	}
+	var in *bufio.Reader // nobody to ask
+	if !*quiet && hasDesktop() {
+		in = bufio.NewReader(os.Stdin)
+	}
 	var err error
 	if *uninstall {
 		err = runUninstall()
 	} else {
-		err = runInstall(*skipOsquery)
+		err = runInstall(*skipOsquery, in, *desktop, *startup, *asker)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat-setup: stopped:", err)
 	}
-	if !*quiet && hasDesktop() {
+	if in != nil {
 		fmt.Print("\nPress Enter to close.")
-		bufio.NewReader(os.Stdin).ReadString('\n')
+		in.ReadString('\n')
 	}
 	if err != nil {
 		os.Exit(1)
@@ -94,19 +116,31 @@ func destDir() (string, error) {
 	return filepath.Join(pf, "whitehat"), nil
 }
 
-func runInstall(skipOsquery bool) error {
+func runInstall(skipOsquery bool, in *bufio.Reader, desktop, startup, asker string) error {
 	dest, err := destDir()
 	if err != nil {
 		return err
 	}
+	exe := filepath.Join(dest, "whitehat.exe")
 	fmt.Printf("Installing whitehat %s to %s\n", Version, dest)
+	var now setup.Present
+	if in != nil {
+		now = present(exe, asker)
+	}
+	want, err := setup.Ask(in, os.Stdout, now, desktop, startup)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		fmt.Println()
+	}
 	started := time.Now()
 
 	bin, err := payload.ReadFile("payload/whitehat.exe")
 	if err != nil {
 		return errors.New("this setup program was built without whitehat.exe inside it; build it with build.ps1")
 	}
-	if err := setup.ReplaceFile(filepath.Join(dest, "whitehat.exe"), bin); err != nil {
+	if err := setup.ReplaceFile(exe, bin); err != nil {
 		return err
 	}
 	fmt.Println("  whitehat.exe      installed")
@@ -182,27 +216,20 @@ func runInstall(skipOsquery bool) error {
 
 	restartLong(dest)
 	tellOpen(dest, started)
-	if _, err := shortcut(startMenuPath(), filepath.Join(dest, "whitehat.exe"), false); err != nil {
+	if _, err := shortcut(startMenuPath(), exe, false); err != nil {
 		fmt.Printf("  Start menu        entry NOT added (%v); open whitehat from a terminal instead\n", err)
 	} else {
 		fmt.Println("  Start menu        entry added (whitehat)")
 	}
-	switch kept, err := shortcut(desktopPath(), filepath.Join(dest, "whitehat.exe"), true); {
-	case err != nil:
-		fmt.Printf("  desktop           shield NOT added (%v); use the Start menu entry\n", err)
-	case kept:
-		fmt.Println("  desktop           shield already there (Tenkai Security); left as it is")
-	default:
-		fmt.Println("  desktop           shield added (Tenkai Security)")
-	}
+	doDesktop(exe, want.Desktop)
 
-	if out, err := exec.Command(filepath.Join(dest, "whitehat.exe"), "version").CombinedOutput(); err == nil {
+	if out, err := exec.Command(exe, "version").CombinedOutput(); err == nil {
 		fmt.Printf("\nInstalled: %s", out)
 	}
-	exe := filepath.Join(dest, "whitehat.exe")
+	if !doStartup(exe, want.Start, asker) {
+		fmt.Println("\nNothing was started and no service was installed.")
+	}
 	fmt.Printf(`
-Nothing was started and no service was installed.
-
 To open whitehat: Start menu > whitehat.
 The first time, it makes your environment folder ("whitehat" in your own
 folder) with a CHARTER.md already filled in for this computer. You do not
@@ -215,6 +242,13 @@ A folder of your own choice is optional, on any drive: add -env <folder> to
 "init" once, then to every other command.
 To remove: Settings > Apps > Installed apps > Tenkai whitehat.
 `, exe)
+	if want.Taskbar {
+		fmt.Print(`
+To keep whitehat on the taskbar:
+  1. Press the Windows key and type: whitehat
+  2. Right-click "whitehat" in the list and choose "Pin to taskbar".
+`)
+	}
 	// Scheduled tasks from an earlier setup may still start another copy of
 	// whitehat, which this install does not reach. The installed program
 	// reads the task list (it changes nothing) and says so here, where the
@@ -223,6 +257,101 @@ To remove: Settings > Apps > Installed apps > Tenkai whitehat.
 		fmt.Printf("\nPLEASE READ:\n%s", out)
 	}
 	return nil
+}
+
+// account is the account this program runs as, as Windows names it.
+func account() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
+// present looks at what is there before the install, for the questions.
+func present(exe, asker string) setup.Present {
+	var p setup.Present
+	if _, err := os.Stat(exe); err == nil {
+		p.Installed = true
+	}
+	if lnk := desktopPath(); lnk != "" {
+		_, err := os.Lstat(lnk)
+		p.Desktop = err == nil
+	}
+	if me := account(); asker != "" && !strings.EqualFold(asker, me) {
+		p.Other = me
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	tasks, err := health.ReadTasks(ctx)
+	if err != nil {
+		return p
+	}
+	for _, t := range tasks {
+		if t.Name != health.WatchTask {
+			continue
+		}
+		switch {
+		case strings.EqualFold(t.State, "Disabled"):
+			p.Start = setup.StartsOff
+		case t.FromStart():
+			p.Start = setup.StartsPowerOn
+		default:
+			p.Start = setup.StartsSignIn
+		}
+	}
+	return p
+}
+
+// doDesktop puts the shield on the desktop or takes it away. One that is
+// there is left as it is, with whatever its owner changed in it.
+func doDesktop(exe string, do setup.Do) {
+	switch do {
+	case setup.Add:
+		switch kept, err := shortcut(desktopPath(), exe, true); {
+		case err != nil:
+			fmt.Printf("  desktop           shield NOT added (%v); use the Start menu entry\n", err)
+		case kept:
+			fmt.Println("  desktop           shield already there (Tenkai Security); left as it is")
+		default:
+			fmt.Println("  desktop           shield added (Tenkai Security)")
+		}
+	case setup.Remove:
+		if removeDesktop(exe) {
+			fmt.Println("  desktop           shield removed")
+		} else {
+			fmt.Println("  desktop           no shield of whitehat there to remove")
+		}
+	}
+}
+
+// doStartup has the installed program register or remove its own scheduled
+// tasks ("whitehat tasks"), and reports whether whitehat runs now because of
+// it. A failure does not undo the install: the program says what is wrong,
+// and the page has the same button.
+func doStartup(exe string, do setup.Do, asker string) (started bool) {
+	var args []string
+	switch do {
+	case setup.Add:
+		args = []string{"tasks", "-register"}
+		if asker != "" {
+			args = append(args, "-for", asker)
+		}
+		fmt.Println("\nHaving whitehat start with this computer; this takes up to a minute ...")
+	case setup.Remove:
+		args = []string{"tasks", "-remove"}
+		fmt.Println("\nStopping whitehat from starting by itself ...")
+	default:
+		return false
+	}
+	cmd := exec.Command(exe, args...)
+	cmd.Env = winps.Env(os.Environ())
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Println("\nThat did not work; the line above says why. whitehat itself is installed.")
+		fmt.Println("To try again: open whitehat and press \"Start with this computer\".")
+		return false
+	}
+	return do == setup.Add
 }
 
 func installOsquery(dst string) error {
@@ -414,7 +543,13 @@ func runUninstall() error {
 		files = append(files, setup.OldCopies(p)...)
 	}
 	for _, p := range files {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		err := os.Remove(p)
+		// The live watch was ended just now; Windows lets go of its file a
+		// moment later.
+		for end := time.Now().Add(5 * time.Second); err != nil && !os.IsNotExist(err) && time.Now().Before(end); err = os.Remove(p) {
+			time.Sleep(250 * time.Millisecond)
+		}
+		if err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("could not remove %s (is whitehat still running?): %w", p, err)
 		}
 	}
@@ -550,14 +685,14 @@ func isElevated() bool {
 }
 
 // relaunchElevated starts this program again through the Windows consent
-// prompt, with the same arguments.
-func relaunchElevated() error {
+// prompt, with the same arguments and the account that asked.
+func relaunchElevated(asker string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	var quoted []string
-	for _, a := range os.Args[1:] {
+	for _, a := range append([]string{"-as", asker}, os.Args[1:]...) {
 		quoted = append(quoted, syscall.EscapeArg(a))
 	}
 	verb, _ := syscall.UTF16PtrFromString("runas")
