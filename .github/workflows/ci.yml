@@ -52,6 +52,16 @@ jobs:
       # The image's build runs the tests on Linux, so they must pass there too.
       - name: Test
         run: go test ./...
+      - name: Code faults
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          staticcheck ./...
+          GOOS=windows staticcheck ./...
+      # Characters that are not shown can make a line read as something other
+      # than what is compiled. Where one is needed, it is written as \u202e.
+      - name: Characters nobody sees
+        run: |
+          if LC_ALL=C.UTF-8 git grep -nIP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]'; then exit 1; fi
 
   vulnerabilities:
     name: known vulnerabilities (govulncheck)

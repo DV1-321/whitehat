@@ -635,7 +635,7 @@ func TestOnlyHexIsKept(t *testing.T) {
 		told = append(told, tr)
 		mu.Unlock()
 	}})
-	evil := []byte("EVIL\x1b[31m\x00\r\n‮gnp.exe⁦\"}\n{\"source\":\"8.8.8.8\"}\x7f\xff\xfe<script>")
+	evil := []byte("EVIL\x1b[31m\x00\r\n\u202egnp.exe\u2066\"}\n{\"source\":\"8.8.8.8\"}\x7f\xff\xfe<script>")
 	if len(evil) > SampleBytes {
 		t.Fatalf("the test input is %d bytes; keep it within the sample", len(evil))
 	}
@@ -657,7 +657,7 @@ func TestOnlyHexIsKept(t *testing.T) {
 				t.Fatalf("%s: byte %#x at %d; only plain ASCII may be written", name, ch, i)
 			}
 		}
-		for _, part := range []string{"EVIL", "gnp.exe", "script", "8.8.8.8", "\x1b", "‮"} {
+		for _, part := range []string{"EVIL", "gnp.exe", "script", "8.8.8.8", "\x1b", "\u202e"} {
 			if bytes.Contains(b, []byte(part)) {
 				t.Errorf("%s holds %q from the peer as text", name, part)
 			}
@@ -983,7 +983,7 @@ func TestReadTripsRefusesGarbage(t *testing.T) {
 		mod(func(tr *Trip) { tr.Source = "::1" }),
 		mod(func(tr *Trip) { tr.Source = "::ffff:192.168.1.50" }),
 		mod(func(tr *Trip) { tr.Source = "fe80::1%eth0" }),
-		mod(func(tr *Trip) { tr.Source = "10.0.0.1‮" }),
+		mod(func(tr *Trip) { tr.Source = "10.0.0.1\u202e" }),
 		mod(func(tr *Trip) { tr.Port = 22 }),
 		mod(func(tr *Trip) { tr.Port = 0 }),
 		mod(func(tr *Trip) { tr.Port = -23 }),
@@ -1111,7 +1111,7 @@ func TestLoadStatusRefusesGarbage(t *testing.T) {
 		mod(func(st *Status) { st.At = time.Time{} }),
 		mod(func(st *Status) { st.Since = st.At.Add(time.Hour) }),
 		mod(func(st *Status) { st.Version = "1.0 <script>" }),
-		mod(func(st *Status) { st.Version = "v‮1" }),
+		mod(func(st *Status) { st.Version = "v\u202e1" }),
 		mod(func(st *Status) { st.Version = strings.Repeat("1", 41) }),
 		mod(func(st *Status) { st.PID = -1 }),
 		mod(func(st *Status) { st.Addresses = nil }),

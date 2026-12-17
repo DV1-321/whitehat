@@ -72,7 +72,7 @@ func (local) DeleteAccount(ctx context.Context, name string) error {
 }
 
 func (local) FileAuditing(ctx context.Context) (bool, error) {
-	out, err := auditpol(ctx, auditpolGet)
+	out, err := auditpol(ctx, []string{"/get", "/subcategory:" + fileSystemAudit, "/r"})
 	if err != nil {
 		return false, err
 	}

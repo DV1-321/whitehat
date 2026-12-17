@@ -80,8 +80,10 @@ func TestPassphrase(t *testing.T) {
 	if _, err := Load(env); err == nil {
 		t.Error("a damaged file must not read as no sign-in")
 	}
-	if Reset(env) != nil || Reset(env) != nil {
-		t.Error("reset")
+	for range 2 { // the second time there is nothing left to remove
+		if Reset(env) != nil {
+			t.Error("reset")
+		}
 	}
 }
 

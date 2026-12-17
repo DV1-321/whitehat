@@ -56,11 +56,10 @@ const (
 	psUnauditFile = psRule + `[void]$acl.RemoveAuditRuleSpecific($rule); [IO.File]::SetAccessControl($p, $acl)`
 )
 
-// auditpolGet and auditpolSet are the arguments given to Windows' own
-// auditpol.exe. /success changes only whether successes are audited; whether
-// failures are is left as it was.
-var auditpolGet = []string{"/get", "/subcategory:" + fileSystemAudit, "/r"}
-
+// auditpolSet is the arguments given to Windows' own auditpol.exe to switch
+// auditing on or off (decoy_windows.go reads the setting). /success
+// changes only whether successes are audited; whether failures are is left as
+// it was.
 func auditpolSet(on bool) []string {
 	word := "disable"
 	if on {

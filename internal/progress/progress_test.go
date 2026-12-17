@@ -46,8 +46,10 @@ func TestTracker(t *testing.T) {
 	if n, _ := Load(env); n.Outcome != Failed || n.Result != "broke" {
 		t.Errorf("fail: %+v", n)
 	}
-	if Clear(env) != nil || Clear(env) != nil {
-		t.Error("clear")
+	for range 2 { // the second time there is nothing left to remove
+		if Clear(env) != nil {
+			t.Error("clear")
+		}
 	}
 	var none *Tracker // a fix without -progress
 	none.At(Fix, "x")
