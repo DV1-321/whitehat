@@ -6,9 +6,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -139,5 +141,70 @@ func TestReplaceFilePutsTheInstalledOneBack(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "v1" {
 		t.Fatalf("the installed copy was not put back: %q", b)
+	}
+}
+
+// A power cut between the two renames leaves no whitehat.exe, only the copy
+// moved aside. The next install must not remove that copy before the new one
+// is whole.
+func TestReplaceFileKeepsTheLastCopyUntilTheNewOneIsWhole(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "whitehat.exe")
+	if err := os.WriteFile(dst+".old", []byte("v1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dst+".new", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(dst, []byte("v2")); err == nil {
+		t.Fatal("want an error when the new copy cannot be written")
+	}
+	if b, _ := os.ReadFile(dst + ".old"); string(b) != "v1" {
+		t.Fatalf("the only copy left is gone: %q", b)
+	}
+	os.RemoveAll(dst + ".new")
+	if err := ReplaceFile(dst, []byte("v2")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "v2" || len(OldCopies(dst)) != 0 {
+		t.Fatalf("got %q, older copies %v", b, OldCopies(dst))
+	}
+}
+
+// A program that is running cannot be replaced in place on Windows; it is
+// moved aside and goes on.
+func TestReplaceARunningProgram(t *testing.T) {
+	if os.Getenv("WHITEHAT_TEST_RUNS") == "1" {
+		os.Stdout.WriteString("up\n")
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+	}
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "whitehat.exe")
+	if err := os.WriteFile(dst, self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command(dst, "-test.run=TestReplaceARunningProgram")
+	c.Env = append(os.Environ(), "WHITEHAT_TEST_RUNS=1")
+	in, _ := c.StdinPipe()
+	out, _ := c.StdoutPipe()
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.ReadFull(out, make([]byte, 3))
+	if err := ReplaceFile(dst, []byte("v2")); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "v2" {
+		t.Errorf("not replaced: %d bytes", len(b))
+	}
+	in.Close()
+	if err := c.Wait(); err != nil {
+		t.Errorf("the running copy did not go on: %v", err)
+	}
+	if err := ReplaceFile(dst, []byte("v3")); err != nil || len(OldCopies(dst)) != 0 {
+		t.Errorf("afterwards: %v, older copies %v", err, OldCopies(dst))
 	}
 }

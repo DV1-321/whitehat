@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"whitehat/internal/admindir"
 	"whitehat/internal/agent"
 	"whitehat/internal/feeds"
 	"whitehat/internal/health"
@@ -37,6 +38,14 @@ type aPC struct {
 	started   func(name string)
 	unsafe    map[string]bool // files that others could change
 	listFails bool
+	held      bool                   // another whitehat has the turn
+	told      []string               // the messages to the owner's phone
+	cut       func(ran string) error // called before a program is run; an error ends the run there
+}
+
+// hourly is the hourly task's run, as far as it concerns updates.
+func hourly(ctx context.Context, dir, rule string, now time.Time) bool {
+	return keepItself(ctx, dir, rule, false, now)
 }
 
 func shaOf(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -67,12 +76,20 @@ func newPC(t *testing.T, running string) *aPC {
 	}
 	pc.priv = priv
 	oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR := Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases
-	oWW, oRW, oUP := watchWait, roundWait, updatePoll
+	oWW, oRW, oUP, oTT, oSF, oSM := watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway
 	t.Cleanup(func() {
 		Version, selfFetch, selfExe, releaseKeys, elevated, adminDir, adminEnsure, adminProblem, thisOS, runProgram, installedCopy, listTasks, startTask, fetchReleases = oV, oF, oE, oK, oEl, oA, oAE, oAP, oOS, oR, oI, oL, oS, oFR
-		watchWait, roundWait, updatePoll = oWW, oRW, oUP
+		watchWait, roundWait, updatePoll, takeTurn, startedFrom, tellAway = oWW, oRW, oUP, oTT, oSF, oSM
 	})
 	Version, thisOS = running, "windows"
+	takeTurn = func() (func(), error) {
+		if pc.held {
+			return nil, admindir.ErrHeld
+		}
+		pc.held = true
+		return func() { pc.held = false }, nil
+	}
+	tellAway = func(_ context.Context, _, kind string, _ int) { pc.told = append(pc.told, kind) }
 	watchWait, roundWait, updatePoll = 20*time.Millisecond, 20*time.Millisecond, time.Millisecond
 	releaseKeys = func() []relsign.Key { return []relsign.Key{{Name: "main", Pub: pub}} }
 	elevated = func() bool { return true }
@@ -113,6 +130,11 @@ func newPC(t *testing.T, running string) *aPC {
 			return "", err
 		}
 		kind, v, _ := strings.Cut(string(b), " ")
+		if pc.cut != nil {
+			if err := pc.cut(v + " " + args[0]); err != nil {
+				return "", err
+			}
+		}
 		if kind == "setup" {
 			pc.ran = append(pc.ran, "setup "+v)
 			if pc.fails["setup "+v] {
@@ -163,21 +185,21 @@ var noon = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 func TestUpdateInstallsANewerSignedRelease(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	ctx := context.Background()
-	if selfUpdate(ctx, pc.env, "alone", noon) || len(pc.ran) > 0 {
+	if hourly(ctx, pc.env, "alone", noon) || len(pc.ran) > 0 {
 		t.Fatal("something was run without a newer release")
 	}
 	pc.publish("0.5.0")
-	if selfUpdate(ctx, pc.env, "off", noon) || len(pc.ran) > 0 {
+	if hourly(ctx, pc.env, "off", noon) || len(pc.ran) > 0 {
 		t.Fatal("it updated itself with self_update: off")
 	}
-	if !selfUpdate(ctx, pc.env, "alone", noon) || pc.installed() != "0.5.0" {
+	if !hourly(ctx, pc.env, "alone", noon) || pc.installed() != "0.5.0" {
 		t.Fatalf("the newer release was not installed: %v", pc.ran)
 	}
 	n := loadUpdate()
 	if n.State != "done" || n.From != "0.4.0" || n.To != "0.5.0" || n.Previous != shaOf([]byte("setup 0.4.0")) {
 		t.Errorf("the note: %+v", n)
 	}
-	if b, _ := os.ReadFile(filepath.Join(adminDir(), previousFile)); string(b) != "setup 0.4.0" {
+	if b, _ := os.ReadFile(filepath.Join(adminDir(), previousSetup("0.4.0"))); string(b) != "setup 0.4.0" {
 		t.Error("the way back was not put by")
 	}
 	for _, want := range []string{"0.5.0 version", "0.5.0 drill", "0.5.0 charter"} {
@@ -223,7 +245,7 @@ func TestUpdateRunsNothingUnsigned(t *testing.T) {
 			spoil(pc)
 			now := noon
 			for range 30 { // a day and more of hourly runs
-				selfUpdate(context.Background(), pc.env, "alone", now)
+				hourly(context.Background(), pc.env, "alone", now)
 				now = now.Add(time.Hour)
 			}
 			if pc.installed() != "0.4.0" || pc.setups() > 0 {
@@ -244,13 +266,13 @@ func TestUpdateRunsNothingUnsigned(t *testing.T) {
 func TestUpdateNeverGoesBackByItself(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	pc.publish("0.3.9")
-	if selfUpdate(context.Background(), pc.env, "alone", noon) || len(pc.ran) > 0 {
+	if hourly(context.Background(), pc.env, "alone", noon) || len(pc.ran) > 0 {
 		t.Error("an older release was installed")
 	}
-	if changed, err := installRelease(context.Background(), pc.env, "0.3.9", updateNote{}, noon); changed || err == nil {
+	if changed, err := installRelease(context.Background(), pc.env, "0.3.9", updateNote{}, false, noon); changed || err == nil {
 		t.Error("an older release was installed when named")
 	}
-	if changed, err := installRelease(context.Background(), pc.env, "0.4.0", updateNote{}, noon); changed || err == nil {
+	if changed, err := installRelease(context.Background(), pc.env, "0.4.0", updateNote{}, false, noon); changed || err == nil {
 		t.Error("the same release was installed as an update")
 	}
 }
@@ -262,7 +284,7 @@ func TestUpdateIsTakenBackWhenItDoesNotWork(t *testing.T) {
 			pc.publish("0.5.0")
 			pc.fails["0.5.0 "+broken] = true
 			ctx := context.Background()
-			if !selfUpdate(ctx, pc.env, "alone", noon) || pc.installed() != "0.4.0" {
+			if !hourly(ctx, pc.env, "alone", noon) || pc.installed() != "0.4.0" {
 				t.Fatalf("the old version is not back: %v", pc.ran)
 			}
 			n := loadUpdate()
@@ -270,12 +292,12 @@ func TestUpdateIsTakenBackWhenItDoesNotWork(t *testing.T) {
 				t.Errorf("the note: %+v", n)
 			}
 			before := pc.setups()
-			if selfUpdate(ctx, pc.env, "alone", noon.Add(9*time.Hour)) || pc.setups() != before {
+			if hourly(ctx, pc.env, "alone", noon.Add(9*time.Hour)) || pc.setups() != before {
 				t.Error("the release that did not work was tried again")
 			}
 			// A later release is tried.
 			pc.publish("0.6.0")
-			if !selfUpdate(ctx, pc.env, "alone", noon.Add(10*time.Hour)) || pc.installed() != "0.6.0" {
+			if !hourly(ctx, pc.env, "alone", noon.Add(10*time.Hour)) || pc.installed() != "0.6.0" {
 				t.Error("a later release was not installed")
 			}
 			if n := loadUpdate(); len(n.Never) != 1 {
@@ -297,7 +319,7 @@ func TestUpdateIsTakenBackWhenItsTasksFail(t *testing.T) {
 		bad.Result, bad.Last = 2, time.Now().UTC().Format(time.RFC3339)
 		pc.tasks = []health.Task{bad}
 	}
-	if !selfUpdate(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "undone" {
+	if !hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "undone" {
 		t.Errorf("a version whose round fails stayed: %+v", loadUpdate())
 	}
 
@@ -307,7 +329,7 @@ func TestUpdateIsTakenBackWhenItsTasksFail(t *testing.T) {
 	bad := round
 	bad.Result = 2
 	pc.tasks = []health.Task{bad}
-	if !selfUpdate(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.5.0" {
+	if !hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.5.0" {
 		t.Errorf("a version was blamed for what failed before it: %+v", loadUpdate())
 	}
 
@@ -318,7 +340,7 @@ func TestUpdateIsTakenBackWhenItsTasksFail(t *testing.T) {
 	pc.started = func(string) {
 		(&agent.Round{At: time.Now().UTC(), Version: "0.5.0"}).Save(pc.env)
 	}
-	if !selfUpdate(context.Background(), pc.env, "alone", noon) || loadUpdate().State != "done" {
+	if !hourly(context.Background(), pc.env, "alone", noon) || loadUpdate().State != "done" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 }
@@ -327,7 +349,7 @@ func TestUpdateStuck(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	pc.publish("0.5.0")
 	pc.fails["0.5.0 drill"], pc.fails["setup 0.4.0"] = true, true
-	if !selfUpdate(context.Background(), pc.env, "alone", noon) {
+	if !hourly(context.Background(), pc.env, "alone", noon) {
 		t.Error("the run goes on as if nothing had changed")
 	}
 	if n := loadUpdate(); n.State != "stuck" || !strings.Contains(updateText(n), "Install whitehat again") {
@@ -340,7 +362,7 @@ func TestUpdateSetupFails(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	pc.publish("0.5.0")
 	pc.fails["setup 0.5.0"] = true
-	if selfUpdate(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "failed" {
+	if hourly(context.Background(), pc.env, "alone", noon) || pc.installed() != "0.4.0" || loadUpdate().State != "failed" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 	if _, err := os.Stat(filepath.Join(adminDir(), "update-0.5.0.exe")); err == nil {
@@ -353,26 +375,28 @@ func TestUpdateInterrupted(t *testing.T) {
 	ctx := context.Background()
 	pc := newPC(t, "0.5.0") // the new version is installed and runs
 	pc.publish("0.4.0")
-	keepSetup([]byte("setup 0.4.0"), shaOf([]byte("setup 0.4.0")), previousFile)
+	keepSetup([]byte("setup 0.4.0"), shaOf([]byte("setup 0.4.0")), previousSetup("0.4.0"))
 	note := updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "checking", Previous: shaOf([]byte("setup 0.4.0"))}
 	if err := saveUpdate(note); err != nil {
 		t.Fatal(err)
 	}
-	if selfUpdate(ctx, pc.env, "off", noon.Add(time.Hour)) || loadUpdate().State != "checking" {
+	pc.held = true
+	if hourly(ctx, pc.env, "off", noon.Add(time.Hour)) || loadUpdate().State != "checking" {
 		t.Error("an update that another run is at was taken over")
 	}
-	if !selfUpdate(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "done" {
+	pc.held = false
+	if !hourly(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "done" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 	saveUpdate(note)
 	pc.fails["0.5.0 drill"] = true
-	if !selfUpdate(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "undone" || pc.installed() != "0.4.0" {
+	if !hourly(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "undone" || pc.installed() != "0.4.0" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 
 	pc = newPC(t, "0.4.0") // it never got as far as installing
 	saveUpdate(updateNote{From: "0.4.0", To: "0.5.0", At: noon, State: "installing", Tries: 1})
-	if selfUpdate(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "failed" {
+	if hourly(ctx, pc.env, "off", noon.Add(2*time.Hour)) || loadUpdate().State != "failed" {
 		t.Errorf("the note: %+v", loadUpdate())
 	}
 }

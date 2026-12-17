@@ -893,16 +893,10 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	opt := remediate.Options{Target: target, Only: splitList(*only), LogDir: logDir, Mode: "asked", Now: now, Where: local, User: *user}
-	if *auto && *apply && !*user && collect.Elevated() && !loadUpdate().busy(now) {
-		if healsItself {
-			selfHeal(ctx, target, now)
-			retaskAdmin(ctx, target, now)
-		}
-		// The update comes first: the rest of this run is then the new
+	if *auto && *apply && !*user && collect.Elevated() && keepItself(ctx, target, updates, healsItself, now) {
+		// An update comes first: the rest of this run is then the new
 		// version's, an hour from now.
-		if selfUpdate(ctx, target, updates, now) {
-			return nil
-		}
+		return nil
 	}
 	if *auto {
 		// Where is set so that the overview can tell which host a change was

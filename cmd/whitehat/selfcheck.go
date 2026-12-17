@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
+	"whitehat/internal/hidden"
 	"whitehat/internal/notify"
 	"whitehat/internal/relsign"
 	"whitehat/internal/safefile"
@@ -47,6 +49,45 @@ var selfFetch = func(ctx context.Context, url string, limit int64) ([]byte, erro
 // selfExe is the program that is running; a test puts its own here.
 var selfExe = os.Executable
 
+// ownFile is the file of the program that is running.
+func ownFile() (string, error) {
+	exe, err := selfExe()
+	if err != nil {
+		return "", err
+	}
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	return exe, nil
+}
+
+// fileStamp tells one file at a path from the next one there.
+func fileStamp(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(st.Size(), st.ModTime().UnixNano())
+}
+
+// startedFrom is the program file as it was when this program started. An
+// update replaces the file while an older whitehat is still running (a page,
+// a round, the threat news); that one must not hold the new file against its
+// own release's list.
+var startedFrom = func() (s struct{ path, stamp string }) {
+	if p, err := ownFile(); err == nil {
+		s.path, s.stamp = p, fileStamp(p)
+	}
+	return s
+}()
+
+// errReplaced: the program file is not the one this program was started from.
+var errReplaced = errors.New("whitehat was installed anew while this one ran, so it does not judge the new files; run it again")
+
+func replacedSince(exe string) bool {
+	return startedFrom.path == exe && startedFrom.stamp != "" && fileStamp(exe) != startedFrom.stamp
+}
+
 // installed reports whether exe is an installed copy: one in a folder that
 // only administrators should be able to change.
 func installed(exe string) bool {
@@ -68,6 +109,7 @@ var (
 	// runProgram runs one of whitehat's own programs and returns what it said.
 	runProgram = func(ctx context.Context, path string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, path, args...)
+		hidden.Console(cmd) // a setup program is not ended with this window
 		cmd.WaitDelay = 10 * time.Second
 		out, err := cmd.CombinedOutput()
 		return string(out), err
@@ -99,12 +141,9 @@ func signedSums(ctx context.Context, version string) (sums map[string]string, un
 
 // selfLook runs the check once.
 func selfLook(ctx context.Context, now time.Time) (selfcheck.Result, map[string]string, error) {
-	exe, err := selfExe()
+	exe, err := ownFile()
 	if err != nil {
 		return selfcheck.Result{}, nil, err
-	}
-	if p, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = p
 	}
 	opt := selfcheck.Options{Exe: exe, Version: Version, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
 		Folder: adminProblem, Installed: installed(exe), Now: now}
@@ -114,7 +153,11 @@ func selfLook(ctx context.Context, now time.Time) (selfcheck.Result, map[string]
 			opt.SumsErr = fmt.Errorf("%s", feeds.Clean(err.Error()))
 		}
 	}
-	return selfcheck.Check(opt), opt.Sums, nil
+	r := selfcheck.Check(opt)
+	if replacedSince(exe) { // asked last: it may have happened meanwhile
+		return selfcheck.Result{}, nil, errReplaced
+	}
+	return r, opt.Sums, nil
 }
 
 // setupSum is the hash the signed list sums names for a release's setup
@@ -215,7 +258,34 @@ type selfNote struct {
 	At      time.Time `json:"at"`
 	Version string    `json:"version"`
 	Bad     bool      `json:"bad"`
-	Text    string    `json:"text"`
+	// Kinds is what was wrong: unsigned, files, folder.
+	Kinds []string `json:"kinds,omitempty"`
+	Text  string   `json:"text"`
+}
+
+// wrong names what is wrong in r.
+func wrong(r selfcheck.Result) (kinds []string) {
+	if r.Unsigned != "" {
+		kinds = append(kinds, "unsigned")
+	}
+	if r.Differs() {
+		kinds = append(kinds, "files")
+	}
+	if r.Folder != "" {
+		kinds = append(kinds, "folder")
+	}
+	return kinds
+}
+
+// news is what is wrong in r and was not in the note before it: what the
+// owner has not been told yet.
+func (last selfNote) news(r selfcheck.Result) (kinds []string) {
+	for _, k := range wrong(r) {
+		if last.Version != Version || !slices.Contains(last.Kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
 }
 
 func loadSelfNote(dir string) selfNote {
@@ -228,16 +298,20 @@ func loadSelfNote(dir string) selfNote {
 }
 
 func saveSelfNote(dir string, r selfcheck.Result) {
-	b, _ := json.Marshal(selfNote{At: r.At, Version: r.Version, Bad: r.Bad(), Text: r.Text()})
+	b, _ := json.Marshal(selfNote{At: r.At, Version: r.Version, Bad: r.Bad(), Kinds: wrong(r), Text: r.Text()})
 	os.MkdirAll(filepath.Join(dir, agent.Dir), 0o750)
 	safefile.Write(filepath.Join(dir, agent.Dir, selfFile), append(b, '\n'), 0o640)
 }
 
 // selfStep is the round's look at whitehat's own files: every six hours, and
-// at once after an update. It tells the owner's phone when they first differ.
+// at once after an update, but not while an update is under way. It tells the
+// owner's phone when something is wrong that was not before.
 func selfStep(ctx context.Context, dir string, dry bool, now time.Time) (agent.Step, bool) {
 	last := loadSelfNote(dir)
 	if last.Version == Version && now.Sub(last.At) < selfEvery && !last.At.After(now) {
+		return agent.Step{}, false
+	}
+	if loadUpdate().busy() {
 		return agent.Step{}, false
 	}
 	s := agent.Step{ID: "self", Why: "whitehat compares its own program files with the published release every six hours"}
@@ -246,6 +320,9 @@ func selfStep(ctx context.Context, dir string, dry bool, now time.Time) (agent.S
 		return s, false
 	}
 	r, _, err := selfLook(ctx, now)
+	if errors.Is(err, errReplaced) {
+		return agent.Step{}, false
+	}
 	if err != nil {
 		s.Note = feeds.Clean(err.Error())
 		return s, true
@@ -255,35 +332,40 @@ func selfStep(ctx context.Context, dir string, dry bool, now time.Time) (agent.S
 	switch {
 	case r.Unsigned != "":
 		s.Note = "the list of hashes of its release cannot be trusted: " + feeds.Clean(r.Unsigned)
-		if !last.Bad || last.Version != Version {
-			tellAway(ctx, dir, notify.Unsigned, 1)
-		}
 	case r.Bad():
 		s.Note = "whitehat's own files are not the published ones, or its folder can be changed; run: whitehat selfcheck"
-		if !last.Bad || last.Version != Version {
-			tellAway(ctx, dir, notify.Self, 1)
-		}
 	case r.Skipped != "":
 		s.Note = "not compared: " + r.Skipped
 	default:
 		s.Note = lastLine(r.Text())
+	}
+	news := last.news(r)
+	if slices.Contains(news, "unsigned") {
+		tellAway(ctx, dir, notify.Unsigned, 1)
+	}
+	if slices.Contains(news, "files") || slices.Contains(news, "folder") {
+		tellAway(ctx, dir, notify.Self, 1)
 	}
 	return s, true
 }
 
 // selfHeal is the hourly task's part, with administrator rights: where the
 // charter says self_repair: alone and a program file differs from the
-// published one, the release's files are put back.
+// published one, the release's files are put back. The caller has the turn
+// (takeTurn).
 func selfHeal(ctx context.Context, dir string, now time.Time) {
 	r, sums, err := selfLook(ctx, now)
 	if err != nil || !r.Differs() {
 		return
 	}
+	news := loadSelfNote(dir).news(r)
 	saveSelfNote(dir, r)
 	fmt.Fprint(os.Stderr, r.Text())
 	if err := selfRepair(ctx, sums); err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat: could not repair itself:", err)
-		tellAway(ctx, dir, notify.Self, 1)
+		if len(news) > 0 { // else the owner was told before
+			tellAway(ctx, dir, notify.Self, 1)
+		}
 		return
 	}
 	fmt.Fprintln(os.Stderr, "whitehat: put the published files of release "+Version+" back.")
@@ -325,6 +407,14 @@ func cmdSelfcheck(ctx context.Context, args []string) (err error) {
 	if !r.Differs() {
 		fmt.Println("Nothing to repair.")
 		return nil
+	}
+	release, err := takeTurn()
+	if err != nil {
+		return fmt.Errorf("nothing was repaired: %w", err)
+	}
+	defer release()
+	if loadUpdate().underWay() {
+		return fmt.Errorf("an update of whitehat has not ended yet, and nothing was repaired; finish it with: whitehat update -apply")
 	}
 	fmt.Println("Fetching the setup program of release " + Version + " and checking it against the list its owner signed...")
 	if err := selfRepair(ctx, sums); err != nil {

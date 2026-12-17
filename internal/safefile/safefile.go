@@ -21,12 +21,19 @@ import (
 // Temp writes data to a new file next to path and returns its name. The
 // caller renames it into place, or removes it.
 func Temp(path string, data []byte, perm os.FileMode) (string, error) {
+	return temp(path, data, perm, false)
+}
+
+func temp(path string, data []byte, perm os.FileMode, through bool) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return "", err
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
+	if err == nil && through {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -42,7 +49,17 @@ func Temp(path string, data []byte, perm os.FileMode) (string, error) {
 
 // Write replaces path with data.
 func Write(path string, data []byte, perm os.FileMode) error {
-	tmp, err := Temp(path, data, perm)
+	return write(path, data, perm, false)
+}
+
+// WriteThrough is Write that waits until the disk has the data: for a note
+// that must still be there after a power cut.
+func WriteThrough(path string, data []byte, perm os.FileMode) error {
+	return write(path, data, perm, true)
+}
+
+func write(path string, data []byte, perm os.FileMode, through bool) error {
+	tmp, err := temp(path, data, perm, through)
 	if err != nil {
 		return err
 	}

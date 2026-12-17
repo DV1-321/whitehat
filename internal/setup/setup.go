@@ -18,7 +18,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -98,47 +100,74 @@ func OsqueryiFrom(archive []byte) ([]byte, error) {
 	return nil, errors.New("osqueryi.exe not found in the archive")
 }
 
-// ReplaceFile puts data at dst. A program that is running cannot be
-// overwritten or deleted on Windows but can be renamed, so an existing file
-// is moved aside to dst+".old" first. A copy from an earlier update that is
-// still running there (a page or a Fix this window left open since then)
-// cannot be deleted or replaced, so this one goes to dst+".old-2", ".old-3"
-// and so on instead. Every older copy that nothing uses any more is removed.
+// ReplaceFile puts data at dst. The new file is written beside it and flushed
+// to the disk first, and only then changes places with the one that is there:
+// a power cut leaves a whole old file or a whole new one, not half of one.
+//
+// A program that is running cannot be overwritten or deleted on Windows but
+// can be renamed, so when dst cannot be replaced directly it is moved aside to
+// dst+".old". A copy from an earlier update that is still running there (a
+// page or a Fix this window left open since then) cannot be deleted or
+// replaced, so this one goes to dst+".old-2", ".old-3" and so on instead.
+// Every older copy that nothing uses any more is removed.
 func ReplaceFile(dst string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	RemoveOld(dst)
-	old := ""
-	if _, err := os.Stat(dst); err == nil {
-		if old = freeOld(dst); old == "" {
-			return fmt.Errorf("cannot replace %s: too many older copies of it are still running", dst)
-		}
-		if err := os.Rename(dst, old); err != nil {
-			return fmt.Errorf("cannot replace %s: %w", dst, err)
-		}
-	}
-	// If the new file cannot be put in place, the one that was there goes back.
-	restore := func() {
-		if old != "" {
-			os.Rename(old, dst)
-		}
-	}
 	tmp := dst + ".new"
-	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+	if err := writeThrough(tmp, data); err != nil {
 		os.Remove(tmp)
-		restore()
 		return err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		restore()
-		return err
+	defer os.Remove(tmp) // gone already when all went well
+	if os.Rename(tmp, dst) == nil {
+		RemoveOld(dst)
+		return nil
 	}
-	if old != "" {
-		os.Remove(old) // fails while the old program is still running; harmless
+	RemoveOld(dst)
+	old := freeOld(dst)
+	if old == "" {
+		return fmt.Errorf("cannot replace %s: too many older copies of it are still running", dst)
 	}
+	if err := rename(dst, old); err != nil {
+		return fmt.Errorf("cannot replace %s: %w", dst, err)
+	}
+	if err := rename(tmp, dst); err != nil {
+		// The one that was there goes back.
+		if rerr := rename(old, dst); rerr != nil {
+			return fmt.Errorf("cannot replace %s: %w; and the copy that was there could not be put back (%v): it is %s", dst, err, rerr, old)
+		}
+		return fmt.Errorf("cannot replace %s: %w", dst, err)
+	}
+	os.Remove(old) // fails while the old program is still running; harmless
 	return nil
+}
+
+// writeThrough writes a file and waits until the disk has it.
+func writeThrough(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// rename is os.Rename, tried again for about a second on Windows: a virus
+// scanner often still has a file open that was written a moment ago.
+func rename(from, to string) error {
+	err := os.Rename(from, to)
+	for wait := 20 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 640*time.Millisecond; wait *= 2 {
+		time.Sleep(wait)
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 // maxOld bounds the names tried for copies moved aside.

@@ -154,8 +154,9 @@ func phoneSteps(address string) string {
 
 // tellAway sends one message if the charter allows it and an address is set,
 // and says on the terminal when it could not. It is what the round and the
-// live watch call; the charter is read again each time.
-func tellAway(ctx context.Context, dir, kind string, count int) {
+// live watch call; the charter is read again each time. A test puts its own
+// here.
+var tellAway = func(ctx context.Context, dir, kind string, count int) {
 	tellAwayAnchored(ctx, dir, kind, count, "")
 }
 
