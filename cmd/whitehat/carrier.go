@@ -74,7 +74,10 @@ var installPath = health.Installed
 
 // putInPlace makes program the installed whitehat, at once or not at all, and
 // starts the parts of whitehat that keep running again: they would go on as
-// the version before. Linux and macOS.
+// the version before. Linux and macOS. That one of them could not be started
+// again is said, and is not a failure of the update: trying it out sees
+// whether the live watch runs the new version, and starts it once more when
+// it does not; the threat news ends by itself when its program was replaced.
 var putInPlace = func(ctx context.Context, program []byte) error {
 	dst := installPath()
 	if dst == "" {
@@ -87,7 +90,10 @@ var putInPlace = func(ctx context.Context, program []byte) error {
 		return err
 	}
 	relabel(dst)
-	return restartOwn(ctx)
+	if err := restartOwn(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat:", err.Error()+"; trying it out sees to that")
+	}
+	return nil
 }
 
 // relabel marks a program as one the system may start where SELinux decides

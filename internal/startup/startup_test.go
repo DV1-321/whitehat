@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var plan = Plan{Exe: "/opt/whitehat/whitehat", Env: "/home/pat/my $5 100% folder", Host: "pc1", Model: "llama3.1:8b", User: "pat", Home: "/home/pat"}
@@ -325,5 +326,16 @@ func TestLaunchd(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(s.dir); len(left) != 0 {
 		t.Errorf("left: %v", left)
+	}
+}
+
+// launchd may hold a job back for a minute before it starts it again, and
+// kickstart waits for that; other calls get a minute.
+func TestLimit(t *testing.T) {
+	if limit([]string{"kickstart", "-k", "system/whitehat.threat-news"}) <= time.Minute+30*time.Second {
+		t.Error("kickstart is cut off while launchd holds the job back")
+	}
+	if limit([]string{"print", "system/whitehat.live-watch"}) != time.Minute || limit(nil) != time.Minute {
+		t.Error("other calls")
 	}
 }

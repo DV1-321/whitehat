@@ -181,11 +181,23 @@ func Here() (*System, error) {
 
 func put(path string, b []byte) error { return safefile.WriteThrough(path, b, 0o644) }
 
+// limit is how long a call of launchctl or systemctl may take. launchd starts
+// a job that keeps running no sooner than a minute after it last started it
+// (ThrottleInterval), and kickstart waits for that: right after the computer
+// was switched on, or when the job had just ended by itself, a minute was
+// found to be too short on a Mac.
+func limit(args []string) time.Duration {
+	if len(args) > 0 && args[0] == "kickstart" {
+		return 3 * time.Minute
+	}
+	return time.Minute
+}
+
 // command runs the first of programs that is there, by its whole path, in
 // plain words and with times in UTC.
 func command(programs ...string) func(ctx context.Context, args ...string) (string, error) {
 	return func(ctx context.Context, args ...string) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, limit(args))
 		defer cancel()
 		program := programs[0]
 		for _, p := range programs {

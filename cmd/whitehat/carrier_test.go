@@ -81,7 +81,9 @@ func TestRepairWithoutASetupProgram(t *testing.T) {
 }
 
 // The program is put in place as a whole, and what keeps running of whitehat
-// is started again; what does not run is left alone.
+// is started again; what does not run is left alone. A task that could not be
+// started again does not stop the update (on a Mac launchd may take more than
+// a minute to start one): trying it out sees to the live watch.
 func TestPutInPlace(t *testing.T) {
 	pc := newPC(t, "0.4.0")
 	dst := filepath.Join(filepath.Dir(pc.env), "opt", "whitehat")
@@ -101,8 +103,14 @@ func TestPutInPlace(t *testing.T) {
 		t.Errorf("started %v", started)
 	}
 	startTask = func(context.Context, string) error { return errors.New("no") }
-	if err := realPutInPlace(context.Background(), []byte("whitehat 0.6.0")); err == nil || !strings.Contains(err.Error(), health.WatchTask) {
-		t.Errorf("%v", err)
+	if err := realPutInPlace(context.Background(), []byte("whitehat 0.6.0")); err != nil {
+		t.Errorf("a task that was not started again stopped the update: %v", err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "whitehat 0.6.0" {
+		t.Errorf("%q", b)
+	}
+	if err := restartOwn(context.Background()); err == nil || !strings.Contains(err.Error(), health.WatchTask) {
+		t.Errorf("it is not said which task was not started again: %v", err)
 	}
 }
 
