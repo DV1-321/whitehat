@@ -8,6 +8,6 @@ import (
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "whitehat-setup is for Windows. On Linux use scripts/install-whitehat.sh.")
+	fmt.Fprintln(os.Stderr, "whitehat-setup is for Windows. On Linux and macOS run: sudo ./whitehat install")
 	os.Exit(1)
 }

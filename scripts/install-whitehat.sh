@@ -1,25 +1,22 @@
 #!/bin/sh
-# Installs the collector on a Linux host (the Proxmox host) without installing
-# an osquery service or package: only the osqueryd binary is extracted into
-# /opt/whitehat, owned by root, next to the whitehat binary.
+# Installs whitehat and osquery on a Linux or macOS computer without asking
+# anything and without letting anything start by itself: for a host that is
+# only read, such as a server you collect from over SSH.
 #
-# Copy this script and bin/whitehat-linux-amd64 to the host, then as root:
+# Copy this script and the program to the host, then as root:
 #   sh install-whitehat.sh ./whitehat-linux-amd64
+# In an unpacked release the program is found by itself:
+#   sudo sh scripts/install-whitehat.sh
+#
+# The work is done by "whitehat install", which checks the SHA-256 of osquery's
+# download and puts both programs in /opt/whitehat, where only root can change
+# them. Run "whitehat install" itself to be asked whether whitehat starts with
+# the computer and keeps itself up to date.
 set -eu
-BIN="${1:?usage: install-whitehat.sh <path to whitehat-linux-amd64>}"
-VER=5.24.1
-TAR="osquery-${VER}_1.linux_x86_64.tar.gz"
-# SHA-256 as downloaded from GitHub on 2026-11-30; cross-check at https://osquery.io/downloads
-SUM=31435ee69c43449eba612d0f3df3f2bccfe59805ab9a14fadc550bdc34814f2e
+BIN="${1:-$(dirname "$0")/../whitehat}"
+[ -f "$BIN" ] || { echo "usage: install-whitehat.sh <path to whitehat-linux-amd64>" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-curl -fsSL -o "$TMP/$TAR" "https://github.com/osquery/osquery/releases/download/${VER}/${TAR}"
-echo "$SUM  $TMP/$TAR" | sha256sum -c -
-tar -xzf "$TMP/$TAR" -C "$TMP" opt/osquery/bin/osqueryd
-install -d -o root -g root -m 0755 /opt/whitehat
-install -o root -g root -m 0755 "$TMP/opt/osquery/bin/osqueryd" /opt/whitehat/osqueryd
-install -o root -g root -m 0755 "$BIN" /opt/whitehat/whitehat
-/opt/whitehat/whitehat version
-/opt/whitehat/osqueryd -S --version
-echo "installed; no service was created. Collect with: cd /root && /opt/whitehat/whitehat collect -host <name-in-charter>   (it writes <name>-<time>.json; keep that name)"
+chmod 0755 "$BIN"
+case "$BIN" in */*) ;; *) BIN="./$BIN" ;; esac
+"$BIN" install -quiet
+echo "Collect with: cd /root && /opt/whitehat/whitehat collect -host <name-in-charter>   (it writes <name>-<time>.json; keep that name)"

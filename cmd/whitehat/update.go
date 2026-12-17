@@ -1077,7 +1077,7 @@ func waitFor(ctx context.Context, limit time.Duration, done func() bool) bool {
 		if done() {
 			return true
 		}
-		if time.Now().After(end) {
+		if !time.Now().Before(end) {
 			return false
 		}
 		select {

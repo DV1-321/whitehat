@@ -12,8 +12,15 @@ import (
 // Ensure makes dir, owned by root and changed by nobody else, or says why
 // it is not. It needs root.
 func Ensure(dir string) error {
+	_, err := os.Lstat(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
+	}
+	if os.IsNotExist(err) {
+		// Everybody may read it, whatever sudo was told about new files.
+		if err := os.Chmod(dir, 0o755); err != nil {
+			return err
+		}
 	}
 	if why := Problem(dir); why != "" {
 		return fmt.Errorf("%s: %s", dir, why)

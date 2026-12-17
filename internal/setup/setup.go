@@ -1,13 +1,16 @@
-// Package setup holds the parts of the Windows setup program that do not need
-// Windows: downloading osquery, checking it against a fixed SHA-256, taking
-// osqueryi.exe out of the archive, and replacing an installed file. The
-// download is kept in memory from the hash check to the install, so no
-// staged copy can be swapped in between.
+// Package setup holds the parts of an install that do not need the system it
+// is for: the Windows setup program and "whitehat install" on Linux and macOS
+// both download osquery, check it against a fixed SHA-256, take the one
+// program out of the archive, and put it in place. The download is kept in
+// memory from the hash check to the install, so no staged copy can be swapped
+// in between.
 package setup
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -38,6 +41,54 @@ const (
 func OsqueryURL() string {
 	return "https://github.com/osquery/osquery/releases/download/" + OsqueryVersion +
 		"/osquery-" + OsqueryVersion + ".windows_x86_64.zip"
+}
+
+// osqueryUnix are osquery's own downloads for Linux and macOS, by system and
+// processor, with their SHA-256 as downloaded from GitHub on 2026-12-17. The
+// one for a Mac is a single program for both kinds of processor.
+var osqueryUnix = map[string][2]string{
+	"linux/amd64":  {"osquery-" + OsqueryVersion + "_1.linux_x86_64.tar.gz", "31435ee69c43449eba612d0f3df3f2bccfe59805ab9a14fadc550bdc34814f2e"},
+	"linux/arm64":  {"osquery-" + OsqueryVersion + "_1.linux_aarch64.tar.gz", "121246c1c0f798dde5218d308f56e112d44f2b81fb28d215ebc5ed932a8c9bed"},
+	"darwin/amd64": {"osqueryd-macos-bare-" + OsqueryVersion + ".tar.gz", "33b5ef57e24bb4af048ace9254562fdf125d396c77d3ccbfdca66ed99be1e903"},
+	"darwin/arm64": {"osqueryd-macos-bare-" + OsqueryVersion + ".tar.gz", "33b5ef57e24bb4af048ace9254562fdf125d396c77d3ccbfdca66ed99be1e903"},
+}
+
+// OsqueryUnix is where osquery for Linux or macOS is downloaded from, and the
+// SHA-256 it must have.
+func OsqueryUnix(goos, goarch string) (url, sha string, err error) {
+	f, ok := osqueryUnix[goos+"/"+goarch]
+	if !ok {
+		return "", "", fmt.Errorf("osquery publishes no program for %s on %s", goos, goarch)
+	}
+	return "https://github.com/osquery/osquery/releases/download/" + OsqueryVersion + "/" + f[0], f[1], nil
+}
+
+// OsquerydTo writes osqueryd out of such a download to w, without holding the
+// whole program in memory: for Linux it is close to 300 MB. Only that one
+// entry is read; entry names are never used as paths.
+func OsquerydTo(w io.Writer, archive []byte) error {
+	z, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	for t := tar.NewReader(z); ; {
+		h, err := t.Next()
+		if errors.Is(err, io.EOF) {
+			return errors.New("osqueryd not found in the archive")
+		}
+		if err != nil {
+			return err
+		}
+		if h.Typeflag != tar.TypeReg || path.Base(h.Name) != "osqueryd" {
+			continue
+		}
+		if h.Size > maxBinary {
+			return errors.New("osqueryd in the archive is larger than expected")
+		}
+		_, err = io.Copy(w, t)
+		return err
+	}
 }
 
 // Fetch downloads url into memory and fails unless its SHA-256 equals

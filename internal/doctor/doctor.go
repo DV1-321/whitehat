@@ -102,11 +102,11 @@ func Run(ctx context.Context, opt Options) []Item {
 
 	// Tools on this computer.
 	if path, ver, err := opt.Osquery(ctx); err != nil {
-		add("warn", "osquery (this computer)", err.Error(), "needed only on hosts you collect from; install it with scripts/Install-Whitehat.ps1 or scripts/install-whitehat.sh")
+		add("warn", "osquery (this computer)", err.Error(), "needed only on hosts you collect from; "+getOsquery(runtime.GOOS))
 	} else if collect.CompareDotted(ver, minOsq) < 0 {
-		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s is older than the minimum %s; the collector refuses to run it", ver, path, minOsq), "download the current osquery from osquery.io, check its hash, and run the install script again")
+		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s is older than the minimum %s; the collector refuses to run it", ver, path, minOsq), getOsquery(runtime.GOOS))
 	} else if p := opt.Problem(path); p != "" {
-		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s: %s", ver, path, p), "run the install script again from an elevated prompt; it puts osquery where only administrators can change it")
+		add("fail", "osquery (this computer)", fmt.Sprintf("%s at %s: %s", ver, path, p), getOsquery(runtime.GOOS)+"; that puts osquery where only administrators can change it")
 	} else {
 		add("ok", "osquery (this computer)", fmt.Sprintf("%s at %s (minimum %s); only administrators can replace it", ver, path, minOsq), "")
 	}
@@ -340,6 +340,14 @@ func Run(ctx context.Context, opt Options) []Item {
 
 	add("info", "not checked", "whether a newer release of whitehat, osquery or nmap exists: doctor does not use the network. It compares against the charter's minimum osquery version and against this whitehat.", "")
 	return out
+}
+
+// getOsquery is how osquery comes onto a computer.
+func getOsquery(goos string) string {
+	if goos == "linux" || goos == "darwin" {
+		return "run: sudo whitehat install"
+	}
+	return "run whitehat's setup program, which brings osquery: " + feeds.ReleasesPage
 }
 
 func days(now, t time.Time) int { return int(now.Sub(t).Hours() / 24) }

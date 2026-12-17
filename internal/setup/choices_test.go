@@ -44,7 +44,7 @@ func TestAsk(t *testing.T) {
 		"update, no longer by itself":    {update, "\n\n\nn\n", "", "", with(all(Leave, Leave, false), Remove), "", ""},
 		"update, starts at sign-in":      {Present{Installed: true, Desktop: true, Start: StartsSignIn}, "\n\n\n", "", "", all(Leave, Add, false), "only once you have signed in", ""},
 		"and is to stay so":              {Present{Installed: true, Desktop: true, Start: StartsSignIn}, "\n\nn\n", "", "", all(Leave, Leave, false), "", ""},
-		"switched off by its owner":      {Present{Installed: true, Desktop: true, Start: StartsOff}, "\n\n\n", "", "", all(Leave, Leave, false), "switched off in Task Scheduler", ""},
+		"switched off by its owner":      {Present{Installed: true, Desktop: true, Start: StartsOff}, "\n\n\n", "", "", all(Leave, Leave, false), "live watch is switched off", ""},
 		"another account approved":       {Present{Other: `PC1\sam`}, "\n\n\n", "", "", all(Add, Leave, false), `(PC1\sam)`, "switched on?"},
 		// Something else typed is asked again, and then left as it is.
 		"typing errors":     {fresh, "maybe\ny\n\n\n", "", "", all(Add, Add, false), "Please type y or n", ""},

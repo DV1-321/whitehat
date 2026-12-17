@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -85,7 +86,18 @@ var putInPlace = func(ctx context.Context, program []byte) error {
 	if err := safefile.WriteThrough(dst, program, 0o755); err != nil {
 		return err
 	}
+	relabel(dst)
 	return restartOwn(ctx)
+}
+
+// relabel marks a program as one the system may start where SELinux decides
+// that (Fedora, Red Hat): a new file in /opt is none yet. A failure shows when
+// the program is started.
+func relabel(path string) {
+	if _, err := os.Stat("/sys/fs/selinux/enforce"); err != nil {
+		return
+	}
+	exec.Command("/usr/bin/chcon", "-t", "bin_t", path).Run()
 }
 
 // restartOwn starts the tasks of whitehat that keep running again, where they

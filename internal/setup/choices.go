@@ -172,7 +172,7 @@ func (q *asker) start(now Start) Do {
 			return Add
 		}
 	case StartsOff:
-		if yes, ok := q.yes("whitehat's live watch is switched off in Task Scheduler. Have it start when this\ncomputer is switched on?", false); ok && yes {
+		if yes, ok := q.yes("whitehat's live watch is switched off. Have it start when this computer is\nswitched on?", false); ok && yes {
 			return Add
 		}
 	case StartsPowerOn:

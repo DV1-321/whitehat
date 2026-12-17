@@ -81,8 +81,9 @@ Usage:
   whitehat selfcheck [-env dir] [-repair]                     compare whitehat's own program files with the release they say they are; -repair (elevated) puts the published files back
   whitehat update   [-env dir] [-apply | -undo]               whitehat's own newer release: whether there is one and how the last update went; -apply (elevated) installs it if its owner signed it, tries it out, and goes back if it does not work (by itself: charter self_update)
   whitehat update   -auto yes|no|follow [-env dir]            whether whitehat keeps itself up to date: writes the one row self_update of your charter; follow waits until another computer of the charter has run a release for a day
-  whitehat tasks                                              Windows: the scheduled tasks that start whitehat on this computer, which copy each starts and how its last run ended; reads only
-  whitehat tasks    -register [-env dir] [-model name] | -remove   Windows: have whitehat start with this computer (the live watch and the hourly look from power-on, the rest while you are signed in), or stop all of that; asks Windows for administrator rights once
+  whitehat install  [-startup yes|no] [-updates yes|no] [-env dir] [-model name] [-quiet] | -remove   Linux and macOS: put whitehat and osquery where only root can change them, and ask whether it starts with the computer and keeps itself up to date (Windows has a setup program for this)
+  whitehat tasks                                              what starts whitehat by itself on this computer (scheduled tasks on Windows, systemd on Linux, launchd on macOS), which copy each starts and how its last run ended; reads only
+  whitehat tasks    -register [-env dir] [-model name] | -remove   have whitehat start with this computer (the live watch and the hourly look from power-on, and the agent's round), or stop all of that; asks for administrator rights once
   whitehat recheck  [-env dir] [-data dir] [-host name]     elevated: read THIS computer again and assess, so that what you just fixed stops showing as open; a fix made with whitehat here ends with one. With -host: another Windows host of the charter, over your own SSH access to it
   whitehat remediate [-env dir] [-apply] [-only ids] [-undo id] [-list]  check THIS computer's baseline protections; -apply fixes them (charter: auto_actions); -apply -auto is whitehat acting alone (charter: auto_actions: safe)
   whitehat fix      -env dir -list | -key finding [-undo]    apply what a finding offers: a built-in, reversible fix (charter: auto_actions; other hosts: remote_fixes)
@@ -162,6 +163,8 @@ func main() {
 		err = cmdUpdate(ctx, os.Args[2:])
 	case "tasks":
 		err = cmdTasks(ctx, os.Args[2:])
+	case "install":
+		err = cmdInstall(ctx, os.Args[2:])
 	case "recheck":
 		err = cmdRecheck(ctx, os.Args[2:])
 	case "isolate":

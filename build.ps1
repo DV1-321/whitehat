@@ -145,6 +145,10 @@ $dist = Join-Path $PSScriptRoot 'dist'
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $dist
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $shared = 'skills', 'templates', 'docs', 'deploy', 'training', 'README.md', 'LICENSE', 'NOTICE'
+go build -trimpath -o bin\whitehat-sign.exe .\cmd\whitehat-sign
+if ($LASTEXITCODE -ne 0) { throw 'build failed for whitehat-sign' }
+$commitTime = git log -1 --format=%cI
+if ($LASTEXITCODE -ne 0) { throw 'could not read the time of the commit' }
 foreach ($t in $targets) {
   $name = "whitehat-$version-$($t.os)-$($t.arch)"
   $stage = Join-Path $dist $name
@@ -152,12 +156,11 @@ foreach ($t in $targets) {
   Copy-Item "bin\whitehat-$($t.os)-$($t.arch)$($t.ext)" (Join-Path $stage "whitehat$($t.ext)")
   foreach ($item in $shared) { Copy-Item -Recurse $item $stage }
   Get-ChildItem $stage -Recurse -Filter '*.go' | Remove-Item   # source files are not part of a release
-  # The shell script installs osquery for Linux; a Mac uses osquery's own installer (see README).
-  if ($t.os -eq 'windows') { Copy-Item 'scripts\*.ps1' (Join-Path $stage 'scripts') }
-  elseif ($t.os -eq 'linux') { Copy-Item 'scripts\*.sh' (Join-Path $stage 'scripts') }
-  elseif ($t.os -eq 'darwin') { Copy-Item 'scripts\pool-sync.sh' (Join-Path $stage 'scripts') }
-  else { Remove-Item (Join-Path $stage 'scripts') }
-  Compress-Archive -Path $stage -DestinationPath "$stage.zip"
+  $scripts = if ($t.os -eq 'windows') { 'scripts\*.ps1' } else { 'scripts\*.sh' }
+  Copy-Item $scripts (Join-Path $stage 'scripts')
+  # Not Compress-Archive: what it packs on Windows cannot be started on Linux or macOS.
+  .\bin\whitehat-sign.exe pack -dir $stage -out "$stage.zip" -time $commitTime
+  if ($LASTEXITCODE -ne 0) { throw "could not pack $name" }
   Remove-Item -Recurse -Force $stage
   $h = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
   Add-Sum dist\SHA256SUMS.txt "$h  $name.zip"

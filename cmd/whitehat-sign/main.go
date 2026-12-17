@@ -6,14 +6,16 @@
 //	go run ./cmd/whitehat-sign sign   -version 1.2.3 -key <that file>
 //	go run ./cmd/whitehat-sign verify -version 1.2.3
 //	go run ./cmd/whitehat-sign rebuild -version 1.2.3
+//	go run ./cmd/whitehat-sign pack -dir <folder> -out <zip> -time <time>
 //
 // keygen makes a key: the private half goes into the file named, locked with a
 // passphrase, and the public half into internal/relsign/keys, from where it is
 // compiled into whitehat. image adds the container image to the list. sign
 // first checks that dist holds the packages the list names and nothing else,
 // then asks for the passphrase and writes the signature beside the list. It
-// refuses a key the last release does not carry. verify says whether a key of this source signed the list.
-// rebuild builds the programs again and compares them with the list.
+// refuses a key the last release does not carry. verify says whether a key of
+// this source signed the list. rebuild builds the programs again and compares
+// them with the list. pack is the part of build.ps1 that makes the packages.
 //
 // It reads the passphrase from the keyboard and nowhere else, stores it
 // nowhere, and reaches no network (the go command that rebuild runs may fetch
@@ -46,7 +48,7 @@ import (
 const listName = "SHA256SUMS.txt"
 
 func main() {
-	err := errors.New("usage: whitehat-sign keygen | image | sign | verify | rebuild (-h after one of them for its options)")
+	err := errors.New("usage: whitehat-sign keygen | image | sign | verify | rebuild | pack (-h after one of them for its options)")
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "keygen":
@@ -59,6 +61,8 @@ func main() {
 			err = image(os.Args[2:])
 		case "rebuild":
 			err = rebuild(os.Args[2:])
+		case "pack":
+			err = pack(os.Args[2:])
 		}
 	}
 	if err != nil {
