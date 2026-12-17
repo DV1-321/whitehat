@@ -40,6 +40,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/winps"
 )
@@ -437,22 +438,7 @@ func (s *Scan) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".whitehat-scan-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(append(b, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return safefile.Write(path, append(b, '\n'), 0o600)
 }
 
 // Load reads one scan file.

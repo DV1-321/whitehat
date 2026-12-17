@@ -417,12 +417,12 @@ func MakeFor(env, pass, want string, notify bool, now time.Time) (Status, error)
 	}
 	s.Sig = hex.EncodeToString(ed25519.Sign(key, s.message()))
 	b, _ := json.MarshalIndent(s, "", " ")
-	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
 		return Status{}, err
 	}
 	// The copy is what whitehat keeps to while the seal is broken. It is
 	// written from the same bytes that were hashed.
-	text, err := os.ReadFile(filepath.Join(env, "CHARTER.md"))
+	text, err := safefile.Read(filepath.Join(env, "CHARTER.md"), maxFile)
 	if err != nil {
 		return Status{}, err
 	}
@@ -518,7 +518,7 @@ func news(env, mark string, is bool) bool {
 }
 
 func told(env, mark string, now time.Time) error {
-	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
 		return err
 	}
 	return safefile.Write(filepath.Join(env, agentDir, mark), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o640)
@@ -580,10 +580,10 @@ func Record(env string, st Status, user string, now time.Time) (isNew bool, err 
 		// that broke the seal is what shows afterwards what was attempted.
 		if src := filepath.Join(env, "CHARTER.md"); st.CharterSHA != "" {
 			if info, err := os.Stat(src); err == nil && info.Size() <= maxFile {
-				if b, err := os.ReadFile(src); err == nil {
+				if b, err := safefile.Read(src, maxFile); err == nil {
 					dir := filepath.Join(env, agentDir, EvidenceDir)
 					name := "charter-" + st.CharterSHA[:12] + ".md"
-					if os.MkdirAll(dir, 0o750) == nil && safefile.Write(filepath.Join(dir, name), b, 0o440) == nil {
+					if safefile.MkdirAll(dir, 0o750) == nil && safefile.Write(filepath.Join(dir, name), b, 0o440) == nil {
 						t.Copy = filepath.ToSlash(filepath.Join(agentDir, EvidenceDir, name))
 					}
 				}
@@ -591,10 +591,10 @@ func Record(env string, st Status, user string, now time.Time) (isNew bool, err 
 		}
 	}
 	b, _ := json.Marshal(t)
-	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
 		return false, err
 	}
-	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+	f, err := safefile.Append(p, 0o640)
 	if err != nil {
 		return false, err
 	}

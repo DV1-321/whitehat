@@ -26,6 +26,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -274,16 +275,14 @@ func readAlerts(env string) (lines []alertLine, size int64, problem string) {
 // it was read; in that case this run leaves it alone and the next one trims it.
 func rewriteAlerts(env string, data []byte, sizeWhenRead int64) error {
 	p := filepath.Join(env, watch.AlertsName)
-	tmp, err := safefile.Temp(p, data, 0o640)
-	if err != nil {
-		return err
-	}
-	fi, err := os.Stat(p)
-	if err != nil || fi.Size() != sizeWhenRead {
-		os.Remove(tmp)
+	err := safefile.Swap(p, data, 0o640, func() bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.Size() == sizeWhenRead
+	})
+	if errors.Is(err, safefile.ErrChanged) {
 		return fmt.Errorf("%s changed while it was being trimmed; left as it was", watch.AlertsName)
 	}
-	return os.Rename(tmp, p)
+	return err
 }
 
 // Summary is one line for people.

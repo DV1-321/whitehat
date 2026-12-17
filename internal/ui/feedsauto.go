@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"whitehat/internal/report"
+	"whitehat/internal/safefile"
 )
 
 // Automatic threat-data updates.
@@ -81,14 +82,14 @@ func (s *Server) setFeedsEvery(minutes int) error {
 	if !feedAllowed(minutes) {
 		return fmt.Errorf("not one of the offered intervals")
 	}
-	if err := os.MkdirAll(s.Data, 0o750); err != nil {
+	if err := safefile.MkdirAll(s.Data, 0o750); err != nil {
 		return err
 	}
 	// Noted before the file is written, so a read that meets the file
 	// half-written uses the new value (see feedsEvery).
 	s.feedEvery.Store(int64(minutes))
 	b, _ := json.Marshal(feedsSetting{Minutes: minutes})
-	return os.WriteFile(filepath.Join(s.Data, feedsSettingFile), append(b, '\n'), 0o640)
+	return safefile.Write(filepath.Join(s.Data, feedsSettingFile), append(b, '\n'), 0o640)
 }
 
 // feedsView is what the page shows about the automatic updates.

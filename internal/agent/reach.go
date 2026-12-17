@@ -102,7 +102,7 @@ func NoteRevived(env, task string, now time.Time) error {
 
 func writeNote(env, name string, v any) error {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(v, "", "  ")

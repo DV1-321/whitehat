@@ -325,7 +325,7 @@ func loadSelfNote(dir string) selfNote {
 
 func saveSelfNote(dir string, r selfcheck.Result) {
 	b, _ := json.Marshal(selfNote{At: r.At, Version: r.Version, Bad: r.Bad(), Kinds: wrong(r), Text: r.Text()})
-	os.MkdirAll(filepath.Join(dir, agent.Dir), 0o750)
+	safefile.MkdirAll(filepath.Join(dir, agent.Dir), 0o750)
 	safefile.Write(filepath.Join(dir, agent.Dir, selfFile), append(b, '\n'), 0o640)
 }
 

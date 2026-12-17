@@ -434,7 +434,7 @@ var (
 func lock(dir string) (unlock func()) {
 	p := filepath.Join(dir, lockName)
 	take := func() (bool, error) {
-		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+		f, err := safefile.Create(p, 0o640)
 		if err != nil {
 			return false, err
 		}
@@ -497,7 +497,7 @@ func Append(env, kind string, facts map[string]string, files []string, now time.
 		e.Files = append(e.Files, hashFile(p)) // before the lock: this can take long
 	}
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return Head{}, err
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
@@ -849,7 +849,7 @@ func Witness(dir, host string, rows []map[string]string, now time.Time) (problem
 	}
 	problems = append(problems, breaks...)
 	wdir := filepath.Join(dir, WitnessDir)
-	if err := os.MkdirAll(wdir, 0o750); err != nil {
+	if err := safefile.MkdirAll(wdir, 0o750); err != nil {
 		return problems, err
 	}
 	if st, err := os.Lstat(wdir); err != nil || !st.IsDir() {

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // lockFile marks that a round is running in this environment folder. Two
@@ -19,11 +21,11 @@ const lockStale = 2 * time.Hour
 // mark; otherwise release removes it.
 func Lock(env string, now time.Time) (release func(), ok bool) {
 	p := filepath.Join(env, Dir, lockFile)
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return func() {}, true // the round itself will say what is wrong with the folder
 	}
 	for try := 0; try < 2; try++ {
-		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+		f, err := safefile.Create(p, 0o640)
 		if err == nil {
 			f.WriteString(now.UTC().Format(time.RFC3339) + "\n")
 			f.Close()

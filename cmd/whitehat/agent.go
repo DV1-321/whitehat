@@ -23,6 +23,7 @@ import (
 	"whitehat/internal/notify"
 	"whitehat/internal/report"
 	"whitehat/internal/rules"
+	"whitehat/internal/safefile"
 )
 
 // reportState is report.AgentState; a name of its own so that the pass of
@@ -71,8 +72,8 @@ func draftFromDecision(ctx context.Context, env string, opt llm.Options, now tim
 		}
 	}
 	mark := func(s string) error {
-		os.MkdirAll(filepath.Dir(p), 0o750)
-		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		safefile.MkdirAll(filepath.Dir(p), 0o750)
+		f, err := safefile.Append(p, 0o640)
 		if err != nil {
 			return err
 		}

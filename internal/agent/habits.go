@@ -183,7 +183,7 @@ func SyncHabits(env string, seen []Measured, read []string, assessed, now time.T
 	f.Habits, f.Assessed = keep, assessed
 	sort.SliceStable(f.Habits, func(i, j int) bool { return f.Habits[i].Key < f.Habits[j].Key })
 	b, _ := json.MarshalIndent(f, "", "  ")
-	if err := os.MkdirAll(filepath.Join(env, Dir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, Dir), 0o750); err != nil {
 		return 0, err
 	}
 	return changes, safefile.Write(filepath.Join(env, Dir, HabitsFile), append(b, '\n'), 0o640)

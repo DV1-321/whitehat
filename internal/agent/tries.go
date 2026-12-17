@@ -66,7 +66,7 @@ func (t Tries) Save(env string) error {
 	}
 	b, _ := json.Marshal(list)
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	return safefile.Write(filepath.Join(dir, triesFile), append(b, '\n'), 0o640)

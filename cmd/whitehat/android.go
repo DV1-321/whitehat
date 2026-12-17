@@ -12,6 +12,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
+	"whitehat/internal/safefile"
 )
 
 // cmdCollectAndroid reads a phone over adb. A person starts it, with the phone
@@ -81,7 +82,7 @@ func cmdCollectAndroid(ctx context.Context, args []string) error {
 	if path == "" {
 		path = fmt.Sprintf("%s-%s.json", s.Host, s.CollectedAt.Format("20060102T150405Z"))
 		if dir != "" {
-			if err := os.MkdirAll(dir, 0o750); err != nil {
+			if err := safefile.MkdirAll(dir, 0o750); err != nil {
 				return err
 			}
 			path = filepath.Join(dir, path)

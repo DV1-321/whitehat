@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -81,7 +82,7 @@ func ImportK8s(env string, isCluster func(host string) bool, now time.Time) (imp
 			continue
 		}
 		dir := filepath.Join(env, "inventory")
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		if err := safefile.MkdirAll(dir, 0o750); err != nil {
 			problems = append(problems, err.Error())
 			return imported, problems
 		}

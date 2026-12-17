@@ -9,6 +9,7 @@ package feeds
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -117,17 +118,36 @@ func (s *Store) ReadMeta(rel string) (Meta, bool) {
 func (s *Store) writeMeta(rel string, m Meta) error {
 	b, _ := json.MarshalIndent(m, "", " ")
 	p := s.path(rel) + ".meta.json"
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return err
 	}
 	return safefile.Write(p, append(b, '\n'), 0o640)
+}
+
+// download opens a new file beside dst for what is fetched, under a name of
+// its own, so that two whitehats that fetch at the same moment do not write
+// into each other's. What a run that was ended left there goes after a day.
+func download(dst string, now time.Time) (string, *os.File, error) {
+	left, _ := filepath.Glob(dst + ".*.download")
+	for _, p := range append(left, dst+".download") { // the second: before 0.3.65
+		if st, err := os.Lstat(p); err == nil && now.Sub(st.ModTime()) > 24*time.Hour {
+			os.Remove(p)
+		}
+	}
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", nil, err
+	}
+	tmp := dst + "." + hex.EncodeToString(b[:]) + ".download"
+	f, err := safefile.Create(tmp, 0o640)
+	return tmp, f, err
 }
 
 // Fetch downloads a source if it changed. A failed download never replaces a
 // good copy: the new file is validated before it is moved into place.
 func (s *Store) Fetch(ctx context.Context, src Source, userAgent string) (changed bool, err error) {
 	dst := s.path(src.File)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return false, err
 	}
 	meta, hadMeta := s.ReadMeta(src.File)
@@ -185,8 +205,7 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 		return false, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	dst := s.path(src.File)
-	tmp := dst + ".download"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	tmp, f, err := download(dst, now)
 	if err != nil {
 		return false, err
 	}
@@ -252,7 +271,7 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 	if opt.UserAgent == "" {
 		opt.UserAgent = "whitehat"
 	}
-	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(s.Dir, 0o750); err != nil {
 		return err
 	}
 	var missing []string
@@ -348,7 +367,7 @@ func (s *Store) News(ctx context.Context, opt UpdateOptions) (changed []string, 
 	if opt.UserAgent == "" {
 		opt.UserAgent = "whitehat"
 	}
-	if err := os.MkdirAll(s.Dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(s.Dir, 0o750); err != nil {
 		return nil, err
 	}
 	var errs []string

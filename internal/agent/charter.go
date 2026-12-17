@@ -86,7 +86,7 @@ func SeenCharter(env string) (s Seen, ok bool) {
 // AcceptCharter records the charter as it is now as the one the owner means.
 func AcceptCharter(env string, c *charter.Charter, now time.Time) error {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(Seen{At: now.UTC(), SHA256: c.SHA256, Terms: TermsOf(c)}, "", "  ")

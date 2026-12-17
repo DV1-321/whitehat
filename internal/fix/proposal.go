@@ -18,6 +18,7 @@ import (
 	"whitehat/internal/feeds"
 	"whitehat/internal/llm"
 	"whitehat/internal/remediate"
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -68,11 +69,11 @@ func (pr *Proposal) store(env string) error {
 	}
 	pr.ID, pr.SHA256 = hex.EncodeToString(nb), pr.sum()
 	dir := filepath.Join(env, proposalDir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(pr, "", "  ")
-	return os.WriteFile(filepath.Join(dir, pr.ID+".json"), b, 0o640)
+	return safefile.Write(filepath.Join(dir, pr.ID+".json"), b, 0o640)
 }
 
 // guarded matches the services that protect or record. No model's choice may

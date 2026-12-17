@@ -33,6 +33,7 @@ import (
 	"time"
 	"unicode"
 
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -389,17 +390,13 @@ func Load(env string) []Rule { return load(filepath.Join(env, Dir), true) }
 func Drafts(env string) []Rule { return load(filepath.Join(env, Dir, draftsDir), false) }
 
 func write(path string, r Rule) (sum string, err error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return "", err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")
 	b = append(b, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o640); err != nil {
-		return "", err
-	}
 	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:]), os.Rename(tmp, path)
+	return hex.EncodeToString(h[:]), safefile.Write(path, b, 0o640)
 }
 
 // SaveDraft stores a rule as a draft and returns the hash of the file, which

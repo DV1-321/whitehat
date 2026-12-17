@@ -100,7 +100,7 @@ func SyncLooks(env string, want []Want, answer func(host, look string) (time.Tim
 	}
 	sort.SliceStable(keep, func(i, j int) bool { return keep[i].Asked.Before(keep[j].Asked) })
 	b, _ := json.MarshalIndent(keep, "", "  ")
-	if err := os.MkdirAll(filepath.Join(env, Dir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, Dir), 0o750); err != nil {
 		return 0, 0, err
 	}
 	return asked, answered, safefile.Write(filepath.Join(env, Dir, collect.AskedFile), append(b, '\n'), 0o640)

@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"whitehat/internal/seal"
+
+	"whitehat/internal/safefile"
 )
 
 // Charter is the parsed form of CHARTER.md.
@@ -393,7 +395,7 @@ func careful(c *Charter) {
 }
 
 func loadOnce(path string) (*Charter, error) {
-	b, err := os.ReadFile(path)
+	b, err := safefile.Read(path, 64<<20)
 	if os.IsNotExist(err) {
 		return nil, fmt.Errorf("there is no charter at %s. Is -env the right folder? A new one is started with: whitehat init -env <folder>", path)
 	}

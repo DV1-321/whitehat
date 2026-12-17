@@ -305,7 +305,7 @@ func (c *Case) Save(env string) error {
 		return fmt.Errorf("%q is not the name of a case", c.ID)
 	}
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")

@@ -260,7 +260,7 @@ func updateCluster(ctx context.Context, dir string, c *charter.Charter, hosts []
 	}
 	note := func(how, from string) {
 		b, _ := json.MarshalIndent(clusterTried{As: Version, At: now.UTC(), How: how, From: from}, "", "  ")
-		os.MkdirAll(filepath.Join(dir, agent.Dir), 0o750)
+		safefile.MkdirAll(filepath.Join(dir, agent.Dir), 0o750)
 		if err := safefile.Write(filepath.Join(dir, agent.Dir, clusterFile), append(b, '\n'), 0o640); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat agent: could not note what it tried on the cluster:", err)
 		}

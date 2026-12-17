@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -172,7 +171,7 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 		return nil, err
 	}
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, file)

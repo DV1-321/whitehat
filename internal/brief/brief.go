@@ -37,6 +37,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/decide"
 	"whitehat/internal/investigate"
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -271,12 +272,12 @@ func modelReplied(reps []*investigate.Report) bool {
 // Save writes the briefing to the environment folder.
 func (b *Briefing) Save(env string) (string, error) {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	j, _ := json.MarshalIndent(b, "", "  ")
 	p := filepath.Join(dir, b.At.UTC().Format("2006-01-02T1504Z")+"-"+b.ID+".json")
-	return p, os.WriteFile(p, append(j, '\n'), 0o640)
+	return p, safefile.Write(p, append(j, '\n'), 0o640)
 }
 
 // Load returns the kept briefings, oldest first. A file that cannot be read

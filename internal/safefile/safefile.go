@@ -8,9 +8,17 @@
 //     O_EXCL so nothing planted there is opened, and renames it into place.
 //     A rename replaces a link; it never writes through one.
 //   - Append opens a log only when what is at that name is a plain file.
+//
+// On Linux and macOS a whitehat that runs as root looks after the folder of a
+// person who is not root. There a folder on the way could be swapped for a
+// link as well, and what root makes would belong to root, so that the person's
+// own whitehat could not write it again. So root enters the folder by handle,
+// one part of the path after the other, follows a link only when root made it
+// (folder_unix.go), and gives what it makes to the owner of the folder.
 package safefile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,73 +26,114 @@ import (
 	"time"
 )
 
-// Temp writes data to a new file next to path and returns its name. The
-// caller renames it into place, or removes it.
-func Temp(path string, data []byte, perm os.FileMode) (string, error) {
-	return temp(path, data, perm, false)
-}
-
-func temp(path string, data []byte, perm os.FileMode, through bool) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return "", err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil && through {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp, perm)
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return "", err
-	}
-	return tmp, nil
-}
+// ErrChanged: the file was changed meanwhile, so it was not replaced (Swap).
+var ErrChanged = errors.New("it was changed meanwhile")
 
 // Write replaces path with data.
 func Write(path string, data []byte, perm os.FileMode) error {
-	return write(path, data, perm, false)
+	return write(path, data, perm, false, nil)
 }
 
 // WriteThrough is Write that waits until the disk has the data: for a note
 // that must still be there after a power cut.
 func WriteThrough(path string, data []byte, perm os.FileMode) error {
-	return write(path, data, perm, true)
+	return write(path, data, perm, true, nil)
 }
 
-func write(path string, data []byte, perm os.FileMode, through bool) error {
-	tmp, err := temp(path, data, perm, through)
+// Swap is Write that asks still, once the data is on the disk and just before
+// it takes the place of the file, whether that may go on.
+func Swap(path string, data []byte, perm os.FileMode, still func() bool) error {
+	return write(path, data, perm, false, still)
+}
+
+func write(path string, data []byte, perm os.FileMode, through bool, still func() bool) error {
+	d, err := hold(filepath.Dir(path))
 	if err != nil {
 		return err
+	}
+	defer d.close()
+	name := filepath.Base(path)
+	tmp, err := d.temp(name, data, perm, through)
+	if err != nil {
+		return err
+	}
+	if still != nil && !still() {
+		d.remove(tmp)
+		return ErrChanged
 	}
 	// On Windows a rename onto a file that another program has open fails,
 	// and a file written a moment ago often is open: an antivirus scans it,
 	// or whitehat's own page is reading it. That passes in well under a
 	// second, so the rename is tried again for a short while before the
 	// write counts as failed.
-	err = os.Rename(tmp, path)
+	err = d.rename(tmp, name)
 	for wait := 20 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 640*time.Millisecond; wait *= 2 {
 		time.Sleep(wait)
-		err = os.Rename(tmp, path)
+		err = d.rename(tmp, name)
 	}
 	if err != nil {
-		os.Remove(tmp)
+		d.remove(tmp)
 		return err
 	}
 	return nil
 }
 
+// temp writes data to a new file in the folder and returns its name.
+func (d *folder) temp(name string, data []byte, perm os.FileMode, through bool) (string, error) {
+	f, tmp, err := d.create(name)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err == nil && through {
+		err = f.Sync()
+	}
+	if err == nil {
+		err = d.settle(f, tmp, perm)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		d.remove(tmp)
+		return "", err
+	}
+	return tmp, nil
+}
+
+// Create opens a new file at path and fails when there is one already.
+func Create(path string, perm os.FileMode) (*os.File, error) {
+	return open(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+}
+
 // Append opens path for appending, creating it if needed. It refuses when
 // something other than a plain file is at that name.
 func Append(path string, perm os.FileMode) (*os.File, error) {
-	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a plain file; nothing was written to it", path)
+	return open(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, perm)
+}
+
+func open(path string, flag int, perm os.FileMode) (*os.File, error) {
+	d, err := hold(filepath.Dir(path))
+	if err != nil {
+		return nil, err
 	}
-	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, perm)
+	defer d.close()
+	f, err := d.open(filepath.Base(path), flag, perm)
+	if errors.Is(err, errNotPlain) {
+		return nil, fmt.Errorf("%s %w; nothing was written to it", path, err)
+	}
+	return f, err
+}
+
+var errNotPlain = errors.New("is not a plain file")
+
+// Read reads the file at path, at most most bytes of it. A program that runs
+// as root follows no link of somebody else to it: it would read for them what
+// they may not.
+func Read(path string, most int64) ([]byte, error) {
+	b, err := read(path, most)
+	if errors.Is(err, errNotPlain) {
+		return nil, fmt.Errorf("%s %w", path, err)
+	}
+	return b, err
 }

@@ -33,7 +33,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -46,6 +45,7 @@ import (
 	"whitehat/internal/llm"
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -482,12 +482,12 @@ func (r *Report) Text() string {
 // Save writes the report into the environment folder and returns the file.
 func (r *Report) Save(env string) (string, error) {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")
 	p := filepath.Join(dir, r.At.UTC().Format("2006-01-02T1504Z")+"-"+r.ID+".json")
-	return p, os.WriteFile(p, append(b, '\n'), 0o640)
+	return p, safefile.Write(p, append(b, '\n'), 0o640)
 }
 
 // sortedKeys returns a row's column names in a fixed order.

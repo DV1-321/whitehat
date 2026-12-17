@@ -49,7 +49,7 @@ func SyncSBOM(env, only, version string, now time.Time) ([]SBOM, error) {
 			return out, err
 		}
 		dir := filepath.Join(env, SBOMDir)
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		if err := safefile.MkdirAll(dir, 0o750); err != nil {
 			return out, err
 		}
 		p := filepath.Join(dir, h.Name+".cdx.json")

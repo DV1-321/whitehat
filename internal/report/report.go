@@ -34,7 +34,7 @@ const InitialName = "initial-assessment"
 // Write saves every output and returns the paths written, report first.
 func Write(env string, res *assess.Result, sum *llm.Summary, opt Options) ([]string, error) {
 	for _, d := range []string{"reports", "model", "knowledge"} {
-		if err := os.MkdirAll(filepath.Join(env, d), 0o750); err != nil {
+		if err := safefile.MkdirAll(filepath.Join(env, d), 0o750); err != nil {
 			return nil, err
 		}
 	}

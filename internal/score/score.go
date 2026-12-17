@@ -16,13 +16,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"whitehat/internal/decide"
 	"whitehat/internal/llm"
+	"whitehat/internal/safefile"
 )
 
 // Dir is the folder of the environment that keeps the scorecards.
@@ -116,7 +116,7 @@ func (c *Card) Text() string {
 // names only, no rows of an inventory.
 func (c *Card) Save(env string) (string, error) {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	b, err := json.MarshalIndent(c, "", " ")
@@ -124,5 +124,5 @@ func (c *Card) Save(env string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, c.At.Format("20060102T150405Z")+".json")
-	return path, os.WriteFile(path, append(b, '\n'), 0o640)
+	return path, safefile.Write(path, append(b, '\n'), 0o640)
 }

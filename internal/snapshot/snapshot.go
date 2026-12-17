@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"whitehat/internal/safefile"
 )
 
 // Schema identifies the snapshot format version.
@@ -262,20 +264,5 @@ func (s *Snapshot) Save(path string) error {
 	// A fresh, unpredictable temporary name (created exclusively, mode 0600),
 	// then a rename: a file or link planted at the destination is replaced,
 	// never written through.
-	f, err := os.CreateTemp(filepath.Dir(path), ".whitehat-snapshot-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return safefile.Write(path, b, 0o600)
 }

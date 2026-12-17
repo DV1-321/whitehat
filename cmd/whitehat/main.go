@@ -358,7 +358,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 		*host, *minVer = h.Name, c.Rules.MinOsquery
 		if *out == "" {
 			dir := filepath.Join(*env, "inventory")
-			if err := os.MkdirAll(dir, 0o750); err != nil {
+			if err := safefile.MkdirAll(dir, 0o750); err != nil {
 				return err
 			}
 			*out = filepath.Join(dir, fmt.Sprintf("%s-%s.json", h.Name, time.Now().UTC().Format("20060102T150405Z")))
@@ -475,7 +475,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 		path = fmt.Sprintf("%s-%s.json", s.Host, s.CollectedAt.Format("20060102T150405Z"))
 		if *env != "" {
 			dir := filepath.Join(*env, "inventory")
-			if err := os.MkdirAll(dir, 0o750); err != nil {
+			if err := safefile.MkdirAll(dir, 0o750); err != nil {
 				return err
 			}
 			path = filepath.Join(dir, path)
@@ -1463,7 +1463,7 @@ func cmdScan(ctx context.Context, args []string) error {
 		scan.AskSSH(ctx, sc, os.Stderr)
 	}
 	dir := filepath.Join(*env, "scans")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	path := filepath.Join(dir, "scan-"+sc.StartedAt.Format("20060102T150405Z")+".json")
@@ -1923,13 +1923,13 @@ func cmdInit(args []string) error {
 // anything in it is there.
 func writeStarter(env string) (host string, err error) {
 	for _, d := range []string{"inventory", "model", "knowledge", "reports"} {
-		if err := os.MkdirAll(filepath.Join(env, d), 0o750); err != nil {
+		if err := safefile.MkdirAll(filepath.Join(env, d), 0o750); err != nil {
 			return "", err
 		}
 	}
 	name, _ := os.Hostname()
 	text, host := starterCharter(charterTemplate, name, runtime.GOOS, time.Now())
-	return host, os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(text), 0o640)
+	return host, safefile.Write(filepath.Join(env, "CHARTER.md"), []byte(text), 0o640)
 }
 
 // blankCharter reports an environment folder with no charter, or an empty one.

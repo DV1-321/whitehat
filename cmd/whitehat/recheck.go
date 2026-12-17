@@ -20,6 +20,7 @@ import (
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 )
 
@@ -129,7 +130,7 @@ func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv
 	// What arrived is checked as a file under a name the assessment does not
 	// read, and gets its real name only when it is that host's inventory.
 	part := filepath.Join(inv, h.Name+"-arriving.part")
-	if err := os.WriteFile(part, b, 0o640); err != nil {
+	if err := safefile.Write(part, b, 0o640); err != nil {
 		return err
 	}
 	defer os.Remove(part)
@@ -199,7 +200,7 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 	tr.At(progress.Check, "Reading "+host+" again to see that it worked. This takes a few minutes.")
 	tr.Item(0, 2, "Reading "+host+" again to see that it worked. This takes a few minutes.")
 	inv := filepath.Join(dir, "inventory")
-	if err := os.MkdirAll(inv, 0o750); err != nil {
+	if err := safefile.MkdirAll(inv, 0o750); err != nil {
 		return fail(err)
 	}
 	if remote {

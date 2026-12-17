@@ -111,7 +111,7 @@ func Load(env string) []Line {
 }
 
 func save(env string, lines []Line) error {
-	if err := os.MkdirAll(filepath.Dir(path(env)), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Dir(path(env)), 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(lines, "", "  ")

@@ -83,7 +83,7 @@ func appendLog(dir string, e logEntry) {
 		}
 		path = own
 	} else {
-		os.MkdirAll(dir, 0o750)
+		safefile.MkdirAll(dir, 0o750)
 	}
 	f, err := safefile.Append(path, 0o640)
 	if err != nil {

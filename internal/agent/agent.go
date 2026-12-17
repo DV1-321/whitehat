@@ -628,7 +628,7 @@ type Round struct {
 // which lines older than 30 days are dropped.
 func (r *Round) Save(env string) error {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")

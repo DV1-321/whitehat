@@ -178,7 +178,7 @@ func Set(env string, t To) error {
 	if !ValidLabel(t.Label) {
 		return fmt.Errorf("the label may hold lower-case letters, digits, dot, dash and underscore, at most 31 characters")
 	}
-	if err := os.MkdirAll(filepath.Join(env, dir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, dir), 0o750); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(t)
@@ -287,7 +287,7 @@ func SendAnchored(ctx context.Context, env, kind string, count int, anchor strin
 		l.Note = err.Error()
 	}
 	b, _ := json.Marshal(l)
-	os.MkdirAll(filepath.Join(env, dir), 0o750)
+	safefile.MkdirAll(filepath.Join(env, dir), 0o750)
 	safefile.Write(filepath.Join(env, dir, lastFile), append(b, '\n'), 0o640)
 	return err
 }

@@ -26,7 +26,7 @@ func Trial(env string, now time.Time) error {
 	if _, pinned := readPins()[envKey(env)]; pinned {
 		return errors.New("this folder was sealed before")
 	}
-	text, err := os.ReadFile(filepath.Join(env, "CHARTER.md"))
+	text, err := safefile.Read(filepath.Join(env, "CHARTER.md"), maxFile)
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func Trial(env string, now time.Time) error {
 	s := Seal{Version: 1, Made: now.UTC().Truncate(time.Second), Salt: "00", Iter: 1, Key: hex.EncodeToString(pub), Charter: hex.EncodeToString(sum[:])}
 	s.Sig = hex.EncodeToString(ed25519.Sign(key, s.message()))
 	b, _ := json.MarshalIndent(s, "", " ")
-	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+	if err := safefile.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
 		return err
 	}
 	if err := safefile.Write(filepath.Join(env, agentDir, CopyName), text, 0o640); err != nil {

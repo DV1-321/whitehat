@@ -350,7 +350,7 @@ func (s *Store) writeSSVCIndex(x *SSVC) error {
 		b.WriteString(id + "," + e.Exploitation + "," + e.Automatable + "," + e.Impact + "\n")
 	}
 	p := s.path(ssvcIndex)
-	if err := os.MkdirAll(pathDir(p), 0o750); err != nil {
+	if err := safefile.MkdirAll(pathDir(p), 0o750); err != nil {
 		return err
 	}
 	return safefile.Write(p, []byte(b.String()), 0o640)
