@@ -27,7 +27,7 @@ func (r *run) patterns() {
 		}
 		alerts = append(alerts, c)
 	}
-	reports := hunt.Analyze(r.in.History, alerts, hunt.Options{Now: r.in.Now, Temp: runsFromTemp, Scanner: OwnScanner})
+	reports := hunt.Analyze(r.in.History, alerts, hunt.Options{Now: r.in.Now, Temp: runsFromTemp, Scanner: KnownScanner})
 	for _, h := range r.in.Charter.Hosts {
 		rep := reports[h.Name]
 		if rep == nil || rep.Snapshots+len(rep.Signals) == 0 {

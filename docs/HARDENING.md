@@ -1411,13 +1411,17 @@ network is cut only on two or more different signs within 30 minutes, as
 before. A decoy read and a sign-in attempt on the decoy account are two
 different signs.
 
-Reads by Windows' own scanner and search indexer are not an alarm: Microsoft
-Defender (`MsMpEng.exe` under `C:\ProgramData\Microsoft\Windows
-Defender\Platform\<version>\` or `C:\Program Files\Windows Defender\`) and
-`SearchProtocolHost.exe` and `SearchIndexer.exe` under `C:\Windows\System32\`.
-They are counted and shown as a note. The cost: code running inside one of
-those programs, or an administrator who replaced one, reads a decoy unseen.
-Another antivirus, a backup or a sync program will trip the alarm when it
+Reads by two virus scanners and by Windows' search indexer are not an alarm:
+Microsoft Defender (`MsMpEng.exe` under `C:\ProgramData\Microsoft\Windows
+Defender\Platform\<version>\` or `C:\Program Files\Windows Defender\`),
+Malwarebytes (`MBAMService.exe` under
+`C:\Program Files\Malwarebytes\Anti-Malware\`), and `SearchProtocolHost.exe`
+and `SearchIndexer.exe` under `C:\Windows\System32\`. Only administrators and
+Windows itself can write to those folders, so a program that merely carries
+one of these names somewhere else is still an alarm. The reads are counted and
+shown as a note. The cost: code running inside one of those programs, or an
+administrator who replaced one, reads a decoy unseen.
+Any other antivirus, a backup or a sync program will trip the alarm when it
 reads the files; plant the decoys in a folder those do not cover, or answer
 the finding.
 

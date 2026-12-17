@@ -7,7 +7,7 @@ import (
 	"whitehat/internal/snapshot"
 )
 
-func TestOwnScanner(t *testing.T) {
+func TestKnownScanner(t *testing.T) {
 	for p, want := range map[string]bool{
 		`C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.11-0\MsMpEng.exe`:     true,
 		`c:\program files\windows defender\MSMPENG.EXE`:                                      true,
@@ -19,12 +19,20 @@ func TestOwnScanner(t *testing.T) {
 		`C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\sub\MsMpEng.exe`:            false,
 		`C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.11-0\MsMpEng.exe.exe`: false,
 		`D:\Windows\System32\SearchIndexer.exe`:                                              false,
+		`C:\Program Files\Malwarebytes\Anti-Malware\MBAMService.exe`:                         true,
+		`c:\program files\malwarebytes\anti-malware\mbamservice.exe`:                         true,
+		`C:\Program Files\Malwarebytes\Anti-Malware\Malwarebytes.exe`:                        false,
+		`C:\Program Files\Malwarebytes\MBAMService.exe`:                                      false,
+		`C:\Program Files\Malwarebytes\Anti-Malware\x\MBAMService.exe`:                       false,
+		`C:\Program Files\Malwarebytes\Anti-Malware\..\..\..\x\MBAMService.exe`:              false,
+		`C:\Program Files (x86)\Malwarebytes\Anti-Malware\MBAMService.exe`:                   false,
+		`C:\Users\dana\AppData\Local\Temp\MBAMService.exe`:                                   false,
 		`C:\Windows\System32\notepad.exe`:                                                    false,
 		`SearchIndexer.exe`:                                                                  false,
 		``:                                                                                   false,
 	} {
-		if got := OwnScanner(p); got != want {
-			t.Errorf("OwnScanner(%q) = %v, want %v", p, got, want)
+		if got := KnownScanner(p); got != want {
+			t.Errorf("KnownScanner(%q) = %v, want %v", p, got, want)
 		}
 	}
 }
@@ -35,6 +43,7 @@ const (
 	grabber  = `C:\Tools\grab.exe`
 	syncer   = `C:\Program Files\Sync\sync.exe`
 	scanner  = `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.11-0\MsMpEng.exe`
+	malware  = `C:\Program Files\Malwarebytes\Anti-Malware\MBAMService.exe`
 	sid      = "S-1-5-21-1111111111-2222222222-3333333333-1001"
 	when1    = "2026-11-20T08:00:00.0000000Z"
 	when2    = "2026-11-22T21:30:00.0000000Z"
@@ -65,7 +74,7 @@ func TestDecoyReads(t *testing.T) {
 		}
 		setRows(s, "decoys", decoyRows("true", true))
 		setRows(s, "decoy_reads", []map[string]string{
-			read(bankFile, grabber, when1), read(bankFile, grabber, when2), read(bankFile, syncer, when1), read(passFile, scanner, when2),
+			read(bankFile, grabber, when1), read(bankFile, grabber, when2), read(bankFile, syncer, when1), read(passFile, scanner, when2), read(passFile, malware, when2),
 			{"marker": "limit", "n": "200"},
 		})
 		setRows(s, "decoy_signins", []map[string]string{})
@@ -75,11 +84,11 @@ func TestDecoyReads(t *testing.T) {
 		t.Errorf("finding: %s %s %q", f.Severity, f.Category, f.Title)
 	}
 	// One line for each file and program, so an answer for one reader does
-	// not speak for another. Defender's scan is left out.
+	// not speak for another. The virus scanners are left out.
 	if got := strings.Join(f.Substance, "|"); got != bankFile+" read by "+syncer+"|"+bankFile+" read by "+grabber {
 		t.Errorf("substance = %s", got)
 	}
-	if !strings.Contains(f.Detail, "grab.exe: 2 times, last on 2026-11-22, as account "+sid) || strings.Contains(f.Detail, "passwords-backup") || !strings.Contains(f.Detail, "left out: 1") {
+	if !strings.Contains(f.Detail, "grab.exe: 2 times, last on 2026-11-22, as account "+sid) || strings.Contains(f.Detail, "passwords-backup") || !strings.Contains(f.Detail, "left out: 2") {
 		t.Errorf("detail:\n%s", f.Detail)
 	}
 	if f.Facts["reads"] != "3" || len(f.Evidence) != 2 {
@@ -100,10 +109,10 @@ func TestDecoyReads(t *testing.T) {
 	// Only the scanner read them: no finding, and the check says how many.
 	r = runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
 		setRows(latest["winbox"], "decoys", decoyRows("true", false))
-		setRows(latest["winbox"], "decoy_reads", []map[string]string{read(passFile, scanner, when2), read(bankFile, `C:\Windows\System32\SearchProtocolHost.exe`, when2)})
+		setRows(latest["winbox"], "decoy_reads", []map[string]string{read(passFile, scanner, when2), read(bankFile, `C:\Windows\System32\SearchProtocolHost.exe`, when2), read(bankFile, malware, when2)})
 	})
 	absent(t, r, "decoy/winbox/read")
-	if c := checkOf(t, r, "winbox", "decoy reads"); c.Status != "pass" || !strings.Contains(c.Note, "no read of 2 audited decoy files") || !strings.Contains(c.Note, "2 reads by Windows' own scanner") {
+	if c := checkOf(t, r, "winbox", "decoy reads"); c.Status != "pass" || !strings.Contains(c.Note, "no read of 2 audited decoy files") || !strings.Contains(c.Note, "3 reads by a virus scanner") {
 		t.Errorf("check = %s (%s)", c.Status, c.Note)
 	}
 	for _, c := range r.Checks {

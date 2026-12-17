@@ -295,9 +295,9 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			switch {
 			case row["marker"] != "":
 				res.Notes = append(res.Notes, "there were more reads of files named like a decoy than one check takes; older ones in the window were not looked at")
-			case assess.OwnScanner(row["program"]):
-				// Microsoft Defender and the search indexer read every file. Their
-				// reads are said and are no alarm; assess.OwnScanner says what
+			case assess.KnownScanner(row["program"]):
+				// Virus scanners and the search indexer read every file. Their
+				// reads are said and are no alarm; assess.KnownScanner says what
 				// that costs.
 				scans++
 			default:
@@ -305,7 +305,7 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			}
 		}
 		if scans > 0 {
-			res.Notes = append(res.Notes, fmt.Sprintf("reads of a decoy file by Windows' own scanner or search indexer are not counted as a sign (%d in %d minutes)", scans, collect.LiveWindowMinutes))
+			res.Notes = append(res.Notes, fmt.Sprintf("reads of a decoy file by a virus scanner (Microsoft Defender, Malwarebytes) or Windows' search indexer are not counted as a sign (%d in %d minutes)", scans, collect.LiveWindowMinutes))
 		}
 		if reads = distinct(reads); len(reads) > 0 {
 			add("decoy-read", limit(reads))

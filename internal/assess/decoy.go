@@ -12,10 +12,11 @@ import (
 	"whitehat/internal/snapshot"
 )
 
-// ownScanners are the full paths of the Windows programs that read every
-// file as part of their work: Microsoft Defender's scanner and the search
-// indexer. A read of a decoy file by one of them is counted and said, and is
-// not a finding and not an alarm; without this, every scan would be one.
+// knownScanners are the full paths of the programs on Windows that read every
+// file as part of their work: the scanners of Microsoft Defender and
+// Malwarebytes, and the search indexer. A read of a decoy file by one of them
+// is counted and said, and is not a finding and not an alarm; without this,
+// every scan would be one.
 //
 // What that costs: the program path comes from the event, which is host
 // data. It never chooses an action here; it only decides whether a read is
@@ -23,10 +24,12 @@ import (
 // the system only, so a program cannot simply be given one of these names.
 // But code that runs inside one of these programs, or someone who already
 // has administrator rights and replaces one, reads a decoy unseen. Defender
-// is matched in its two install places only, the indexer in System32 only,
-// and the drive is taken to be C:.
-var ownScanners = []string{
+// is matched in its two install places only, Malwarebytes' service in its
+// default one, the indexer in System32 only, and the drive is taken to be C:.
+// Another program of Malwarebytes is not one of them: only the service scans.
+var knownScanners = []string{
 	`c:\program files\windows defender\msmpeng.exe`,
+	`c:\program files\malwarebytes\anti-malware\mbamservice.exe`,
 	`c:\windows\system32\searchprotocolhost.exe`,
 	`c:\windows\system32\searchindexer.exe`,
 }
@@ -35,11 +38,12 @@ var ownScanners = []string{
 // version: ...\Platform\4.18.25010.11-0\MsMpEng.exe.
 const defenderPlatform = `c:\programdata\microsoft\windows defender\platform\`
 
-// OwnScanner reports whether a program path is one of Windows' own scanners
-// or indexers (see ownScanners). The live watch uses the same rule.
-func OwnScanner(path string) bool {
+// KnownScanner reports whether a program path is one of the virus scanners or
+// indexers whitehat knows (see knownScanners). The live watch uses the same
+// rule.
+func KnownScanner(path string) bool {
 	p := strings.ToLower(path)
-	for _, s := range ownScanners {
+	for _, s := range knownScanners {
 		if p == s {
 			return true
 		}
@@ -228,11 +232,11 @@ func (r *run) decoyEvents(h charter.Host, s *snapshot.Snapshot) {
 		if why == "" && audited == 0 {
 			why = "not read: Windows was never asked to log reads of the decoy files on this host (whitehat decoy audit, from an elevated prompt there)"
 		}
-		by, scans, limit := gather("decoy_reads", DecoyReadLine, func(row map[string]string) bool { return OwnScanner(row["program"]) })
+		by, scans, limit := gather("decoy_reads", DecoyReadLine, func(row map[string]string) bool { return KnownScanner(row["program"]) })
 		substance, detail, total, last := lines(by)
 		note := ""
 		if scans > 0 {
-			note += "; " + plural(scans, "read", "reads") + " by Windows' own scanner or search indexer not counted"
+			note += "; " + plural(scans, "read", "reads") + " by a virus scanner (Microsoft Defender, Malwarebytes) or Windows' search indexer not counted"
 		}
 		if audited < files {
 			note += "; " + plural(files-audited, "decoy file is", "decoy files are") + " not audited"
@@ -249,13 +253,13 @@ func (r *run) decoyEvents(h charter.Host, s *snapshot.Snapshot) {
 			r.check(h.Name, "decoy reads", "fail", plural(total, "read", "reads")+" of a decoy file "+since()+note)
 			paths := map[string]bool{}
 			for _, row := range s.Rows("decoy_reads") {
-				if row["marker"] == "" && !OwnScanner(row["program"]) {
+				if row["marker"] == "" && !KnownScanner(row["program"]) {
 					paths[row["path"]] = true
 				}
 			}
 			scanned := ""
 			if scans > 0 {
-				scanned = fmt.Sprintf(" Reads by Windows' own scanner (Microsoft Defender) and search indexer are left out: %d.", scans)
+				scanned = fmt.Sprintf(" Reads by a virus scanner (Microsoft Defender, Malwarebytes) and by Windows' search indexer are left out: %d.", scans)
 			}
 			r.add(Finding{
 				Key: "decoy/" + h.Name + "/read", Host: h.Name, Category: "decoy", Skill: "incident-response", Severity: "high",

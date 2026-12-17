@@ -276,6 +276,7 @@ func TestGaps(t *testing.T) {
 const (
 	decoyFile = `C:\Users\dana\Documents\bank-logins.csv`
 	defender  = `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.11-0\MsMpEng.exe`
+	malware   = `C:\Program Files\Malwarebytes\Anti-Malware\MBAMService.exe`
 )
 
 func decoyRead(program string) map[string]string {
@@ -310,16 +311,21 @@ func TestTripwires(t *testing.T) {
 		t.Fatalf("after the window: %+v", r)
 	}
 
-	// Windows' own scanner and indexer: said, and neither a sign nor an alarm.
+	// The virus scanners and the indexer: said, and neither a sign nor an alarm.
 	w = &Watcher{}
-	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(defender), decoyRead(`C:\Windows\System32\SearchProtocolHost.exe`)}}}), t0)
-	if r.Level != 0 || len(r.Signs) != 0 || len(r.Alarm) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "(2 in 30 minutes)") {
+	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(defender), decoyRead(malware), decoyRead(`C:\Windows\System32\SearchProtocolHost.exe`)}}}), t0)
+	if r.Level != 0 || len(r.Signs) != 0 || len(r.Alarm) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "(3 in 30 minutes)") {
 		t.Fatalf("scanner reads: %+v", r)
 	}
 	// A program that only has the scanner's name, somewhere else, is an alarm.
 	r = w.Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(defender), decoyRead(`C:\Users\dana\AppData\Local\Temp\MsMpEng.exe`), {"marker": "limit", "n": "200"}}}}), t0.Add(time.Minute))
 	if keys(r) != "decoy-read" || len(r.Alarm) != 1 || len(r.Notes) != 2 || strings.Contains(r.Signs[0].Detail, "Platform") {
 		t.Fatalf("a look-alike: %+v", r)
+	}
+
+	r = (&Watcher{}).Check(snap(map[string]snapshot.Table{"live_decoy_reads": {Rows: rows{decoyRead(malware), decoyRead(`C:\Users\dana\AppData\Local\Temp\MBAMService.exe`)}}}), t0)
+	if keys(r) != "decoy-read" || len(r.Alarm) != 1 || strings.Contains(r.Signs[0].Detail, "Anti-Malware") {
+		t.Fatalf("a look-alike of Malwarebytes: %+v", r)
 	}
 
 	// Sign-ins on the decoy account. A failed one is enough.

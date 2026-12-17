@@ -1566,7 +1566,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		if len(failed) > 0 {
 			return fmt.Errorf("%d decoy file(s) could not be audited; reads of them are not seen", len(failed))
 		}
-		fmt.Println("\nReads of these files are now written to the Security log, and every collection and the live watch look for them there.\nWindows' own scanner and search indexer read files too; their reads are noted and are not an alarm.")
+		fmt.Println("\nReads of these files are now written to the Security log, and every collection and the live watch look for them there.\nMicrosoft Defender, Malwarebytes and Windows' search indexer read files too; their reads are noted and are not an alarm.")
 		return nil
 	case "review":
 		// Only the look-over: what "listed" does before every command that
@@ -1713,7 +1713,7 @@ func cmdHunt(args []string) error {
 	for _, p := range problems {
 		fmt.Fprintln(os.Stderr, "not used:", p)
 	}
-	reports := hunt.Analyze(hist, watchAlerts(*env), hunt.Options{Now: now, Temp: assess.RunsFromTemp, Scanner: assess.OwnScanner})
+	reports := hunt.Analyze(hist, watchAlerts(*env), hunt.Options{Now: now, Temp: assess.RunsFromTemp, Scanner: assess.KnownScanner})
 	hosts := make([]string, 0, len(reports))
 	for h := range reports {
 		if *host == "" || strings.EqualFold(h, *host) {

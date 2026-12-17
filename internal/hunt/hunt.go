@@ -147,8 +147,8 @@ type Options struct {
 	// Temp reports whether a program path is in a temporary or shared folder.
 	// Nil: no path counts as temporary.
 	Temp func(path string) bool
-	// Scanner reports whether a program path is one of Windows' own scanners
-	// or indexers, whose reads of a decoy file are not a sign. Nil: none is.
+	// Scanner reports whether a program path is a known virus scanner or
+	// indexer, whose reads of a decoy file are not a sign. Nil: none is.
 	Scanner func(path string) bool
 }
 
