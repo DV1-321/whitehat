@@ -8,6 +8,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/wording"
 )
 
 // Findings the owner expects.
@@ -231,7 +232,7 @@ func Effect(env, key string, now time.Time) string {
 	case d.Verdict != "expected":
 		return "The finding stays open and the score is unchanged."
 	case d.Pending:
-		return "The finding stays open until you confirm your answer: press \"Confirm my answers\" on the page, or run \"whitehat decisions -confirm\". Windows asks once for all the answers that wait."
+		return wording.In("The finding stays open until you confirm your answer: press \"Confirm my answers\" on the page, or run \"whitehat decisions -confirm\". Windows asks once for all the answers that wait.")
 	case d.Via != "":
 		return "The finding stays open: only an answer given at the computer whitehat runs on takes a finding out of the open ones."
 	}

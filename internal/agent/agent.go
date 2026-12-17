@@ -51,6 +51,7 @@ import (
 	"strings"
 	"time"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 const (
@@ -70,7 +71,7 @@ const (
 
 // startAll has the owner register whitehat's own scheduled tasks, or register
 // them again, on the computer they sit at.
-const startAll = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run: whitehat tasks -register"
+var startAll = wording.In("press \"Start with this computer\" on whitehat's page (Windows asks once), or run: whitehat tasks -register")
 
 // Host is what a round knows about one host of the charter.
 type Host struct {
@@ -356,7 +357,10 @@ func Needs(s State, model bool) []Need {
 		if len(n.Lines) == 0 {
 			continue
 		}
-		const fix = startAll + ". Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1, from an elevated PowerShell (in the zip of the release). Then: whitehat doctor"
+		fix := startAll + ". Then: whitehat doctor"
+		if wording.OS == "windows" {
+			fix = startAll + ". Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1, from an elevated PowerShell (in the zip of the release). Then: whitehat doctor"
+		}
 		if n.Weak {
 			where, how := "this computer", fix
 			if n.Host != "" {
@@ -428,6 +432,9 @@ func Needs(s State, model bool) []Need {
 		}
 		cause := "The computer was asleep or off, or the watch was held up."
 		how := "If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there."
+		if wording.OS != "windows" {
+			how = "If that computer should always be on, switch its sleep off there. Linux: sudo systemctl mask sleep.target suspend.target   Mac: sudo pmset -c sleep 0   Windows, from an elevated PowerShell: powercfg /change standby-timeout-ac 0"
+		}
 		switch {
 		case kind == "crash":
 			cause = "Windows' own log shows that the computer lost power or crashed: it started again without having been shut down."

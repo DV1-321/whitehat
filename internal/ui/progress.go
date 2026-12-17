@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/progress"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // A fix runs in the background, and the page shows a progress bar for it
@@ -21,8 +23,10 @@ import (
 // for it in the background, so it can say "click Yes" while the prompt is up,
 // and say so plainly when the prompt was refused.
 
-// approveText is what the person has to do while Windows asks.
-const approveText = "Click Yes on the Windows prompt. If you do not see it, look for a flashing shield on the taskbar."
+// approveText is what the person has to do while they are asked.
+func approveText() string {
+	return wording.In("Click Yes on the Windows prompt. If you do not see it, look for a flashing shield on the taskbar.")
+}
 
 // background runs f apart from the request; tests make it run at once.
 func (s *Server) background(f func()) {
@@ -81,7 +85,7 @@ func (s *Server) start(at runAt, host, title, key string, minutes int, args []st
 	switch at {
 	case atElevated:
 		n.Steps = []string{progress.Approve, progress.Fix, progress.Check}
-		n.Doing, n.Act = "", approveText
+		n.Doing, n.Act = "", approveText()
 	case atAsYou:
 		n.Steps, n.Doing = []string{progress.Fix}, "Fixing on "+host+"."
 	}
@@ -98,7 +102,7 @@ func (s *Server) start(at runAt, host, title, key string, minutes int, args []st
 		s.background(func() {
 			wait, err := s.elevateWait(args)
 			if err != nil {
-				s.settle(key, "", fmt.Errorf("refused"))
+				s.settle(key, "", refused(err))
 				return
 			}
 			if wait != nil {
@@ -157,7 +161,7 @@ func (s *Server) fixAll(res *report.ActionResult) {
 		Steps: []string{progress.Fix, progress.Check}, Started: now, Updated: now, Doing: "Fixing on " + hosts + "."}
 	if len(admin) > 0 {
 		n.Steps = []string{progress.Approve, progress.Fix, progress.Check}
-		n.Doing, n.Act = "", approveText
+		n.Doing, n.Act = "", approveText()
 	}
 	if err := progress.Save(s.Env, n); err != nil {
 		if len(here) > 0 {
@@ -181,7 +185,7 @@ func (s *Server) fixAll(res *report.ActionResult) {
 			}
 			wait, err := s.elevateWait(first)
 			if err != nil {
-				s.settle(fix.AllKey, "", fmt.Errorf("refused"))
+				s.settle(fix.AllKey, "", refused(err))
 				return
 			}
 			if wait != nil {
@@ -228,7 +232,7 @@ func (s *Server) settle(key, out string, err error) {
 		n.Ended, n.Updated, n.Act = now, now, ""
 		switch {
 		case err != nil && out == "" && n.Steps[0] == progress.Approve:
-			n.Outcome, n.Result = progress.Refused, "Nothing was changed: the Windows prompt was refused or closed."
+			n.Outcome, n.Result = progress.Refused, "Nothing was changed: "+strings.TrimSuffix(err.Error(), ".")+"."
 		case err != nil:
 			n.Outcome, n.Result = progress.Failed, "This did not work: "+sentence(err.Error())
 		default:
@@ -236,6 +240,15 @@ func (s *Server) settle(key, out string, err error) {
 		}
 	}
 	progress.Save(s.Env, n)
+}
+
+// refused is why a fix was not started with administrator rights: on Windows
+// its prompt was the only thing in the way.
+func refused(err error) error {
+	if wording.OS == "windows" {
+		return errors.New("the Windows prompt was refused or closed")
+	}
+	return err
 }
 
 // gone ends the note of an elevated fix whose program has ended without
@@ -248,6 +261,12 @@ func (s *Server) gone(key string) {
 	}
 	now := s.now()
 	n.Ended, n.Updated, n.Act = now, now, ""
+	if wording.OS != "windows" && n.Steps[n.Step] == progress.Approve {
+		// sudo has ended, and the fix never began.
+		n.Outcome, n.Result = progress.Refused, wording.In("Nothing was changed: the Windows prompt was refused or closed.")
+		progress.Save(s.Env, n)
+		return
+	}
 	n.Outcome, n.Result = progress.Failed, "The fix stopped before it finished: its window was closed, or it broke off. The details say how far it got."
 	progress.Save(s.Env, n)
 }
@@ -322,7 +341,7 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 	}
 	v.Since = "Started " + ago(now.Sub(n.Started)) + " ago. This page updates by itself."
 	if waitedLong(n, now) {
-		v.Act = "Still waiting for the Windows prompt. If you closed it or clicked No, nothing was changed: press Close."
+		v.Act = wording.In("Still waiting for the Windows prompt. If you closed it or clicked No, nothing was changed: press Close.")
 		v.CanClose = true
 	}
 	return v

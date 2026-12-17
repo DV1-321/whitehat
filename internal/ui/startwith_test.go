@@ -16,7 +16,7 @@ func TestStartWithThisComputer(t *testing.T) {
 		t.Fatal("the page does not offer it")
 	}
 	_, page, _ := do(t, s, "POST", "/run/start-with", nil)
-	if len(asked) != 1 || !slices.Equal(asked[0][:5], []string{"tasks", "-register", "-env", s.Env, "-pause"}) || !strings.Contains(page, "Approve the Windows prompt") {
+	if len(asked) != 1 || !slices.Equal(asked[0][:5], []string{"tasks", "-register", "-env", s.Env, "-pause"}) || !strings.Contains(page, said("Approve the Windows prompt", "Type your password in the window")) {
 		t.Errorf("%q", asked)
 	}
 	// The account that asks goes along.

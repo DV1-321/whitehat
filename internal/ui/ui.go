@@ -47,7 +47,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +66,7 @@ import (
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
 	"whitehat/internal/watch"
+	"whitehat/internal/wording"
 )
 
 const cookieName = "whitehat_ui"
@@ -289,17 +289,13 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 		res.Output = "This switches protections back on, on THIS computer only: Windows Firewall, Microsoft Defender (if it is your antivirus), User Account Control, and it switches off SMBv1 and the Guest account.\n" +
 			"It does not delete, uninstall or stop anything, and it leaves what is already right alone. Run \"Check protections\" first to see what would change.\n" +
 			"Nothing has been done yet."
-		res.Confirm = &confirmFix
+		res.Confirm = inWords(confirmFix)
 	default:
-		elevate := s.Elevate
-		if elevate == nil {
-			elevate = func(args []string) error { return isolate.Elevate(s.Exe, args) }
-		}
-		if err := elevate([]string{"remediate", "-apply", "-yes", "-env", s.Env, "-pause"}); err != nil {
+		if err := s.elevate([]string{"remediate", "-apply", "-yes", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
-		res.Output = "Approve the Windows prompt. A window will show what was fixed. whitehat then reads this computer again and assesses, which takes a few minutes;\n" +
+		res.Output = wording.In("Approve the Windows prompt. A window will show what was fixed. whitehat then reads this computer again and assesses, which takes a few minutes;\n") +
 			"this page loads again by itself until that is done, and the findings then show how the computer stands now."
 		res.Reload = recheckReload
 	}
@@ -326,7 +322,7 @@ func (s *Server) recheck(res *report.ActionResult) {
 		res.Output, res.Failed = sentence(err.Error()), true
 		return
 	}
-	res.Output = "Approve the Windows prompt. A window shows the reading of " + host + " and the assessment; that takes a few minutes.\n" +
+	res.Output = wording.In("Approve the Windows prompt. A window shows the reading of ") + host + " and the assessment; that takes a few minutes.\n" +
 		"This page loads again by itself until it is done. A finding you fixed then leaves the list and the score; one that is still there stays."
 	res.Reload = recheckReload
 }
@@ -335,36 +331,42 @@ func (s *Server) recheck(res *report.ActionResult) {
 // computer is being read again.
 const recheckReload = 15
 
+// inWords is a button in the words of this system.
+func inWords(a report.Action) *report.Action {
+	a.Hint = wording.In(a.Hint)
+	return &a
+}
+
 // Actions lists the buttons, in page order.
 func Actions() []report.Action {
 	var out []report.Action
 	for _, a := range actions {
 		if !a.hidden {
-			out = append(out, a.Action)
+			out = append(out, *inWords(a.Action))
 		}
 	}
 	return out
 }
 
+// manual says what to do by hand where whitehat cannot cut this computer off;
+// a test puts another here.
+var manual = isolate.Manual
+
 // emergency handles the three break-glass presses. The network is only cut
 // by the elevated "whitehat isolate" it starts, which checks the charter
 // again itself.
 func (s *Server) emergency(id string, res *report.ActionResult) {
-	elevate := s.Elevate
-	if elevate == nil {
-		elevate = func(args []string) error { return isolate.Elevate(s.Exe, args) }
-	}
 	st := isolate.Load(s.Env)
 	if id == "reconnect" {
 		if !st.Active {
 			res.Output = "No emergency stop by whitehat is recorded, so there is nothing to undo."
 			return
 		}
-		if err := elevate([]string{"isolate", "-undo", "-env", s.Env, "-pause"}); err != nil {
+		if err := s.elevate([]string{"isolate", "-undo", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
-		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
+		res.Output = wording.In("Approve the Windows prompt. A window will show the result; then reload this page.")
 		return
 	}
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
@@ -376,19 +378,22 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 		res.Output = "Emergency stop is switched off for this environment, so nothing was done.\n\n" +
 			"To cut this computer off the network right now, pull the network cable or switch Wi-Fi off.\n\n" +
 			"To enable the button, add this row to the Rules table in CHARTER.md (only you edit the charter):\n    | emergency_isolation | allowed |"
+	case manual() != nil:
+		res.Failed = true
+		res.Output = "Nothing was done: " + manual().Error() + ".\n\nPulling the network cable or switching Wi-Fi off does the same."
 	case st.Active:
 		res.Output = "This computer was already cut off at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Use Reconnect to undo it."
 	case id == "emergency":
 		res.Output = "This disables the network adapters of THIS computer. It stops an intruder working over the network and stops data leaving.\n" +
 			"It does not remove anything already running here, and it also cuts remote access (SSH, Tailscale) to this computer.\n" +
 			"Nothing has been done yet."
-		res.Confirm = &confirmStop
+		res.Confirm = inWords(confirmStop)
 	default: // emergency-confirm
-		if err := elevate([]string{"isolate", "-yes", "-env", s.Env, "-pause"}); err != nil {
+		if err := s.elevate([]string{"isolate", "-yes", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 			return
 		}
-		res.Output = "Approve the Windows prompt. A window will show the result; then reload this page."
+		res.Output = wording.In("Approve the Windows prompt. A window will show the result; then reload this page.")
 	}
 }
 
@@ -520,10 +525,17 @@ func (s *Server) now() time.Time {
 	return time.Now().UTC()
 }
 
+// canUpdate reports whether "Update now" can do something here: on Linux and
+// macOS whitehat replaces only the copy that "whitehat install" put in its
+// place.
+func canUpdate(exe string) bool {
+	return wording.OS == "windows" || exe != "" && exe == health.Installed()
+}
+
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
 	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
-	live.CanUpdate = live.Update != "" && runtime.GOOS == "windows"
+	live.CanUpdate = live.Update != "" && canUpdate(s.Exe)
 	live.Self, live.SelfFix = s.selfView(), health.Fix
 	live.SelfWeak = health.Weak(live.Self)
 	if st := isolate.Load(s.Env); st.Active {
@@ -531,7 +543,7 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
 		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
 	} else if n := len(decide.Waiting(s.Env)); n > 0 {
-		live.Notice = fmt.Sprintf("%d of your answers \"I expect this\" wait for your confirmation, and count only after it. Press Confirm my answers: Windows asks once for all of them.", n)
+		live.Notice = fmt.Sprintf(wording.In("%d of your answers \"I expect this\" wait for your confirmation, and count only after it. Press Confirm my answers: Windows asks once for all of them."), n)
 	}
 	if s.updating() && res == nil && search == nil {
 		live.Reload = updateReload
@@ -657,20 +669,20 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		if err := s.elevate([]string{"selfcheck", "-repair", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
-			res.Output = "Approve the Windows prompt. A window shows what was compared and, when a file differs, puts the published files back."
+			res.Output = wording.In("Approve the Windows prompt. A window shows what was compared and, when a file differs, puts the published files back.")
 		}
 	case id == "start-with":
 		if err := s.startWith(); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
-			res.Output = "Approve the Windows prompt. A window shows what is registered and whether the live watch runs; it takes up to a minute. To undo it later, in PowerShell: whitehat tasks -remove"
+			res.Output = wording.In("Approve the Windows prompt. A window shows what is registered and whether the live watch runs; it takes up to a minute. To undo it later, in PowerShell: whitehat tasks -remove")
 		}
 	case id == "update-now":
 		if err := s.elevate([]string{"update", "-apply", "-env", s.Env, "-data", s.Data, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
 			s.updateAsked.Store(s.now().Unix())
-			res.Output = "Approve the Windows prompt. A window shows each step. When the update went well, this page goes on with the new version by itself, about half a minute later. If it does not, close the window of whitehat and open it again from the Start menu."
+			res.Output = wording.In("Approve the Windows prompt. A window shows each step. When the update went well, this page goes on with the new version by itself, about half a minute later. If it does not, close the window of whitehat and open it again from the Start menu.")
 			res.Reload = updateReload
 		}
 	case id == "confirm-answers":
@@ -680,7 +692,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		} else if err := s.elevate([]string{"decisions", "-confirm", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
-			res.Output = fmt.Sprintf("Approve the Windows prompt. A window lists the %d answer(s) that wait; type YES there if they are all yours, then reload this page.", n)
+			res.Output = fmt.Sprintf(wording.In("Approve the Windows prompt. A window lists the %d answer(s) that wait; type YES there if they are all yours, then reload this page."), n)
 		}
 	case a.args == nil:
 		res.Output = a.text(s)

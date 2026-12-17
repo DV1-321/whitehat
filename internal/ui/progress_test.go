@@ -10,11 +10,20 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"whitehat/internal/remediate"
 
 	"whitehat/internal/decoy"
 	"whitehat/internal/progress"
+	"whitehat/internal/remediate"
+	"whitehat/internal/wording"
 )
+
+// said is what the page says on this system.
+func said(windows, other string) string {
+	if wording.OS == "windows" {
+		return windows
+	}
+	return other
+}
 
 // A fix on this computer: the page asks for Windows' prompt in the
 // background, says plainly that it is the person's turn, follows the steps
@@ -56,7 +65,7 @@ func TestProgressLocalFix(t *testing.T) {
 		t.Fatalf("start: %d %v", code, elevated)
 	}
 	_, page, _ := do(t, s, "GET", "/", nil)
-	for _, want := range []string{"Fixing a problem on " + name, "Step 1 of 3: Waiting for you.", "Your turn: Click Yes on the Windows prompt", `http-equiv="refresh" content="3;url=/"`} {
+	for _, want := range []string{"Fixing a problem on " + name, "Step 1 of 3: Waiting for you.", "Your turn: " + said("Click Yes on the Windows prompt", "Type your password in the window whitehat was opened from"), `http-equiv="refresh" content="3;url=/"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("waiting: page lacks %q", want)
 		}
@@ -96,7 +105,7 @@ func TestProgressLocalFix(t *testing.T) {
 	// The prompt refused: said plainly, and nothing more happens.
 	refuse = true
 	do(t, s, "POST", "/run/fix-go/"+key, nil)
-	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "<h2>Nothing was changed</h2>") || !strings.Contains(page, "the Windows prompt was refused or closed") {
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "<h2>Nothing was changed</h2>") || !strings.Contains(page, said("the Windows prompt was refused or closed", "cancelled")) {
 		t.Error("a refused prompt is not said")
 	}
 }
@@ -134,7 +143,7 @@ func TestFixAllButton(t *testing.T) {
 	}
 	write(finding(name, "odd here"), finding("other", "odd there"))
 	_, page, _ := do(t, s, "GET", "/", nil)
-	for _, want := range []string{`action="/run/fix-all/go#findings"`, "Fix all 2 now", "<li>" + name + ": odd here</li>", "<li>other: odd there</li>", "Windows asks for administrator approval once"} {
+	for _, want := range []string{`action="/run/fix-all/go#findings"`, "Fix all 2 now", "<li>" + name + ": odd here</li>", "<li>other: odd there</li>", said("Windows asks", "You are asked") + said(" for administrator approval once", " for your password once")} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -163,9 +172,9 @@ func TestFixAllButton(t *testing.T) {
 
 func TestProgressView(t *testing.T) {
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
-	n := progress.Note{Title: "odd", Host: "h", Steps: []string{progress.Approve, progress.Fix, progress.Check}, Started: now.Add(-5 * time.Minute), Updated: now.Add(-5 * time.Minute), Act: approveText}
+	n := progress.Note{Title: "odd", Host: "h", Steps: []string{progress.Approve, progress.Fix, progress.Check}, Started: now.Add(-5 * time.Minute), Updated: now.Add(-5 * time.Minute), Act: approveText()}
 	// The prompt left unanswered for minutes: the bar can be closed.
-	if v := progressView(n, now); !v.CanClose || !strings.Contains(v.Act, "Still waiting for the Windows prompt") {
+	if v := progressView(n, now); !v.CanClose || !strings.Contains(v.Act, said("Still waiting for the Windows prompt", "Still waiting for your password")) {
 		t.Errorf("unanswered: %+v", v)
 	}
 	// A fix that went quiet for hours is taken for stopped.
@@ -320,7 +329,7 @@ func TestPythonLineButton(t *testing.T) {
 			t.Errorf("confirm: page lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "Windows will ask for administrator approval") || strings.Contains(page, "can be undone with") {
+	if strings.Contains(page, said("Windows will ask for administrator approval", "You will be asked for your password")) || strings.Contains(page, "can be undone with") {
 		t.Error("the confirmation promises a prompt or an undo")
 	}
 	n := progress.Note{}

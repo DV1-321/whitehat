@@ -15,8 +15,6 @@ func (local) Up(context.Context) ([]Adapter, error) { return nil, errManual }
 func (local) Disable(context.Context, []int) error  { return errManual }
 func (local) Enable(context.Context, []int) error   { return errManual }
 
-// Elevate is not available here; run the command with sudo.
-func Elevate(string, []string) error { return errManual }
-
-// ElevateWait is not available here either.
-func ElevateWait(string, []string) (func(), error) { return nil, errManual }
+// Manual is what a person has to do where whitehat cannot cut this computer
+// off the network itself; nil where it can.
+func Manual() error { return errManual }

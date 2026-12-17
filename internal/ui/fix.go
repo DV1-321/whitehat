@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // The Fix buttons. Each finding on the page can carry one of two:
@@ -312,7 +313,7 @@ func (s *Server) decoyLook(p *fix.Plan, res *report.ActionResult) {
 	var recs []decoy.Record
 	var sum string
 	var err error
-	where, hint := "this computer", "Windows will ask for administrator approval. If the list changes before then, nothing is changed."
+	where, hint := "this computer", wording.In("Windows will ask for administrator approval. If the list changes before then, nothing is changed.")
 	if p.Local {
 		recs, sum, err = decoy.Shown(s.decoyList())
 	} else {
@@ -440,11 +441,11 @@ func howItRuns(p *fix.Plan) string {
 		return "This runs as you and takes a few minutes; this page shows how far it is, and closing the page does not stop it. Every change is logged in this environment folder."
 	}
 	if p.Local {
-		return "Windows will ask for administrator approval. Every change is logged in this environment folder."
+		return wording.In("Windows will ask for administrator approval. Every change is logged in this environment folder.")
 	}
 	long := ""
 	if m := p.Minutes(); m > 7 {
 		long = fmt.Sprintf(" It installs updates, which can take up to %d minutes; this page waits for it, and closing the page does not stop it.", m)
 	}
-	return "This runs on " + p.Host.Name + " over your SSH access to " + p.Dest + "; no Windows prompt appears there." + long + " Every change is logged in this environment folder."
+	return "This runs on " + p.Host.Name + " over your SSH access to " + p.Dest + wording.In("; no Windows prompt appears there.") + long + " Every change is logged in this environment folder."
 }

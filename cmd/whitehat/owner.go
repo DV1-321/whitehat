@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/isolate"
 	"whitehat/internal/safefile"
 )
 
@@ -107,17 +107,10 @@ func cacheIn(goos string) string {
 // withSudo starts this program again with root's rights, in this terminal:
 // sudo asks for the password. A test puts its own here.
 var withSudo = func(exe string, args []string) error {
-	sudo := ""
-	for _, p := range []string{"/usr/bin/sudo", "/bin/sudo", "/usr/local/bin/sudo", "/run/wrappers/bin/sudo"} {
-		if _, err := os.Stat(p); err == nil {
-			sudo = p
-			break
-		}
+	cmd, err := isolate.Sudo(exe, args)
+	if err != nil {
+		return err
 	}
-	if sudo == "" {
-		return errors.New("this needs root's rights, and there is no sudo here. Become root (su -) and run: " + exe + " " + strings.Join(args, " "))
-	}
-	cmd := exec.Command(sudo, append([]string{"--", exe}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("what was started with root's rights did not go through (%v); what is above says why", err)

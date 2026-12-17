@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/wording"
 )
 
 // Tasks of whitehat that start another copy or end with an error are urgent:
@@ -56,7 +58,7 @@ func TestNeedsWhitehatTasksToRegisterAgain(t *testing.T) {
 	if len(got) != 2 || Urgent(nil, got) != 0 {
 		t.Fatalf("%+v", got)
 	}
-	if strings.Contains(got[0].Text, "does not happen") || !strings.Contains(got[0].Text, "registered again") || !strings.Contains(got[0].How, "Schedule-Collect.ps1") {
+	if strings.Contains(got[0].Text, "does not happen") || !strings.Contains(got[0].Text, "registered again") || strings.Contains(got[0].How, "Schedule-Collect.ps1") != (wording.OS == "windows") {
 		t.Errorf("this computer: %+v", got[0])
 	}
 	if got[1].Host != "den" || !strings.HasPrefix(got[1].How, "On den: ") {

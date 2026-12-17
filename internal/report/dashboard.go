@@ -20,6 +20,7 @@ import (
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // DashboardName is the one-page overview kept in an environment's reports folder.
@@ -653,7 +654,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 			if _, quieted := latest.expected[f.Key]; d.Verdict == "expected" && !quieted {
 				switch {
 				case d.Pending:
-					own.StillOpen = "your answer waits for your confirmation. Press \"Confirm my answers\"; Windows asks once for all the answers that wait."
+					own.StillOpen = wording.In("your answer waits for your confirmation. Press \"Confirm my answers\"; Windows asks once for all the answers that wait.")
 				case d.Via != "":
 					own.StillOpen = "the answer was given on another device, and only an answer at this computer takes a finding out of the open ones."
 				case !covers(d, f):
@@ -882,4 +883,4 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	return v
 }
 
-var dashboardTmpl = template.Must(template.New("dashboard").Parse(dashboardPage))
+var dashboardTmpl = template.Must(template.New("dashboard").Parse(wording.In(dashboardPage)))

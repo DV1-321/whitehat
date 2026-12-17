@@ -1,6 +1,10 @@
 package ui
 
-import "html/template"
+import (
+	"html/template"
+
+	"whitehat/internal/wording"
+)
 
 // The welcome, sign-in and Settings pages. They are served by this program
 // only; the saved overview file has none of them.
@@ -119,7 +123,7 @@ var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main cl
 </main>
 ` + pageFoot))
 
-var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<main>
+var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageHead + `<main>
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
@@ -287,7 +291,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 <tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the three rows this page writes are share_decisions, notifications and auto_actions_also, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
 </table></div>
 </main>
-` + pageFoot))
+` + pageFoot)))
 
 // authScript is served as /auth.js to the three pages above.
 const authScript = `(function(){

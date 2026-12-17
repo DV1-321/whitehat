@@ -133,8 +133,7 @@ func main() {
 	seal.MarkDir, seal.MarkEnsure, seal.MarkProblem, seal.Elevated = admindir.Dir, admindir.Ensure, admindir.Problem, collect.Elevated
 	remediate.Elevated = collect.Elevated
 	decide.OwnDir, decide.Elevated = admindir.Dir, collect.Elevated
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	ctx := untilInterrupted()
 	var err error
 	switch os.Args[1] {
 	case "collect":
@@ -1174,6 +1173,27 @@ func cmdDoctor(ctx context.Context, args []string) error {
 	fs.Parse(args)
 	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: dataOf(*data, *env), Version: Version, Now: time.Now().UTC()}))
 	return nil
+}
+
+// untilInterrupted ends with Ctrl+C, except one meant for what a page asked
+// root's rights for in the same terminal (isolate.Asking). On Linux and macOS
+// it also ends when the system stops whitehat, as it does when the computer is
+// switched off: a round then still takes its mark away (agent.Lock).
+func untilInterrupted() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt)
+	if thisOS != "windows" {
+		signal.Notify(ch, syscall.SIGTERM)
+	}
+	go func() {
+		for sig := range ch {
+			if sig != os.Interrupt || !isolate.Asking() {
+				cancel()
+			}
+		}
+	}()
+	return ctx
 }
 
 // cmdUI serves the overview with buttons to this computer only, until it is

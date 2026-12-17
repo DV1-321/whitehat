@@ -4,6 +4,7 @@ package isolate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -58,6 +59,19 @@ func (local) Enable(ctx context.Context, indexes []int) error {
 	_, err := ps(ctx, "Get-NetAdapter -InterfaceIndex "+indexList(indexes)+" | Enable-NetAdapter -Confirm:$false")
 	return err
 }
+
+// Manual is what a person has to do where whitehat cannot cut this computer
+// off the network itself; nil where it can.
+func Manual() error { return nil }
+
+// Sudo is not for Windows.
+func Sudo(string, []string, ...string) (*exec.Cmd, error) {
+	return nil, errors.New("there is no sudo to use on Windows")
+}
+
+// Asking reports whether a command with administrator rights has the terminal
+// of this program. On Windows it has a window of its own.
+func Asking() bool { return false }
 
 // Elevate starts this program again with administrator rights. Windows shows
 // its own consent prompt (UAC) first; that prompt is the person's last say.

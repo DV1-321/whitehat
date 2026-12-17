@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -176,6 +177,9 @@ func TestUI(t *testing.T) {
 		const row = "| auto_actions | none |\n"
 		os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte(strings.Replace(string(b), row, row+extra, 1)), 0o640)
 	}
+	oManual := manual
+	defer func() { manual = oManual }()
+	manual = func() error { return nil }
 	rules("")
 	for _, id := range []string{"emergency", "emergency-confirm"} {
 		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "switched off for this environment") || len(elevated) != 0 {
@@ -206,6 +210,14 @@ func TestUI(t *testing.T) {
 	if strings.Contains(page, `action="/run/emergency-confirm"`) {
 		t.Error("the confirm step must not be a standing button")
 	}
+	// Where whitehat cannot do it, it says at once what to do by hand.
+	manual = func() error { return errors.New("pull the cable yourself") }
+	for _, id := range []string{"emergency", "emergency-confirm"} {
+		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "pull the cable yourself") || len(elevated) != 0 {
+			t.Fatalf("%s where it cannot be done: elevated=%v", id, elevated)
+		}
+	}
+	manual = func() error { return nil }
 	do(t, s, "POST", "/run/emergency-confirm", nil)
 	if len(elevated) != 1 || strings.Join(elevated[0], " ") != "isolate -yes -env "+env+" -pause" {
 		t.Fatalf("confirm: %v", elevated)
