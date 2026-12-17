@@ -35,6 +35,7 @@ func TestSDDLProblem(t *testing.T) {
 		// What this check cannot read counts against it.
 		{"D:(A;;FA;;;BA)", "owner could not be read"},
 		{"O:BA", "access rules could not be read"},
+		{"O:BA;FA;;;WD)D:", "access rules could not be read"},
 		{"O:BAD:(A;;ZZ;;;BU)", unread},
 		{"O:BAD:(A;;0xZZ;;;BU)", unread},
 		{"O:BAD:(A;;FA;;BU)", unread},

@@ -12,7 +12,7 @@ func FuzzSDDL(f *testing.F) {
 	for _, s := range []string{
 		"O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
 		"O:SYG:SYD:(A;;FA;;;WD)", "O:BAD:(D;;FA;;;WD)(A;;GR;;;BU)", "O:BAD:NO_ACCESS_CONTROL", "O:BAD:", "",
-		"O:BAD:(XA;;FX;;;BU;(x))S:(AU;;FA;;;WD)",
+		"O:BAD:(XA;;FX;;;BU;(x))S:(AU;;FA;;;WD)", "O:BA;FA;;;WD)D:",
 	} {
 		f.Add(s)
 	}
@@ -25,8 +25,9 @@ func FuzzSDDL(f *testing.F) {
 		}
 		// The same rules with one more that lets everyone write, put at the
 		// front and at the end of the list.
-		loc := daclRe.FindStringSubmatchIndex(s)
-		for _, at := range []int{loc[4], loc[5]} {
+		head := len(ownerRe.FindString(s))
+		loc := daclRe.FindStringSubmatchIndex(s[head:])
+		for _, at := range []int{head + loc[4], head + loc[5]} {
 			for _, rule := range []string{"(A;;FA;;;WD)", "(A;OICI;GW;;;BU)", "(A;;0x40000000;;;AU)", "(A;;WD;;;S-1-5-21-1-2-3-1001)"} {
 				if worse := s[:at] + rule + s[at:]; sddlProblem(worse) == "" {
 					t.Fatalf("not seen: %q", worse)

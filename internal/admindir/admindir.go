@@ -85,8 +85,10 @@ var names = map[string]string{"BU": "Users", "AU": "Authenticated Users", "WD": 
 const unread = "it has an access rule this check cannot read"
 
 var (
-	ownerRe = regexp.MustCompile(`^O:(S-[0-9-]+|[A-Z]{2})`)
-	daclRe  = regexp.MustCompile(`D:([A-Z_]*)((?:\([^()]*\))*)`)
+	// The owner, with the group after it when there is one; what follows is
+	// the list of rules, and nothing may stand between.
+	ownerRe = regexp.MustCompile(`^O:(S-[0-9-]+|[A-Z]{2})(?:G:(?:S-[0-9-]+|[A-Z]{2}))?`)
+	daclRe  = regexp.MustCompile(`^D:([A-Z_]*)((?:\([^()]*\))*)`)
 	aceRe   = regexp.MustCompile(`\(([^()]*)\)`)
 )
 
@@ -102,6 +104,7 @@ func sddlProblem(sddl string) string {
 	if !owners[m[1]] {
 		return "it is owned by an account that is not an administrator (" + who(m[1]) + ")"
 	}
+	sddl = sddl[len(m[0]):]
 	d := daclRe.FindStringSubmatchIndex(sddl)
 	if d == nil {
 		return "its access rules could not be read"
