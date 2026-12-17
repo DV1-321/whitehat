@@ -434,6 +434,7 @@ func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
 	if c.Seal.Tripped() {
 		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
 	}
+	fmt.Println("Your charter: " + path)
 	if c.Rules.SelfUpdate != value {
 		pass := ""
 		if c.Seal.Intact() {
@@ -1152,6 +1153,17 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 			fmt.Print("\nPress Enter to close this window.")
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}()
+	}
+	if *auto != "" {
+		// What goes by that row is the hourly task, so without -env the folder
+		// it looks after is the one that is meant.
+		named := false
+		fs.Visit(func(f *flag.Flag) { named = named || f.Name == "env" })
+		if tasks, err := listTasks(ctx); err == nil && !named {
+			if had, _, _ := health.Set(tasks, installedCopy()); had != "" {
+				*env = had
+			}
+		}
 	}
 	dir, rule := "", "off"
 	var unread error // why the charter cannot be read

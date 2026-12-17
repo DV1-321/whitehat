@@ -72,6 +72,13 @@ func (h Host) RunsWhitehat() bool {
 	return h.Collector != "none"
 }
 
+// Blank reports whether the environment folder env has no charter yet: none
+// is there, or an empty file.
+func Blank(env string) bool {
+	b, err := os.ReadFile(filepath.Join(env, "CHARTER.md"))
+	return os.IsNotExist(err) || err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) == ""
+}
+
 // FollowsNobody reports whether self_update says follow while no other host
 // of the charter could run a release first, so that whitehat would wait for
 // good. local is the host this computer is, or "" when that is not known:

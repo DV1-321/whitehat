@@ -74,6 +74,7 @@ type phoneUpdaters struct {
 }
 
 type updatesView struct {
+	Itself    *selfUpdateView
 	All       bool         // every name of charter.Updates is ticked
 	Items     []updateItem // the names that work on this computer's system
 	Elsewhere []updateItem // the names for the other system
@@ -146,6 +147,7 @@ func (s *Server) updatesView(ctx context.Context) *updatesView {
 	if c.Seal.Tripped() {
 		v.Broken = c.Seal.Why()
 	}
+	v.Itself = s.selfUpdateView(ctx, c)
 	on := map[string]bool{}
 	for _, id := range c.Rules.AutoAlso {
 		on[id] = true

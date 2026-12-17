@@ -44,6 +44,10 @@ import (
 // its fixed list are taken, only while the person's own row auto_actions says
 // safe, and on a sealed charter only with the seal's passphrase.
 //
+// whitehat itself: the page writes a fourth row, self_update, by
+// charter.SetSelfUpdate, when the person presses that switch; on a sealed
+// charter only with the seal's passphrase (selfupdate.go).
+//
 // Messages: the page makes the address messages go to (internal/notify), and
 // writes the one other row of CHARTER.md it may write: notifications, by
 // charter.SetNotifications, when the person presses the switch. The page then
@@ -667,6 +671,10 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 		}
 	case what == "alone/set":
 		if err := s.alonePress(r, res); err != nil {
+			fail(err)
+		}
+	case what == "itself/on" || what == "itself/off":
+		if err := s.selfUpdatePress(r, what == "itself/on", res); err != nil {
 			fail(err)
 		}
 	case strings.HasPrefix(what, "notify/"):

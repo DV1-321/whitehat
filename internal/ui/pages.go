@@ -197,7 +197,16 @@ var settingsTmpl = template.Must(template.New("settings").Parse(pageHead + `<mai
 {{end}}{{end}}</div>
 
 <h2 id="updates">Updates</h2>
-<div class="card">{{with .Updates}}
+<div class="card">{{with .Updates}}{{with .Itself}}
+<h3>whitehat itself</h3>
+<p>whitehat keeping itself up to date is <span class="{{if .On}}on">on{{else}}off">off{{end}}</span>. {{if .On}}When a newer release is published, whitehat installs it by itself within some hours{{if .Follow}}, once another computer of your charter has run it for a day without trouble{{end}}.{{else}}Switch it on and whitehat installs its own newer releases by itself.{{end}} It installs only a release its owner signed, tries it out, and goes back to the version before if it does not work here.</p>
+{{if .Nobody}}<p class="pkmsg">Your charter says <code>self_update: follow</code>, and no other computer in it could run a release first, so whitehat here would wait for good. The button below makes it update by itself.</p>{{end}}
+{{if .Cannot}}<p class="pkmsg">For now whitehat cannot do this here: {{.Cannot}}.</p>{{else if and .On .NoTask}}<p class="pkmsg">It does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so this cannot be changed here. If the change was yours, seal the charter again first: <code>whitehat seal -env {{$.Env}}</code></p>{{else}}
+<form class="col" method="post">{{if .Sealed}}<label for="its">Passphrase of the seal</label><input id="its" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
+{{if or (not .On) .Nobody}}<button formaction="/settings/itself/on">Keep whitehat up to date by itself</button>{{end}}{{if .On}} <button class="quiet" formaction="/settings/itself/off">Switch this off</button>{{end}}</form>{{end}}
+<p class="muted">This writes one row of your CHARTER.md, self_update, and nothing else in it. The command <code>whitehat update -auto yes</code> does the same.</p>
+<h3>The other programs</h3>{{end}}
 <p>These are the package managers and updaters whitehat found on this computer. Tick the ones whitehat may run by itself to install updates, or tick <b>Manage all updates</b>. Untick to take it back. Nothing here is ticked until you tick it.</p>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if .Missed}}<p class="pkmsg">whitehat could not look for them on this computer: {{.Missed}}</p>{{else if not .Looked}}<p class="muted">This page does not look for them; the boxes still work.</p>{{end}}

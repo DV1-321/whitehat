@@ -1302,6 +1302,13 @@ func cmdUI(ctx context.Context, args []string) error {
 		now := time.Now().UTC()
 		return append(health.Local(envAbs, Version, problems, now), health.Silent(envAbs, tasks, now)...)
 	}
+	// Settings has the switch for whitehat's own updates, and says when
+	// nothing here would act on it.
+	s.Upkeep = func(ctx context.Context) (string, bool, error) {
+		tasks, err := listTasks(ctx)
+		_, hourly := ownTask(tasks, health.AloneTask)
+		return notHere(), hourly, err
+	}
 	// Settings says which updaters this computer has, and makes the task
 	// that runs the person's own ones as them when one of those is ticked.
 	if remediate.Supported {
@@ -1926,10 +1933,7 @@ func writeStarter(env string) (host string, err error) {
 }
 
 // blankCharter reports an environment folder with no charter, or an empty one.
-func blankCharter(env string) bool {
-	b, err := os.ReadFile(filepath.Join(env, "CHARTER.md"))
-	return os.IsNotExist(err) || err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) == ""
-}
+func blankCharter(env string) bool { return charter.Blank(env) }
 
 // homeEnv is the environment folder of a person who named none: "whitehat" in
 // their own folder. It is what the Start menu entry opens.

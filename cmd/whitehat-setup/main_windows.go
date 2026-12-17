@@ -10,10 +10,11 @@
 //   - adds an entry to "Installed apps" so it can be removed, and one to the
 //     Start menu,
 //   - asks whether to put a shield on the desktop, to have whitehat start with
-//     the computer, and to show how to keep it on the taskbar (Microsoft lets
-//     only the person pin there, not a setup program). Enter keeps what is
-//     there on an update. With -quiet, or without a desktop, it asks nothing
-//     and changes none of these, except as -desktop and -startup say.
+//     the computer and keep itself up to date, and to show how to keep it on
+//     the taskbar (Microsoft lets only the person pin there, not a setup
+//     program). Enter keeps what is there on an update. With -quiet, or
+//     without a desktop, it asks nothing and changes none of these, except as
+//     -desktop, -startup and -updates say.
 //
 // It installs no service, and starts whitehat only when it was asked to have
 // it start with the computer. Environments (CHARTER.md,
@@ -65,9 +66,10 @@ func main() {
 	quiet := flag.Bool("quiet", false, "ask nothing and do not wait for Enter at the end")
 	desktop := flag.String("desktop", "", "yes or no: the shield on the desktop, without asking (no removes it)")
 	startup := flag.String("startup", "", "yes or no: have whitehat start when the computer is switched on, without asking (no stops that)")
+	updates := flag.String("updates", "", "yes or no: have whitehat keep itself up to date, without asking (it writes the one row self_update of your charter)")
 	asker := flag.String("as", "", "used by the setup itself: the account that started it")
 	flag.Parse()
-	for name, v := range map[string]string{"desktop": *desktop, "startup": *startup} {
+	for name, v := range map[string]string{"desktop": *desktop, "startup": *startup, "updates": *updates} {
 		if _, _, err := setup.Given(name, v); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat-setup:", err)
 			os.Exit(2)
@@ -90,7 +92,7 @@ func main() {
 	if *uninstall {
 		err = runUninstall()
 	} else {
-		err = runInstall(*skipOsquery, in, *desktop, *startup, *asker)
+		err = runInstall(*skipOsquery, in, setup.Switches{Desktop: *desktop, Startup: *startup, Updates: *updates}, *asker)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat-setup: stopped:", err)
@@ -116,7 +118,7 @@ func destDir() (string, error) {
 	return filepath.Join(pf, "whitehat"), nil
 }
 
-func runInstall(skipOsquery bool, in *bufio.Reader, desktop, startup, asker string) error {
+func runInstall(skipOsquery bool, in *bufio.Reader, said setup.Switches, asker string) error {
 	dest, err := destDir()
 	if err != nil {
 		return err
@@ -127,7 +129,7 @@ func runInstall(skipOsquery bool, in *bufio.Reader, desktop, startup, asker stri
 	if in != nil {
 		now = present(exe, asker)
 	}
-	want, err := setup.Ask(in, os.Stdout, now, desktop, startup)
+	want, err := setup.Ask(in, os.Stdout, now, said)
 	if err != nil {
 		return err
 	}
@@ -226,7 +228,9 @@ func runInstall(skipOsquery bool, in *bufio.Reader, desktop, startup, asker stri
 	if out, err := exec.Command(exe, "version").CombinedOutput(); err == nil {
 		fmt.Printf("\nInstalled: %s", out)
 	}
-	if !doStartup(exe, want.Start, asker) {
+	runs := doStartup(exe, want.Start, asker)
+	doUpdates(exe, want.Updates, asker, in != nil)
+	if !runs {
 		fmt.Println("\nNothing was started and no service was installed.")
 	}
 	fmt.Printf(`
@@ -284,8 +288,10 @@ func present(exe, asker string) setup.Present {
 	defer cancel()
 	tasks, err := health.ReadTasks(ctx)
 	if err != nil {
+		p.Updates = setup.UpdatesUnknown
 		return p
 	}
+	p.Updates = setup.UpdatesIn(environment(tasks, exe))
 	for _, t := range tasks {
 		if t.Name != health.WatchTask {
 			continue
@@ -300,6 +306,21 @@ func present(exe, asker string) setup.Present {
 		}
 	}
 	return p
+}
+
+// environment is the folder whose charter counts here: the one whitehat's
+// tasks look after, else the person's own, else "".
+func environment(tasks []health.Task, exe string) string {
+	if env, _, _ := health.Set(tasks, exe); env != "" {
+		return env
+	}
+	if env := strings.TrimSpace(os.Getenv("WHITEHAT_ENV")); env != "" {
+		return env
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, "whitehat")
+	}
+	return ""
 }
 
 // doDesktop puts the shield on the desktop or takes it away. One that is
@@ -352,6 +373,32 @@ func doStartup(exe string, do setup.Do, asker string) (started bool) {
 		return false
 	}
 	return do == setup.Add
+}
+
+// doUpdates has the installed program write the one row of the charter that
+// says whether whitehat keeps itself up to date ("whitehat update -auto"). On
+// a sealed charter that asks for the passphrase of the seal, when a person is
+// there to type it.
+func doUpdates(exe string, do setup.Do, asker string, attended bool) {
+	answer := map[setup.Do]string{setup.Add: "yes", setup.Remove: "no"}[do]
+	if answer == "" {
+		return
+	}
+	fmt.Println()
+	if me := account(); asker != "" && !strings.EqualFold(asker, me) {
+		fmt.Printf("Whether whitehat keeps itself up to date was not changed: Windows was approved by\n%s, and the charter is the other account's. Open whitehat and use Settings, Updates.\n", me)
+		return
+	}
+	cmd := exec.Command(exe, "update", "-auto", answer)
+	cmd.Env = winps.Env(os.Environ())
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if attended {
+		cmd.Stdin = os.Stdin
+	}
+	if err := cmd.Run(); err != nil {
+		fmt.Println("That did not work; the line above says why. whitehat itself is installed.")
+		fmt.Println("To try again: open whitehat, then Settings, Updates.")
+	}
 }
 
 func installOsquery(dst string) error {

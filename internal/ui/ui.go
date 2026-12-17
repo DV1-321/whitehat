@@ -171,8 +171,16 @@ type Server struct {
 	// registering it again puts that right; with register, it first registers
 	// that task for the account the page runs as. Nil: the page does neither.
 	UserTask func(ctx context.Context, register bool) (problem string, again bool, err error)
+	// Upkeep says why whitehat on this computer cannot update itself at all
+	// ("" when it can), and whether the hourly task that does it is there.
+	// Nil: the page does not say (see selfupdate.go).
+	Upkeep func(ctx context.Context) (cannot string, hourly bool, err error)
 
-	updMu       sync.Mutex // guards the fields below (see updates.go)
+	updMu       sync.Mutex // guards the fields below (see updates.go and selfupdate.go)
+	keepAt      time.Time
+	keepCannot  string
+	keepHourly  bool
+	keepErr     error
 	updAt       time.Time
 	updFound    []remediate.Found
 	updErr      error
