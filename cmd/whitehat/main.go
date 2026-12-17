@@ -61,7 +61,7 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X main.Version=...".
-var Version = "0.3.65-dev"
+var Version = "0.3.66-dev"
 
 const usage = `whitehat %s - a defensive agent that acts only as far as your charter allows
 

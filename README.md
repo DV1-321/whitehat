@@ -36,18 +36,18 @@ This is Phase 1: *know the environment, know the threats*.
 
 ## Project health
 
-Measured on 2026-12-17, on the source of release 0.3.65. The checks
+Measured on 2026-12-17, on the source of release 0.3.66. The checks
 run again on every push; the badge above and the
 [Actions tab](https://github.com/DV1-321/whitehat/actions) show the current
 result.
 
 | Check | Result | How it is measured |
 |---|---|---|
-| Tests | 779 passing (with 323 sub-tests), 0 failing, 9 skipped | `go test ./...` on Windows; they also run on Linux and macOS at every push. The 9 skipped need administrator rights, a real osquery, a live host, the right to make symbolic links, a POSIX system, or a computer without an SSH client; those for administrator rights run at every push |
+| Tests | 781 passing (with 325 sub-tests), 0 failing, 9 skipped | `go test ./...` on Windows; they also run on Linux and macOS at every push. The 9 skipped need administrator rights, a real osquery, a live host, the right to make symbolic links, a POSIX system, or a computer without an SSH client; those for administrator rights run at every push |
 | A real install | passes | at every push, on a Linux computer and a Mac of GitHub's: whitehat is installed, starts with the computer, reads it, is replaced by a newer version and removed (`.github/bin/trial`) |
 | A real self-update | passes | after each release and once a week, on Windows, Linux and macOS computers of GitHub's: the release before the newest is installed, and its hourly run fetches the newest one, checks who signed it, installs it and tries it out (`.github/workflows/update.yml`) |
 | Test coverage | 71.3% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
-| Coverage of the core logic | relsign 95.2%, assess 92.6%, hunt 92.0%, agent 90.1%, watch 89.9%, brief 89.9%, investigate 87.5%, startup 85.7%, llm 85.5%, remediate 85.2%, decide 84.1%, charter 83.5%, fix 82.1%, trim 81.4%, feeds 79.5%, seal 79.2%, ui 76.8%, report 75.4%, selfcheck 70.7% | same run, per package |
+| Coverage of the core logic | relsign 95.2%, assess 92.6%, hunt 92.0%, agent 90.1%, watch 89.9%, brief 89.9%, investigate 87.5%, startup 85.8%, llm 85.5%, remediate 85.2%, decide 84.1%, charter 83.5%, fix 82.1%, trim 81.4%, feeds 79.8%, seal 79.2%, ui 76.8%, report 75.4%, selfcheck 70.7% | same run, per package |
 | Known vulnerabilities | 0 found in the code for Windows, Linux and macOS | `govulncheck` with the Go release that whitehat is built with, at every push and every day, against the Go vulnerability database of that day |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
 | Secrets in the code or history | 0 found in the whole history | `gitleaks` 8.30.1 over every commit; it also runs before every commit and every build |
