@@ -100,7 +100,10 @@ var skipped = map[string]bool{
 	"decoy_reads":    true, // events of the last 30 days; the decoy check judges them
 	"decoy_signins":  true,
 	"whitehat_alone": true, // whitehat's own record; the overview shows it
-	"adb_info":       true, // the tool that read a phone, not the phone
+	// The weekly tests' records change each week; their own checks judge them.
+	"alarm_test":   true,
+	"restore_test": true,
+	"adb_info":     true, // the tool that read a phone, not the phone
 }
 
 var specs = map[string]spec{

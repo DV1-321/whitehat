@@ -50,6 +50,7 @@ import (
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/restoretest"
 	"whitehat/internal/router"
 	"whitehat/internal/rules"
 	"whitehat/internal/safefile"
@@ -119,6 +120,7 @@ Usage:
   whitehat decoyport -env dir -ports 2222[,23] [-status]     listen on a port nothing of yours uses, on this computer's private addresses, and report who connects (charter must say decoy_port: listen)
   whitehat contain  -env dir -block addr | -undo addr | -status  elevated (root on Linux and macOS): block one IPv4 address at THIS computer's firewall, or take the block off (charter must say containment: allowed or auto)
   whitehat alarmtest -env dir [-status]  elevated: test now that the antivirus, the live watch and phone messages work (charter live_drill: weekly runs it each week)
+  whitehat restoretest [-status]       elevated: read back from File History or Time Machine the test file left a week ago, and leave a new one (live_drill: weekly runs it each week)
   whitehat evidence -env dir [-anchor hex]                   say whether the record of what the tripwires saw still holds together, and whether an anchor from a message is in it
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir] [-accept]                      check CHARTER.md; -accept tells whitehat that the rules as they are now are the ones you mean
@@ -229,6 +231,8 @@ func main() {
 		err = cmdContain(ctx, os.Args[2:])
 	case "alarmtest":
 		err = cmdAlarmTest(ctx, os.Args[2:])
+	case "restoretest":
+		err = cmdRestoreTest(ctx, os.Args[2:])
 	case "evidence":
 		err = cmdEvidence(os.Args[2:])
 	case "trim":
@@ -470,6 +474,12 @@ func cmdCollect(ctx context.Context, args []string) error {
 		if rows := alarmtest.Rows(admindir.Dir()); rows != nil {
 			s.Tables[alarmtest.Table] = snapshot.Table{Source: "alarm-test", Query: "how each part of the last weekly alarm test went (antivirus, live watch, phone), when its test file was left, and a test account it could not remove, from alarm-test.json in whitehat's admin folder", Rows: rows}
 			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", alarmtest.Table, len(rows))
+		}
+		// And how the last sample restore went: whether the backup gave back
+		// the file left a week before (internal/restoretest).
+		if rows := restoretest.Rows(admindir.Dir()); rows != nil {
+			s.Tables[restoretest.Table] = snapshot.Table{Source: "restore-test", Query: "how the last weekly restore test went: for each backup (File History of each account, Time Machine), whether the test file left a week before came back from it, and where the new one was left, from restore-test.json in whitehat's admin folder", Rows: rows}
+			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", restoretest.Table, len(rows))
 		}
 		// And which package managers and updaters this computer has, so that
 		// the owner's other computers can show them too. Folders and the
@@ -909,6 +919,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// The weekly alarm test is about whitehat's own alarms, so it does
 		// not wait on what the charter lets whitehat fix here.
 		alarmTestDue(ctx, target, now)
+		// So does the weekly sample restore: it reads back from the backup
+		// and leaves one small file, and changes no setting.
+		restoreTestDue(ctx, target, now)
 		// Whether whitehat also looks after this computer is another question.
 		// A no there is no failure of this run: the task is registered for
 		// every charter, so that whitehat can look after itself.

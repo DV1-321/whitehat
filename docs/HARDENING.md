@@ -1839,6 +1839,39 @@ runs on also sends one phone message when its backups stop, with the number of
 days since the newest copy, and no more until a new copy arrives and stops
 again.
 
+**The weekly restore test.** A backup that runs is not yet a backup that gives
+files back. With `| live_drill | weekly |` in the charter, whitehat's hourly
+task, once a week, leaves one small text file, `whitehat restore test.txt`,
+where the backup copies from, and the next week reads it back from the backup
+and compares it with what it wrote (`whitehat restoretest` runs it now, from an
+elevated prompt; `-status` says how the last one went).
+
+- Windows, File History: for each account that has File History set up, the
+  file goes in that account's Contacts folder. File History copies that folder
+  by default, and Controlled folder access does not guard it, so the weekly
+  write is never blocked or counted as a change that protection would have
+  stopped. The copy is read from File History's folder on the backup disk.
+- macOS, Time Machine: the file goes in `/Users/Shared`, and the copy is read
+  from the newest backup. Reading a backup needs Full Disk Access for
+  `/opt/whitehat/whitehat` (System Settings, Privacy & Security, Full Disk
+  Access); without it the test says so.
+- Linux: there is no restore test. restic, Borg and Déjà Dup need their
+  password to read a backup, and Timeshift and Snapper keep their copies on the
+  same disk.
+
+The file holds a line saying what it is and a random token, nothing else. It
+is made only where nothing is: whatever is at that name is removed first (a
+link itself, never what it leads to), the new file is checked to be where it
+was meant to be, and a link to another folder is never written through. At
+most 4 KiB of any copy is read, plain files only.
+
+If the backup ran after the file was left and holds no copy that reads the
+same, that is a finding, medium (high on a critical host), with the press that
+opens the backup settings; whitehat tries again the next week. A backup that
+has not run since, a disk that is not plugged in, or a backup on a network
+folder is said in the check and is no finding: the backups check above reports
+a backup that stopped. A file found proves that one file came back, not that
+every file would, and not that the backup would outlive a fire or a theft.
 **The BitLocker recovery key.** On Windows, when BitLocker protects a drive,
 whitehat reads Windows' BitLocker log for the records Windows writes when it
 saves the recovery key to the domain, to a Microsoft account or to a work or

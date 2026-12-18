@@ -405,6 +405,7 @@ func Run(in Input) *Result {
 		r.decoyEvents(h, s)
 		r.evidenceRecord(h, s)
 		r.alarmTest(h, s)
+		r.restoreTest(h, s)
 		r.knownBad(h, s)
 		r.unusedPorts(h, s)
 		r.unusedAdmins(h, s)

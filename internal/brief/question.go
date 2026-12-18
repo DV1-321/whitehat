@@ -71,6 +71,7 @@ var wording = map[string]string{
 	"encryption/recovery-key-unsaved": "Do you keep the BitLocker recovery key of HOST somewhere other than HOST itself (printed, on a USB stick, in a password manager)?",
 	"encryption/recovery-key-failed":  "Do you keep the BitLocker recovery key of HOST somewhere other than HOST itself (printed, on a USB stick, in a password manager)?",
 	"encryption":                      "Did you leave this drive or storage on HOST this way on purpose (not connected just now, or not encrypted)?",
+	"backup/restore-failed":           "Did you leave the folder of whitehat's test file out of HOST's backup on purpose?",
 	"backup":                          "Is HOST backed up in a way whitehat cannot see (a backup server, a NAS, a cloud backup program)?",
 	"ransomware":                      "Did you leave Windows' ransomware protection on HOST this way on purpose?",
 	"unused":                          "Do you still need this on HOST, though nobody used it for 30 days?",
