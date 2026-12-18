@@ -1794,6 +1794,83 @@ one that started it with sudo), and the last other administrator that is a
 local, enabled account. It is always shown first, and never done alone: no
 charter row lets whitehat change who administers a computer by itself.
 
+## Ransomware readiness
+
+Ransomware encrypts every file it can reach and asks for money. What decides
+how that ends is mostly ready beforehand: a copy of the files it could not
+reach, a recovery key that is not on the locked drive, and a protection that
+stops untrusted programs from changing your folders in the first place.
+whitehat checks these three, says plainly what it found, and offers the press
+that helps. It reads only; it never sees a file's contents, a backup's
+contents or a key.
+
+**Backups kept away from the computer.** Each collection reads where this
+computer keeps copies of its files:
+
+- Windows: Windows Backup (its log: the last run that finished and the last
+  that failed), File History (whether it is set up, and when its catalogue was
+  last written), the folders kept in OneDrive (Documents, Desktop, Pictures)
+  and restore points.
+- macOS: Time Machine (its backup disks, whether each is encrypted, and the
+  newest backup).
+- Linux: active systemd timers of common backup tools (restic, Borg, Déjà Dup
+  and the like), and Timeshift and Snapper snapshots.
+
+Restore points, Timeshift and Snapper keep their copies on the computer's own
+disk, which ransomware deletes first, so they are named but do not count as a
+backup. No copy kept away from the computer is a finding, medium (high on a
+host the charter calls critical). A backup that is set up but whose newest copy
+is more than 7 days old is a finding too, medium, or high after 30 days; it
+names the newest copy and says the common reasons (the disk is unplugged, full,
+or a password changed). OneDrive copies all the time, so it is never "stopped";
+a Linux backup timer cannot say when it last ran or where it copies to, so it
+counts as kept away. If a computer is backed up in a way whitehat cannot see (a
+backup server, a NAS job, a cloud backup program), answer "I expect this".
+
+**Fix this** opens the computer's own backup settings for the person signed in
+(Windows: Settings, Backup; macOS: Time Machine's settings), where they choose
+the disk or the online place. whitehat cannot make that choice, so the fix
+counts as part of the way only: the finding closes when the next collection
+shows a backup. Linux has no such page; the finding says how to set up a tool
+that runs by itself.
+
+With `notifications | urgent` and a phone address set, the computer whitehat
+runs on also sends one phone message when its backups stop, with the number of
+days since the newest copy, and no more until a new copy arrives and stops
+again.
+
+**The BitLocker recovery key.** On Windows, when BitLocker protects a drive,
+whitehat reads Windows' BitLocker log for the records Windows writes when it
+saves the recovery key to the domain, to a Microsoft account or to a work or
+school account, and when such a saving failed. It never reads the key. A
+failed saving newer than the last one that worked is a finding, medium; no
+record of a saving at all is a finding, low, which says how far back the log
+goes and that a key printed or saved to a file leaves no record. Fix this opens
+BitLocker's settings, where "Back up your recovery key" saves it to the
+account, to a file on a USB stick, or prints it. If you keep the key somewhere
+else already, answer "I expect this".
+
+**Controlled folder access.** Microsoft Defender's own ransomware protection
+lets only programs Windows trusts change the files in Documents, Pictures,
+Desktop and the other protected folders. Windows comes with it off, because it
+can stop a program you use (an older editor, a game that saves into
+Documents). whitehat turns it on in two presses:
+
+1. Off is a finding, low. **Fix this** sets audit mode (the control
+   `cfa-audit`), which stops nothing and only notes, in Defender's log, each
+   change it would have stopped. Undo turns it off again.
+2. After 14 days in audit mode without a break (by the kept inventories), a
+   finding, low, offers to turn it fully on and says how many changes it noted
+   in the last 30 days. Windows Security, Protection history, names the
+   programs; allow there each one you use and trust before you press.
+   **Fix this** turns it fully on (the control `cfa-on`); Undo puts it back to
+   audit mode.
+
+Neither step is ever taken alone: no charter row lets whitehat change it by
+itself, and "Fix protections" includes only the first step, never the second.
+When a policy of your organization sets it, whitehat offers nothing and says to
+ask whoever manages the computer; when another antivirus is on, Controlled
+folder access is Microsoft Defender's and is not checked.
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
