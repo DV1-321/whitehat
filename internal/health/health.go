@@ -50,6 +50,9 @@ type Task struct {
 	Last      string `json:"last"`   // when it last ran, RFC 3339; "" never
 	Logon     string `json:"logon"`  // Interactive: only while that account is signed in; S4U: whether or not
 	Boot      bool   `json:"boot"`   // it starts when the computer does
+	// Windows only: this computer has a battery, and the task does not start
+	// while it runs on it (Windows' default for a new task).
+	Battery bool `json:"battery"`
 
 	// Linux and macOS only.
 	Ended string `json:"-"` // how the last run ended when that was not with a code of its own
@@ -113,11 +116,14 @@ func Set(tasks []Task, want string) (env, model, host string) {
 }
 
 // The tasks are named by scripts/Schedule-*.ps1, all beginning "whitehat ".
-const readTasks = `$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
+// A task held back on battery is said only where there is a battery.
+const readTasks = `$bat = [bool]@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count; ` +
+	`$t = @(Get-ScheduledTask -TaskName 'whitehat *' -ErrorAction SilentlyContinue | ForEach-Object { ` +
 	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
 	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; level = "$($_.Principal.RunLevel)"; ` +
 	`logon = "$($_.Principal.LogonType)"; boot = [bool]@($_.Triggers | ForEach-Object { "$($_.CimClass.CimClassName)" } | Where-Object { $_ -eq 'MSFT_TaskBootTrigger' }).Count; ` +
-	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
+	`battery = ($bat -and [bool]$_.Settings.DisallowStartIfOnBatteries); ` +
+	`result =if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
 
@@ -378,7 +384,8 @@ type Problem struct {
 	Task string
 	// Code: other-copy (starts another whitehat than the installed one),
 	// missing (the program it names is not there), unsafe (a person without
-	// administrator rights could replace the program), disabled, failed.
+	// administrator rights could replace the program), disabled, failed;
+	// weak, the task still runs: via-powershell, battery (not on battery).
 	Code   string
 	Detail string
 }
@@ -398,6 +405,8 @@ func (p Problem) Text() string {
 		return task + " is disabled, so it never runs"
 	case "via-powershell":
 		return task + stillRuns + "starts whitehat with administrator rights through PowerShell, which loads a .NET profiler that any program running as your account can name; register the task again"
+	case "battery":
+		return task + stillRuns + "not while this computer runs on battery, so it is skipped for as long as the computer is unplugged; register the task again"
 	case "unreadable":
 		return task + " runs with administrator rights and starts something whitehat cannot read as one of its own (" + d + "); register it again with the scripts of the release, or remove it if you did not make it"
 	case "failed":
@@ -423,7 +432,7 @@ func Weak(lines []string) bool {
 }
 
 // Weak reports whether the problem is one of a task that still runs.
-func (p Problem) Weak() bool { return p.Code == "via-powershell" }
+func (p Problem) Weak() bool { return p.Code == "via-powershell" || p.Code == "battery" }
 
 func clean(s string, max int) string {
 	s = strings.Join(strings.Fields(feeds.Clean(s)), " ")
@@ -549,6 +558,10 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 			// The detail is for a whitehat older than this code, which shows
 			// a problem it does not know as the task's name and its detail.
 			out = append(out, Problem{t.Name, "via-powershell", "it still runs, but starts with administrator rights through PowerShell; register it again"})
+		}
+		if t.Battery {
+			// The detail, too, is for an older whitehat (see above).
+			out = append(out, Problem{t.Name, "battery", "it still runs, but not while this computer runs on battery; register it again"})
 		}
 		if !Fine(t.Result) && t.Ran() {
 			at, how := "", "with code "+strconv.FormatInt(t.Result, 10)

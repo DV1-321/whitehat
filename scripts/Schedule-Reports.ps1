@@ -145,7 +145,9 @@ function Add-ReportTask($name, $trigger, $commands, $only = '') {
   $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
   if ($only) { $ps = "if ($only) { $ps }" }
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+  # On battery too: a laptop that is unplugged for the day would otherwise
+  # miss its reports until it is plugged in again.
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
   Write-Host "registered: $name"
 }
@@ -171,7 +173,9 @@ if ($Agent) {
   $ps = "& '$Whitehat' agent -popup -env '$EnvDir'"
   if ($Model) { $ps += " -model '$Model'" }
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
+  # On battery too, like the live watch: Windows' default holds the round back
+  # for as long as a laptop is unplugged, which can be all day, away from home.
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(20) -RepetitionInterval (New-TimeSpan -Hours 1)
   Register-ScheduledTask -TaskName $names[5] -Action $action -Trigger $hourly -Settings $settings -Force | Out-Null
   Write-Host "registered: $($names[5]) (every hour, without administrator rights; reaches another host only where your charter says so)"

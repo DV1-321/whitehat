@@ -287,6 +287,37 @@ func TestWeak(t *testing.T) {
 	}
 }
 
+// A task that Windows holds back while a laptop runs on battery still runs,
+// but not for as long as the laptop is unplugged: the round of a computer that
+// was unplugged one afternoon did not start for hours. That is said, as a
+// task to register again, and does not stop a round from starting it.
+func TestBattery(t *testing.T) {
+	tasks, err := parseTasks(`[{"name":"whitehat agent round","state":"Queued","program":"powershell.exe","arguments":"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"& 'C:\\Program Files\\whitehat\\whitehat.exe' agent -popup -env 'D:\\e'\"","level":"Limited","result":0,"last":"2026-12-18T01:00:59Z","battery":true}]`)
+	if err != nil || len(tasks) != 1 || !tasks[0].Battery {
+		t.Fatalf("%+v %v", tasks, err)
+	}
+	got := Judge(tasks, installed, nil, func(string) bool { return true })
+	if len(got) != 1 || got[0].Code != "battery" || !got[0].Weak() {
+		t.Fatalf("%+v", got)
+	}
+	if text := got[0].Text(); !strings.Contains(text, stillRuns) || !strings.Contains(text, "battery") || !Weak([]string{text}) {
+		t.Errorf("text: %q", text)
+	}
+	// What an older whitehat shows of it, as task and detail, is weak there too.
+	if !Weak([]string{Problem{Task: got[0].Task, Code: "?", Detail: got[0].Detail}.Text()}) {
+		t.Errorf("an older reader takes it for urgent: %q", got[0].Detail)
+	}
+	ready := tasks[0]
+	ready.State = "Ready"
+	if why := Startable(ready, installed, `D:\e`, got); why != "" {
+		t.Errorf("a round held back on battery may not be started: %s", why)
+	}
+	tasks[0].Battery = false
+	if got := Judge(tasks, installed, nil, func(string) bool { return true }); len(got) != 0 {
+		t.Errorf("a task that runs on battery: %+v", got)
+	}
+}
+
 func TestRemote(t *testing.T) {
 	asOf := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) string { return asOf.Add(-d).Format(time.RFC3339) }

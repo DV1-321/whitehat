@@ -62,7 +62,9 @@ if ((Get-Content (Join-Path $EnvDir 'CHARTER.md') -Raw) -notmatch '(?m)^\|\s*sch
 $arg = 'collect -scheduled -env "' + ($EnvDir -replace '(\\+)$', '$1$1') + '"'
 if ($HostName) { $arg += " -host $HostName" }
 $action = New-ScheduledTaskAction -Execute $Whitehat -Argument $arg
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20)
+# On battery too: an unplugged laptop would otherwise leave a gap in the
+# look-back for every day it is not on mains power in the morning.
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 # S4U: as you, whether or not you are signed in, with no stored password and
 # no window. Such a sign-in has no network credentials, so the environment
 # folder must be on a local disk.
