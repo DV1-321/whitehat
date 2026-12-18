@@ -712,10 +712,11 @@ var stepWords = map[string]string{
 	"fix":      "applied the built-in fix of a finding by itself, as you or on another host over your SSH access",
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 	"self":     "compared its own program files with the published release",
+	"router":   "asked the home router which ports it opens to the internet (it only read; nothing on the router was changed)",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
-var reaches = map[string]bool{"read": true, "away": true, "revive": true, "retask": true, "battery": true, "cluster": true, "fix": true}
+var reaches = map[string]bool{"router": true, "read": true, "away": true, "revive": true, "retask": true, "battery": true, "cluster": true, "fix": true}
 
 // Did says what a step was, and how it went.
 func (s Step) Did() string {

@@ -9,38 +9,42 @@ In this order, and only when it is due:
 
 1. Fetches threat data, when the newest is older than a day (`-no-feeds`
    skips this).
-2. Assesses, when an inventory has arrived since the last assessment, when a
+2. Asks the home router once a day which ports it forwards from the internet
+   to computers at home (UPnP). It only reads; see HARDENING.md, "The home
+   router". `-no-reach` skips this.
+3. Assesses, when an inventory has arrived since the last assessment, when a
    download of threat data brought something different since, or when the
    assessment is more than a day old.
-3. Briefs, when a local model is named (`-model <name>`) and a finding has not
+4. Briefs, when a local model is named (`-model <name>`) and a finding has not
    been looked into yet. The model reads the collected inventories through
    fixed, read-only lookups. See HARDENING.md, "The briefing".
-4. Has the model draft one check from an answer "I do not expect this" that
+5. Has the model draft one check from an answer "I do not expect this" that
    no round has drafted from yet. The draft checks nothing until you approve
    it. See RULES.md.
-5. Opens a case file for a host that shows two or more signs of an attack,
+6. Opens a case file for a host that shows two or more signs of an attack,
    or was in contact with a botnet's command server, and marks the steps of
    an open case that the folder shows were done. See "Case files" below.
-6. Notes which open weaknesses are on CISA's list of those used in real
+7. Notes which open weaknesses are on CISA's list of those used in real
    attacks, so that the next rounds can say which are new there. See "Newly
    used in attacks" below.
-7. Runs the drill, once a week and after every new version. See "The drill"
+8. Runs the drill, once a week and after every new version. See "The drill"
    below.
-8. Writes down a closer look it asks a host for, and keeps the answer an
+9. Writes down a closer look it asks a host for, and keeps the answer an
    inventory brought. See "Closer looks" below.
-9. Remembers what happens regularly between your hosts, and notes when it
-   changes. See "What happens regularly" below.
-10. Writes the bill of materials of each host again when its newest inventory
+10. Remembers what happens regularly between your hosts, and notes when it
+    changes. See "What happens regularly" below.
+11. Writes the bill of materials of each host again when its newest inventory
     lists other software. See "What is installed" below.
-11. Notes the charter's rules the first time, so that a later round can tell
+12. Notes the charter's rules the first time, so that a later round can tell
     you when they change. See "When the charter changes" below.
-12. Follows the questions a briefing could not settle, from round to round.
+13. Follows the questions a briefing could not settle, from round to round.
     See "Lines of inquiry" below.
-13. Writes the overview again.
+14. Writes the overview again.
 
 Out of the box a round reaches no host: it does not collect, does not use SSH
-or adb, and fixes nothing. Three more steps go beyond the folder, and each is
-yours to allow. See "Beyond its own folder" below. `-dry-run` prints what a
+or adb, and fixes nothing. The one device it asks something of by itself is
+the home router (step 2), and it only reads there. Three more steps go beyond
+the folder, and each is yours to allow. See "Beyond its own folder" below. `-dry-run` prints what a
 round would do and does none of it; `-no-reach` leaves those three steps out
 of one round.
 

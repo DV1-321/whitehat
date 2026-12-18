@@ -2,23 +2,32 @@ package fix
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"whitehat/internal/charter"
 	"whitehat/internal/contain"
 	"whitehat/internal/locker"
 	"whitehat/internal/remediate"
+	"whitehat/internal/router"
 	"whitehat/internal/seal"
+	"whitehat/internal/upnp"
 )
 
 // Fixes that whitehat does with its own code, not with a command of the
 // catalogue (internal/remediate): blocking one address at this computer's
-// firewall (internal/contain). What keeps them narrow:
+// firewall (internal/contain), and removing one forward from the home router
+// (internal/router). What keeps them narrow:
 //   - they run on the computer whitehat runs on, never over SSH;
-//   - each needs its own charter rule, besides auto_actions;
+//   - one that changes what this computer may reach needs its own charter
+//     rule, besides auto_actions; removing a forward only takes a way in away,
+//     so the press is enough there;
 //   - each shows what it would do and waits for a second press (AsksFirst), so
 //     "Fix all" and a run alone never do one;
 //   - each is logged as a targeted fix is, and "whitehat fix -undo -key"
@@ -32,6 +41,11 @@ type Native struct {
 	Valid *regexp.Regexp
 	// Minutes is how long it may take.
 	Minutes int
+	// AsYou: it needs no administrator rights and works on every system, so
+	// the page runs it as the person, without a prompt.
+	AsYou bool
+	// First says why Fix all and acting alone leave it to a press.
+	First string
 	// Allowed says why the charter or the seal does not allow it now; "" when
 	// they do.
 	Allowed func(env string, c *charter.Charter) string
@@ -72,6 +86,7 @@ var Natives = []Native{
 		Does:    "It adds two firewall rules of whitehat's own that stop this computer from talking to that one address, until you take them off (whitehat contain -undo, or Undo on the page). Nothing else is blocked.",
 		Valid:   ipv4Re,
 		Minutes: 5,
+		First:   "its fix changes what this computer may reach, so whitehat shows it first: press Fix this on the finding",
 		Allowed: func(env string, c *charter.Charter) string {
 			if !c.Rules.ContainAllowed() {
 				return "The charter does not let whitehat block an address. To allow it when you ask, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | containment | allowed |"
@@ -117,6 +132,132 @@ var Natives = []Native{
 			return nil
 		},
 	},
+	{
+		ID:      "router-close",
+		Title:   "Ask the home router to stop forwarding %s from the internet",
+		Does:    "It asks the router, over UPnP from this computer, to remove that one forward, reads the router's list again to see that it is gone, and keeps what the forward was so that Undo can ask the router to put it back. Nothing else on the router is changed, and no password is needed or kept.",
+		Valid:   forwardRe,
+		Minutes: 2,
+		AsYou:   true,
+		First:   "its fix changes the home router, so whitehat shows it first: press Fix this on the finding",
+		Allowed: func(string, *charter.Charter) string { return "" },
+		Check: func(ctx context.Context, _ string, _ *charter.Charter, target string) (string, string) {
+			_, found, err := routerForwards(ctx, target)
+			switch {
+			case errors.Is(err, upnp.ErrNoRouter):
+				return "ok", "no router at home answers for UPnP any more, so nothing is forwarded through it"
+			case err != nil:
+				return "skip", "the home router could not be asked: " + err.Error()
+			case len(found) == 0:
+				return "ok", "the home router no longer forwards " + forwardWords(target)
+			}
+			return "bad", "the home router forwards " + forwardWords(target) + " to " + found[0].InternalClient + " port " + strconv.Itoa(found[0].InternalPort)
+		},
+		Fix: func(ctx context.Context, env string, _ *charter.Charter, target string, now time.Time) (string, string, error) {
+			rt, found, err := routerForwards(ctx, target)
+			if err != nil {
+				return "", "", err
+			}
+			was, err := json.Marshal(found)
+			if err != nil {
+				return "", "", err
+			}
+			for _, f := range found {
+				if err := rt.Close(ctx, f); err != nil {
+					return string(was), "", fmt.Errorf("the router refused to remove it: %w", err)
+				}
+			}
+			keepRouter(ctx, env, now)
+			if _, left, err := routerForwards(ctx, target); err == nil && len(left) > 0 {
+				return string(was), "", fmt.Errorf("the router said yes but still lists it; some routers take forwards back only from their own settings page")
+			}
+			writeEvidence(env, "router", map[string]string{"action": "close", "forward": target, "by": "Fix this"}, now)
+			return string(was), "the router no longer forwards it", nil
+		},
+		Undo: func(ctx context.Context, env, target, was string, now time.Time) error {
+			var list []upnp.Forward
+			if err := json.Unmarshal([]byte(was), &list); err != nil || len(list) == 0 {
+				return fmt.Errorf("the log does not say what the forward was, so it cannot be put back")
+			}
+			rt, err := routerDiscover(ctx)
+			if err != nil {
+				return err
+			}
+			for _, f := range list {
+				if fmt.Sprintf("%s/%d", strings.ToLower(f.Protocol), f.ExternalPort) != target {
+					return fmt.Errorf("the log's record of the forward does not match %s", target)
+				}
+				if err := rt.Reopen(ctx, f); err != nil {
+					return fmt.Errorf("the router refused to put it back: %w", err)
+				}
+			}
+			keepRouter(ctx, env, now)
+			writeEvidence(env, "router", map[string]string{"action": "reopen", "forward": target, "by": "Fix this, undo"}, now)
+			return nil
+		},
+	},
+}
+
+// forwardRe is a forward as a fix names it: protocol/port on the internet side.
+var forwardRe = regexp.MustCompile(`^(tcp|udp)/([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`)
+
+// routerDiscover finds the home router; tests put their own here.
+var routerDiscover = router.Discover
+
+// routerForwards asks the router for the forwards target names.
+func routerForwards(ctx context.Context, target string) (router.Router, []upnp.Forward, error) {
+	proto, p, _ := strings.Cut(target, "/")
+	port, err := strconv.Atoi(p)
+	if err != nil || !forwardRe.MatchString(target) {
+		return nil, nil, fmt.Errorf("%q does not name a forward", target)
+	}
+	rt, err := routerDiscover(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, _, err := rt.Forwards(ctx)
+	if err != nil && len(list) == 0 {
+		return nil, nil, err
+	}
+	return rt, router.Find(list, proto, port), nil
+}
+
+// keepRouter reads the router again and keeps the answer, so the overview
+// shows what is there now and not what was there before the press.
+func keepRouter(ctx context.Context, env string, now time.Time) {
+	host := ""
+	if kept, ok := router.Load(env); ok {
+		host = kept.Host
+	}
+	router.Save(env, router.Read(ctx, host, now))
+}
+
+// forwardWords says tcp/3389 as "TCP port 3389".
+func forwardWords(target string) string {
+	proto, port, _ := strings.Cut(target, "/")
+	return strings.ToUpper(proto) + " port " + port
+}
+
+// nativeFirst says why Fix all leaves the plan's native step to a press.
+func (p *Plan) nativeFirst() string {
+	for _, s := range p.Steps {
+		if n, ok := NativeByID(s.Kind); ok && n.First != "" {
+			return n.First
+		}
+	}
+	return "whitehat shows its fix first: press Fix this on the finding"
+}
+
+// RunsAnywhere says whether every step is a native fix that needs no
+// administrator rights: such a plan runs on every system, with or without
+// those rights.
+func (p *Plan) RunsAnywhere() bool {
+	for _, s := range p.Steps {
+		if n, ok := NativeByID(s.Kind); !ok || !n.AsYou {
+			return false
+		}
+	}
+	return len(p.Steps) > 0
 }
 
 // NativeByID returns one native fix.

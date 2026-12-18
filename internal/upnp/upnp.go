@@ -56,27 +56,36 @@ type Router struct {
 	loopback bool         // only in this package's tests: allow 127.0.0.1
 }
 
+// Label is what the router calls itself and where its description was read.
+func (r *Router) Label() (name, location string) { return r.Name, r.Location }
+
 // Forward is one port the router forwards from the internet to a computer
 // at home.
 type Forward struct {
 	// RemoteHost is the only internet address the forward accepts. Empty
 	// means any address on the internet.
-	RemoteHost string
+	RemoteHost string `json:"remote_host,omitempty"`
 	// ExternalPort is the port that is open on the internet side.
-	ExternalPort int
+	ExternalPort int `json:"external_port"`
 	// Protocol is "TCP" or "UDP".
-	Protocol string
+	Protocol string `json:"protocol"`
 	// InternalClient is the home computer the traffic is sent to.
-	InternalClient string
+	InternalClient string `json:"internal_client"`
 	// InternalPort is the port on that computer.
-	InternalPort int
+	InternalPort int `json:"internal_port"`
 	// Description is what the program that opened the forward called it.
-	Description string
+	Description string `json:"description,omitempty"`
 	// Enabled says whether the router is using the forward now.
-	Enabled bool
+	Enabled bool `json:"enabled"`
 	// LeaseSeconds is how long the forward has left. 0 means it never
 	// ends by itself.
-	LeaseSeconds int
+	LeaseSeconds int `json:"lease_seconds,omitempty"`
+}
+
+// Same says whether f and g name the same forward on the router: the three
+// things a router tells forwards apart by.
+func (f Forward) Same(g Forward) bool {
+	return f.RemoteHost == g.RemoteHost && f.ExternalPort == g.ExternalPort && f.Protocol == g.Protocol
 }
 
 // Options change how Discover looks for the router. The zero value searches

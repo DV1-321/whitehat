@@ -63,7 +63,8 @@ the evidence it rests on, and the report says what was not checked.
      On Linux every listening port that is not listed here is reported, so list the ones you want.
      bind: any, lan, tailnet or loopback. "tailnet" and "loopback" are enforced: a port listed with
      one of them is reported if it is found listening more widely. "any" and "lan" accept any address,
-     because the agent cannot see firewall rules. -->
+     because the agent cannot see firewall rules. "internet" is "any", and also says that the home
+     router may forward this port from the internet to this host: such a forward is then not reported. -->
 
 | host | port | proto | bind | service | why |
 |------|------|-------|------|---------|-----|

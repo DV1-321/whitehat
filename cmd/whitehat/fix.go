@@ -95,7 +95,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 	elevated := func(p *fix.Plan) error {
 		if p.AsYou {
-			if collect.Elevated() {
+			if collect.Elevated() && !p.RunsAnywhere() {
 				return fmt.Errorf("this fix runs only as you, without administrator rights: start it from a window that is not elevated, or press Fix this on whitehat's page")
 			}
 			return nil
@@ -332,6 +332,15 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	}
 	fmt.Print(fix.Lines(results))
 	tr.Log(fix.Lines(results))
+	if p.AsYou && p.RunsAnywhere() {
+		// whitehat's own code looked again after the change and kept what it
+		// found (the router's list): assessing shows at once how it stands.
+		if failedAll(results) {
+			tr.End(progress.Failed, "This did not work. Nothing was changed that whitehat could confirm; the details say what each step found.")
+		}
+		finish(tr, dir, p, *noCheck, cmdAssess(ctx, []string{"-env", dir, "-data", dataOf(*data, dir)}))
+		return nil
+	}
 	if p.AsYou {
 		// Reading the computer again needs administrator rights, which this
 		// fix does not have; its step checked its own work, and the log

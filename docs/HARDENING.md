@@ -1657,6 +1657,63 @@ What a match does not prove, and what the lists miss:
   connection of a few seconds between two checks is found later only if an
   inventory caught it.
 
+## The home router
+
+Many home routers let any program on any computer at home open a port from
+the internet to itself, without a password and without asking anyone: a
+feature called UPnP. A game, a camera, a file-sharing program or malware may
+have opened one, and nobody remembers it. Such a port is a door from the
+internet that whitehat's other checks cannot see, because they look from
+inside the home.
+
+Once a day the agent's round asks the router, from the computer whitehat runs
+on (`internal/upnp`, `internal/router`):
+
+- It sends one search for a router on the home network (SSDP, to the
+  multicast address 239.255.255.250, port 1900), reads the description of the
+  router that answered, and asks it for its list of forwards, one entry at a
+  time. None of that changes anything on the router, and nothing goes to the
+  internet.
+- It talks only to a home-network address (10.x, 172.16-31.x, 192.168.x)
+  written as a number, only to the device that answered, and never follows a
+  redirect. Every answer is limited in size and time, and every text in it is
+  cleaned before anyone sees it.
+- The answer is kept in `router/router.json` of the environment folder, and a
+  round that finds the list changed assesses again at once.
+
+The assessment turns it into findings on the computer that asked:
+
+- **UPnP is on**: low, or medium while the router forwards a port nobody
+  said they expect. There is no Fix this: a router lets UPnP be switched off
+  only on its own settings page, so the finding gives that page's address and
+  where to look.
+- **Each forward nobody expects**: medium, high or critical for a service
+  that should never face the internet (Remote Desktop, file sharing, SSH,
+  databases and the like), one step lower when the router accepts a single
+  internet address only. It names the computer the port goes to, the program's
+  own name for it, and how long it lasts. A forward the router has switched
+  off is noted and not reported.
+- A forward is expected when the charter lists that port of that computer
+  with `bind` `internet` in Expected listeners, or when you answer "I expect
+  this" on the finding.
+
+**Fix this** on a forward asks the router, over UPnP, to remove that one
+forward, reads the list again to see that it is gone, and keeps what the
+forward was, so Undo can ask the router to put it back as it was listed. It needs no
+administrator rights and no charter rule (it only takes a way in away), works
+on Windows, macOS and Linux, and runs only on the computer that asked the
+router. It is always shown first: Fix all and acting alone leave it out,
+because it changes a device that is not a computer whitehat runs on. Some
+routers say yes and keep the forward anyway; the fix says so when the list
+still shows it. A program that uses UPnP can open the port again: then stop
+that program or switch UPnP off.
+
+What it cannot see: a forward made by hand on the router's own page (many
+routers leave those out of the list they give over UPnP), a router that answers no search (UPnP
+off, which is good), a second router behind the first, and what the internet
+provider's own equipment forwards. **This has been tested against recorded
+router answers only, not yet on a real router.**
+
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at

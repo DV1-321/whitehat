@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
 	"whitehat/internal/hunt"
+	"whitehat/internal/router"
 	"whitehat/internal/rules"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
@@ -50,8 +51,11 @@ type Input struct {
 	// BadAddr is the lists of known attacker addresses (internal/badaddr);
 	// nil when they are not downloaded.
 	BadAddr *badaddr.List
-	Now     time.Time
-	Ctx     context.Context
+	// Router is what the agent's round last read from the home router
+	// (internal/router); nil when it has not asked it.
+	Router *router.Reading
+	Now    time.Time
+	Ctx    context.Context
 }
 
 // Finding is one thing that needs a person's attention.
@@ -400,6 +404,7 @@ func Run(in Input) *Result {
 		r.firewallOutside(h, s)
 	}
 	r.neighbours()
+	r.homeRouter()
 	r.patterns()
 	r.threatBrief()
 	r.finish()

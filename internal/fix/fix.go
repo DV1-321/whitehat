@@ -218,6 +218,9 @@ func (p *Plan) addSteps() (mixed bool) {
 		if n, ok := NativeByID(fx.Kind); ok {
 			if n.Valid.MatchString(fx.Target) {
 				p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: fmt.Sprintf(n.Title, fx.Target), Does: n.Does})
+				if n.AsYou {
+					mine++
+				}
 			}
 			continue
 		}
@@ -258,10 +261,12 @@ func (p *Plan) blocked() string {
 	switch {
 	case p.Charter.Rules.AutoActions == "none":
 		return "The charter says auto_actions: none, so whitehat only reports.\nTo let it fix things when you ask, change the row in the Rules table of CHARTER.md (only you edit the charter):\n    | auto_actions | approve |"
-	case p.Host.OS != "windows":
+	case p.Host.OS != "windows" && !p.RunsAnywhere():
 		return "whitehat can only fix Windows hosts so far, and " + p.Host.Name + " is " + p.Host.OS + "."
 	case p.Local:
 		return ""
+	case p.hasNative():
+		return "This is done on " + p.Host.Name + " itself: open whitehat's page there and press Fix this on this finding."
 	case p.AsYou:
 		return "This fix runs as you, on " + p.Host.Name + " itself, because what it changes is in your own folder there. Open whitehat's page on " + p.Host.Name + " and press Fix this on this finding."
 	case !p.Charter.Rules.FixesRemote():

@@ -23,6 +23,7 @@ import (
 	"whitehat/internal/llm"
 	"whitehat/internal/notify"
 	"whitehat/internal/report"
+	"whitehat/internal/router"
 	"whitehat/internal/rules"
 	"whitehat/internal/safefile"
 )
@@ -342,7 +343,20 @@ func cmdAgent(ctx context.Context, args []string) error {
 			}
 		}
 	}
-	if do, why := agent.NeedAssess(st); do {
+	// The home router is asked once a day which ports it forwards from the
+	// internet (router.go). It only reads, from this computer.
+	routerChanged := false
+	if do, why := router.Due(dir, now); do && reach {
+		step("router", why, func() error {
+			var err error
+			routerChanged, err = readRouter(ctx, dir, c, time.Now().UTC())
+			return err
+		})
+	}
+	if do, why := agent.NeedAssess(st); do || routerChanged {
+		if !do {
+			why = "the home router's answer changed"
+		}
 		step("assess", why, func() error { return cmdAssess(ctx, []string{"-env", dir, "-data", *data}) })
 	}
 	// What whitehat may put right alone here, it puts right on the other

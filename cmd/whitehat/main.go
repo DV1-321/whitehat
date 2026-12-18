@@ -50,6 +50,7 @@ import (
 	"whitehat/internal/pool"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/router"
 	"whitehat/internal/rules"
 	"whitehat/internal/safefile"
 	"whitehat/internal/scan"
@@ -594,7 +595,11 @@ func cmdAssess(ctx context.Context, args []string) error {
 	if berr != nil {
 		fmt.Fprintln(os.Stderr, "lists of known attacker addresses:", berr)
 	}
-	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, BadAddr: bad, Now: at, Ctx: ctx})
+	var rd *router.Reading
+	if r, ok := router.Load(*env); ok {
+		rd = &r
+	}
+	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, BadAddr: bad, Router: rd, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {
