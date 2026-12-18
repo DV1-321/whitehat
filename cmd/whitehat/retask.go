@@ -26,6 +26,11 @@ import (
 // task's command changes: when it runs, as whom and with which rights stay as
 // the owner registered them. A task the owner disabled or removed, and one
 // whose command is not whitehat's own, are left for the owner.
+//
+// One of those tasks that Windows holds back while the computer runs on
+// battery is set to start and keep running there, as the scripts of this
+// release register it. Only those two settings change, and only the hourly
+// task with administrator rights changes them.
 
 // b64 is a PowerShell expression for s that cannot end a string or add a
 // command, whatever s holds.
@@ -38,6 +43,21 @@ func b64(s string) string {
 var setTask = func(ctx context.Context, name, program, arguments string) error {
 	out, err := remediate.Local(ctx, "$n = "+b64(name)+"; $p = "+b64(program)+"; $g = "+b64(arguments)+"; "+
 		"Set-ScheduledTask -TaskName $n -Action (New-ScheduledTaskAction -Execute $p -Argument $g) -ErrorAction Stop | Out-Null; 'set'", "")
+	if err != nil {
+		return err
+	}
+	if lastWord(out) != "set" {
+		return fmt.Errorf("the task was not changed: %s", feeds.Clean(llm.Clip(out, 160)))
+	}
+	return nil
+}
+
+// setBattery lets a scheduled task start and keep running while the computer
+// runs on battery, and changes nothing else of it; a test puts its own here.
+var setBattery = func(ctx context.Context, name string) error {
+	out, err := remediate.Local(ctx, "$n = "+b64(name)+"; $s = (Get-ScheduledTask -TaskName $n -ErrorAction Stop).Settings; "+
+		"$s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "+
+		"Set-ScheduledTask -TaskName $n -Settings $s -ErrorAction Stop | Out-Null; 'set'", "")
 	if err != nil {
 		return err
 	}
@@ -66,19 +86,57 @@ var installedCopy = func() string {
 	return want
 }
 
-// retaskKey is the name the last try for a task is noted under.
-func retaskKey(task string) string { return task + " (registered again)" }
+// retaskKey and batteryKey are the names the last try for a task is noted
+// under.
+func retaskKey(task string) string  { return task + " (registered again)" }
+func batteryKey(task string) string { return task + " (on battery)" }
+
+// onBattery is why a task is set to run on battery.
+const onBattery = "Windows held it back while this computer ran on battery"
 
 // retask registers again those of whitehat's own tasks that it can put right
 // (see above), and returns a step for each. Without administrator rights only
-// the tasks that run without them are touched; the hourly task, which has
-// them, does the others. The same task is not tried again within six hours.
+// the commands of the tasks that run without them are touched; the hourly
+// task, which has them, does the others and the settings for battery. The
+// same task is not tried again within six hours.
 func retask(ctx context.Context, dir string, tasks []health.Task, problems []health.Problem, elevated, dry bool, now time.Time) []agent.Step {
 	want := installedCopy()
 	if want == "" || thisOS != "windows" {
 		return nil
 	}
-	why := map[string]string{}
+	why, battery := taskFixes(problems)
+	var steps []agent.Step
+	for _, t := range tasks {
+		program, arguments, own := t.Reform(want, dir)
+		if !own {
+			continue // not whitehat's own command: for its owner to look at
+		}
+		if because, ok := why[t.Name]; ok && (elevated || !strings.EqualFold(t.Level, "Highest")) {
+			step := agent.Step{ID: "retask", Why: because, Note: t.Name}
+			what := fmt.Sprintf("register its own task %q again for the installed whitehat", t.Name)
+			if s, done := retaskOne(dir, retaskKey(t.Name), what, step, dry, now, func() error {
+				return setTask(ctx, t.Name, program, arguments)
+			}); done {
+				steps = append(steps, s)
+			}
+		}
+		if battery[t.Name] && elevated {
+			step := agent.Step{ID: "battery", Why: onBattery, Note: t.Name}
+			what := fmt.Sprintf("let its own task %q run on battery too", t.Name)
+			if s, done := retaskOne(dir, batteryKey(t.Name), what, step, dry, now, func() error {
+				return setBattery(ctx, t.Name)
+			}); done {
+				steps = append(steps, s)
+			}
+		}
+	}
+	return steps
+}
+
+// taskFixes is, by task, why its command is to be put right, and which tasks
+// are to run on battery too.
+func taskFixes(problems []health.Problem) (why map[string]string, battery map[string]bool) {
+	why, battery = map[string]string{}, map[string]bool{}
 	for _, p := range problems {
 		switch p.Code {
 		case "other-copy":
@@ -87,34 +145,34 @@ func retask(ctx context.Context, dir string, tasks []health.Task, problems []hea
 			why[p.Task] = "it started a program that is not there"
 		case "via-powershell":
 			why[p.Task] = "it started whitehat with administrator rights through PowerShell"
+		case "battery":
+			battery[p.Task] = true
 		}
 	}
-	var steps []agent.Step
-	for _, t := range tasks {
-		because, ok := why[t.Name]
-		if !ok || (!elevated && strings.EqualFold(t.Level, "Highest")) || !agent.ReviveDue(dir, retaskKey(t.Name), now) {
-			continue
-		}
-		program, arguments, ok := t.Reform(want, dir)
-		if !ok {
-			continue
-		}
-		if dry {
-			fmt.Printf("would: register its own task %q again for the installed whitehat, because %s\n", t.Name, because)
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "whitehat: registering its own task %q again for the installed whitehat, because %s\n", t.Name, because)
-		s := agent.Step{ID: "retask", Why: because, OK: true, Note: t.Name}
-		if err := setTask(ctx, t.Name, program, arguments); err != nil {
-			s.OK, s.Note = false, t.Name+": "+feeds.Clean(llm.Clip(err.Error(), 160))
-			fmt.Fprintln(os.Stderr, "whitehat: the task was not registered again:", s.Note)
-		}
-		if err := agent.NoteRevived(dir, retaskKey(t.Name), now); err != nil {
-			fmt.Fprintln(os.Stderr, "whitehat: could not note that it registered the task again:", err)
-		}
-		steps = append(steps, s)
+	return why, battery
+}
+
+// retaskOne makes one change, what, to the task s.Note names with set, unless
+// the same change was tried within six hours, and says so; done is false when
+// nothing was tried.
+func retaskOne(dir, key, what string, s agent.Step, dry bool, now time.Time, set func() error) (agent.Step, bool) {
+	if !agent.ReviveDue(dir, key, now) {
+		return s, false
 	}
-	return steps
+	if dry {
+		fmt.Printf("would: %s, because %s\n", what, s.Why)
+		return s, false
+	}
+	fmt.Fprintf(os.Stderr, "whitehat: %s, because %s\n", what, s.Why)
+	s.OK = true
+	if err := set(); err != nil {
+		s.OK, s.Note = false, s.Note+": "+feeds.Clean(llm.Clip(err.Error(), 160))
+		fmt.Fprintln(os.Stderr, "whitehat: the task was not changed:", s.Note)
+	}
+	if err := agent.NoteRevived(dir, key, now); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note that it changed the task:", err)
+	}
+	return s, true
 }
 
 // retaskAdmin is the hourly task's part, with administrator rights.

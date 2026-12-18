@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,51 @@ func TestRetask(t *testing.T) {
 	steps = retask(ctx, env, tasks, problems, true, false, now.Add(8*time.Hour))
 	if len(steps) != 2 || steps[0].OK || steps[1].OK {
 		t.Fatalf("after six hours: steps %v, set %v", steps, sets)
+	}
+}
+
+func TestRetaskOnBattery(t *testing.T) {
+	env := t.TempDir()
+	const want = `C:\Program Files\whitehat\whitehat.exe`
+	defer func(o func() string, s string) { installedCopy, thisOS = o, s }(installedCopy, thisOS)
+	installedCopy, thisOS = func() string { return want }, "windows"
+	var set []string
+	defer func(o func(context.Context, string) error) { setBattery = o }(setBattery)
+	setBattery = func(_ context.Context, name string) error {
+		set = append(set, name)
+		return nil
+	}
+	defer func(o func(context.Context, string, string, string) error) { setTask = o }(setTask)
+	setTask = func(context.Context, string, string, string) error {
+		t.Fatal("a task's command was changed for a problem with battery")
+		return nil
+	}
+	ps := `-NoProfile -NonInteractive -WindowStyle Hidden -Command "`
+	round := health.Task{Name: health.RoundTask, State: "Ready", Level: "Limited", Program: "powershell.exe",
+		Arguments: ps + `& '` + want + `' agent -popup -env '` + env + `'"`, Battery: true}
+	edited := health.Task{Name: "whitehat weekly report", State: "Ready", Level: "Limited", Program: "powershell.exe",
+		Arguments: ps + `& '` + want + `' report -period weekly -env '` + env + `' -pdf; calc.exe"`, Battery: true}
+	tasks := []health.Task{round, edited}
+	problems := health.Judge(tasks, want, func(string) string { return "" }, func(string) bool { return true })
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+
+	// The round, without administrator rights, or in a dry run: nothing.
+	if steps := retask(ctx, env, tasks, problems, false, false, now); len(steps) != 0 || len(set) != 0 {
+		t.Fatalf("without administrator rights: steps %v, set %v", steps, set)
+	}
+	if steps := retask(ctx, env, tasks, problems, true, true, now); len(steps) != 0 || len(set) != 0 {
+		t.Fatalf("dry run: steps %v, set %v", steps, set)
+	}
+	// The hourly task: only the task whose command is whitehat's own, once.
+	steps := retask(ctx, env, tasks, problems, true, false, now)
+	if len(steps) != 1 || steps[0].ID != "battery" || !steps[0].OK || steps[0].Note != round.Name || len(set) != 1 || set[0] != round.Name {
+		t.Fatalf("hourly: steps %v, set %v (problems %v)", steps, set, problems)
+	}
+	if !strings.Contains(steps[0].Did(), "battery") {
+		t.Fatalf("the step reads %q", steps[0].Did())
+	}
+	if steps = retask(ctx, env, tasks, problems, true, false, now.Add(time.Hour)); len(steps) != 0 {
+		t.Fatalf("tried again within six hours: %v", steps)
 	}
 }

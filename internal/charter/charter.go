@@ -212,8 +212,10 @@ type Rules struct {
 	// hourly task with administrator rights may put the published files of the
 	// installed release back when its own program files differ from them: it
 	// downloads that release's setup program, checks it against the list of
-	// hashes the release's owner signed, and runs it. With off it only says so,
-	// and a person starts the repair.
+	// hashes the release's owner signed, and runs it. It also gives one of
+	// whitehat's own scheduled tasks the command, or lets it run on battery, as
+	// the scripts of the release register it (cmd/whitehat/retask.go). With off
+	// it only says so, and a person starts the repair.
 	SelfRepair string
 	// SelfUpdate is "off" (the default), "alone" or "follow". With alone,
 	// whitehat's hourly task with administrator rights installs whitehat's own

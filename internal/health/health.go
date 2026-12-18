@@ -123,7 +123,7 @@ const readTasks = `$bat = [bool]@(Get-CimInstance Win32_Battery -ErrorAction Sil
 	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; level = "$($_.Principal.RunLevel)"; ` +
 	`logon = "$($_.Principal.LogonType)"; boot = [bool]@($_.Triggers | ForEach-Object { "$($_.CimClass.CimClassName)" } | Where-Object { $_ -eq 'MSFT_TaskBootTrigger' }).Count; ` +
 	`battery = ($bat -and [bool]$_.Settings.DisallowStartIfOnBatteries); ` +
-	`result =if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
+	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
 
