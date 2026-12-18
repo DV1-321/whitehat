@@ -34,6 +34,44 @@ suggests runs until you have read and approved it.
 
 This is Phase 1: *know the environment, know the threats*.
 
+## Install
+
+No building, no command line on Windows. The rest of this page is for people
+who want to know how it works; this part is all you need.
+
+**Windows 10 or 11**
+
+1. Open the [latest release](https://github.com/DV1-321/whitehat/releases/latest)
+   and download `whitehat-setup-<version>-windows-amd64.exe`.
+2. Double-click it. Windows may say "Windows protected your PC", because Tenkai
+   cannot sign its programs yet: press **More info**, then **Run anyway**. When
+   Windows asks whether the app may make changes, press **Yes**.
+3. It asks four questions. Pressing Enter for each gives you the green shield on
+   the desktop, whitehat starting with the computer, and whitehat keeping
+   itself up to date.
+4. Double-click the green shield, **Tenkai Security**. The first time, whitehat
+   sets itself up for this computer and asks how you want to sign in to its
+   page. Then press **Check this computer again**: Windows asks once for
+   administrator approval, and a few minutes later the page shows what it found,
+   each problem with a **Fix this** button.
+
+**Mac or Linux**
+
+Open Terminal, paste these lines and press Enter. They download the newest
+release for your computer, check it against the release's list of SHA-256
+sums, and start the installer, which asks for your password and two questions
+(press Enter for each).
+
+```sh
+v=$(curl -fsSL https://api.github.com/repos/DV1-321/whitehat/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+os=$(uname -s | tr A-Z a-z); case $(uname -m) in x86_64|amd64) a=amd64;; *) a=arm64;; esac
+f=whitehat-$v-$os-$a; cd "$(mktemp -d)"
+curl -fLO "https://github.com/DV1-321/whitehat/releases/download/v$v/$f.zip" -O "https://github.com/DV1-321/whitehat/releases/download/v$v/SHA256SUMS.txt"
+grep "  $f.zip\$" SHA256SUMS.txt | (command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -) && unzip -q "$f.zip" && cd "$f" && sudo ./whitehat install
+```
+
+Then open **Tenkai whitehat** from Applications or the menu. More in
+[Linux and Mac](#linux-and-mac).
 ## Project health
 
 Measured on 2026-12-17, on the source of release 0.3.67. The checks
@@ -313,8 +351,9 @@ on the page, or nothing at all when whitehat keeps itself up to date.
   fetched with `curl`, as above, is not marked that way.
 - **What starts whitehat** is systemd or launchd. On a Linux without systemd
   `install` prints two lines for root's crontab instead.
-- **What is for Windows only:** the emergency stop, blocking an address,
-  message boxes, the decoys that report reads, and most of the built-in fixes.
+- **What is for Windows only:** the emergency stop, message boxes, the
+  decoys that report reads, and most of the built-in fixes. Blocking an
+  address works on all three; closing an unused port on Linux too.
   The page says so where it matters, and names what to do by hand.
 - **Space.** osquery takes about 290 MB on disk on Linux.
 - **How it is tried.** At every push, whitehat is installed on a Linux
