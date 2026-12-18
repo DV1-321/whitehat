@@ -88,9 +88,14 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 
 	// Microsoft Defender.
 	def := counts("events_defender")
-	if d := sum(def, "1006", "1015", "1116"); d.n > 0 {
-		acted := sum(def, "1117").n
-		failed := sum(def, "1118", "1119").n
+	d := sum(def, "1006", "1015", "1116")
+	acted, failed := sum(def, "1117").n, sum(def, "1118", "1119").n
+	switch {
+	case d.n > 0 && onlyAlarmTest(alarmDrops(s), d.n, acted, failed, d.first, d.last):
+		// whitehat's own weekly alarm test leaves the antivirus test file,
+		// and Defender rightly reports it.
+		notes = append(notes, fmt.Sprintf("%s on the days whitehat's alarm test left its test file, taken as the test", plural(d.n, "Defender detection", "Defender detections")))
+	case d.n > 0:
 		detail := fmt.Sprintf("Microsoft Defender logged %s on %s between %s and %s. It recorded %s on them", plural(d.n, "malware detection", "malware detections"), h.Name, d.first, d.last, plural(acted, "completed action", "completed actions"))
 		if failed > 0 {
 			detail += fmt.Sprintf(" and %s (the threat may still be there)", plural(failed, "failed action", "failed actions"))
@@ -108,7 +113,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 				"Then run a full scan. If an item says the action failed or was allowed, treat " + h.Name + " as possibly infected until the scan is clean.",
 			Facts: map[string]string{"detections": strconv.Itoa(d.n), "last": d.last, "failed_actions": strconv.Itoa(failed)},
 		}, "events_defender")
-	} else {
+	default:
 		notes = append(notes, "no Defender detections "+within("reach_defender", "Microsoft-Windows-Windows Defender/Operational", 30))
 	}
 	otherAV := false

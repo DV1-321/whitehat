@@ -1364,14 +1364,19 @@ The signs, a fixed list:
 | A decoy file changed or deleted | size and change time of the planted files, compared the same way |
 | A decoy file was read (tripwire) | Security 4663 for a recorded decoy file; only after `whitehat decoy audit` |
 | A sign-in attempt on the decoy account, or the account enabled or changed (tripwire) | Security 4624/4625/4648/4722/4724/4738 for the recorded decoy account |
+| A new account a person could sign in with | the accounts, compared the same way; the weekly alarm test's own account, while its note says so, is written down as the test's |
+| Contact with an address on a list of known attacker addresses (tripwire) | the open connections, against the lists whitehat fetches (see "Known attacker addresses") |
 
 The response:
 
 - **One sign**: a line in `watch-alerts.jsonl` and on the watch's console.
-- **One tripwire sign** (the last two rows): also a message box (`-popup`)
-  and, if you set one up, the message to your phone (docs/NOTIFY.md), once per
-  sign in 30 minutes. It never cuts the network by itself, whatever the
-  charter says. See "Decoys that report reads and sign-ins" below.
+- **One tripwire sign** (the rows marked tripwire): also a message box
+  (`-popup`) and, if you set one up, the message to your phone
+  (docs/NOTIFY.md), once per sign in 30 minutes. It never cuts the network by
+  itself, whatever the charter says. See "Decoys that report reads and
+  sign-ins" below. With `containment | auto`, contact with a listed attacker
+  address also blocks that one address for 7 days (see "Blocking one
+  address").
 - **Two or more different signs within 30 minutes**: also a message box
   (`-popup`), and the page from `whitehat ui` shows a notice for 24 hours. A
   tripwire counts as one sign here, like any other.
@@ -1676,7 +1681,7 @@ to set off still work, on the computer it runs on. `whitehat alarmtest -env
   it adds the account it notes the name in its admin folder, so the watch
   writes it down as the test's and raises no alarm. Only an account whose
   description (Windows) or full name (macOS, Linux) says it is the test's is
-  ever removed. One that could not be removed is tried again the next week,
+  ever removed. One that could not be removed is tried again the next day,
   and the live watch reports it as a new account meanwhile.
 - **The phone.** With phone messages on, whitehat sends a test message with a
   random code, then asks the ntfy topic once whether it holds that code (see
@@ -1685,10 +1690,23 @@ to set off still work, on the computer it runs on. `whitehat alarmtest -env
 
 Each part is passed, failed, not tried (and why), or unchecked (the message
 was sent, and whether it got there could not be asked). A failed part is a
-finding with what to do. The result travels in the inventory, so every
-computer of yours shows it. What a passed test does not prove: that an attack
-would leave these signs. It shows that the antivirus, the watch and the
-messages worked at that moment.
+finding with what to do; the antivirus's carries Fix this (Defender's
+real-time protection on). After a failure the test runs again the next day,
+not a week later, so what you put right shows as right within a day. A test
+more than 15 days old is not read as how things are now; with `live_drill |
+weekly` it becomes a finding that the test has not run. The result travels in
+the inventory, so every computer of yours shows it.
+
+How the report tells the test file from malware: Defender's log is read as
+counts with the first and last date. Its detections are taken as the test's
+only when the first and the last fall on days the test left its file, there
+are at most two for each time it did, Defender acted on them and no action
+failed. A detection of something else on a test day is therefore taken for
+the test too; on any other day it is not, and then all of them are reported
+as malware.
+
+What a passed test does not prove: that an attack would leave these signs. It
+shows that the antivirus, the watch and the messages worked at that moment.
 
 ## The evidence record
 

@@ -147,6 +147,10 @@ func TestRunFailures(t *testing.T) {
 	if len(rec.Left) != 1 || len(rec.Problems) != 1 {
 		t.Fatalf("left: %+v", rec)
 	}
+	// A failed test runs again the next day, not a week later.
+	if Due(dir, rec.At.Add(12*time.Hour)) || !Due(dir, rec.At.Add(Again-time.Hour)) {
+		t.Error("a failed test is not tried again the next day")
+	}
 	sys.removeErr = nil
 	sys.removed = nil
 	c.now = c.now.Add(Every)

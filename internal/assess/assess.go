@@ -387,6 +387,7 @@ func Run(in Input) *Result {
 		r.decoys(h, s)
 		r.decoyEvents(h, s)
 		r.evidenceRecord(h, s)
+		r.alarmTest(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)

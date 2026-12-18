@@ -208,12 +208,36 @@ func Last(dir string) (Record, bool) {
 	return r, true
 }
 
-// Due says whether a test is due: none yet, or the last one is a week old.
-// An hour of slack keeps the hourly task from running it an hour late each
-// week.
+// Due says whether a test is due: none yet, the last one is a week old, or a
+// part of the last one failed or an account it made is still there and that
+// was a day ago. A failure is tried again the next day, so that what the
+// owner put right shows as right within a day and not a week later. An hour
+// of slack keeps the hourly task from running it an hour late each time.
 func Due(dir string, now time.Time) bool {
 	r, ok := Last(dir)
-	return !ok || now.Sub(r.At) >= Every-time.Hour
+	if !ok {
+		return true
+	}
+	if r.failed() {
+		return now.Sub(r.At) >= Again-time.Hour
+	}
+	return now.Sub(r.At) >= Every-time.Hour
+}
+
+// Again is how soon a test with a failed part runs again.
+const Again = 24 * time.Hour
+
+// failed says whether a part failed or an account was left.
+func (r Record) failed() bool {
+	if len(r.Left) > 0 {
+		return true
+	}
+	for _, p := range r.Parts {
+		if p.Result == Failed {
+			return true
+		}
+	}
+	return false
 }
 
 // Run runs the test once and keeps its record.
