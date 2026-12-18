@@ -15,13 +15,15 @@ report lists them.
 | OSV.dev, Go | The Go vulnerability database and GitHub advisories for Go modules, in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Go/all.zip | CC-BY 4.0 | Go modules and Go standard libraries found inside programs (docs/AGENT.md, "How programs were built") |
 | Microsoft MSRC | Monthly security releases in CVRF form, including fixed build numbers | https://api.msrc.microsoft.com/cvrf/v3.0/updates and `/cvrf/v3.0/cvrf/<yyyy-Mmm>` | Microsoft terms of use; public API, no key needed. Local use only. | Windows build vs. fixed build; .NET Framework updates vs. installed updates; exploited flags |
 | CISA Vulnrichment (SSVC) | CISA's own decision points for each CVE it has looked at: is it being exploited, does a public proof of concept exist, can an attack be automated, how much does an attacker gain | https://codeload.github.com/cisagov/vulnrichment/tar.gz/refs/heads/develop (the whole repository as one archive, about 115 MB) | CC0 1.0 per CISA's vulnrichment repository | The order to fix in: "a public exploit exists" and "an attack can be automated"; knowledge notes; installed Windows programs against the versions a record names |
+| abuse.ch Feodo Tracker | Addresses of botnet command servers (Emotet, QakBot, Dridex and the like), one address each, with the malware family | https://feodotracker.abuse.ch/downloads/ipblocklist.json | CC0 1.0 per abuse.ch (https://feodotracker.abuse.ch/blocklist/) | Matching the addresses this computer talks to (see "Known attacker addresses") |
+| Spamhaus DROP | "Don't Route Or Peer": ranges of addresses taken over by criminals or used for nothing but attacks, IPv4 and IPv6 | https://www.spamhaus.org/drop/drop_v4.json and https://www.spamhaus.org/drop/drop_v6.json | Free of charge under Spamhaus's DROP terms (https://www.spamhaus.org/drop/terms/). Spamhaus asks that the lists be fetched automatically no more often than once an hour; the terms forbid using the Spamhaus name in marketing. | Matching the addresses this computer talks to (see "Known attacker addresses") |
 
 The SSVC archive is every record of the repository, so the download says
 nothing about which CVEs your hosts have. whitehat reads it once and keeps
 two indexes: 7 MB of three words per CVE (`ssvc/index.csv`; only the words
 SSVC defines are kept), and the records about the programs in the list below
 (`ssvc/products.jsonl`, about 2 MB). Leave it out with
-`-sources kev,epss,osv,msrc,release`.
+`-sources kev,epss,osv,msrc,feodo,drop,drop6,release`.
 
 ## Installed programs
 
@@ -132,6 +134,44 @@ program is usually updated before a record names it.
 The index is made again from the
 archive already downloaded when a new whitehat knows more programs.
 
+## Known attacker addresses
+
+Two public lists name addresses that are used for attacks:
+
+- **abuse.ch Feodo Tracker** (`feodo`): the addresses of botnet command
+  servers, each with the malware family that uses it. It is short, a handful
+  of addresses on some days and none on others; an empty list is a valid
+  list. A server stays on it for a while after it goes quiet.
+- **Spamhaus DROP** (`drop` for IPv4, `drop6` for IPv6): ranges of addresses
+  that criminals have taken over or use for nothing but attacks, about 1,800
+  ranges for IPv4 and about 100 for IPv6.
+
+Each list is downloaded whole, once a day with the rest of the threat data
+(stored in `abusech/` and `spamhaus/` of the data folder). The request is a
+plain download of the whole list: it says nothing about your computer beyond
+the program's version in the User-Agent, and none of the addresses your
+computer talks to is sent anywhere. Each file is checked whole before it
+replaces the copy whitehat has: Feodo Tracker's must be a JSON array whose
+every entry has an address whitehat can read, and each DROP file must end with
+Spamhaus's closing line, whose count of ranges must be the number read. A
+download that fails the check is thrown away and the last good copy stays in
+use.
+
+They are for matching the addresses this computer talks to, on this computer
+(`internal/badaddr`): a program that talks to a botnet's command server, or to
+a range no honest network uses, is a sign of trouble. Private, local, shared
+(100.64.0.0/10), multicast and documentation addresses never match, and a
+listed range that touches any of them is left out. An address on both lists is
+named by its Feodo Tracker entry, which says which malware uses it. The
+findings that use this match are not built yet; until they are, the lists are
+downloaded and kept, and nothing is matched.
+
+The terms, as plain facts: Feodo Tracker's list is CC0. Spamhaus's DROP lists
+are free of charge; Spamhaus asks that they be fetched automatically no more
+often than once an hour (whitehat fetches them once a day), and its terms
+forbid using the Spamhaus name in marketing. Neither list ships with whitehat.
+Leave them out with `-sources kev,epss,osv,msrc,ssvc,release`.
+
 ## How often
 
 `whitehat feeds update` fetches everything, and a round of the agent runs it
@@ -176,7 +216,7 @@ the version from the newest release's list of hashes instead
 (`https://github.com/DV1-321/whitehat/releases/latest/download/SHA256SUMS.txt`),
 which GitHub does not limit that way. When
 a newer one exists, the live overview shows "Update available" with a link to
-its release page. Leave it out with `-sources kev,epss,osv,msrc,ssvc`.
+its release page. Leave it out with `-sources kev,epss,osv,msrc,ssvc,feodo,drop,drop6`.
 
 Nothing in that reply is trusted beyond the number. What may be installed is
 decided by the signature of the release's owner over its list of hashes, which

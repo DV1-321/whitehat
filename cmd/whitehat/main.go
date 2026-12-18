@@ -493,12 +493,12 @@ func cmdCollect(ctx context.Context, args []string) error {
 
 func cmdFeeds(ctx context.Context, args []string) error {
 	if len(args) == 0 || (args[0] != "update" && args[0] != "status") {
-		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc,ssvc]")
+		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc,ssvc,feodo,drop,drop6,release]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("feeds "+sub, flag.ExitOnError)
 	data := fs.String("data", defaultData(), "folder for downloaded threat data (env WHITEHAT_DATA)")
-	sources := fs.String("sources", "kev,epss,osv,msrc,ssvc,release", "which sources to update; release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
+	sources := fs.String("sources", "kev,epss,osv,msrc,ssvc,feodo,drop,drop6,release", "which sources to update; feodo, drop and drop6 are public lists of known attacker addresses, downloaded whole (nothing about this computer is sent); release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
 	osvEco := fs.String("osv-ecosystems", "Debian,Go", "OSV ecosystems to download (Debian, Ubuntu, Go)")
 	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
 	fs.Parse(args[1:])

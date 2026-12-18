@@ -255,7 +255,7 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 
 // UpdateOptions choose what to download.
 type UpdateOptions struct {
-	Sources       []string // kev, epss, osv, msrc, ssvc, release
+	Sources       []string // kev, epss, osv, msrc, ssvc, feodo, drop, drop6, release
 	OSVEcosystems []string // Debian, Ubuntu, Go
 	MSRCMonths    int
 	Log           io.Writer
@@ -329,6 +329,12 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 			if err := s.updateMSRC(ctx, opt, run); err != nil && len(s.msrcDocs()) == 0 {
 				missing = append(missing, "msrc (monthly documents)")
 			}
+		case "feodo":
+			run(FeodoSource())
+		case "drop":
+			run(DROPSource())
+		case "drop6":
+			run(DROP6Source())
 		case "release":
 			// whitehat's own release list. Not threat data: when it cannot be
 			// fetched nothing is missing, so it never fails an update.
@@ -339,7 +345,7 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				fmt.Fprintf(opt.Log, "checked\n")
 			}
 		default:
-			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, ssvc, release)", name)
+			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, ssvc, feodo, drop, drop6, release)", name)
 		}
 	}
 	if len(missing) > 0 {
