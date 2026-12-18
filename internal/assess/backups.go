@@ -102,6 +102,8 @@ func (r *run) backups(h charter.Host, s *snapshot.Snapshot) {
 			Evidence:       ev,
 			Substance:      []string{"no backup of " + h.Name + " is kept away from it"},
 			Fixes:          backupFixes(s.Platform),
+			// Opening the settings makes no backup by itself.
+			FixesPartial: backupFixes(s.Platform) != nil,
 		})
 		r.check(h.Name, name, "fail", "no backup kept away from the computer")
 	case !steady && (newest.IsZero() || now.Sub(newest) > BackupStale):
@@ -125,6 +127,7 @@ func (r *run) backups(h charter.Host, s *snapshot.Snapshot) {
 			Facts:          map[string]string{"newest": dateOr(newest), "days": strconv.Itoa(days)},
 			Substance:      []string{"the backups of " + h.Name + " stopped"},
 			Fixes:          backupFixes(s.Platform),
+			FixesPartial:   backupFixes(s.Platform) != nil,
 		})
 		r.check(h.Name, name, "fail", age)
 	default:
@@ -137,7 +140,7 @@ func (r *run) backups(h charter.Host, s *snapshot.Snapshot) {
 func backupFixes(platform string) []Fix {
 	switch platform {
 	case "windows", "darwin":
-		return []Fix{{"backup-settings", "open"}}
+		return []Fix{{"open-settings", "backup"}}
 	}
 	return nil
 }

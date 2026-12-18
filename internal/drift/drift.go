@@ -79,6 +79,19 @@ var skipped = map[string]bool{
 	"reach_security":       true,
 	"reach_system":         true,
 	"reach_application":    true,
+	// Open connections, sign-ins, profile loads and backup times move on
+	// every run; the attacker-address, unused and backup checks judge them.
+	"connections":          true,
+	"signins":              true,
+	"profile_loads":        true,
+	"backup_events":        true,
+	"restore_points":       true,
+	"bitlocker_key_backup": true,
+	"reach_bitlocker":      true,
+	"file_history":         true,
+	"backup_snapshots":     true,
+	"time_machine":         true,
+	"time_machine_disks":   true,
 	// Answers to a closer look the agent asked for (collect.Looks): what was
 	// running at one moment.
 	"look_scripts":   true,

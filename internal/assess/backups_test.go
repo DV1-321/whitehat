@@ -16,6 +16,31 @@ import (
 // given the tables in tables, and returns its backup findings and check.
 func backupRun(t *testing.T, host string, tables map[string][]map[string]string) (map[string]Finding, Check) {
 	t.Helper()
+	return findingsAndCheck(tablesRun(t, host, tables), host, "backup/", "backups")
+}
+
+// findingsAndCheck is the findings of host whose key starts with kind, and its
+// check of that name.
+func findingsAndCheck(res *Result, host, kind, check string) (map[string]Finding, Check) {
+	out := map[string]Finding{}
+	for _, f := range res.Findings {
+		if strings.HasPrefix(f.Key, kind+host+"/") {
+			out[f.Key] = f
+		}
+	}
+	var ch Check
+	for _, c := range res.Checks {
+		if c.Host == host && c.Name == check {
+			ch = c
+		}
+	}
+	return out, ch
+}
+
+// tablesRun assesses the fixture environment with host's newest inventory
+// given the tables in tables.
+func tablesRun(t *testing.T, host string, tables map[string][]map[string]string) *Result {
+	t.Helper()
 	root := testutil.Root()
 	c, err := charter.Load(filepath.Join(root, "testdata", "env", "CHARTER.md"))
 	if err != nil {
@@ -34,20 +59,7 @@ func backupRun(t *testing.T, host string, tables map[string][]map[string]string)
 		s.Tables[k] = snapshot.Table{Rows: rows}
 	}
 	snaps[host] = &s
-	res := Run(Input{Charter: c, Snapshots: snaps, Feeds: fixtureFeeds(t), Now: Now})
-	out := map[string]Finding{}
-	for _, f := range res.Findings {
-		if strings.HasPrefix(f.Key, "backup/"+host+"/") {
-			out[f.Key] = f
-		}
-	}
-	var ch Check
-	for _, c := range res.Checks {
-		if c.Host == host && c.Name == "backups" {
-			ch = c
-		}
-	}
-	return out, ch
+	return Run(Input{Charter: c, Snapshots: snaps, Feeds: fixtureFeeds(t), Now: Now})
 }
 
 func evTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
@@ -66,7 +78,7 @@ func TestBackupsWindows(t *testing.T) {
 	})
 	f, ok := got["backup/winbox/none"]
 	if !ok || f.Severity != "medium" || !strings.Contains(f.Detail, "restore points") || !strings.Contains(f.Detail, "deletes those first") ||
-		len(f.Fixes) != 1 || f.Fixes[0].Kind != "backup-settings" || ch.Status != "fail" {
+		len(f.Fixes) != 1 || f.Fixes[0] != (Fix{"open-settings", "backup"}) || !f.FixesPartial || ch.Status != "fail" {
 		t.Errorf("restore points only: %+v %+v", f, ch)
 	}
 
