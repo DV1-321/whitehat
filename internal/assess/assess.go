@@ -408,6 +408,7 @@ func Run(in Input) *Result {
 		r.knownBad(h, s)
 		r.unusedPorts(h, s)
 		r.unusedAdmins(h, s)
+		r.backups(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)
