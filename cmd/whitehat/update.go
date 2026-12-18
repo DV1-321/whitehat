@@ -31,8 +31,10 @@ import (
 // whitehat installs its own newer releases, and takes one back that does not
 // work. The hourly task with administrator rights does it where the charter
 // says self_update: alone (as soon as a release is seen) or follow (only after
-// another computer of the charter has run that release for a day without
-// trouble); a person does it with "whitehat update -apply" or the page.
+// another computer of the charter has run that release for two hours without
+// trouble; the round reads that computer about once an hour meanwhile, so it
+// follows within hours); a person does it with "whitehat update -apply" or the
+// page.
 //
 // What it keeps to:
 //   - only a release whose list of hashes the owner signed for that version
@@ -67,8 +69,9 @@ const (
 	turnFile     = "lock"        // in it: who has the turn
 	updateFile   = "update.json" // the copy of the note
 	// soak is how long another computer must have run a release before one
-	// that follows installs it.
-	soak = 24 * time.Hour
+	// that follows installs it: long enough that its try-out of the release
+	// (half an hour at most) has ended, and its hourly round ran under it.
+	soak = 2 * time.Hour
 	// soakFresh is how old the last word of that computer may be.
 	soakFresh = 72 * time.Hour
 	// updateTries is how often a release whose install did not finish is tried
@@ -172,6 +175,10 @@ type updateNote struct {
 	// NoListWhy why not.
 	NoList    time.Time `json:"no_list"`
 	NoListWhy string    `json:"no_list_why,omitempty"`
+	// Follows is the newer release this computer waits for another one to run
+	// first (self_update: follow), and FollowsSince since when it waits.
+	Follows      string    `json:"follows,omitempty"`
+	FollowsSince time.Time `json:"follows_since,omitzero"`
 	// Unusable, in the copy only, says that the note itself cannot be used.
 	Unusable string `json:"unusable,omitempty"`
 }
@@ -350,7 +357,7 @@ func previousSetup(version string) string { return kept("previous", version) }
 func doing(text string) { fmt.Fprintln(os.Stderr, "whitehat: "+text+"...") }
 
 // soaked reports whether another computer of the charter has run version for
-// a day without trouble, going by its inventories.
+// two hours (soak) without trouble, going by its inventories.
 func soaked(dir, version string, now time.Time) bool {
 	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
 	if err != nil {
@@ -398,7 +405,7 @@ func soaked(dir, version string, now time.Time) bool {
 
 // nobodyFirst is said where self_update says follow and there is nobody to
 // follow: whitehat would wait for good, and without this nothing would say so.
-const nobodyFirst = "your charter says self_update: follow, which waits until another computer has run a release for a day, and it names no other computer that could. For one computer, say: whitehat update -auto yes"
+const nobodyFirst = "your charter says self_update: follow, which waits until another computer has run a release for two hours, and it names no other computer that could. For one computer, say: whitehat update -auto yes"
 
 // followsNobody reports whether whitehat here waits for a computer that the
 // charter in dir does not name.
@@ -463,7 +470,7 @@ func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
 		fmt.Println("whitehat does not update itself. The overview says when a newer release is published, and \"Update now\" there installs it.")
 		return nil
 	case "follow":
-		fmt.Println("whitehat updates itself once another computer of your charter has run a release for a day without trouble.")
+		fmt.Println("whitehat updates itself once another computer of your charter has run a release for two hours without trouble.")
 	default:
 		fmt.Println("whitehat keeps itself up to date: it installs only a release its owner signed, tries it out, and goes back if it does not work here.")
 	}
@@ -498,9 +505,48 @@ func notYet(dir, v, rule string, n updateNote, now time.Time) string {
 	case rule == "follow" && followsNobody(dir, now):
 		return nobodyFirst
 	case rule == "follow" && !soaked(dir, v, now):
-		return "no other computer of the charter is known to have run it for a day without trouble yet"
+		return notSoaked
 	}
 	return ""
+}
+
+// notSoaked is why a computer that follows waits for a release.
+const notSoaked = "no other computer of the charter is known to have run it for two hours without trouble yet"
+
+// waitsFor notes which release this computer waits for another one to run
+// first ("" for none), and since when. The round reads the other computers
+// about once an hour while it waits (agent.ReadDue), so that this one follows
+// within hours, not days.
+func (n *updateNote) waitsFor(version string, now time.Time) {
+	if n.Follows == version {
+		return
+	}
+	n.Follows, n.FollowsSince = version, time.Time{}
+	if version != "" {
+		n.FollowsSince = now.UTC()
+	}
+	if err := saveUpdate(*n); err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: could not note that:", err)
+	}
+}
+
+// leads marks the hosts of the round that may run a newer release first while
+// whitehat here waits to follow them (u, the copy of the note): the round reads
+// them about once an hour then. One that has not run that release yet is read
+// so for a day; after that, once a day as before. One whose newest inventory
+// shows it is read until whitehat here follows.
+func leads(st *agent.State, c *charter.Charter, u updateNote, now time.Time) {
+	if c == nil || c.Rules.SelfUpdate != "follow" || u.Follows == "" {
+		return
+	}
+	runs := map[string]bool{}
+	for _, h := range c.Hosts {
+		runs[h.Name] = h.RunsWhitehat()
+	}
+	fresh := !u.FollowsSince.After(now) && now.Sub(u.FollowsSince) < agent.Day
+	for i, h := range st.Hosts {
+		st.Hosts[i].Lead = !h.Local && runs[h.Name] && (fresh || h.ReadBy == u.Follows)
+	}
 }
 
 // isInstalled reports whether the whitehat that is running is the installed
@@ -605,9 +651,15 @@ func keepItself(ctx context.Context, dir, rule string, heals bool, now time.Time
 	}
 	n.heardOf(err, now)
 	if !ok {
+		n.waitsFor("", now)
 		return false
 	}
 	if why := notYet(dir, version, rule, n, now); why != "" {
+		if why == notSoaked {
+			n.waitsFor(version, now)
+		} else {
+			n.waitsFor("", now)
+		}
 		fmt.Fprintln(os.Stderr, "whitehat: release "+version+" is published, and is not installed by itself now: "+why+".")
 		return false
 	}

@@ -38,6 +38,10 @@ const (
 	ReachRetry = 6 * time.Hour
 	// AwayEvery is how often the protections of another host are looked at.
 	AwayEvery = 50 * time.Minute
+	// LeadEvery is how often a host that may run a newer release first is
+	// read while this whitehat waits to follow it: about once an hour, so
+	// that following takes hours, not days.
+	LeadEvery = 50 * time.Minute
 
 	reachFile  = "reach.json"
 	reviveFile = "revived.json"
@@ -129,6 +133,8 @@ func ReadDue(h Host, now time.Time) (bool, string) {
 		// Once for each version of this whitehat: if the one installed there
 		// is still the older one, reading again changes nothing.
 		return true, "the inventory of " + h.Name + " was made by whitehat " + h.ReadBy + ", before this version; a newer one there brings new checks"
+	case h.Lead && now.Sub(h.Collected) >= LeadEvery:
+		return true, "whitehat here installs its newer release once another computer has run it for two hours (self_update: follow), and the inventory of " + h.Name + " is from " + h.Collected.UTC().Format("2006-01-02 15:04 UTC")
 	case now.Sub(h.Collected) > ReadAfter:
 		return true, "the inventory of " + h.Name + " is from " + h.Collected.UTC().Format("2006-01-02 15:04 UTC") + ", more than a day ago"
 	}

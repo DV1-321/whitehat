@@ -21,7 +21,7 @@ import (
 // selfUpdateView is how that stands.
 type selfUpdateView struct {
 	On     bool
-	Follow bool   // it waits until another computer ran a release for a day
+	Follow bool   // it waits until another computer ran a release for two hours
 	Nobody bool   // and there is no such computer
 	Cannot string // why whitehat here cannot update itself at all
 	NoTask bool   // whitehat does not start with the computer, so nothing would do it

@@ -293,6 +293,9 @@ func cmdAgent(ctx context.Context, args []string) error {
 		for i, h := range st.Hosts {
 			st.Hosts[i].Behind = h.ReadBy != "" && collect.CompareDotted(h.ReadBy, Version) < 0 && h.Reach.ReadAs != Version
 		}
+		if cerr == nil {
+			leads(&st, c, loadUpdate(), time.Now().UTC())
+		}
 		return st, err
 	}
 	st, err := look()

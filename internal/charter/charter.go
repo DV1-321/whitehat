@@ -220,7 +220,7 @@ type Rules struct {
 	// newer releases by itself: only one whose list of hashes its owner signed,
 	// and it puts the version before it back when the new one does not work
 	// here. With follow it waits until another host of this charter has run that
-	// release for a day without trouble. With off the overview only says that a
+	// release for two hours without trouble. With off the overview only says that a
 	// newer release exists. It is about whitehat's own program files only, so
 	// it stands on its own: auto_actions may say anything.
 	SelfUpdate string

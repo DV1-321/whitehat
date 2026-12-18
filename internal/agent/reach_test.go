@@ -36,6 +36,12 @@ func TestReadDue(t *testing.T) {
 		// An inventory an older whitehat made is read again after an upgrade.
 		{"fresh, read by an older version", Host{Name: "pc2", Reads: true, Collected: fresh, ReadBy: "0.1", Behind: true}, true},
 		{"read by an older version, not allowed", Host{Name: "pc2", Collected: fresh, ReadBy: "0.1", Behind: true}, false},
+		// While whitehat here waits to follow a release, the host that may run
+		// it first is read about once an hour.
+		{"may lead, read an hour ago", Host{Name: "pc2", Reads: true, Collected: now.Add(-time.Hour), Lead: true}, true},
+		{"may lead, read twenty minutes ago", Host{Name: "pc2", Reads: true, Collected: now.Add(-20 * time.Minute), Lead: true}, false},
+		{"may lead, not allowed", Host{Name: "pc2", Collected: now.Add(-time.Hour), Lead: true}, false},
+		{"may lead, failed an hour ago", Host{Name: "pc2", Reads: true, Collected: now.Add(-2 * time.Hour), Lead: true, Reach: Reached{ReadTried: now.Add(-time.Hour), ReadFailed: now.Add(-time.Hour)}}, false},
 	} {
 		if got, why := ReadDue(c.h, now); got != c.want || (got && !strings.Contains(why, c.h.Name)) {
 			t.Errorf("%s: %v %q", c.name, got, why)

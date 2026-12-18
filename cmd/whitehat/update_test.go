@@ -17,6 +17,7 @@ import (
 
 	"whitehat/internal/admindir"
 	"whitehat/internal/agent"
+	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
 	"whitehat/internal/health"
 	"whitehat/internal/relsign"
@@ -489,13 +490,13 @@ func TestUpdateFollows(t *testing.T) {
 	}
 	check(false, "no inventory")
 	put("pc2", "0.4.0", noon.Add(-50*time.Hour), "")
-	put("pc2", "0.5.0", noon.Add(-20*time.Hour), "")
+	put("pc2", "0.5.0", noon.Add(-90*time.Minute), "")
 	check(false, "one look at the new version")
-	put("pc2", "0.5.0", noon.Add(-2*time.Hour), "")
-	check(false, "eighteen hours of it")
-	put("pc2", "0.5.0", noon.Add(-30*time.Hour), "")
-	check(true, "more than a day of it")
-	put("pc2", "0.5.0", noon.Add(-time.Hour), `,{"kind":"problem","task":"whitehat agent round","code":"failed","detail":"result 2"}`)
+	put("pc2", "0.5.0", noon.Add(-30*time.Minute), "")
+	check(false, "an hour of it")
+	put("pc2", "0.5.0", noon.Add(-150*time.Minute), "")
+	check(true, "two hours of it")
+	put("pc2", "0.5.0", noon.Add(-10*time.Minute), `,{"kind":"problem","task":"whitehat agent round","code":"failed","detail":"result 2"}`)
 	check(false, "its task fails there")
 	put("pc2", "0.4.0", noon.Add(-time.Minute), "")
 	check(false, "it went back there")
@@ -504,6 +505,69 @@ func TestUpdateFollows(t *testing.T) {
 	}
 	if why := notYet(env, "0.5.0", "alone", updateNote{}, noon); why != "" {
 		t.Errorf("alone: %q", why)
+	}
+}
+
+// A computer that follows notes which release it waits for, so that the round
+// reads the computer that may run it first about once an hour, not once a day;
+// once it has installed that release, it waits for nothing.
+func TestUpdateFollowsWithinHours(t *testing.T) {
+	ctx := context.Background()
+	pc := newPC(t, "0.4.0")
+	pc.publish("0.5.0")
+	if hourly(ctx, pc.env, "follow", noon) || pc.installed() != "0.4.0" {
+		t.Fatal("it did not wait for another computer")
+	}
+	n := loadUpdate()
+	if n.Follows != "0.5.0" || !n.FollowsSince.Equal(noon) {
+		t.Fatalf("the note: %+v", n)
+	}
+	hourly(ctx, pc.env, "follow", noon.Add(time.Hour))
+	if n = loadUpdate(); n.Follows != "0.5.0" || !n.FollowsSince.Equal(noon) {
+		t.Errorf("the wait began again: %+v", n)
+	}
+
+	follow := filepath.Join(t.TempDir(), "CHARTER.md")
+	os.WriteFile(follow, []byte(reachCharter+"| self_update | follow |\n"), 0o640)
+	c, err := charter.Load(follow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := agent.State{Hosts: []agent.Host{{Name: "pc1", Local: true}, {Name: "pc2", ReadBy: "0.4.0"}}}
+	leads(&st, c, n, noon.Add(time.Hour))
+	if st.Hosts[0].Lead || !st.Hosts[1].Lead {
+		t.Errorf("an hour into the wait: %+v", st.Hosts)
+	}
+	st.Hosts[1].Lead = false
+	leads(&st, c, n, noon.Add(25*time.Hour))
+	if st.Hosts[1].Lead {
+		t.Error("a computer that did not run the release in a day is still read every hour")
+	}
+	st.Hosts[1].ReadBy = "0.5.0"
+	leads(&st, c, n, noon.Add(25*time.Hour))
+	if !st.Hosts[1].Lead {
+		t.Error("a computer that runs the release is not read until this one follows")
+	}
+	st.Hosts[1].Lead = false
+	leads(&st, c, updateNote{}, noon.Add(time.Hour))
+	if st.Hosts[1].Lead {
+		t.Error("read every hour with nothing to follow")
+	}
+
+	// pc2 runs it for two hours: the next hourly run follows.
+	inv := filepath.Join(pc.env, "inventory")
+	os.MkdirAll(inv, 0o750)
+	for _, at := range []time.Time{noon.Add(time.Hour), noon.Add(3*time.Hour + time.Minute)} {
+		b := `{"schema":"whitehat.snapshot/v1","host":"pc2","collected_at":"` + at.Format(time.RFC3339) + `","platform":"windows","collector":{"version":"0.5.0","goos":"windows","goarch":"amd64"},"osquery":{"path":"","version":"","sha256":"","flags":null},"tables":{}}`
+		if err := os.WriteFile(filepath.Join(inv, "pc2-"+at.Format("20060102T150405Z")+".json"), []byte(b), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !hourly(ctx, pc.env, "follow", noon.Add(4*time.Hour)) || pc.installed() != "0.5.0" {
+		t.Fatalf("it did not follow: %+v", loadUpdate())
+	}
+	if n = loadUpdate(); n.Follows != "" || !n.FollowsSince.IsZero() {
+		t.Errorf("still waiting after it followed: %+v", n)
 	}
 }
 

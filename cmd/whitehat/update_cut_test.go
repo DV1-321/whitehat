@@ -492,20 +492,20 @@ func TestUpdateFollowsAComputerReadOverSSH(t *testing.T) {
 		}
 	}
 	put("0.4.0", noon.Add(-60*time.Hour), "")
-	put("0.5.0", noon.Add(-30*time.Hour), "")
+	put("0.5.0", noon.Add(-3*time.Hour), "")
 	if soaked(env, "0.5.0", noon) {
-		t.Error("one look is not a day")
+		t.Error("one look is not two hours")
 	}
-	put("0.5.0", noon.Add(-2*time.Hour), "")
+	put("0.5.0", noon.Add(-30*time.Minute), "")
 	if !soaked(env, "0.5.0", noon) {
-		t.Error("a day of it, read over SSH, does not count")
+		t.Error("two hours of it, read over SSH, do not count")
 	}
 	// Its own inventory in between says that a task fails there.
-	put("0.5.0", noon.Add(-10*time.Hour), `"whitehat_self":{"rows":[{"kind":"version","value":"0.5.0"},{"kind":"problem","task":"whitehat agent round","code":"failed","detail":"result 2"}]}`)
+	put("0.5.0", noon.Add(-time.Hour), `"whitehat_self":{"rows":[{"kind":"version","value":"0.5.0"},{"kind":"problem","task":"whitehat agent round","code":"failed","detail":"result 2"}]}`)
 	if soaked(env, "0.5.0", noon) {
 		t.Error("trouble there was passed over")
 	}
-	put("0.5.0", noon.Add(-5*time.Hour), `"whitehat_self":{"rows":[{"kind":"version","value":"0.5.0"}]}`)
+	put("0.5.0", noon.Add(-45*time.Minute), `"whitehat_self":{"rows":[{"kind":"version","value":"0.5.0"}]}`)
 	if !soaked(env, "0.5.0", noon) {
 		t.Error("trouble that is over still counts")
 	}

@@ -95,6 +95,10 @@ type Host struct {
 	// this whitehat was installed here (the round sets it; reach.go).
 	ReadBy string
 	Behind bool
+	// Lead: this whitehat waits to install a newer release until another
+	// computer of the charter has run it (self_update: follow), and this host
+	// runs whitehat, so it can be that computer (the round sets it; reach.go).
+	Lead bool
 }
 
 // Follow is one fix whitehat is following (see internal/report, follow.go).

@@ -92,7 +92,11 @@ No model, finding or feed starts any of them.
 
 **It reads another host again** when that host's inventory is more than a day
 old. Off until the charter says `scheduled_collection | hosts` (which also
-allows what `daily` allows).
+allows what `daily` allows). With `self_update | follow` it also reads that
+host about once an hour while a newer release of whitehat waits for another
+computer to run it first, so this computer follows within a few hours. It does
+this for a day at most while that host has not run the release, and until this
+computer follows once that host has.
 
 - It is `whitehat recheck -host <name>`, started by the round: over the SSH
   access of the account the round's task runs as, to the `user@host` in that
