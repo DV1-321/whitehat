@@ -70,6 +70,16 @@ func logReach(channel string) string {
 	return "SELECT count(*) AS n, min(datetime) AS first FROM windows_eventlog WHERE channel = '" + channel + "';"
 }
 
+// fileHistorySQL asks for one file (or, with "", the folder itself) of File
+// History's settings folder in every account's profile.
+func fileHistorySQL(name string) string {
+	p := `\AppData\Local\Microsoft\Windows\FileHistory\Configuration`
+	if name != "" {
+		p += `\` + name
+	}
+	return "SELECT f.path, f.mtime FROM users u JOIN file f ON f.path = u.directory || '" + p + `' WHERE u.directory LIKE '_:\%'`
+}
+
 const sshLines = "(data LIKE '%Accepted password for %' OR data LIKE '%Failed password for %' OR data LIKE '%Accepted publickey for %')"
 
 const sshKind = "CASE WHEN data LIKE '%Accepted password for %' THEN 'password-accepted' WHEN data LIKE '%Failed password for %' THEN 'password-failed' ELSE 'key-accepted' END AS kind"
@@ -125,6 +135,14 @@ var Pack = []Query{
 	{Name: "arp_cache", Platforms: all, Tables: []string{"arp_cache"},
 		SQL: "SELECT address, mac, interface FROM arp_cache;",
 		Why: "the devices this host has just talked to on its own network, to find ones the charter does not list; nothing is sent to fill the list"},
+	// Open connections: which program talks to which address and port at the
+	// moment of the collection. Compared with public lists of known attacker
+	// addresses (internal/badaddr), and with the listening ports to tell which
+	// of them anybody uses. Nothing that was sent or received is read.
+	{Name: "connections", Platforms: all, Tables: []string{"process_open_sockets", "processes"},
+		SQL: "SELECT DISTINCT s.protocol, s.family, s.local_address, s.local_port, s.remote_address, s.remote_port, s.state, p.name AS process, p.path AS process_path FROM process_open_sockets s LEFT JOIN processes p USING (pid) " +
+			"WHERE s.remote_port != 0 AND s.remote_address NOT IN ('', '0.0.0.0', '::', '::1') AND s.remote_address NOT LIKE '127.%' LIMIT 3000;",
+		Why: "which program is connected to which address and port right now, to find connections to known attacker addresses and ports that nobody uses; what is sent or received is never read"},
 
 	// --- Host firewalls. Rules and state are read; nothing is ever changed.
 	{Name: "firewall_profiles", Platforms: []string{windows}, Tables: []string{"registry"},
@@ -161,8 +179,36 @@ var Pack = []Query{
 	// decoy_signins a few fixed fields of the events about this computer's
 	// decoys (decoyevents.go).
 	{Name: "events_defender", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
-		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,5001,5010,5012", days30),
-		Why: "how often Microsoft Defender found malware or had its protection turned off in the last 30 days"},
+		SQL: eventCounts("Microsoft-Windows-Windows Defender/Operational", "1006,1015,1116,1117,1118,1119,1123,1124,5001,5010,5012", days30),
+		Why: "how often Microsoft Defender found malware, had its protection turned off, or kept a program from changing protected folders (ransomware protection, or what it would have kept in audit mode) in the last 30 days"},
+	// Backups. Of each log only counts and dates of a fixed list of event
+	// numbers are read.
+	{Name: "backup_events", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT eventid, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'Microsoft-Windows-Backup' AND eventid IN (4,5) GROUP BY eventid;",
+		Why: "when Windows Backup last finished or failed"},
+	{Name: "restore_points", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT eventid, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = 'Application' AND eventid IN (8193,8194) AND provider_name LIKE '%Restore%' AND timestamp = '" + days30 + "' GROUP BY eventid;",
+		Why: "restore points made or failed in the last 30 days (System Restore keeps earlier versions of files and settings)"},
+	{Name: "bitlocker_key_backup", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: "SELECT eventid, count(*) AS n, max(datetime) AS last FROM windows_eventlog WHERE channel = 'Microsoft-Windows-BitLocker/BitLocker Management' AND eventid IN (783,784,785,828,829,830,831,845,846,847) GROUP BY eventid;",
+		Why: "whether Windows saved a BitLocker recovery key to a Microsoft account, a work account or the domain, and whether that failed; the key itself is never read"},
+	{Name: "reach_bitlocker", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: logReach("Microsoft-Windows-BitLocker/BitLocker Management"),
+		Why: "how far back BitLocker's log goes"},
+	// A wildcard in the middle of a path finds nothing on Windows, so each
+	// account's own folder comes from the users table.
+	{Name: "file_history", Platforms: []string{windows}, Tables: []string{"users", "file"},
+		SQL: fileHistorySQL("Config1.xml") + " UNION ALL " + fileHistorySQL("Catalog1.edb") + " UNION ALL " + fileHistorySQL("") + ";",
+		Why: "whether File History is set up for an account and when it last wrote its list of saved files; nothing is opened"},
+	{Name: "onedrive_folders", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: "SELECT key, name, CASE WHEN data LIKE '%OneDrive%' THEN 'onedrive' ELSE 'local' END AS place FROM registry WHERE key LIKE 'HKEY_USERS\\%\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders' AND name IN ('Personal','Desktop','My Pictures');",
+		Why: "whether Documents, Desktop and Pictures are kept in OneDrive, which keeps a copy online; only that is kept, not the folder's path"},
+	{Name: "ransomware_protection", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: registry(
+			[2]string{hklm + `SOFTWARE\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access`, "'EnableControlledFolderAccess'"},
+			[2]string{hklm + `SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access`, "'EnableControlledFolderAccess'"},
+		),
+		Why: "whether Windows' ransomware protection (Controlled folder access) is on, off, or only noting what it would block"},
 	{Name: "events_security", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
 		SQL: eventCounts("Security", "1102,4625,4720,4732,4740", days7),
 		Why: "failed sign-ins, new accounts, new group members and a cleared security log in the last 7 days"},
@@ -247,6 +293,16 @@ var Pack = []Query{
 	{Name: "admins", Platforms: []string{windows}, Tables: []string{"users", "groups", "user_groups"},
 		SQL: "SELECT u.username, g.groupname FROM user_groups ug JOIN users u ON u.uid = ug.uid JOIN groups g ON g.gid = ug.gid WHERE g.group_sid = 'S-1-5-32-544';",
 		Why: "members of the local Administrators group"},
+	// When each account last used the computer, to find administrator
+	// accounts nobody uses. Windows notes the time it last loaded an
+	// account's profile; Linux and macOS keep a log of sign-ins.
+	{Name: "profile_loads", Platforms: []string{windows}, Tables: []string{"registry"},
+		SQL: "SELECT key, name, data FROM registry WHERE key LIKE 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\%' AND name IN ('ProfileImagePath','LocalProfileLoadTimeLow','LocalProfileLoadTimeHigh','LocalProfileUnloadTimeLow','LocalProfileUnloadTimeHigh','ProfileLoadTimeLow','ProfileLoadTimeHigh');",
+		Why: "when each account's profile was last loaded or unloaded, that is, when the account last used this computer"},
+	{Name: "signins", Platforms: []string{linux, darwin}, Tables: []string{"last"},
+		SQL: "SELECT username, count(*) AS n, min(time) AS first, max(time) AS last FROM last WHERE type = 7 AND username != '' GROUP BY username " +
+			"UNION ALL SELECT '' AS username, count(*) AS n, min(time) AS first, max(time) AS last FROM last;",
+		Why: "how many times each account signed in and when it last did, from the system's sign-in log, and how far back that log goes (the line without an account); where they came from is not kept"},
 
 	// --- Linux software, kernel and secrets metadata.
 	{Name: "deb_packages", Platforms: []string{linux}, Tables: []string{"deb_packages"},
@@ -295,6 +351,17 @@ var Pack = []Query{
 	{Name: "update_timers", Platforms: []string{linux}, Tables: []string{"systemd_units"},
 		SQL: "SELECT id, active_state, sub_state, unit_file_state FROM systemd_units WHERE id IN ('apt-daily.timer','apt-daily-upgrade.timer','dnf-automatic.timer','dnf-automatic-install.timer','dnf5-automatic.timer');",
 		Why: "whether the timers that install updates by themselves are running"},
+	// Backups on Linux: the timers of the common backup tools, and the
+	// snapshot folders of Timeshift and Snapper. Folder names and dates only.
+	{Name: "backup_timers", Platforms: []string{linux}, Tables: []string{"systemd_units"},
+		SQL: "SELECT id, active_state, sub_state, unit_file_state FROM systemd_units WHERE id LIKE '%.timer' AND (id LIKE '%backup%' OR id LIKE '%restic%' OR id LIKE '%borg%' OR id LIKE '%timeshift%' OR id LIKE '%snapper%' OR id LIKE '%duplicity%' OR id LIKE '%deja-dup%' OR id LIKE '%rsnapshot%' OR id LIKE '%kopia%');",
+		Why: "whether a backup tool is set to run by itself"},
+	{Name: "backup_snapshots", Platforms: []string{linux}, Tables: []string{"file"},
+		SQL: fileMeta("path, mtime, type",
+			"path LIKE '/timeshift/snapshots/%'",
+			"path LIKE '/run/timeshift/backup/timeshift/snapshots/%'",
+			"path LIKE '/.snapshots/%'"),
+		Why: "when Timeshift or Snapper last saved a snapshot, from the dates of their snapshot folders; nothing in them is read"},
 	{Name: "update_log", Platforms: []string{linux}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime", "path = '/var/log/unattended-upgrades/unattended-upgrades.log'"),
 		Why: "when automatic updates last ran, from the time their log was last written; the log is never opened"},
@@ -355,8 +422,9 @@ var Pack = []Query{
 		SQL: "SELECT type, name, state, signatures_up_to_date FROM windows_security_products;",
 		Why: "antivirus and firewall products and signature freshness"},
 	{Name: "services", Platforms: []string{windows}, Tables: []string{"services"},
-		SQL: "SELECT name, display_name, status, start_type, user_account FROM services;",
-		Why: "which services run, including tunnel services"},
+		SQL:    "SELECT name, display_name, status, start_type, path, user_account FROM services;",
+		Redact: map[string]string{"path": "program-only"},
+		Why:    "which services run, including tunnel services, and the program each one runs; its arguments are dropped"},
 	{Name: "ssh_server_files", Platforms: []string{windows}, Tables: []string{"file"},
 		SQL: fileMeta("path, size, mtime",
 			`path = 'C:\ProgramData\ssh\administrators_authorized_keys'`,
@@ -376,6 +444,12 @@ var Pack = []Query{
 	{Name: "sip_config", Platforms: []string{darwin}, Tables: []string{"sip_config"},
 		SQL: "SELECT config_flag, enabled FROM sip_config;",
 		Why: "System Integrity Protection"},
+	{Name: "time_machine", Platforms: []string{darwin}, Tables: []string{"time_machine_backups"},
+		SQL: "SELECT destination_id, count(*) AS n, max(backup_date) AS last FROM time_machine_backups GROUP BY destination_id;",
+		Why: "when Time Machine last finished a backup to each of its disks"},
+	{Name: "time_machine_disks", Platforms: []string{darwin}, Tables: []string{"time_machine_destinations"},
+		SQL: "SELECT destination_id, consistency_scan_date, bytes_available, bytes_used, encryption FROM time_machine_destinations;",
+		Why: "which disks Time Machine backs up to, how full they are and whether they are encrypted; their names are not kept"},
 }
 
 // PackFor returns the queries for one platform, sorted by name.

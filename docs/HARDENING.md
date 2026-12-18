@@ -1338,9 +1338,10 @@ minute and reacts to signs of an attack in progress.
 What it reads on every check (`whitehat watch -list` prints the queries):
 events of the last 30 minutes with a fixed list of numbers (counts and dates;
 for new services also the program path; for decoys a few fixed fields of the
-events about them, and only where a decoy is recorded), the administrators
-list, SSH login keys on Linux, the listening ports, the startup items and the
-antivirus products. The queries are
+events about them, and only where a decoy is recorded), the accounts and the
+administrators list, SSH login keys on Linux, the listening ports, the open
+connections (which program talks to which address and port; never what is
+sent), the startup items and the antivirus products. The queries are
 compiled in and run through the same one-shot osquery shell and hardened flags
 as a collection, with only the tables those queries need enabled.
 
