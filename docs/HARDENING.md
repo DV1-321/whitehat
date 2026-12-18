@@ -1593,12 +1593,13 @@ lists the last trips.
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
-the firewall of the computer it runs on, in both directions. Windows only,
-from an elevated prompt, and only while the charter says
-`containment | allowed` or `auto`. A person starts it. With `auto` the live
-watch also blocks by itself an address a list of known attacker addresses
-names (see "Known attacker addresses"); no other address is ever blocked
-alone, because the address a connection came from can be forged.
+the firewall of the computer it runs on, in both directions. It runs from an
+elevated prompt on Windows and as root (`sudo`) on Linux and macOS, and only
+while the charter says `containment | allowed` or `auto`. A person starts it.
+With `auto` the live watch also blocks by itself an address a list of known
+attacker addresses names (see "Known attacker addresses"); no other address
+is ever blocked alone, because the address a connection came from can be
+forged. IPv4 only, on every system: an IPv6 address is refused.
 
 - It refuses this computer's own addresses, its default gateway, the Tailscale
   range and every address the charter names.
@@ -1608,7 +1609,53 @@ alone, because the address a connection came from can be forged.
   record with the firewall and changes nothing.
 - `-for 24h` notes when a block is meant to end; `whitehat contain -expire`
   takes off the ones that are due.
-- Each firewall command can take half a minute.
+
+What it does on each system:
+
+- **Windows**: two rules in Windows Defender Firewall, in the group
+  "whitehat containment": one inbound, one outbound. Each firewall command can
+  take half a minute. A firewall profile that is off is reported, never turned
+  on.
+- **Linux, with nftables** (when `nft` is in `/usr/sbin` or `/sbin`): a table
+  of whitehat's own, `inet whitehat_contain`, with an input and an output
+  chain (priority -10, policy accept) and one `drop` rule per direction, whose
+  comment is the rule's name. A drop there is final, whatever other tables
+  allow. The table goes when its last rule does.
+- **Linux, with iptables** (when nft is not installed): a chain of whitehat's
+  own, `WHITEHAT-CONTAIN`, which INPUT and OUTPUT jump to first, with one
+  `DROP` rule per direction, whose comment is the rule's name. The chain and
+  its jumps go when its last rule does.
+- **macOS, with pf**: an anchor of whitehat's own, `com.apple/whitehat-contain`,
+  which the `/etc/pf.conf` macOS comes with reaches through its line
+  `anchor "com.apple/*"`. It holds a table, `<whitehat_contain>`, and two rules
+  that drop everything from and to the addresses in it. macOS keeps pf off
+  unless something turns it on, so the first block turns it on with
+  `pfctl -E`, which takes a reference of whitehat's own. Its token is kept in
+  `/var/lib/whitehat/contain-pf-token`, which only root can change, and the
+  last undo gives that reference back (`pfctl -X`), so pf stays on afterwards
+  only if something else keeps it on. Turning pf off by hand
+  (`pfctl -d`) is reported by `-status`, and the next `-block` turns it on
+  again.
+
+On Linux and macOS the programs (`nft`, `iptables`, `pfctl`) are run from
+fixed paths, never through a shell, and only when root owns them and nobody
+else may change them. The address is one argument of its own after Go has
+read it as an IPv4 address. `-status` asks the firewall itself: a rule that
+is changed, not reached (its chain unhooked, pf off, or `/etc/pf.conf` without
+the `com.apple` anchor), or missing is said, and the next `-block` puts it
+right.
+
+How far the Linux and macOS ways are tried: both are tested against the
+recorded output of those programs. Linux was also tried once on a real
+firewall, Ubuntu 26.04 under WSL 2 with nft 1.1.6 and with iptables 1.8.11
+(nf_tables): the block was confirmed, a packet to the address was refused
+while it was on and went out again after the undo, and nothing of whitehat's
+was left in the firewall. iptables-legacy and other distributions are
+untried, and **the macOS way has never run on a real Mac**. To try it on
+yours, as root, with a documentation address (203.0.113.7) that nothing real
+uses: `sudo WHITEHAT_CONTAIN_REAL=1 go test -run TestRealFirewall -v
+./internal/contain/` from the source folder. It blocks that address, checks
+the firewall, and takes the block off again.
 
 ## The weekly alarm test
 

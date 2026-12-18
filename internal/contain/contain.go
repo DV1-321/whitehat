@@ -11,8 +11,12 @@
 //     caller passes every charter host's addresses), so a forged source
 //     cannot make the computer cut itself off from its own network;
 //   - the rule names are fixed and built only from the four numbers of the
-//     address; the commands are constants, and the address and the names
-//     reach them through environment variables, never as part of the text;
+//     address. On Windows the commands are constants, and the address and
+//     the names reach them through environment variables, never as part of
+//     the text. On Linux (nft, or iptables) and macOS (pfctl) the programs are
+//     run from fixed paths with a fixed list of arguments, never through a
+//     shell, and the address is one argument of its own, after netip has read
+//     it (unix.go, unix_nft.go, unix_ipt.go, unix_pf.go);
 //   - the record (containment.json) is written before anything is changed,
 //     and undo removes only rules the record names, and only when the name
 //     has the fixed form. A record that names anything else is refused whole;
@@ -21,8 +25,10 @@
 //
 // What it does not do:
 //   - an administrator, or anything running as one, can delete the rules;
-//   - a block rule does nothing while the firewall is off, so the profiles
-//     are checked and reported (never changed);
+//   - a block rule does nothing while the firewall is off, so the Windows
+//     profiles are checked and reported (never changed). macOS keeps pf off
+//     unless something turns it on, so there a block turns pf on with a
+//     reference of whitehat's own, which the last undo gives back;
 //   - an address on a local network can be forged. Someone can send traffic
 //     that claims to come from the printer or the router, which is why the
 //     never-block list exists;
@@ -31,7 +37,15 @@
 //   - it does not stop anyone who can write the environment folder from
 //     editing the record, for example to make a block expire early. Keeping
 //     that folder closed is the caller's job;
-//   - it does nothing off Windows, and says so.
+//   - it does nothing on systems other than Windows, Linux and macOS, and
+//     says so.
+//
+// The Linux and macOS paths are tested against recorded output of nft,
+// iptables and pfctl. The Linux path was also tried once on a real firewall:
+// Ubuntu 26.04 under WSL 2, with nft 1.1.6 and with iptables 1.8.11
+// (nf_tables), by the opt-in trial in real_linux_test.go. iptables-legacy,
+// other distributions and macOS are untried: the pf path has never run on a
+// real Mac.
 package contain
 
 import (
@@ -120,7 +134,12 @@ type record struct {
 	Blocks  []Entry   `json:"blocks"`
 }
 
-// Rule is one firewall rule of the group, as the firewall reports it.
+// Rule is one firewall rule of the group, as the firewall reports it. On
+// Linux and macOS, where rules have no such fields, Look fills them in from
+// what the firewall really holds: Enabled only when the rule is reached
+// (its chain is hooked in, pf is on and evaluates the anchor), Action
+// "Block" only when the rule is exactly the one whitehat makes, and Remote
+// the address it matches.
 type Rule struct {
 	Name      string
 	Enabled   bool
@@ -137,6 +156,11 @@ type Facts struct {
 	Rules       []Rule         // every rule in the group
 	Profiles    int            // how many firewall profiles were reported
 	ProfilesOff []string       // the ones that are off
+	// Group says, in words, where whitehat's rules are kept, for example
+	// "whitehat's nftables table ..."; "" is the Windows group.
+	Group string
+	// Notes is what the firewall showed that a person should know, in words.
+	Notes []string
 }
 
 // System is what the package needs from the operating system. Tests replace it.
@@ -342,6 +366,7 @@ func report(r record, f Facts) State {
 		}
 		st.Blocks = append(st.Blocks, e)
 	}
+	group := groupWords(f)
 	for _, rule := range f.Rules {
 		if named[rule.Name] {
 			continue
@@ -350,10 +375,11 @@ func report(r record, f Facts) State {
 		if _, a, ok := nameAddr(rule.Name); ok {
 			st.Notes = append(st.Notes, fmt.Sprintf("the firewall has the rule %s (for %s) but the record does not name it", rule.Name, a))
 		} else {
-			st.Notes = append(st.Notes, fmt.Sprintf("the firewall has a rule %q in the group %q that whitehat did not make; whitehat will not touch it", rule.Name, Group))
+			st.Notes = append(st.Notes, fmt.Sprintf("the firewall has a rule %q in %s that whitehat did not make; whitehat will not touch it", rule.Name, group))
 		}
 	}
 	sort.Strings(st.Unrecorded)
+	st.Notes = append(st.Notes, f.Notes...)
 	switch {
 	case f.Profiles == 0:
 		st.Notes = append(st.Notes, "the firewall did not report its profiles, so whether it is on is not known")
@@ -361,6 +387,15 @@ func report(r record, f Facts) State {
 		st.Notes = append(st.Notes, fmt.Sprintf("the firewall is off for %s; a block rule does nothing there until the firewall is turned on", strings.Join(f.ProfilesOff, ", ")))
 	}
 	return st
+}
+
+// groupWords says where whitehat's rules are kept: what the firewall said, or
+// the Windows group.
+func groupWords(f Facts) string {
+	if f.Group != "" {
+		return f.Group
+	}
+	return fmt.Sprintf("the group %q", Group)
 }
 
 // check is every refusal that needs nothing from the operating system.
@@ -559,7 +594,9 @@ func Block(ctx context.Context, env string, addr netip.Addr, opt Options, now ti
 	return finish(false, save(env, rec, now))
 }
 
-const needAdmin = "Creating and removing firewall rules needs administrator rights."
+// needAdmin and manual, the words for what the firewall needs and for doing
+// it by hand, are each system's own: contain_windows.go, contain_linux.go,
+// contain_darwin.go, contain_other.go.
 
 func entry(a netip.Addr, now time.Time, d time.Duration, note string) Entry {
 	e := Entry{Address: a.String(), In: ruleName("in", a), Out: ruleName("out", a), At: now, Note: note}
@@ -668,8 +705,6 @@ func Expire(ctx context.Context, env string, sys System, now time.Time) ([]netip
 	_, gone, err := remove(ctx, env, rec, sys, now, due)
 	return gone, err
 }
-
-const manual = "To do it by hand: open Windows Defender Firewall with Advanced Security (wf.msc) and delete the rules in the group \"" + Group + "\"."
 
 // remove takes off the picked entries: the rules first, then the entries
 // whose rules the firewall no longer has.

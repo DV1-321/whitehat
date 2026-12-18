@@ -115,7 +115,7 @@ Usage:
   whitehat decoy    plant -dir folder | status | review | remove   decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch (plant, review, remove: elevated)
   whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files
   whitehat decoyport -env dir -ports 2222[,23] [-status]     listen on a port nothing of yours uses, on this computer's private addresses, and report who connects (charter must say decoy_port: listen)
-  whitehat contain  -env dir -block addr | -undo addr | -status  Windows, elevated: block one address at THIS computer's firewall, or take the block off (charter must say containment: allowed or auto)
+  whitehat contain  -env dir -block addr | -undo addr | -status  elevated (root on Linux and macOS): block one IPv4 address at THIS computer's firewall, or take the block off (charter must say containment: allowed or auto)
   whitehat alarmtest -env dir [-status]  elevated: test now that the antivirus, the live watch and phone messages work (charter live_drill: weekly runs it each week)
   whitehat evidence -env dir [-anchor hex]                   say whether the record of what the tripwires saw still holds together, and whether an anchor from a message is in it
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept

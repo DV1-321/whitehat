@@ -21,3 +21,25 @@ func FuzzLook(f *testing.F) {
 		}
 	})
 }
+
+// Whatever nft or iptables prints, a rule counts as a block only in a
+// direction, and never with an empty name.
+func FuzzUnixListings(f *testing.F) {
+	f.Add(iptListing)
+	f.Add(`-A WHITEHAT-CONTAIN -s 198.51.100.0/24 -m comment --comment "a \"b\" \\" -j DROP`)
+	f.Add(nftTableJSON(nftRuleIn, nftRuleOut))
+	f.Add(`{"nftables": [{"rule": {"family": "inet", "table": "whitehat_contain", "chain": "input", "expr": [{"match": {}}, {"drop": 1}]}}]}`)
+	f.Fuzz(func(t *testing.T, out string) {
+		facts := []Facts{parseIptables(out).facts()}
+		if v, err := parseNftTable(out); err == nil {
+			facts = append(facts, v.facts())
+		}
+		for _, f := range facts {
+			for _, r := range f.Rules {
+				if r.Name == "" || (r.Action == "Block" && r.Direction != "Inbound" && r.Direction != "Outbound") {
+					t.Fatalf("%+v", r)
+				}
+			}
+		}
+	})
+}

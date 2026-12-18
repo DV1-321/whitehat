@@ -18,6 +18,11 @@ import (
 
 type local struct{}
 
+const (
+	needAdmin = "Creating and removing firewall rules needs administrator rights."
+	manual    = "To do it by hand: open Windows Defender Firewall with Advanced Security (wf.msc) and delete the rules in the group \"" + Group + "\"."
+)
+
 // psTimeout bounds one command. The firewall cmdlets are slow to load: on
 // the computer this was written on, each run took 24 to 33 seconds.
 const psTimeout = 90 * time.Second
