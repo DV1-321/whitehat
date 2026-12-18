@@ -28,6 +28,7 @@ import (
 
 	"whitehat/internal/admindir"
 	"whitehat/internal/agent"
+	"whitehat/internal/alarmtest"
 	"whitehat/internal/assess"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
@@ -114,7 +115,8 @@ Usage:
   whitehat decoy    plant -dir folder | status | review | remove   decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch (plant, review, remove: elevated)
   whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files
   whitehat decoyport -env dir -ports 2222[,23] [-status]     listen on a port nothing of yours uses, on this computer's private addresses, and report who connects (charter must say decoy_port: listen)
-  whitehat contain  -env dir -block addr | -undo addr | -status  Windows, elevated: block one address at THIS computer's firewall, or take the block off (charter must say containment: allowed)
+  whitehat contain  -env dir -block addr | -undo addr | -status  Windows, elevated: block one address at THIS computer's firewall, or take the block off (charter must say containment: allowed or auto)
+  whitehat alarmtest -env dir [-status]  elevated: test now that the antivirus, the live watch and phone messages work (charter live_drill: weekly runs it each week)
   whitehat evidence -env dir [-anchor hex]                   say whether the record of what the tripwires saw still holds together, and whether an anchor from a message is in it
   whitehat trim     [-env dir] [-dry-run]                 remove dated reports, snapshots and alerts older than the charter's log_retention_days; anything near a recorded incident is kept
   whitehat charter  [-env dir] [-accept]                      check CHARTER.md; -accept tells whitehat that the rules as they are now are the ones you mean
@@ -223,6 +225,8 @@ func main() {
 		err = cmdDecoyPort(ctx, os.Args[2:])
 	case "contain":
 		err = cmdContain(ctx, os.Args[2:])
+	case "alarmtest":
+		err = cmdAlarmTest(ctx, os.Args[2:])
 	case "evidence":
 		err = cmdEvidence(os.Args[2:])
 	case "trim":
@@ -458,6 +462,13 @@ func cmdCollect(ctx context.Context, args []string) error {
 		self := health.Rows(dir, Version, health.Want(exe), tasks, problems)
 		s.Tables[health.Table] = snapshot.Table{Source: "whitehat-self", Query: "whitehat's version, its own scheduled tasks on this computer (name, whether its whole command is one whitehat's scripts write, and what is wrong with one), and when the agent's round and the live watch of the environment folder last ran", Rows: self}
 		fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", health.Table, len(self))
+		// And how the last alarm test went here, so that the report says it on
+		// every computer of the owner's, and the antivirus's report of the
+		// test file is not taken for an attack (internal/alarmtest).
+		if rows := alarmtest.Rows(admindir.Dir()); rows != nil {
+			s.Tables[alarmtest.Table] = snapshot.Table{Source: "alarm-test", Query: "how each part of the last weekly alarm test went (antivirus, live watch, phone), when its test file was left, and a test account it could not remove, from alarm-test.json in whitehat's admin folder", Rows: rows}
+			fmt.Fprintf(os.Stderr, "  %-20s %d rows\n", alarmtest.Table, len(rows))
+		}
 		// And which package managers and updaters this computer has, so that
 		// the owner's other computers can show them too. Folders and the
 		// registry are read; none of them is run.
@@ -882,6 +893,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			// version's, an hour from now.
 			return nil
 		}
+		// The weekly alarm test is about whitehat's own alarms, so it does
+		// not wait on what the charter lets whitehat fix here.
+		alarmTestDue(ctx, target, now)
 		// Whether whitehat also looks after this computer is another question.
 		// A no there is no failure of this run: the task is registered for
 		// every charter, so that whitehat can look after itself.
@@ -1124,6 +1138,8 @@ func cmdWatch(ctx context.Context, args []string) error {
 		}
 		tellAwayAnchored(ctx, *env, kind, 0, anchor)
 	}
+	watchAlarmTest(&opt, elevated)
+	watchBadAddresses(&opt, *env, defaultData(), elevated)
 	if *pop {
 		opt.Notify = func(isolated bool) {
 			if isolated {

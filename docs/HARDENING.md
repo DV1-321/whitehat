@@ -1610,6 +1610,39 @@ alone, because the address a connection came from can be forged.
   takes off the ones that are due.
 - Each firewall command can take half a minute.
 
+## The weekly alarm test
+
+With `live_drill | weekly` in the charter, whitehat's hourly task with
+administrator rights tests once a week that the three links an attack needs
+to set off still work, on the computer it runs on. `whitehat alarmtest -env
+<folder>` (elevated) runs it at once; `-status` says how the last one went.
+
+- **The antivirus.** whitehat leaves the antivirus test file (a harmless file
+  every antivirus is built to catch, by agreement among their makers) in its
+  admin folder and watches for 90 seconds whether it is taken. Windows only;
+  on macOS and Linux this part says it was not tried. Windows Security shows
+  that it found a threat: that notice is the test. The report does not count
+  the test file's own detections as malware.
+- **The live watch.** whitehat adds a switched-off account named `wh-test-`
+  and six random characters, with a random password nobody keeps, and waits
+  up to four minutes for the live watch to see it; then it removes it. Before
+  it adds the account it notes the name in its admin folder, so the watch
+  writes it down as the test's and raises no alarm. Only an account whose
+  description (Windows) or full name (macOS, Linux) says it is the test's is
+  ever removed. One that could not be removed is tried again the next week,
+  and the live watch reports it as a new account meanwhile.
+- **The phone.** With phone messages on, whitehat sends a test message with a
+  random code, then asks the ntfy topic once whether it holds that code (see
+  docs/NOTIFY.md). Without them, this part says nobody would be told away from
+  the computer.
+
+Each part is passed, failed, not tried (and why), or unchecked (the message
+was sent, and whether it got there could not be asked). A failed part is a
+finding with what to do. The result travels in the inventory, so every
+computer of yours shows it. What a passed test does not prove: that an attack
+would leave these signs. It shows that the antivirus, the watch and the
+messages worked at that moment.
+
 ## The evidence record
 
 Every alert of the live watch, every decoy port trip, a broken seal, a cut of
