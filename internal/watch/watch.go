@@ -579,6 +579,10 @@ type Options struct {
 	// what was done, for the record. nil: nothing is blocked.
 	Bad   func(netip.Addr) (string, bool)
 	Block func(context.Context, netip.Addr) string
+	// Tally is given every check's snapshot, to note which listening ports
+	// other computers use and who is an administrator (internal/usage);
+	// nil: nothing is noted.
+	Tally func(*snapshot.Snapshot, time.Time)
 }
 
 // Run checks until the context ends (or once).
@@ -622,6 +626,9 @@ func Run(ctx context.Context, opt Options) error {
 				w.Drill = opt.Drill()
 			}
 			res := w.Check(s, now)
+			if opt.Tally != nil {
+				opt.Tally(s, now)
+			}
 			st.Level, st.Signs, st.Notes = res.Level, res.Signs, res.Notes
 			if st.Checks == 1 {
 				for _, n := range res.Notes {

@@ -20,6 +20,7 @@ import (
 	"whitehat/internal/rules"
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/usage"
 )
 
 // Input is everything one assessment reads.
@@ -54,6 +55,14 @@ type Input struct {
 	// Router is what the agent's round last read from the home router
 	// (internal/router); nil when it has not asked it.
 	Router *router.Reading
+	// PortUse is this computer's record of which of its listening ports other
+	// computers use, and since when each administrator is one
+	// (internal/usage); nil when there is none. It speaks for the host it
+	// names only.
+	PortUse *usage.Ledger
+	// Closed lists the ports whitehat closed at this computer's firewall
+	// because nobody used them (internal/contain); nil when not known.
+	Closed []int
 	Now    time.Time
 	Ctx    context.Context
 }
@@ -397,6 +406,8 @@ func Run(in Input) *Result {
 		r.evidenceRecord(h, s)
 		r.alarmTest(h, s)
 		r.knownBad(h, s)
+		r.unusedPorts(h, s)
+		r.unusedAdmins(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)
