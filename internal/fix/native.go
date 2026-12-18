@@ -56,6 +56,12 @@ type Native struct {
 	Fix func(ctx context.Context, env string, c *charter.Charter, target string, now time.Time) (was, detail string, err error)
 	// Undo puts back what was there before.
 	Undo func(ctx context.Context, env, target, was string, now time.Time) error
+	// OS lists the systems ("windows", "linux", "darwin") it works on; nil:
+	// Windows only.
+	OS []string
+	// Alone says whether the charter lets whitehat do it to target by itself,
+	// without a press; nil: never.
+	Alone func(c *charter.Charter, target string) bool
 }
 
 var ipv4Re = regexp.MustCompile(`^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$`)

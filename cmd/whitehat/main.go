@@ -599,7 +599,8 @@ func cmdAssess(ctx context.Context, args []string) error {
 	if r, ok := router.Load(*env); ok {
 		rd = &r
 	}
-	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, BadAddr: bad, Router: rd, Now: at, Ctx: ctx})
+	use, closed := portUse(ctx, *env, c, at)
+	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, BadAddr: bad, Router: rd, PortUse: use, Closed: closed, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {
@@ -995,6 +996,11 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			n["failed"] += d.Failed
 			fmt.Printf("Fixes of findings, applied alone: %d fixed, %d did not take.\n", d.Fixed, d.Failed)
 		}
+		if f, x := closeUnused(ctx, target, now); f+x > 0 {
+			n["fixed"] += f
+			n["failed"] += x
+			fmt.Printf("Ports nobody used, closed alone: %d closed, %d did not take.\n", f, x)
+		}
 	}
 	for _, r := range results {
 		n[r.State]++
@@ -1152,6 +1158,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 	}
 	watchAlarmTest(&opt, elevated)
 	watchBadAddresses(&opt, *env, defaultData(), elevated)
+	watchPortUse(&opt, name, elevated)
 	if *pop {
 		opt.Notify = func(isolated bool) {
 			if isolated {

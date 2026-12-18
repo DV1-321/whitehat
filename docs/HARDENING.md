@@ -1714,6 +1714,86 @@ off, which is good), a second router behind the first, and what the internet
 provider's own equipment forwards. **This has been tested against recorded
 router answers only, not yet on a real router.**
 
+## Closing what nobody uses
+
+A port that no other computer connects to, and an administrator account
+nobody signs in with, do nothing for you: they are only a way in for somebody
+else. whitehat finds both and offers to close them, one press each, with Undo.
+
+**Ports.** While the live watch runs with administrator rights, it keeps a
+record of which of this computer's TCP ports listen for other computers and
+which of them another computer is connected to, at each check (about once a
+minute; `internal/usage`). The record holds port numbers, program names, the
+last address that connected and the administrator account names, and nothing
+that was sent. It is kept in whitehat's machine-wide folder
+(`ProgramData\whitehat\port-use.json`, `/var/lib/whitehat/port-use.json`),
+which only administrators can change. Left out: ports that listen on this
+computer only (127.0.0.1), the numbers the system hands out for a moment
+(49152 and up, 32768 and up on Linux), UDP, and whitehat's own page and decoy
+port.
+
+The assessment on the same computer reports a port as unused when the record
+has watched it for 30 days, on at least 14 different days and 1440 checks, and
+saw no connection to it from another computer in that time, and no kept
+inventory of the last 30 days shows one either. It is low, or medium for a
+port that is a way into the computer itself (SSH, Remote Desktop, file
+sharing, remote PowerShell, VNC, Telnet). A port the charter lists in Expected
+listeners, or that you answered "I expect this" on, is left alone. The finding
+says honestly what it rests on: a short connection that opens and closes
+between two looks is missed.
+
+**Fix this** adds one firewall rule of whitehat's own that turns away new
+connections from other computers to that port; connections this computer makes,
+and programs on this computer using the port, are untouched, and the program
+behind the port keeps running. Undo removes the rule.
+
+- Windows: one Windows Firewall rule, named `whitehat-unused-tcp-<port>`, in
+  the group `whitehat` (inbound, TCP, that port, block, every profile).
+- Linux: one rule in whitehat's own nftables table `inet whitehat_ports`,
+  which drops new connections to that port that do not come over loopback.
+  Without nftables nothing is changed, and the fix says how to close the port
+  by hand (for example `sudo ufw deny <port>/tcp`) or to turn the service off.
+- macOS: there is no Fix this. The finding says where to turn the service off
+  (System Settings > General > Sharing, or the program's own settings).
+
+It runs only on the computer itself, with administrator rights, and is shown
+first. With the charter row `| unused_ports | close |` and `auto_actions |
+safe`, the hourly task closes such ports by itself: before each one it reads
+the record again, and a port somebody used since the last assessment stays
+open. It acts only on a record in the machine-wide folder that only
+administrators could have written, logs every port it closes as made alone,
+sends one phone message, and Undo on the finding reverses it as before. It
+never closes by itself the ports people use to reach a computer from another
+one (SSH 22, Remote Desktop 3389, VNC 5900, Windows remote management 5985 and
+5986), since that could leave a computer without a screen out of reach; those
+wait for a press of Fix this.
+
+**Administrator accounts.** The assessment reports an account in an
+administrators group that was not used for 30 days, medium, while another
+administrator account was used in that time:
+
+- Windows: by when Windows last loaded and unloaded the account's profile,
+  which it does when the account signs in, and when a service or scheduled
+  task runs as it. A profile loaded now counts as in use. An account Windows
+  made no profile for has never signed in; it is reported only once the
+  account has been an administrator for 30 days, by the live watch's record
+  or a kept inventory.
+- Linux and macOS: by the system's sign-in log. Because a session ends only
+  with a restart as far as that log tells, the check can say "30 days" only on
+  a computer that ran for 30 days without one, and it says so otherwise.
+  Commands run with `sudo` and jobs started by cron do not show in that log.
+
+Never reported: the built-in Administrator (and root), macOS's own service
+accounts, and whitehat's decoy account. **Fix this** takes the account out of
+the administrators group (Windows: the group with the SID S-1-5-32-544,
+whatever its local name; Linux: `sudo`, `wheel` or `admin`; macOS: `admin`).
+The account itself, its files and its password stay as they are. Undo puts it
+back in the same groups. Before it acts it reads the group again and refuses
+the built-in Administrator or root, the account whitehat runs for (and the
+one that started it with sudo), and the last other administrator that is a
+local, enabled account. It is always shown first, and never done alone: no
+charter row lets whitehat change who administers a computer by itself.
+
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
