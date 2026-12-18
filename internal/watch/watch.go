@@ -14,13 +14,19 @@
 //     minutes are treated as a likely attack: a message box, and, only when
 //     the charter says emergency_isolation: auto, the emergency stop
 //     (internal/isolate), which a person undoes with "whitehat isolate -undo";
-//   - two signs are tripwires: a decoy file that was read (decoy-read) and a
-//     sign-in attempt on the decoy account (decoy-signin). Nothing legitimate
-//     causes either, so one of them alone is an alarm: the message box and the
-//     message to the owner, once per sign in 30 minutes. A tripwire alone
-//     never cuts the network. It counts as one sign like any other, and the
-//     network is cut only under the rule above: two or more different signs,
-//     and the charter saying auto;
+//   - three signs are tripwires: a decoy file that was read (decoy-read), a
+//     sign-in attempt on the decoy account (decoy-signin), and a connection
+//     with an address a list of known attacker addresses names (bad-address).
+//     Nothing legitimate causes them, so one of them alone is an alarm: the
+//     message box and the message to the owner, once per sign in 30 minutes.
+//     A tripwire alone never cuts the network. It counts as one sign like any
+//     other, and the network is cut only under the rule above: two or more
+//     different signs, and the charter saying auto;
+//   - with containment: auto, the one address of a bad-address sign is blocked
+//     at this computer's firewall (internal/contain), once per address while
+//     the watch runs. Nothing else is ever blocked by the watch;
+//   - the account of the weekly alarm test (internal/alarmtest) is written
+//     down as seen and is no sign;
 //   - the charter is read again at the moment of acting, so switching auto off
 //     takes effect without restarting the watch.
 //
@@ -37,6 +43,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -80,6 +87,8 @@ var what = map[string]string{
 	"service-path":   "a service was installed from a temporary or per-user folder",
 	"failed-logons":  "many failed sign-ins in a short time",
 	"new-admin":      "a new administrator account appeared",
+	"new-account":    "a new account appeared",
+	"bad-address":    "this computer was in contact with an address on a list of known attacker addresses",
 	"new-ssh-key":    "a new SSH login key appeared",
 	"temp-listener":  "a program started listening on the network from a temporary folder",
 	"temp-autostart": "a program in a temporary folder was set to start by itself",
@@ -90,7 +99,7 @@ var what = map[string]string{
 
 // tripwires are the signs that are an alarm by themselves (see the package
 // comment). An alarm tells the owner; it does not cut the network.
-var tripwires = map[string]bool{"decoy-read": true, "decoy-signin": true}
+var tripwires = map[string]bool{"decoy-read": true, "decoy-signin": true, "bad-address": true}
 
 // What returns whitehat's fixed words for a sign, or "" for a key this
 // version does not know. Readers of the alerts file use it in place of the
@@ -111,11 +120,23 @@ type Result struct {
 	// each one when it is first seen, and again only when it is still (or
 	// again) there after Window.
 	Alarm []string `json:"alarm,omitempty"`
+	// Drill is the alarm test's account when this check saw it.
+	Drill []string `json:"drill,omitempty"`
+	// Bad is the addresses of the bad-address sign, each once.
+	Bad []netip.Addr `json:"-"`
 }
 
 // Watcher remembers the state at the first check, so later checks can tell
 // what is new.
 type Watcher struct {
+	// Drill is the account of an alarm test that runs now; "" for none.
+	Drill string
+	// Bad says whether a list of known attacker addresses names an address,
+	// and which list; nil: no list is loaded.
+	Bad func(netip.Addr) (string, bool)
+	// tried is the addresses the watch asked to block since it started.
+	tried map[netip.Addr]bool
+
 	base  map[string]map[string]bool // kind -> items present when the watch started
 	first map[string]time.Time       // kind + item -> when it was first seen
 	prev  map[string]bool
@@ -240,8 +261,65 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		sort.Strings(out)
 		return out
 	}
-	if v := fresh("new-admin", "admins", "the administrators list", func(r map[string]string) string { return r["username"] }); len(v) > 0 {
-		add("new-admin", limit(v))
+	newAdmin := fresh("new-admin", "admins", "the administrators list", func(r map[string]string) string { return r["username"] })
+	if len(newAdmin) > 0 {
+		add("new-admin", limit(newAdmin))
+	}
+	// Accounts. The alarm test's own account is written down as seen and is
+	// no sign; a new administrator is that sign already, not two.
+	if w.Drill != "" {
+		for _, r := range s.Rows("users") {
+			if strings.EqualFold(r["username"], w.Drill) {
+				res.Drill = append(res.Drill, w.Drill)
+				break
+			}
+		}
+	}
+	if v := fresh("new-account", "users", "local accounts", func(r map[string]string) string {
+		if w.Drill != "" && strings.EqualFold(r["username"], w.Drill) || !personAccount(s.Platform, r) {
+			return ""
+		}
+		return r["username"]
+	}); len(v) > 0 {
+		var only []string
+		for _, u := range v {
+			if !contains(newAdmin, u) {
+				only = append(only, u)
+			}
+		}
+		if len(only) > 0 {
+			add("new-account", limit(only))
+		}
+	}
+	// Connections with an address on a list of known attacker addresses. A
+	// connection is an event: one that was open when the watch started is a
+	// sign as much as a new one.
+	if w.Bad != nil && readable("connections", "open connections") {
+		var hits []string
+		seen := map[netip.Addr]bool{}
+		for _, r := range s.Rows("connections") {
+			a, err := netip.ParseAddr(r["remote_address"])
+			if err != nil {
+				continue
+			}
+			a = a.Unmap()
+			list, ok := w.Bad(a)
+			if !ok {
+				continue
+			}
+			prog := r["process"]
+			if prog == "" {
+				prog = "an unknown program"
+			}
+			hits = append(hits, a.String()+" ("+list+", by "+prog+")")
+			if !seen[a] {
+				seen[a] = true
+				res.Bad = append(res.Bad, a)
+			}
+		}
+		if hits = distinct(hits); len(hits) > 0 {
+			add("bad-address", limit(hits))
+		}
 	}
 	if s.Platform == "linux" {
 		if v := fresh("new-ssh-key", "authorized_keys", "SSH login keys", func(r map[string]string) string {
@@ -365,6 +443,33 @@ func distinct(items []string) []string {
 	return out
 }
 
+// personAccount reports whether a row of the users table is an account a
+// person could sign in with, rather than one a program installed for itself:
+// on Linux an id from 1000 (below "nobody"), on macOS from 500 and no name
+// starting with an underscore. On Windows every local account counts.
+func personAccount(platform string, r map[string]string) bool {
+	if r["username"] == "" {
+		return false
+	}
+	uid, err := strconv.ParseInt(r["uid"], 10, 64)
+	switch platform {
+	case "linux":
+		return err == nil && uid >= 1000 && uid < 60000
+	case "darwin":
+		return err == nil && uid >= 500 && !strings.HasPrefix(r["username"], "_")
+	}
+	return true
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
+}
+
 func limit(items []string) string {
 	if len(items) > 5 {
 		items = append(items[:5:5], fmt.Sprintf("and %d more", len(items)-5))
@@ -462,6 +567,18 @@ type Options struct {
 	// evidence record, internal/locker); nil: none. The alert's Action is not
 	// yet known then.
 	Record func(Alert)
+	// Drill names the account of the weekly alarm test while one runs
+	// (internal/alarmtest); nil or "": none. Saw is told when the watch saw
+	// that account; nil: nobody is told.
+	Drill func() string
+	Saw   func(account string, at time.Time)
+	// Bad says whether a list of known attacker addresses names an address,
+	// and which list; nil: no list is loaded. Block is asked to block the
+	// address of a bad-address sign at this computer's firewall, once per
+	// address while the watch runs; it reads the charter itself and returns
+	// what was done, for the record. nil: nothing is blocked.
+	Bad   func(netip.Addr) (string, bool)
+	Block func(context.Context, netip.Addr) string
 }
 
 // Run checks until the context ends (or once).
@@ -469,7 +586,7 @@ func Run(ctx context.Context, opt Options) error {
 	if opt.Interval < MinInterval {
 		opt.Interval = MinInterval
 	}
-	w := &Watcher{}
+	w := &Watcher{Bad: opt.Bad}
 	st := Status{Started: opt.Now(), Host: opt.Host, Version: opt.Version, PID: os.Getpid(), Interval: int(opt.Interval / time.Second), Once: opt.Once, Elevated: opt.Elevated}
 	say := func(format string, a ...any) {
 		fmt.Fprintf(opt.Out, opt.Now().Format("15:04:05")+" "+format+"\n", a...)
@@ -500,6 +617,10 @@ func Run(ctx context.Context, opt Options) error {
 				return err
 			}
 		} else {
+			w.Drill = ""
+			if opt.Drill != nil {
+				w.Drill = opt.Drill()
+			}
 			res := w.Check(s, now)
 			st.Level, st.Signs, st.Notes = res.Level, res.Signs, res.Notes
 			if st.Checks == 1 {
@@ -507,16 +628,35 @@ func Run(ctx context.Context, opt Options) error {
 					say("note: %s", n)
 				}
 			}
-			if len(res.New) > 0 || len(res.Alarm) > 0 {
+			for _, acct := range res.Drill {
+				say("the alarm test's account %s was seen", acct)
+				if opt.Saw != nil && !opt.DryRun {
+					opt.Saw(acct, now)
+				}
+			}
+			block := w.untried(res.Bad)
+			if len(res.New) > 0 || len(res.Alarm) > 0 || len(block) > 0 {
 				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Alarm: res.Alarm, Action: "warning logged"}
 				if opt.Record != nil && !opt.DryRun {
 					opt.Record(a)
+				}
+				var blocked []string
+				for _, addr := range block {
+					switch {
+					case opt.DryRun:
+						blocked = append(blocked, "dry run: "+addr.String()+" would have been blocked if the charter says containment: auto")
+					case opt.Block != nil:
+						blocked = append(blocked, feeds.Clean(opt.Block(ctx, addr)))
+					}
 				}
 				switch {
 				case res.Respond:
 					a.Action = respond(ctx, opt)
 				case len(res.Alarm) > 0:
-					a.Action = tripped(opt)
+					a.Action = tripped(opt, res.Alarm)
+				}
+				if len(blocked) > 0 {
+					a.Action += "; " + strings.Join(blocked, "; ")
 				}
 				for _, sg := range res.Signs {
 					say("SIGN: %s%s", sg.What, paren(sg.Detail))
@@ -589,9 +729,13 @@ func respond(ctx context.Context, opt Options) string {
 // words as for a likely attack that did not cut the network. It never calls
 // Isolate, whatever the charter says: cutting the network stays with respond
 // and its rule of two different signs.
-func tripped(opt Options) string {
+func tripped(opt Options, alarm []string) string {
+	what := "a decoy was tripped"
+	if !contains(alarm, "decoy-read") && !contains(alarm, "decoy-signin") {
+		what = "this computer was in contact with a known attacker address"
+	}
 	if opt.DryRun {
-		return "dry run: the owner would have been told that a decoy was tripped"
+		return "dry run: the owner would have been told that " + what
 	}
 	if opt.Away != nil {
 		opt.Away(false)
@@ -599,7 +743,23 @@ func tripped(opt Options) string {
 	if opt.Notify != nil {
 		opt.Notify(false)
 	}
-	return "alarm: a decoy was tripped and the owner was told. The network was not cut: one sign alone never cuts it"
+	return "alarm: " + what + " and the owner was told. The network was not cut: one sign alone never cuts it"
+}
+
+// untried returns the addresses not yet asked to be blocked since the watch
+// started, and notes them as asked.
+func (w *Watcher) untried(addrs []netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range addrs {
+		if w.tried == nil {
+			w.tried = map[netip.Addr]bool{}
+		}
+		if !w.tried[a] {
+			w.tried[a] = true
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func levelName(l int) string {

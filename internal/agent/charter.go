@@ -30,7 +30,11 @@ const seenFile = "charter-seen.json"
 // are reported: every rule that allows whitehat something, how long records
 // are kept, and which hosts there are and how they are reached.
 var termKeys = []string{"auto_actions", "auto_actions_also", "emergency_isolation", "scheduled_collection", "remote_fixes", "cluster_collector", "self_repair", "self_update", "finding_fixes", "auto_answers", "model_fixes",
-	"cloud_models", "share_decisions", "remote_view", "remote_answers", "mcp", "notifications", "log_retention_days", "hosts", "ssh"}
+	"cloud_models", "share_decisions", "remote_view", "remote_answers", "mcp", "notifications", "containment", "live_drill", "unused_ports", "log_retention_days", "hosts", "ssh"}
+
+// actsAlone are rules newer than some records that let whitehat change this
+// computer by itself: a record written before one existed means it was off.
+var actsAlone = map[string]bool{"self_update": true, "live_drill": true, "unused_ports": true}
 
 // Terms is those parts of one charter, by name.
 type Terms map[string]string
@@ -59,6 +63,7 @@ func TermsOf(c *charter.Charter) Terms {
 		"auto_actions": r.AutoActions, "auto_actions_also": none(also), "emergency_isolation": r.EmergencyIsolation,
 		"scheduled_collection": r.ScheduledCollection, "remote_fixes": r.RemoteFixes, "cluster_collector": r.ClusterCollector, "self_repair": r.SelfRepair, "self_update": r.SelfUpdate, "finding_fixes": r.FindingFixes, "auto_answers": r.AutoAnswers, "model_fixes": r.ModelFixes,
 		"cloud_models": none(r.CloudModels), "share_decisions": r.ShareDecisions, "remote_view": r.RemoteView, "remote_answers": r.RemoteAnswers, "mcp": r.MCP, "notifications": r.Notifications,
+		"containment": r.Containment, "live_drill": r.LiveDrill, "unused_ports": r.UnusedPorts,
 		"log_retention_days": strconv.Itoa(r.LogRetentionDays), "hosts": none(hosts), "ssh": none(ssh),
 	}
 }
@@ -132,11 +137,16 @@ func CharterChanges(was, is Terms) []string {
 	for _, k := range termKeys {
 		a, known := was[k]
 		b := is[k]
-		if !known && k == "self_update" {
-			// The newest rule, and one that lets whitehat change its own
-			// programs: a record written before it existed means it was not
-			// allowed, so allowing it since is a change to tell of.
+		if !known && actsAlone[k] {
+			// A rule that lets whitehat change this computer by itself: a
+			// record written before it existed means it was not allowed, so
+			// allowing it since is a change to tell of.
 			a, known = "off", true
+		}
+		if !known && k == "containment" && b == "auto" {
+			// Blocking alone is newer than the record; "allowed" was not.
+			out = append(out, "containment now lets whitehat block a known attacker address by itself (auto)")
+			continue
 		}
 		if !known || a == b {
 			continue // a rule this record was written before: nothing to compare

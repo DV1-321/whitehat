@@ -154,7 +154,7 @@ func cmdContain(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if c.Rules.Containment != "allowed" {
+		if !c.Rules.ContainAllowed() {
 			return errors.New("the charter does not allow it. Add the row \"| containment | allowed |\" to the Rules table in CHARTER.md")
 		}
 		if err := sealGate(*env); err != nil {

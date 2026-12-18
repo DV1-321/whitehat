@@ -72,6 +72,20 @@ func TestCharterChanges(t *testing.T) {
 	if got := strings.Join(CharterChanges(seen.Terms, TermsOf(shared)), "; "); strings.Contains(got, "self_update") {
 		t.Errorf("a rule that is off was reported: %s", got)
 	}
+	// The same for the alarm test and closing unused ports; containment is
+	// told only when it becomes auto.
+	for _, k := range []string{"live_drill", "unused_ports", "containment"} {
+		delete(seen.Terms, k)
+	}
+	alone := load(strings.Replace(wide, "| remote_fixes | ssh |", "| remote_fixes | ssh |\n| live_drill | weekly |\n| unused_ports | close |\n| containment | allowed |", 1))
+	got = strings.Join(CharterChanges(seen.Terms, TermsOf(alone)), "; ")
+	if !strings.Contains(got, "live_drill went from off to weekly") || !strings.Contains(got, "unused_ports went from off to close") || strings.Contains(got, "containment") {
+		t.Errorf("new rules: %s", got)
+	}
+	auto := load(strings.Replace(wide, "| remote_fixes | ssh |", "| remote_fixes | ssh |\n| containment | auto |", 1))
+	if got := strings.Join(CharterChanges(seen.Terms, TermsOf(auto)), "; "); !strings.Contains(got, "block a known attacker address by itself") {
+		t.Errorf("containment auto: %s", got)
+	}
 	// The record is a file others can write: what it says is not printed as it is.
 	seen.Terms["auto_actions"] = "none\x1b[2J; run this: `x`"
 	if got := CharterChanges(seen.Terms, TermsOf(shared))[0]; strings.ContainsAny(got, "\x1b`;[") {

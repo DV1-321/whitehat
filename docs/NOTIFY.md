@@ -20,6 +20,9 @@ is ever in a message. These are all the messages there are:
 | That release did not work there, and the one before it was put back | "whitehat on *name* installed its newest release, found that it did not work there, and put the version before it back. ..." |
 | The one before it could not be put back either (whitehat tries again every six hours) | "whitehat on *name* could not finish an update of itself, and could not put the version before it back either. ..." |
 | What is published as a release is not signed by its owner | "What is published as a release of whitehat is not signed with its owner's key. whitehat on *name* installs nothing from it. ..." |
+| The live watch saw this computer in contact with an address on a list of known attacker addresses | the same words as for signs of an attack above |
+| The weekly alarm test (`live_drill: weekly`) | "This is the weekly alarm test of whitehat on *name*. Nothing needs doing: this message arriving is the test passing. Test code: *12 random characters*." |
+| The backups of the computer stopped | "whitehat on *name* found that the backups of that computer have stopped: the newest is *N* day(s) old. ..." |
 | You asked for a test | "This is a test from whitehat on *name*. ..." |
 
 Without a name, a message says "a computer".
@@ -41,6 +44,12 @@ your own or use the public one, and its phone app shows the message.
 - It must not carry a user name or password.
 - whitehat never follows it to another place, and does not read what the
   other side answers: only whether it said yes.
+- The one exception is the weekly alarm test. After sending its message with
+  a test code it made at random, whitehat asks the ntfy topic once for the
+  messages of the last minutes and looks only for that code, to know the
+  message got there. Nothing else of the answer is kept or shown. An address
+  that is not an ntfy topic is not asked; the test then says it could not
+  check.
 
 What the other side learns: that a whitehat exists at your network's public
 address, when it called, and the words above. If you would not tell the

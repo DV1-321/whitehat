@@ -193,11 +193,27 @@ type Rules struct {
 	// words to the one address the owner set with "whitehat notify -to" (see
 	// internal/notify). Nothing read from a host is in a message.
 	Notifications string
-	// Containment is "off" (the default) or "allowed". When allowed, a person
-	// may tell whitehat to block one address at the firewall of the computer it
-	// runs on ("whitehat contain", internal/contain). whitehat never blocks an
-	// address by itself: the address a connection came from can be forged.
+	// Containment is "off" (the default), "allowed" or "auto". When allowed, a
+	// person may tell whitehat to block one address at the firewall of the
+	// computer it runs on ("whitehat contain", internal/contain). With auto,
+	// the live watch also blocks by itself an address this computer is talking
+	// with that a list of known attacker addresses names (internal/badaddr):
+	// only that one address, never one inside the home network or one the
+	// charter names, and a person can undo it as any other block. The address
+	// a connection came from can be forged, so nothing else is blocked alone.
 	Containment string
+	// LiveDrill is "off" (the default) or "weekly". With weekly, whitehat's
+	// hourly task with administrator rights tests once a week whether its
+	// alarms work: it leaves the antivirus test file where the antivirus
+	// should catch it, adds and removes a switched-off test account the live
+	// watch should notice, and sends a test phone message it then looks for.
+	// It removes what it made and says which link did not work.
+	LiveDrill string
+	// UnusedPorts is "off" (the default) or "close". With close, whitehat may
+	// block by itself, at this computer's firewall, the incoming connections to
+	// a port that nothing connected to for 30 days, as one press of "Fix this"
+	// would, and a person can undo it the same way. It needs auto_actions: safe.
+	UnusedPorts string
 	// DecoyPort is "off" (the default) or "listen". With listen, "whitehat
 	// decoyport" may listen on this computer's private addresses, on ports from
 	// a compiled-in list, and write down who connects (internal/decoyport).
@@ -275,6 +291,18 @@ func (r Rules) AnswersAway() bool {
 }
 func (r Rules) FixesAway() bool { return r.RemoteAnswers == "fixes" }
 
+// ContainAllowed reports whether a person may block one address, and
+// ContainsAlone whether the live watch may block a known attacker address by
+// itself.
+func (r Rules) ContainAllowed() bool {
+	return r.Containment == "allowed" || r.Containment == "auto"
+}
+func (r Rules) ContainsAlone() bool { return r.Containment == "auto" }
+
+// ClosesUnused reports whether whitehat may block incoming connections to an
+// unused port by itself.
+func (r Rules) ClosesUnused() bool { return r.UnusedPorts == "close" && r.AutoActions == "safe" }
+
 // IsolationAllowed reports whether a person may use the emergency stop.
 func (r Rules) IsolationAllowed() bool {
 	return r.EmergencyIsolation == "allowed" || r.EmergencyIsolation == "auto"
@@ -290,7 +318,7 @@ var (
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
-	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair", "self_update", "finding_fixes", "auto_answers")
+	knownRuleKeys    = set("auto_actions", "read_secret_contents", "min_osquery_version", "max_snapshot_age_days", "epss_threshold", "msrc_months", "emergency_isolation", "log_retention_days", "scheduled_collection", "remote_fixes", "model_fixes", "cloud_models", "share_decisions", "remote_view", "remote_answers", "auto_actions_also", "mcp", "notifications", "containment", "decoy_port", "cluster_collector", "self_repair", "self_update", "finding_fixes", "auto_answers", "live_drill", "unused_ports")
 	osqueryVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 
@@ -394,6 +422,7 @@ func careful(c *Charter) {
 	c.Rules.RemoteView, c.Rules.RemoteAnswers, c.Rules.MCP = "off", "off", "off"
 	c.Rules.ClusterCollector, c.Rules.SelfRepair, c.Rules.SelfUpdate = "off", "off", "off"
 	c.Rules.FindingFixes, c.Rules.AutoAnswers = "off", "off"
+	c.Rules.LiveDrill, c.Rules.UnusedPorts = "off", "off"
 }
 
 func loadOnce(path string) (*Charter, error) {
@@ -701,6 +730,8 @@ func Parse(text string) (*Charter, error) {
 		Notifications:       "off",
 		Containment:         "off",
 		DecoyPort:           "off",
+		LiveDrill:           "off",
+		UnusedPorts:         "off",
 		Raw:                 map[string]string{},
 	}
 	if t, ok := tables["rules"]; ok {
@@ -826,8 +857,18 @@ func Parse(text string) (*Charter, error) {
 				}
 			case "containment":
 				c.Rules.Containment = strings.ToLower(v)
-				if v := c.Rules.Containment; v != "off" && v != "allowed" {
-					bad(ln, "containment must be off or allowed")
+				if v := c.Rules.Containment; v != "off" && v != "allowed" && v != "auto" {
+					bad(ln, "containment must be off, allowed or auto")
+				}
+			case "live_drill":
+				c.Rules.LiveDrill = strings.ToLower(v)
+				if v := c.Rules.LiveDrill; v != "off" && v != "weekly" {
+					bad(ln, "live_drill must be off or weekly")
+				}
+			case "unused_ports":
+				c.Rules.UnusedPorts = strings.ToLower(v)
+				if v := c.Rules.UnusedPorts; v != "off" && v != "close" {
+					bad(ln, "unused_ports must be off or close")
 				}
 			case "decoy_port":
 				c.Rules.DecoyPort = strings.ToLower(v)

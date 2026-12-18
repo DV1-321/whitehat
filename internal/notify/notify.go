@@ -13,7 +13,11 @@
 //     word of a model ever leaves in a message;
 //   - the address must be https (http only to this computer itself), carry no
 //     user name or password, and is never followed to another place;
-//   - what the other side answers is not read: only whether it said yes.
+//   - what the other side answers is not read: only whether it said yes. The
+//     one exception is the weekly alarm test (Delivered): it asks an ntfy
+//     address once for the messages of the last minutes and looks only for
+//     the test code it just sent. Nothing else of that answer is kept, shown
+//     or acted on.
 //
 // The message is a plain-text POST with a Title header, which is what ntfy
 // (self-hosted or ntfy.sh) takes as it is. Whoever runs that address learns
@@ -25,6 +29,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -69,6 +74,11 @@ const (
 	Stuck = "stuck"
 	// FixedAlone: whitehat applied the fix of a finding by itself.
 	FixedAlone = "fixed"
+	// AlarmTest: the weekly alarm test; the message carries its test code.
+	AlarmTest = "alarmtest"
+	// Backups: the backups of this computer stopped; count is the days since
+	// the newest.
+	Backups = "backups"
 )
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,30}$`)
@@ -252,6 +262,10 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %d problem(s) by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, count), true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
+	case AlarmTest:
+		return "whitehat: weekly alarm test", "This is the weekly alarm test of whitehat on " + on + ". Nothing needs doing: this message arriving is the test passing.", true
+	case Backups:
+		return "whitehat: backups stopped", fmt.Sprintf("whitehat on %s found that the backups of that computer have stopped: the newest is %d day(s) old. Open the overview: the finding there says how to start them again.", on, count), true
 	}
 	return "", "", false
 }
@@ -290,6 +304,88 @@ func SendAnchored(ctx context.Context, env, kind string, count int, anchor strin
 	safefile.MkdirAll(filepath.Join(env, dir), 0o750)
 	safefile.Write(filepath.Join(env, dir, lastFile), append(b, '\n'), 0o640)
 	return err
+}
+
+var codeRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// codeLine is how a test code is written into a message, and looked for.
+func codeLine(code string) string { return "Test code: " + code + "." }
+
+// SendTest sends the alarm test's message with its code: 12 hex characters
+// the test made at random, which say nothing about this computer.
+func SendTest(ctx context.Context, env, code string, now time.Time, doer *http.Client) error {
+	if !codeRe.MatchString(code) {
+		return fmt.Errorf("a test code is 12 hex characters")
+	}
+	t, ok := Load(env)
+	if !ok {
+		return fmt.Errorf("no address is set (whitehat notify -env <folder> -to https://...)")
+	}
+	title, text, _ := Message(AlarmTest, 0, t.Label)
+	err := post(ctx, t.URL, title, text+" "+codeLine(code), doer)
+	l := Last{At: now.UTC(), Kind: AlarmTest, OK: err == nil}
+	if err != nil {
+		l.Note = err.Error()
+	}
+	b, _ := json.Marshal(l)
+	safefile.MkdirAll(filepath.Join(env, dir), 0o750)
+	safefile.Write(filepath.Join(env, dir, lastFile), append(b, '\n'), 0o640)
+	return err
+}
+
+// ErrNotCheckable means the address is not one whose messages whitehat can
+// ask for (an ntfy server and topic), so whether a message got there is not
+// known.
+var ErrNotCheckable = fmt.Errorf("the address is not an ntfy topic, so whitehat cannot ask whether the message got there")
+
+// Delivered asks the ntfy server of the owner's address, once, for the
+// messages of its topic since a moment, and says whether one of them holds
+// the test code. It is the only answer of the other side this package reads:
+// at most 256 KiB, looked through for that exact text and dropped.
+func Delivered(ctx context.Context, env, code string, since time.Time, doer *http.Client) (bool, error) {
+	if !codeRe.MatchString(code) {
+		return false, fmt.Errorf("a test code is 12 hex characters")
+	}
+	t, ok := Load(env)
+	if !ok {
+		return false, fmt.Errorf("no address is set")
+	}
+	server, topic, ok := Parts(t.URL)
+	if !ok {
+		return false, ErrNotCheckable
+	}
+	if doer == nil {
+		doer = &http.Client{}
+	}
+	c := *doer
+	c.Timeout = timeout
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	u := server + "/" + topic + "/json?poll=1&since=" + fmt.Sprint(since.Unix())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return false, fmt.Errorf("the address could not be used")
+	}
+	req.Header.Set("User-Agent", "whitehat")
+	resp, err := c.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("the address did not answer within %s", timeout)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return false, fmt.Errorf("the address answered with status %d", resp.StatusCode)
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	want := codeLine(code)
+	for _, line := range strings.Split(string(b), "\n") {
+		var m struct {
+			Event   string `json:"event"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &m) == nil && m.Event == "message" && strings.Contains(m.Message, want) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func post(ctx context.Context, to, title, text string, doer *http.Client) error {
