@@ -6,7 +6,7 @@
 #                        whitehat-sign signs none of them.
 param([switch]$Trial)
 $ErrorActionPreference = 'Stop'
-$version = '0.3.66'
+$version = '0.3.67'
 Set-Location $PSScriptRoot
 
 # A release is built from exactly what one commit holds, because the source of
