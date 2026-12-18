@@ -23,11 +23,19 @@ import (
 // only names of the fixed list, only while the owner's own row auto_actions
 // says safe. On a sealed charter it asks for the seal's passphrase at the
 // keyboard and seals the changed charter with it. It reaches nothing.
+//
+// -recommended and -rules write the rows of what whitehat may do on this
+// computer (charter.SetOwnRules): -recommended yes switches on the ones the
+// setup program's question offers, no switches them off; -rules sets rows by
+// name to one of their own values. The setup programs run -recommended with
+// the owner's answer.
 func cmdAlone(args []string) error {
 	fs := flag.NewFlagSet("alone", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	allow := fs.String("allow", "", "names to add, separated by commas; \"updates\" adds every name that installs updates on this computer's system")
 	deny := fs.String("deny", "", "names to take away, separated by commas; \"updates\" takes those away, \"all\" every one")
+	recommended := fs.String("recommended", "", "yes or no: let whitehat take care of the safe things by itself on this computer, or stop it (rows "+strings.Join(charter.Recommended, ", ")+")")
+	rules := fs.String("rules", "", "rows to set, as row=value separated by commas, for example live_drill=weekly,containment=auto (the rows: "+ownRuleNames()+")")
 	fs.Parse(args)
 	if *env == "" {
 		return fmt.Errorf("alone needs -env <folder>: no environment was found. To make yours: whitehat init")
@@ -40,6 +48,12 @@ func cmdAlone(args []string) error {
 	c, err := charter.Load(path)
 	if err != nil {
 		return err
+	}
+	if *recommended != "" || *rules != "" {
+		if *allow != "" || *deny != "" {
+			return fmt.Errorf("-allow and -deny go in a command of their own, apart from -recommended and -rules")
+		}
+		return setOwn(dir, c, *recommended, *rules)
 	}
 	if *allow == "" && *deny == "" {
 		printAlone(dir, c)
@@ -188,6 +202,92 @@ func listed(c *charter.Charter) []string {
 	return out
 }
 
+// setOwn is "whitehat alone -recommended" and "-rules".
+func setOwn(dir string, c *charter.Charter, recommended, rules string) error {
+	want := map[string]string{}
+	switch strings.ToLower(strings.TrimSpace(recommended)) {
+	case "":
+	case "yes", "no":
+		on := map[string]bool{}
+		for _, k := range charter.Recommended {
+			on[k] = strings.EqualFold(strings.TrimSpace(recommended), "yes")
+		}
+		// A no is kept where it changes nothing, so the setup program does
+		// not ask again as if nobody had answered.
+		want = charter.Ticks(c.Rules, on, true)
+	default:
+		return fmt.Errorf("-recommended takes yes or no, not %q", recommended)
+	}
+	for _, kv := range strings.Split(rules, ",") {
+		if kv = strings.TrimSpace(kv); kv == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			return fmt.Errorf("-rules takes row=value, not %q", kv)
+		}
+		want[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(v))
+	}
+	if c.Seal.Tripped() {
+		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
+	}
+	path := filepath.Join(dir, "CHARTER.md")
+	fmt.Println("Your charter: " + path)
+	pass := ""
+	if len(want) > 0 && c.Seal.Intact() {
+		p, err := readPassphrase("The charter is sealed. Passphrase of the seal: ")
+		if err != nil {
+			return err
+		}
+		pass = p
+	}
+	changed, err := charter.SetOwnRules(path, want, "the command whitehat alone", pass, time.Now())
+	if after, lerr := charter.Load(path); lerr == nil {
+		for _, k := range changed {
+			agent.AcceptRule(dir, k, after)
+		}
+		c = after
+	}
+	if err != nil {
+		if len(changed) > 0 {
+			return fmt.Errorf("%s changed, and then: %w", strings.Join(changed, ", "), err)
+		}
+		return err
+	}
+	if len(changed) == 0 {
+		fmt.Println("Nothing to change.")
+	} else if c.Seal.Sealed {
+		fmt.Println("The charter is changed (" + strings.Join(changed, ", ") + ") and sealed again with your passphrase.")
+	} else {
+		fmt.Println("The charter is changed: " + strings.Join(changed, ", ") + ".")
+	}
+	printOwn(c)
+	return nil
+}
+
+func ownRuleNames() string {
+	var out []string
+	for _, o := range charter.OwnRules {
+		out = append(out, o.Key)
+	}
+	return strings.Join(out, ", ")
+}
+
+// printOwn says what whitehat may do on this computer, row by row.
+func printOwn(c *charter.Charter) {
+	fmt.Println("What whitehat may do on this computer:")
+	for _, o := range charter.OwnRules {
+		mark := "no "
+		if o.IsOn(c.Rules) {
+			mark = "yes"
+		}
+		fmt.Printf("  %s  %-14s %-8s %s\n", mark, o.Key, o.Value(c.Rules), o.What)
+	}
+	if c.Rules.AutoActions == "none" {
+		fmt.Println("auto_actions: none means whitehat only reports: Fix this does nothing either. whitehat alone -rules auto_actions=approve lets it fix what you press Fix this on.")
+	}
+}
+
 func printAlone(dir string, c *charter.Charter) {
 	on := map[string]bool{}
 	for _, id := range c.Rules.AutoAlso {
@@ -197,9 +297,9 @@ func printAlone(dir string, c *charter.Charter) {
 		fmt.Println("SEAL BROKEN: " + c.Seal.Why() + ".")
 		fmt.Println("What is listed here is what whitehat keeps to until you seal again, not what the changed charter says. Nothing can be changed here before that: whitehat seal -env " + dir)
 	}
-	fmt.Printf("auto_actions: %s\n", c.Rules.AutoActions)
+	printOwn(c)
 	if c.Rules.AutoActions != "safe" {
-		fmt.Println("whitehat does nothing alone, and a name can be added only when that row says safe. It is yours to set.")
+		fmt.Println("whitehat does nothing alone, and a name below can be added only when auto_actions says safe: whitehat alone -env " + dir + " -rules auto_actions=safe")
 	}
 	fmt.Println("What whitehat may do alone beyond its safe list:")
 	for _, a := range charter.AlsoList {

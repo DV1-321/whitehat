@@ -114,6 +114,7 @@ Usage:
   whitehat inspect  [-modules] file...                      read how program files on this computer were built (protections, Go modules, Electron switches); runs none
   whitehat seal     -env dir [-status|-remove]              sign the charter with a passphrase; a change nobody sealed switches whitehat's powers off
   whitehat alone    -env dir [-allow names] [-deny names|all]  list, add or take away what whitehat may do by itself beyond its safe list (charter: auto_actions_also; needs auto_actions: safe); the tick boxes under Settings do the same
+  whitehat alone    -env dir -recommended yes|no | -rules row=value,...  what whitehat may do on this computer: auto_actions, self_repair, live_drill, containment, unused_ports, finding_fixes (the choices under Settings, What whitehat does alone, do the same)
   whitehat hunt     [-env dir] [-host name]                  look back over every kept snapshot and live-watch alert for small signs that add up over days
   whitehat decoy    plant -dir folder | status | review | remove   decoy files on THIS computer: a changed or deleted one is reported by every collection and the live watch (plant, review, remove: elevated)
   whitehat decoy    account -name <name> | audit             Windows, elevated: a disabled decoy account whose sign-in attempts are reported; make Windows log who READS the decoy files

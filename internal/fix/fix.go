@@ -260,7 +260,7 @@ func (p *Plan) decoyList() {
 func (p *Plan) blocked() string {
 	switch {
 	case p.Charter.Rules.AutoActions == "none":
-		return "The charter says auto_actions: none, so whitehat only reports.\nTo let it fix things when you ask, change the row in the Rules table of CHARTER.md (only you edit the charter):\n    | auto_actions | approve |"
+		return "The charter says auto_actions: none, so whitehat only reports.\nTo let it fix things when you ask: open whitehat's Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save. Or run: whitehat alone -rules auto_actions=approve"
 	case p.Host.OS != "windows" && !p.RunsAnywhere() && !p.nativeOn():
 		return "whitehat can only fix Windows hosts so far, and " + p.Host.Name + " is " + p.Host.OS + "."
 	case p.Local:

@@ -237,9 +237,10 @@ type aloneView struct {
 	Broken  string // why the seal does not hold
 	Problem string
 	Env     string // the environment folder, for the commands the page shows
+	Own     *ownView
 }
 
-func (s *Server) aloneView() *aloneView {
+func (s *Server) aloneView(ctx context.Context) *aloneView {
 	v := &aloneView{Env: s.Env}
 	c, err := charter.Load(filepath.Join(s.Env, "CHARTER.md"))
 	if err != nil {
@@ -260,6 +261,7 @@ func (s *Server) aloneView() *aloneView {
 		}
 	}
 	v.Auto, v.Safe = c.Rules.AutoActions, c.Rules.AutoActions == "safe"
+	v.Own = s.ownView(ctx, c)
 	v.Sealed = c.Seal.Sealed
 	if c.Seal.Tripped() {
 		v.Broken = c.Seal.Why()
@@ -404,7 +406,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State
 		}
 	}
 	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
-		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second, ModelWhere: s.ModelWhere, CloudOff: s.cloudOff()}
+		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(r.Context()), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second, ModelWhere: s.ModelWhere, CloudOff: s.cloudOff()}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
 	}
@@ -668,6 +670,10 @@ func (s *Server) settingsPress(w http.ResponseWriter, r *http.Request, what stri
 			res.Msg = kind + " is shared again from the next time."
 		} else {
 			res.Msg = kind + " stays here from the next time. Copies others already fetched are not taken back."
+		}
+	case what == "own/set" || what == "own/recommended":
+		if err := s.ownPress(r, what == "own/recommended", res); err != nil {
+			fail(err)
 		}
 	case what == "alone/set":
 		if err := s.alonePress(r, res); err != nil {

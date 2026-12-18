@@ -19,7 +19,7 @@ import (
 )
 
 // ChangesLog is the file, next to the charter, that records each time
-// whitehat changed one of the charter's four switch rows.
+// whitehat changed one of the charter's switch rows.
 const ChangesLog = "charter-changes.log"
 
 var (
@@ -30,8 +30,10 @@ var (
 	ruleRowRe   = regexp.MustCompile(`(?i)^\s*\|\s*([a-z_]+)\s*\|`)
 )
 
-// whitehat writes a charter in four places only, and each writes one row:
-// SetShareDecisions, SetNotifications, SetAutoAlso and SetSelfUpdate. They
+// whitehat writes a charter in five places only: SetShareDecisions,
+// SetNotifications, SetAutoAlso and SetSelfUpdate each write one row, and
+// SetOwnRules (own.go) the rows of what whitehat may do by itself on the
+// computer it runs on, each to one of two fixed values. They
 // exist so the owner can press a switch instead of editing a table, and each
 // is reached only by the owner's own press on the Settings page, the owner's
 // own answer to the setup program or the owner's own command. Nothing a
@@ -145,7 +147,7 @@ func SetAutoAlso(path string, names []string, by, pass string, now time.Time) er
 			// A charter whose row auto_actions does not say safe has no names
 			// here at all (Parse refuses it), so this adds to nothing.
 			if value != "none" && r.AutoActions != "safe" {
-				return fmt.Errorf("whitehat acts alone only when your charter says \"| auto_actions | safe |\"; it says %q. That row is yours to set, and nothing was changed", r.AutoActions)
+				return fmt.Errorf("whitehat acts alone only when your charter says \"| auto_actions | safe |\"; it says %q. Choose \"Also act by itself\" under Settings, What whitehat does alone, or run: whitehat alone -rules auto_actions=safe. Nothing was changed", r.AutoActions)
 			}
 			return nil
 		},
@@ -269,6 +271,9 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 		return nil // the charter is changed; a missing log line does not undo it
 	}
 	defer f.Close()
+	if was == "" {
+		was = "(no row)"
+	}
 	fmt.Fprintf(f, "%s %s: %s -> %s (the owner, from %s)\n", now.UTC().Format(time.RFC3339), key, was, value, by)
 	return nil
 }

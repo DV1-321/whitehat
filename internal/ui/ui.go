@@ -285,7 +285,7 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 		res.Failed = true
 		res.Output = "The charter says auto_actions: none, so whitehat only reports and nothing was changed.\n\n" +
 			"\"Check protections\" shows what is wrong and the findings say how to fix each by hand.\n\n" +
-			"To let whitehat fix them when you ask, change the row in the Rules table of CHARTER.md (only you edit the charter):\n    | auto_actions | approve |"
+			"To let whitehat fix them when you ask: Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save."
 	case id == "protect-fix":
 		res.Output = "This switches protections back on, on THIS computer only: Windows Firewall, Microsoft Defender (if it is your antivirus), User Account Control, and it switches off SMBv1 and the Guest account.\n" +
 			"It does not delete, uninstall or stop anything, and it leaves what is already right alone. Run \"Check protections\" first to see what would change.\n" +

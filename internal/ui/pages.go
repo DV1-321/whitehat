@@ -215,7 +215,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if not .None}}{{if .Missed}}<p class="pkmsg">whitehat could not look for them on this computer: {{.Missed}}</p>{{else if not .Looked}}<p class="muted">This page does not look for them; the boxes still work.</p>{{end}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
-{{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
+{{if not .Safe}}<p class="pkmsg">whitehat does not act by itself on this computer yet (your charter says <code>auto_actions: {{.Auto}}</code>), so a tick here cannot be saved. Choose "Also act by itself" under <a href="#alone">What whitehat does alone</a> and press Save there first.</p>{{end}}
 <form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="updates">
 <label class="check"><input type="checkbox" name="all" value="yes"{{if .All}} checked{{end}}> <b>Manage all updates</b> <span class="muted">(every updater below)</span></label>
 {{if .All}}<p class="muted">To choose one by one, untick <b>Manage all updates</b> and press Save; then tick the ones you want and Save again.</p>{{end}}
@@ -238,11 +238,23 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 
 <h2 id="alone">What whitehat does alone</h2>
 <div class="card">{{with .Alone}}
-<p>Tick the protections whitehat may switch back on by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it. The updaters are under <a href="#updates">Updates</a>.</p>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
+{{with .Own}}<h3>How much whitehat does on this computer</h3>
+<form class="col" method="post" action="/settings/own/set">
+<label class="check"><input type="radio" name="acts" value="none"{{if eq .Acts "none"}} checked{{end}}> <b>Only report.</b> Fix this does nothing.</label>
+<label class="check"><input type="radio" name="acts" value="approve"{{if eq .Acts "approve"}} checked{{end}}> <b>Fix what I press Fix this on</b>, and nothing by itself.</label>
+<label class="check"><input type="radio" name="acts" value="safe"{{if eq .Acts "safe"}} checked{{end}}> <b>Also act by itself:</b> {{.ActsWhat}}.</label>
+<p>And whitehat may, by itself:</p>
+{{range .Items}}<label class="check"><input type="checkbox" name="rule" value="{{.Key}}"{{if .On}} checked{{end}}> {{.What}}.{{if .NeedsSafe}} <span class="muted">Needs "Also act by itself".</span>{{end}} <span class="muted">({{.Key}})</span></label>
+{{end}}{{if $.Alone.Sealed}}<label for="owns">Passphrase of the seal</label><input id="owns" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
+<div><button>Save</button>{{if not .Recommended}} <button class="quiet" formaction="/settings/own/recommended">Take care of the safe things</button>{{end}}</div></form>
+{{if and .NoTask (eq .Acts "safe")}}<p class="pkmsg">whitehat does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
+<p class="muted"><b>Take care of the safe things</b> chooses "Also act by itself" and ticks every box above but the last, and saves: what the setup program offers. Save writes only the rows of your CHARTER.md that you changed here, and nothing else in it. Choosing less than "Also act by itself" also unticks the last box and the ones below. Each computer has its own copy of the charter, so choose on each one. The command <code>whitehat alone -env &lt;folder&gt; -recommended yes</code> does the same as that button.</p>
+<h3>More it may switch back on by itself</h3>{{end}}
+<p>Tick the protections whitehat may switch back on by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it. The updaters are under <a href="#updates">Updates</a>.</p>
 {{if not .Sealed}}<div class="steps"><b>Do it in this order.</b><ol><li>Make your selections: tick the boxes below and under <a href="#updates">Updates</a>, and press Save under each. Set the switches for sharing and phone messages above too, if you want them.</li><li>Then seal the charter, so that nobody can change what you chose without your passphrase. In a terminal opened as administrator:<br><code>whitehat seal -env {{.Env}}</code><br>It asks you for a new passphrase of 12 characters or more, twice.</li><li>From then on, Save here asks for that passphrase.</li></ol><p class="muted">Sealing is optional, and you can seal first and tick later: each later change then needs the passphrase.</p></div>{{end}}
-{{if not .Safe}}<p class="pkmsg">Your charter says <code>auto_actions: {{.Auto}}</code>, so whitehat does nothing alone and a tick cannot be saved. To let it act alone, set that row to <code>safe</code> yourself; this page never writes it.</p>{{end}}
+{{if not .Safe}}<p class="pkmsg">whitehat does not act by itself on this computer yet (your charter says <code>auto_actions: {{.Auto}}</code>), so a tick here cannot be saved. Choose "Also act by itself" above and press Save first.</p>{{end}}
 <form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="other">
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
 {{end}}{{if .Sealed}}<label for="als">Passphrase of the seal</label><input id="als" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
