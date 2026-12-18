@@ -435,7 +435,7 @@ anchor "com.apple/*" all
   com.apple/200.AirDrop/Bonjour
   com.apple/250.ApplicationFirewall
 `
-	pfAnchorsWith = pfAnchorsWithout + "  com.apple/whitehat-contain\n"
+	pfAnchorsWith = pfAnchorsWithout + "  com.apple/000.whitehat-contain\n"
 	pfAnchorRules = `block drop quick from <whitehat_contain> to any
 block drop quick from any to <whitehat_contain>
 `
@@ -447,9 +447,9 @@ block drop quick from any to <whitehat_contain>
 	cmdPfInfo    = "/sbin/pfctl -s info"
 	cmdPfMain    = "/sbin/pfctl -s rules"
 	cmdPfAnchors = "/sbin/pfctl -v -s Anchors"
-	cmdPfRules   = "/sbin/pfctl -a com.apple/whitehat-contain -s rules"
-	cmdPfTables  = "/sbin/pfctl -a com.apple/whitehat-contain -s Tables"
-	cmdPfShow    = "/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T show"
+	cmdPfRules   = "/sbin/pfctl -a com.apple/000.whitehat-contain -s rules"
+	cmdPfTables  = "/sbin/pfctl -a com.apple/000.whitehat-contain -s Tables"
+	cmdPfShow    = "/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T show"
 	cmdPfEnable  = "/sbin/pfctl -E"
 )
 
@@ -477,14 +477,14 @@ func TestPfArgv(t *testing.T) {
 		{p.argvInfo(), `["/sbin/pfctl" "-s" "info"]`},
 		{p.argvMain(), `["/sbin/pfctl" "-s" "rules"]`},
 		{p.argvAnchors(), `["/sbin/pfctl" "-v" "-s" "Anchors"]`},
-		{p.argvRules(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-s" "rules"]`},
-		{p.argvTables(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-s" "Tables"]`},
-		{p.argvShow(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-t" "whitehat_contain" "-T" "show"]`},
-		{p.argvLoad(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-f" "-"]`},
-		{p.argvTable("add", ip("203.0.113.7")), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-t" "whitehat_contain" "-T" "add" "203.0.113.7"]`},
-		{p.argvTable("delete", ip("198.51.100.23"), ip("203.0.113.7")), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-t" "whitehat_contain" "-T" "delete" "198.51.100.23" "203.0.113.7"]`},
-		{p.argvFlush(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-F" "rules"]`},
-		{p.argvKill(), `["/sbin/pfctl" "-a" "com.apple/whitehat-contain" "-t" "whitehat_contain" "-T" "kill"]`},
+		{p.argvRules(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-s" "rules"]`},
+		{p.argvTables(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-s" "Tables"]`},
+		{p.argvShow(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-t" "whitehat_contain" "-T" "show"]`},
+		{p.argvLoad(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-f" "-"]`},
+		{p.argvTable("add", ip("203.0.113.7")), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-t" "whitehat_contain" "-T" "add" "203.0.113.7"]`},
+		{p.argvTable("delete", ip("198.51.100.23"), ip("203.0.113.7")), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-t" "whitehat_contain" "-T" "delete" "198.51.100.23" "203.0.113.7"]`},
+		{p.argvFlush(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-F" "rules"]`},
+		{p.argvKill(), `["/sbin/pfctl" "-a" "com.apple/000.whitehat-contain" "-t" "whitehat_contain" "-T" "kill"]`},
 		{p.argvEnable(), `["/sbin/pfctl" "-E"]`},
 		{p.argvRelease("10168248592620580443"), `["/sbin/pfctl" "-X" "10168248592620580443"]`},
 	} {
@@ -560,7 +560,7 @@ func TestPfLook(t *testing.T) {
 	f, _ = pfFirewall{run: r.run}.look(ctx)
 	st = report(record{Blocks: []Entry{entry(a, t0, 0, "")}}, f)
 	if !st.Blocks[0].Confirmed || fmt.Sprint(st.Unrecorded) != "[table <whitehat_contain> entry !198.51.100.9 table <whitehat_contain> entry 198.51.100.0/24]" ||
-		!strings.Contains(notes(st), `in whitehat's pf anchor "com.apple/whitehat-contain" that whitehat did not make`) {
+		!strings.Contains(notes(st), `in whitehat's pf anchor "com.apple/000.whitehat-contain" that whitehat did not make`) {
 		t.Fatalf("foreign entries: %+v", st)
 	}
 	// An answer that does not say whether pf is on is an error.
@@ -584,8 +584,8 @@ func TestPfAddAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls(t, r.calls, cmdPfInfo, cmdPfMain, cmdPfAnchors,
-		"/sbin/pfctl -a com.apple/whitehat-contain -f -",
-		"/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T add 203.0.113.7",
+		"/sbin/pfctl -a com.apple/000.whitehat-contain -f -",
+		"/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T add 203.0.113.7",
 		cmdPfEnable)
 	if r.stdins[3] != pfRuleset || len(r.stdins) != 1 {
 		t.Fatalf("standard input %q", r.stdins)
@@ -600,7 +600,7 @@ func TestPfAddAndRemove(t *testing.T) {
 	if err := p.add(ctx, b, ruleName("in", b), ruleName("out", b)); err != nil {
 		t.Fatal(err)
 	}
-	wantCalls(t, r.calls, append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T add 198.51.100.23")...)
+	wantCalls(t, r.calls, append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T add 198.51.100.23")...)
 
 	// pf was turned off since: whitehat's token is dead, a new one is taken.
 	r = pfWorking(pfShowBoth)
@@ -617,7 +617,7 @@ func TestPfAddAndRemove(t *testing.T) {
 	if err := p.remove(ctx, []string{ruleName("in", a), ruleName("out", a)}); err != nil {
 		t.Fatal(err)
 	}
-	want := append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T delete 203.0.113.7")
+	want := append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T delete 203.0.113.7")
 	wantCalls(t, r.calls, append(want, pfViewCalls...)...)
 	if tokens.dropped != 0 {
 		t.Fatal("the token was given back while a block was left")
@@ -629,11 +629,11 @@ func TestPfAddAndRemove(t *testing.T) {
 	if err := p.remove(ctx, []string{ruleName("in", b), ruleName("out", b)}); err != nil {
 		t.Fatal(err)
 	}
-	want = append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T delete 198.51.100.23")
+	want = append(append([]string{}, pfViewCalls...), "/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T delete 198.51.100.23")
 	want = append(want, pfViewCalls...)
 	wantCalls(t, r.calls, append(want,
-		"/sbin/pfctl -a com.apple/whitehat-contain -F rules",
-		"/sbin/pfctl -a com.apple/whitehat-contain -t whitehat_contain -T kill",
+		"/sbin/pfctl -a com.apple/000.whitehat-contain -F rules",
+		"/sbin/pfctl -a com.apple/000.whitehat-contain -t whitehat_contain -T kill",
 		"/sbin/pfctl -X 42")...)
 	if tokens.token != "" || tokens.dropped != 1 {
 		t.Fatalf("token after the last undo: %+v", tokens)

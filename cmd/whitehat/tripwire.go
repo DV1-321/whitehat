@@ -102,8 +102,9 @@ func neverBlock(c *charter.Charter) []netip.Prefix {
 }
 
 // cmdContain is "whitehat contain": a person blocks one address at the
-// firewall of this computer, or takes the block off. whitehat never does this
-// by itself. See internal/contain for what it refuses.
+// firewall of this computer, or takes the block off. Only the live watch blocks
+// by itself, and only a listed attacker address under containment: auto. See
+// internal/contain for what it refuses.
 func cmdContain(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("contain", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (holds CHARTER.md; the record is kept here)")

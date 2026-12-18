@@ -1625,7 +1625,7 @@ What it does on each system:
   own, `WHITEHAT-CONTAIN`, which INPUT and OUTPUT jump to first, with one
   `DROP` rule per direction, whose comment is the rule's name. The chain and
   its jumps go when its last rule does.
-- **macOS, with pf**: an anchor of whitehat's own, `com.apple/whitehat-contain`,
+- **macOS, with pf**: an anchor of whitehat's own, `com.apple/000.whitehat-contain`,
   which the `/etc/pf.conf` macOS comes with reaches through its line
   `anchor "com.apple/*"`. It holds a table, `<whitehat_contain>`, and two rules
   that drop everything from and to the addresses in it. macOS keeps pf off

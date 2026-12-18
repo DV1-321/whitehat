@@ -3,8 +3,12 @@ package contain
 // Blocking with pf, on macOS. Untried on a real Mac: tested only against
 // recorded output of pfctl. real_darwin_test.go is the trial to run on one.
 //
-// whitehat loads two rules into an anchor of its own, com.apple/whitehat-contain,
-// which the default /etc/pf.conf reaches through its line anchor "com.apple/*":
+// whitehat loads two rules into an anchor of its own,
+// com.apple/000.whitehat-contain, which the default /etc/pf.conf reaches
+// through its line anchor "com.apple/*". pf goes through the anchors under
+// it in the order of their names; "000." puts whitehat's before Apple's
+// (200.AirDrop, 250.ApplicationFirewall), so that a "pass quick" of theirs
+// cannot come first:
 //
 //	table <whitehat_contain> persist
 //	block drop quick from <whitehat_contain> to any
@@ -37,7 +41,7 @@ import (
 
 const (
 	pfctlPath   = "/sbin/pfctl"
-	pfAnchor    = "com.apple/whitehat-contain"
+	pfAnchor    = "com.apple/000.whitehat-contain"
 	pfTable     = "whitehat_contain"
 	pfAppleStar = `anchor "com.apple/*"` // how pfctl prints the line of /etc/pf.conf that reaches the anchor
 )
@@ -49,7 +53,7 @@ const pfRuleset = "table <whitehat_contain> persist\n" +
 	"block drop quick from <whitehat_contain> to any\n" +
 	"block drop quick from any to <whitehat_contain>\n"
 
-// pfRules is how "pfctl -a com.apple/whitehat-contain -s rules" prints the two
+// pfRules is how "pfctl -a com.apple/000.whitehat-contain -s rules" prints the two
 // rules back, in order.
 var pfRules = []string{
 	"block drop quick from <whitehat_contain> to any",

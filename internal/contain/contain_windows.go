@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -50,18 +49,9 @@ func ps(ctx context.Context, command string, env ...string) (string, error) {
 
 func (local) Look(ctx context.Context) (Facts, error) {
 	// This computer's own addresses come from Go, not from a command.
-	addrs, err := net.InterfaceAddrs()
+	own, err := ownPrefixes()
 	if err != nil {
 		return Facts{}, err
-	}
-	var own []netip.Prefix
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			if ip, ok := netip.AddrFromSlice(n.IP.To4()); ok {
-				ones, _ := n.Mask.Size()
-				own = append(own, netip.PrefixFrom(ip, ones))
-			}
-		}
 	}
 	out, err := ps(ctx, psLook)
 	if err != nil {

@@ -2,7 +2,7 @@
 
 package contain
 
-// macOS blocks with pf, in the anchor com.apple/whitehat-contain: see
+// macOS blocks with pf, in the anchor com.apple/000.whitehat-contain: see
 // unix_pf.go. IPv4 only, as on Windows.
 //
 // Untried on a real Mac: tested only against recorded output of pfctl and
