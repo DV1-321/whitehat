@@ -64,4 +64,20 @@ func TestNeedsWhitehatTasksToRegisterAgain(t *testing.T) {
 	if got[1].Host != "den" || !strings.HasPrefix(got[1].How, "On den: ") {
 		t.Errorf("den: %+v", got[1])
 	}
+	if strings.Contains(got[0].Text, "gain administrator rights") {
+		t.Errorf("a risk that was not said: %+v", got[0])
+	}
+	// Only a task that starts through PowerShell with administrator rights
+	// could be used to gain them; one held back on battery could not.
+	battery := "\"whitehat agent round\" still runs, but not while this computer runs on battery, so it is skipped for as long as the computer is unplugged; register the task again"
+	s.Self = []SelfNote{{Lines: []string{line}, Weak: true, Escalates: true}, {Host: "den", Lines: []string{battery}, AsOf: now.Add(-time.Hour), Weak: true}}
+	got = nil
+	for _, n := range Needs(s, true) {
+		if n.Kind == "whitehat" {
+			got = append(got, n)
+		}
+	}
+	if len(got) != 2 || !strings.Contains(got[0].Text, "gain administrator rights") || strings.Contains(got[1].Text, "gain administrator rights") || !strings.Contains(got[1].Text, "battery") {
+		t.Fatalf("%+v", got)
+	}
 }

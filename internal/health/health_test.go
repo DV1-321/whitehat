@@ -281,9 +281,15 @@ func TestWeak(t *testing.T) {
 		t.Error("Weak")
 	}
 	// A whitehat older than this code shows the problem as task and detail.
-	rows := Rows(t.TempDir(), "0.3.52", installed, nil, []Problem{{Task: "whitehat live watch", Code: "via-powershell", Detail: "it still runs, but starts with administrator rights through PowerShell; register it again"}})
+	older := Problem{Task: "whitehat live watch", Code: "?", Detail: "it still runs, but starts with administrator rights through PowerShell; register it again"}
+	rows := Rows(t.TempDir(), "0.3.52", installed, nil, []Problem{{Task: older.Task, Code: "via-powershell", Detail: older.Detail}})
 	if d := rows[len(rows)-1]["detail"]; d == "" {
 		t.Errorf("no detail for an older reader: %v", rows)
+	}
+	// Only that one could be used to gain administrator rights.
+	battery := Problem{Task: "whitehat agent round", Code: "battery"}
+	if !Escalates([]string{weak.Text()}) || !Escalates([]string{battery.Text(), older.Text()}) || Escalates([]string{battery.Text(), failed.Text()}) || Escalates(nil) {
+		t.Error("Escalates")
 	}
 }
 

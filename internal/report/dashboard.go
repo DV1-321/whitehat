@@ -100,8 +100,9 @@ type Live struct {
 	Self    []string
 	SelfFix string
 	// SelfWeak: every line is about a task that runs and should only be
-	// registered again (health.Weak).
-	SelfWeak bool
+	// registered again (health.Weak); SelfRisk: one of them could be used to
+	// gain administrator rights (health.Escalates).
+	SelfWeak, SelfRisk bool
 	// Checked says that whitehat is reading this computer again, or what that
 	// found (internal/recheck). Reload: load the overview again after this
 	// many seconds, while such a check runs and no result is being read.

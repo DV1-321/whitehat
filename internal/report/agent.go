@@ -64,7 +64,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 			continue
 		}
 		if lines := health.Remote(sn.Rows(health.Table), sn.CollectedAt); len(lines) > 0 {
-			s.Self = append(s.Self, agent.SelfNote{Host: h.Name, Lines: lines, AsOf: sn.CollectedAt, Weak: health.Weak(lines)})
+			s.Self = append(s.Self, agent.SelfNote{Host: h.Name, Lines: lines, AsOf: sn.CollectedAt, Weak: health.Weak(lines), Escalates: health.Escalates(lines)})
 		}
 	}
 	s.NotifyOn = c.Rules.Notifications == "urgent"

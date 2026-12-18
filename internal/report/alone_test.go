@@ -182,3 +182,27 @@ func TestUpdateLink(t *testing.T) {
 		t.Error("an update link without an update")
 	}
 }
+
+// Tasks that run but should be registered again are said to be a way to
+// administrator rights only where one of them is.
+func TestSelfWeakPage(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| here | windows | high |\n"), 0o640)
+	page := func(l *Live) string {
+		b, err := DashboardHTML(env, now, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	battery := page(&Live{Self: []string{"\"whitehat agent round\" still runs, but not while this computer runs on battery"}, SelfWeak: true})
+	risk := page(&Live{Self: []string{"\"whitehat live watch\" still runs, but starts whitehat with administrator rights through PowerShell"}, SelfWeak: true, SelfRisk: true})
+	if !strings.Contains(battery, "should be registered again") || strings.Contains(battery, "gain administrator rights") || !strings.Contains(battery, "each line says when") {
+		t.Error("battery only: the risk is said, or the heading is missing")
+	}
+	if !strings.Contains(risk, "gain administrator rights") {
+		t.Error("the risk is not said")
+	}
+}

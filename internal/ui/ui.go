@@ -538,7 +538,7 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
 	live.CanUpdate = live.Update != "" && canUpdate(s.Exe)
 	live.Self, live.SelfFix = s.selfView(), health.Fix
-	live.SelfWeak = health.Weak(live.Self)
+	live.SelfWeak, live.SelfRisk = health.Weak(live.Self), health.Escalates(live.Self)
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {

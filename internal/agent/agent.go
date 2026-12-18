@@ -212,6 +212,9 @@ type SelfNote struct {
 	// Weak: every line is about a task that still runs and should only be
 	// registered again (health.Weak), so nothing is missing and it can wait.
 	Weak bool
+	// Escalates: one of them is a task that a program running as the person
+	// could use to gain administrator rights (health.Escalates).
+	Escalates bool
 }
 
 // InquiryNote is one line of inquiry, as the list shows it.
@@ -370,8 +373,11 @@ func Needs(s State, model bool) []Need {
 			if n.Host != "" {
 				where, how = n.Host+" (as of its inventory of "+n.AsOf.UTC().Format(stamp)+")", "On "+n.Host+": "+fix
 			}
-			add(6, "whitehat", n.Host, "whitehat's own scheduled tasks on "+where+" run, but should be registered again: "+strings.Join(n.Lines, "; ")+
-				". Until then, a program running as your account could use them to gain administrator rights.", how)
+			risk := "."
+			if n.Escalates {
+				risk = ". Until then, a program running as your account could use them to gain administrator rights."
+			}
+			add(6, "whitehat", n.Host, "whitehat's own scheduled tasks on "+where+" run, but should be registered again: "+strings.Join(n.Lines, "; ")+risk, how)
 			continue
 		}
 		if n.Host == "" {

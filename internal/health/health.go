@@ -431,6 +431,23 @@ func Weak(lines []string) bool {
 	return len(lines) > 0
 }
 
+// throughPowerShell is in what a via-powershell problem says, in this
+// version's words and in an older one's detail alike.
+const throughPowerShell = "with administrator rights through PowerShell"
+
+// Escalates reports whether one of lines is about a task that a program
+// running as the person could use to gain administrator rights (one that
+// starts whitehat with them through PowerShell). A task held back on battery
+// is not.
+func Escalates(lines []string) bool {
+	for _, l := range lines {
+		if strings.Contains(l, throughPowerShell) {
+			return true
+		}
+	}
+	return false
+}
+
 // Weak reports whether the problem is one of a task that still runs.
 func (p Problem) Weak() bool { return p.Code == "via-powershell" || p.Code == "battery" }
 
