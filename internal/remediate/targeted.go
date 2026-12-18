@@ -626,7 +626,9 @@ func lastTargeted(dir, kind, target, where string) (logEntry, bool) {
 	found := false
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == kind && e.Target == target && e.Where == where {
+		// A press that found it already done changed nothing: the fix before
+		// it is still the one to undo.
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == kind && e.Target == target && e.Where == where && e.Outcome != "already" {
 			last, found = e, e.Action == "fix" && e.Outcome == "fixed"
 		}
 	}

@@ -66,6 +66,8 @@ type Plan struct {
 	// without Windows' prompt, and whitehat does not read the computer again
 	// afterwards, which needs those rights: the step checks its own work.
 	AsYou bool
+	// env is the environment folder the plan was made from.
+	env string
 }
 
 // Latest returns the findings of the newest assessment.
@@ -177,12 +179,12 @@ func For(env, key, local string) (*Plan, error) {
 	if of == nil {
 		return nil, fmt.Errorf("the newest assessment has no finding %q; it may be resolved already. Re-assess and look again", key)
 	}
-	return planFor(c, *of, local)
+	return planFor(env, c, *of, local)
 }
 
 // planFor builds the plan for one finding under the charter c.
-func planFor(c *charter.Charter, f assess.Finding, local string) (*Plan, error) {
-	p := &Plan{Charter: c, Finding: f}
+func planFor(env string, c *charter.Charter, f assess.Finding, local string) (*Plan, error) {
+	p := &Plan{Charter: c, Finding: f, env: env}
 	key := f.Key
 	h, ok := c.Host(p.Finding.Host)
 	if !ok {
@@ -195,6 +197,9 @@ func planFor(c *charter.Charter, f assess.Finding, local string) (*Plan, error) 
 	}
 	mixed := p.addSteps()
 	p.Blocked = p.blocked()
+	if p.Blocked == "" {
+		p.Blocked = p.nativeBlocked()
+	}
 	if p.Blocked == "" && mixed {
 		p.Blocked = "This finding mixes fixes that run as you with fixes that need administrator rights, which whitehat does not do in one go. Nothing was changed."
 	}
@@ -210,6 +215,12 @@ func planFor(c *charter.Charter, f assess.Finding, local string) (*Plan, error) 
 func (p *Plan) addSteps() (mixed bool) {
 	mine := 0
 	for _, fx := range p.Finding.Fixes {
+		if n, ok := NativeByID(fx.Kind); ok {
+			if n.Valid.MatchString(fx.Target) {
+				p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: fmt.Sprintf(n.Title, fx.Target), Does: n.Does})
+			}
+			continue
+		}
 		if title, does, err := remediate.Describe(fx.Kind, fx.Target); err == nil {
 			p.Steps = append(p.Steps, Step{Kind: fx.Kind, Target: fx.Target, Title: title, Does: does})
 			if remediate.AsYou(fx.Kind) {
@@ -292,7 +303,7 @@ func (p *Plan) Describe() string {
 	var lasting []string
 	for _, s := range p.Steps {
 		switch w := remediate.Lasting(s.Kind, s.Target); {
-		case w == "":
+		case w == "" || IsNative(s.Kind):
 			undoable++
 		case !slices.Contains(lasting, w):
 			lasting = append(lasting, w)
@@ -317,11 +328,15 @@ func (p *Plan) Describe() string {
 
 // AsksFirst reports whether the page shows the plan and waits for a second
 // press: when a step removes something whitehat cannot put back (the old
-// Python of python-line). Switching a protection on, installing an update
-// (a control, or a targeted fix such as node-line) or disabling something
-// that Undo enables again takes one press.
+// Python of python-line), and for every fix of whitehat's own code (blocking
+// an address), which changes what this computer may talk to. Switching a
+// protection on, installing an update (a control, or a targeted fix such as
+// node-line) or disabling something that Undo enables again takes one press.
 func (p *Plan) AsksFirst() bool {
 	for _, s := range p.Steps {
+		if IsNative(s.Kind) {
+			return true
+		}
 		if s.Kind != "control" && !remediate.Undoable(s.Kind, s.Target) && !remediate.Updates(s.Kind) {
 			return true
 		}
@@ -335,6 +350,10 @@ func (p *Plan) AsksFirst() bool {
 func (p *Plan) Commands() string {
 	var b strings.Builder
 	for i, s := range p.Steps {
+		if IsNative(s.Kind) {
+			fmt.Fprintf(&b, "%d. %s\n(whitehat does this with its own code, not with a command.) %s\n\n", i+1, s.Title, s.Does)
+			continue
+		}
 		fmt.Fprintf(&b, "%d. %s\n%s\n\n", i+1, s.Title, remediate.Command(s.Kind, s.Target))
 	}
 	return b.String()
@@ -384,6 +403,8 @@ func (p *Plan) Minutes() int {
 			}
 		} else if k, ok := remediate.KindByID(s.Kind); ok && k.Minutes > m {
 			m = k.Minutes
+		} else if n, ok := NativeByID(s.Kind); ok && n.Minutes > m {
+			m = n.Minutes
 		}
 		n += m
 	}
@@ -404,6 +425,13 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 		if opt.Step != nil {
 			opt.Step(i, len(p.Steps), s)
 		}
+		if n, ok := NativeByID(s.Kind); ok {
+			if !p.Local {
+				return out, fmt.Errorf("%s is done on %s itself", s.Title, p.Host.Name)
+			}
+			out = append(out, p.applyNative(ctx, n, s, opt))
+			continue
+		}
 		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now}))
 	}
 	return out, nil
@@ -417,7 +445,9 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 	for _, s := range p.Steps {
 		ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: p.Host.Name}
 		var err error
-		if s.Kind == "control" {
+		if n, ok := NativeByID(s.Kind); ok {
+			err = p.undoNative(ctx, n, s, opt)
+		} else if s.Kind == "control" {
 			err = remediate.Undo(ctx, run, s.Target, ro)
 		} else {
 			err = remediate.UndoOne(ctx, run, s.Kind, s.Target, p.Host.Name, ro)

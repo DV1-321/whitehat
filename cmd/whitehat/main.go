@@ -30,6 +30,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/alarmtest"
 	"whitehat/internal/assess"
+	"whitehat/internal/badaddr"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
@@ -587,7 +588,13 @@ func cmdAssess(ctx context.Context, args []string) error {
 			witnessed[name] = problems
 		}
 	}
-	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, Now: at, Ctx: ctx})
+	// The lists of known attacker addresses; a list that cannot be read is
+	// said, and the others are still used.
+	bad, berr := badaddr.Load(dataOf(*data, *env))
+	if berr != nil {
+		fmt.Fprintln(os.Stderr, "lists of known attacker addresses:", berr)
+	}
+	res := assess.Run(assess.Input{Evidence: witnessed, Charter: c, Snapshots: snaps, Previous: previous, History: hist, Alerts: watchAlerts(*env), Scan: sc, SnapshotProblems: problems, Rules: rules.Load(*env), Looks: report.KeptLooks(*env), Feeds: fd, BadAddr: bad, Now: at, Ctx: ctx})
 
 	var sum *llm.Summary
 	if *model != "" {

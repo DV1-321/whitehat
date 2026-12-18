@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/badaddr"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
@@ -46,8 +47,11 @@ type Input struct {
 	// copy of its evidence record, the problems found (internal/locker); a
 	// host that was compared and is in order has an empty entry.
 	Evidence map[string][]string
-	Now      time.Time
-	Ctx      context.Context
+	// BadAddr is the lists of known attacker addresses (internal/badaddr);
+	// nil when they are not downloaded.
+	BadAddr *badaddr.List
+	Now     time.Time
+	Ctx     context.Context
 }
 
 // Finding is one thing that needs a person's attention.
@@ -388,6 +392,7 @@ func Run(in Input) *Result {
 		r.decoyEvents(h, s)
 		r.evidenceRecord(h, s)
 		r.alarmTest(h, s)
+		r.knownBad(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)

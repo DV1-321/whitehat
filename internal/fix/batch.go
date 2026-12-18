@@ -48,7 +48,7 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 		if !ValidKey(f.Key) || (notOpen != nil && notOpen(f) != "") {
 			continue
 		}
-		p, err := planFor(c, f, local)
+		p, err := planFor(env, c, f, local)
 		if err != nil {
 			continue
 		}
@@ -59,6 +59,8 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 			b.Left = append(b.Left, Left{f, "whitehat has no fix for it: it is a question for you"})
 		case p.Blocked != "":
 			b.Left = append(b.Left, Left{f, strings.SplitN(p.Blocked, "\n", 2)[0]})
+		case p.hasNative():
+			b.Left = append(b.Left, Left{f, "its fix changes what this computer may reach, so whitehat shows it first: press Fix this on the finding"})
 		case p.AsksFirst():
 			b.Left = append(b.Left, Left{f, "its fix removes something whitehat cannot put back, so it asks first: press Fix this on the finding"})
 		default:

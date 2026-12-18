@@ -787,6 +787,32 @@ func LogCommand(dir string, at time.Time, where, source, command, undo, outcome,
 	appendLog(dir, logEntry{At: at, ID: source, Where: where, Command: command, Undo: undo, Action: "command", Outcome: outcome, Detail: oneLine(detail), Mode: "asked"})
 }
 
+// LogFix records a fix that whitehat made with its own code rather than with a
+// command of this catalogue (internal/fix, native.go), as a targeted fix is
+// recorded: so that the page shows the finding fixed (Settled) and UndoOne's
+// counterpart finds what was there before (LastFix). outcome is "fixed",
+// "failed" or "already".
+func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail, mode string) {
+	if mode == "" {
+		mode = "asked"
+	}
+	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode})
+}
+
+// LogUndo records that such a fix was undone; outcome is "undone" or "undo
+// failed".
+func LogUndo(dir string, at time.Time, kind, target, where, outcome string) {
+	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: "asked"})
+}
+
+// LastFix says what was there before the last fix of that kind and target on
+// that host, when the last thing the log says about it is that whitehat made
+// it and it took.
+func LastFix(dir, kind, target, where string) (was string, ok bool) {
+	e, ok := lastTargeted(dir, kind, target, where)
+	return e.Was, ok
+}
+
 // lastTry is when whitehat last tried that control's fix alone on that host,
 // or the zero time.
 func lastTry(dir, id, where string) time.Time {

@@ -22,6 +22,11 @@ var staleAfter = map[string]time.Duration{
 	"epss": 72 * time.Hour,
 	"osv":  7 * 24 * time.Hour,
 	"msrc": 35 * 24 * time.Hour,
+	// The lists of known attacker addresses: Feodo Tracker changes within
+	// hours, the DROP lists within days.
+	"feodo": 72 * time.Hour,
+	"drop":  7 * 24 * time.Hour,
+	"drop6": 7 * 24 * time.Hour,
 }
 
 func (r *run) feedStatus() {
