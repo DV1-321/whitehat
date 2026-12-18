@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"whitehat/internal/agent"
+	"whitehat/internal/feeds"
 	"whitehat/internal/health"
 	"whitehat/internal/notify"
 	"whitehat/internal/selfcheck"
@@ -425,6 +426,39 @@ func TestUnsignedIsTold(t *testing.T) {
 	}
 	if !slices.Equal(pc.told, []string{notify.Unsigned}) {
 		t.Errorf("told %v", pc.told)
+	}
+}
+
+// The hourly task asks for the list of releases at each run, so a computer
+// that updates alone sees a new release within the hour, not within seven.
+func TestReleasesAskedEachHour(t *testing.T) {
+	ctx := context.Background()
+	newPC(t, "0.4.0")
+	asked, clock := 0, noon
+	fetchReleases = func(_ context.Context, st *feeds.Store) error {
+		asked++
+		p := filepath.Join(st.Dir, "whitehat", "releases.json")
+		os.MkdirAll(filepath.Dir(p), 0o750)
+		os.WriteFile(p+".meta.json", []byte(`{"checked_at":"`+clock.Format(time.RFC3339)+`"}`), 0o640)
+		return os.WriteFile(p, []byte(`[{"tag_name":"v0.5.0"}]`), 0o640)
+	}
+	at := func(d time.Duration) {
+		t.Helper()
+		if v, ok, err := ownReleases(ctx, noon.Add(d), false); v != "0.5.0" || !ok || err != nil {
+			t.Fatal(d, v, ok, err)
+		}
+	}
+	// The run on the hour fetched it some seconds late.
+	clock = noon.Add(13 * time.Second)
+	at(13 * time.Second)
+	at(30 * time.Minute)
+	if asked != 1 {
+		t.Fatalf("asked %d times within the hour", asked)
+	}
+	clock = noon.Add(time.Hour)
+	at(time.Hour)
+	if asked != 2 {
+		t.Errorf("the next hourly run did not ask: %d", asked)
 	}
 }
 

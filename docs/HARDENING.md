@@ -955,7 +955,9 @@ end by naming one: a kind from the catalogue and a target.
 
 The hourly task with administrator rights (`whitehat tasks -register`)
 installs a newer release by itself where the charter says
-`self_update`. "Update now" on the page and `whitehat update -apply` do the
+`self_update`. It asks GitHub for the list of releases at each run, so it sees
+a new one within the hour (from 0.3.68; before, it asked every six hours).
+"Update now" on the page and `whitehat update -apply` do the
 same at once, behind one Windows prompt or, on Linux and macOS, your password.
 Only the installed copy is updated: the one in Program Files, or in
 `/opt/whitehat`.

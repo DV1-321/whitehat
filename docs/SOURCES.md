@@ -186,7 +186,9 @@ its collector in a cluster: `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`, and for
 a repair or an update the setup program. Those requests, too, say nothing about
 your computer beyond the program's version. The hourly task with administrator
 rights keeps its own copy of the list of versions, which only administrators can
-change. See RELEASING.md and "whitehat updates itself" in HARDENING.md.
+change, and asks for it again at each run, once an hour (from 0.3.68; before,
+every six hours), so a computer that updates itself sees a new release within
+the hour. See RELEASING.md and "whitehat updates itself" in HARDENING.md.
 
 ## Curated facts in the code
 

@@ -575,7 +575,7 @@ func notHere() string {
 // ownReleases is the newest release by a list that only administrators can
 // change: what runs with administrator rights neither goes by the list in the
 // account's own folder nor writes there, where a planted link could lead the
-// write elsewhere. The list is fetched when it is older than six hours, or
+// write elsewhere. The list is fetched when it is older than releasesEvery, or
 // always when atOnce is set. err says that this did not work; the last list is
 // then used.
 func ownReleases(ctx context.Context, now time.Time, atOnce bool) (version string, ok bool, err error) {
@@ -590,12 +590,21 @@ func ownReleases(ctx context.Context, now time.Time, atOnce bool) (version strin
 		return "", false, err
 	}
 	st := feeds.NewStore(own)
-	if at := st.ReleasesAt(); atOnce || now.Sub(at) > agent.ReachRetry || at.After(now) {
+	if at := st.ReleasesAt(); atOnce || now.Sub(at) > releasesEvery || at.After(now) {
 		err = fetchReleases(ctx, st)
 	}
 	version, _, ok = st.NewerRelease(Version)
 	return version, ok, err
 }
+
+// releasesEvery is how old the list of releases may grow before the hourly
+// task fetches it again. It was six hours, so a computer that updates alone
+// took up to seven hours to see a new release. It is a little under an hour, so
+// that each run of the hourly task asks once: the run before fetched it some
+// seconds after the hour. That is one question an hour for each computer;
+// GitHub answers 60 an hour for one address, and when it refuses, the list of
+// hashes of the newest release is asked for instead (feeds.ReleaseSource).
+const releasesEvery = 50 * time.Minute
 
 // fetchReleases fetches the list of releases; a test puts its own here.
 var fetchReleases = func(ctx context.Context, st *feeds.Store) error {
