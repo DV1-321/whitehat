@@ -151,6 +151,10 @@ const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 const guest = `Get-LocalUser | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' }`
 const defender = `$s = Get-MpComputerStatus -ErrorAction Stop; if (-not $s.AntivirusEnabled -or ($s.AMRunningMode -and $s.AMRunningMode -ne 'Normal')) { 'skip:Microsoft Defender is not the active antivirus on this computer' } `
 
+// cfaPolicy skips Controlled folder access where a policy sets it: a value
+// set with Set-MpPreference would not take.
+const cfaPolicy = `elseif ($null -ne (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\Controlled Folder Access' -Name EnableControlledFolderAccess -ErrorAction SilentlyContinue)) { 'skip:a policy of your organization sets Controlled folder access on this computer' } `
+
 // winget is how the two commands below find Windows' own package manager: in
 // the folder Windows installed it to (App Installer, under Program
 // Files\WindowsApps), as Windows' own list of the account's apps names it, and
@@ -229,6 +233,34 @@ var Controls = []Control{
 		Fix:   `Update-MpSignature`,
 		Does:  "It has Microsoft Defender fetch its newest signatures from Microsoft.",
 		Also:  true,
+	},
+	{
+		// Controlled folder access, in two steps: audit mode stops nothing and
+		// notes each change an untrusted program makes in the protected
+		// folders; after two weeks the assessment offers cfa-on, with the count
+		// of what it would have stopped. Neither is Safe or Also: whitehat
+		// never sets them alone.
+		ID: "cfa-audit", Title: "Controlled folder access at least notes what would change your folders",
+		Why:   "Ransomware works by rewriting the files in your folders; Controlled folder access lets only programs Windows trusts change them.",
+		Ref:   "Microsoft Defender Controlled folder access (Windows' own ransomware protection)",
+		Check: defender + cfaPolicy + `elseif (@(1, 2, 3, 4) -contains [int](Get-MpPreference -ErrorAction Stop).EnableControlledFolderAccess) { 'ok' } else { 'bad:Controlled folder access is off' }`,
+		Fix:   `Set-MpPreference -EnableControlledFolderAccess AuditMode`,
+		Undo:  `Set-MpPreference -EnableControlledFolderAccess Disabled`,
+		Does:  "It turns on Controlled folder access in audit mode: Microsoft Defender notes each program that changes files in your Documents, Pictures, Desktop and other protected folders without being one Windows trusts, and stops nothing. After two weeks whitehat says how many such changes there were and offers to turn the protection fully on. Undo turns it off again.",
+	},
+	{
+		ID: "cfa-on", Title: "Controlled folder access stops untrusted programs from changing your folders",
+		Why: "In audit mode it only notes what ransomware would do; it stops nothing.",
+		Ref: "Microsoft Defender Controlled folder access (Windows' own ransomware protection)",
+		Check: defender + cfaPolicy + `else { $m = [int](Get-MpPreference -ErrorAction Stop).EnableControlledFolderAccess; ` +
+			`if ($m -eq 1) { 'ok' } elseif ($m -eq 2) { 'bad:it only notes what it would stop (audit mode)' } ` +
+			`elseif ($m -eq 0) { 'skip:it is off; turn on audit mode first and let it watch for two weeks' } else { 'skip:it is set to protect disks only' } }`,
+		Fix:  `Set-MpPreference -EnableControlledFolderAccess Enabled`,
+		Undo: `Set-MpPreference -EnableControlledFolderAccess AuditMode`,
+		Does: "It turns Controlled folder access fully on: a program Windows does not trust can no longer change files in your protected folders, which is what ransomware does. If it stops a program you use, Windows Security says so, and you can allow that program there (Virus & threat protection, Ransomware protection, \"Allow an app through Controlled folder access\"). Undo puts it back to audit mode.",
+		// It can stop a program the person relies on, so only a press on its
+		// own finding sets it, never "Fix protections".
+		Manual: true,
 	},
 	{
 		// The check asks Windows what its own last search found and uses no

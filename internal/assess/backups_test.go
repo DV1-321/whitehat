@@ -41,6 +41,12 @@ func findingsAndCheck(res *Result, host, kind, check string) (map[string]Finding
 // given the tables in tables.
 func tablesRun(t *testing.T, host string, tables map[string][]map[string]string) *Result {
 	t.Helper()
+	return tablesRunWith(t, host, tables, nil)
+}
+
+// tablesRunWith is tablesRun with kept inventories.
+func tablesRunWith(t *testing.T, host string, tables map[string][]map[string]string, history map[string][]*snapshot.Snapshot) *Result {
+	t.Helper()
 	root := testutil.Root()
 	c, err := charter.Load(filepath.Join(root, "testdata", "env", "CHARTER.md"))
 	if err != nil {
@@ -59,7 +65,7 @@ func tablesRun(t *testing.T, host string, tables map[string][]map[string]string)
 		s.Tables[k] = snapshot.Table{Rows: rows}
 	}
 	snaps[host] = &s
-	return Run(Input{Charter: c, Snapshots: snaps, Feeds: fixtureFeeds(t), Now: Now})
+	return Run(Input{Charter: c, Snapshots: snaps, Feeds: fixtureFeeds(t), History: history, Now: Now})
 }
 
 func evTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }

@@ -504,6 +504,10 @@ func cmdAgent(ctx context.Context, args []string) error {
 		} else if n > 0 {
 			round.Steps = append(round.Steps, agent.Step{ID: "habit", Why: "the newest inventory shows it", OK: true, Note: fmt.Sprintf("%d changed", n)})
 		}
+		// One phone message when the backups of this computer stopped.
+		if s, ok := tellBackups(ctx, dir, now); ok {
+			round.Steps = append(round.Steps, s)
+		}
 		// The bill of materials of each host, kept as the newest inventory has it.
 		if list, err := report.SyncSBOM(dir, "", Version, now); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat agent: the bill of materials was not written:", err)

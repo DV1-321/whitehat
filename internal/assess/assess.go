@@ -410,6 +410,7 @@ func Run(in Input) *Result {
 		r.unusedAdmins(h, s)
 		r.backups(h, s)
 		r.bitlockerKey(h, s)
+		r.controlledFolders(h, s)
 		r.changes(h, s)
 		r.custom(h, s)
 		r.outside(h, s, v)

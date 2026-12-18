@@ -713,6 +713,7 @@ var stepWords = map[string]string{
 	"cause":    "looked up in Windows' own log why the live watch ran no check for a while",
 	"self":     "compared its own program files with the published release",
 	"router":   "asked the home router which ports it opens to the internet (it only read; nothing on the router was changed)",
+	"told":     "sent you one phone message that the backups of this computer stopped",
 }
 
 // reaches are the steps in which a round goes beyond its own folder.
