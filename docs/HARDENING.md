@@ -1595,6 +1595,68 @@ are told. It runs only while the charter says `decoy_port | listen`.
 `whitehat decoyport -env <folder> -status` says whether one is running and
 lists the last trips.
 
+## Known attacker addresses
+
+whitehat downloads two public lists of addresses that are used for attacks
+once a day, with the rest of the threat data: abuse.ch's Feodo Tracker
+(botnet command servers) and Spamhaus's DROP (ranges run by criminals).
+docs/SOURCES.md says how they are fetched and checked, and on what terms.
+Nothing about this computer is sent anywhere: the lists come here and are
+matched here. Two parts of whitehat look for them:
+
+- **The live watch**, every minute, in the connections open at that moment.
+  A match is a tripwire sign: the message box and the phone message go at
+  once, without a second sign. With `containment | auto` in the charter the
+  watch also blocks that one address at this computer's firewall for 7 days
+  (see "Blocking one address"): IPv4 only, never an address inside the home
+  network or one the charter names, only while the watch runs as
+  administrator and the seal is intact, and each address once while the watch
+  runs. With `allowed` or `off` it only tells you.
+- **The assessment**, in the connections of the newest inventory and of every
+  kept one of the last 30 days, so a contact that came and went between two
+  minutes of the watch is still found if an inventory caught it. Only
+  inventories that read the connections count: those of whitehat 0.3.68 and
+  later. Each address found is a finding of its own, at most 20 a host, with
+  the programs, the ports and the days it was seen, and the list record as
+  evidence.
+  - An address on Feodo Tracker is **critical**. A program reaches a botnet's
+    command server only to take its orders, and abuse.ch lists one only after
+    it has seen the malware talk to it, so this one sign alone is a likely
+    compromise: the overview shows the warning, and the next round of the
+    agent opens a case and sends the phone message.
+  - An address in a DROP range is **high** and one sign of compromise like
+    the others: a warning, and a case only together with a second sign.
+
+**Fix this.** On Windows, for an IPv4 address, Fix this on such a finding
+blocks the address at the firewall of the computer it is about, in both
+directions, with whitehat's own code (what `whitehat contain -block` does),
+not with a command. It needs `containment | allowed` (or `auto`) in the
+charter and an intact seal, it works only on that computer itself (open
+whitehat's page there), and it refuses the charter's own host addresses. It
+is always shown first: Fix all and acting alone (`finding_fixes`) leave it
+out, because what a computer may reach is yours to decide. Undo takes the
+block away. The press is logged with the other fixes and kept as evidence.
+On Linux and macOS the finding gives the command instead:
+`sudo whitehat contain -env <folder> -block <address>`. An IPv6 address is
+blocked in your router.
+
+A block keeps the program from reaching that address again. It does not take
+the program away, and a botnet has other servers, so the finding says to
+treat the computer as possibly infected first: find the program and where it
+came from, and run a full scan with your antivirus.
+
+What a match does not prove, and what the lists miss:
+
+- A web browser can touch a listed address once through an advertisement or a
+  link without anything being wrong. A program that keeps reaching it is the
+  sign to act on. The finding names the programs for that reason.
+- The lists are as fresh as the last download. A server that moved to a new
+  address is not on them yet, and Feodo Tracker follows only the botnets
+  abuse.ch tracks. No match means no listed address, not no attacker.
+- The watch sees a connection only if it is open during one of its checks. A
+  connection of a few seconds between two checks is found later only if an
+  inventory caught it.
+
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at

@@ -19,8 +19,8 @@ In this order, and only when it is due:
    no round has drafted from yet. The draft checks nothing until you approve
    it. See RULES.md.
 5. Opens a case file for a host that shows two or more signs of an attack,
-   and marks the steps of an open case that the folder shows were done. See
-   "Case files" below.
+   or was in contact with a botnet's command server, and marks the steps of
+   an open case that the folder shows were done. See "Case files" below.
 6. Notes which open weaknesses are on CISA's list of those used in real
    attacks, so that the next rounds can say which are new there. See "Newly
    used in attacks" below.
@@ -322,10 +322,12 @@ A fix you undo is no longer followed.
 
 A case is a file in `cases/` of the environment folder. A round opens one
 when the newest assessment shows two or more different signs of an attack on
-a host, or when the live watch recorded "likely attack" there in the last
-seven days. It does not open one for signs you have already answered "I
-expect this" about at this computer, and it opens a second one for a host
-only for a sign the closed case did not list or an alert after it was closed.
+a host, or contact with a botnet's command server (one address on abuse.ch's
+Feodo Tracker list, see "Known attacker addresses" in HARDENING.md), or when
+the live watch recorded "likely attack" there in the last seven days. It does
+not open one for signs you have already answered "I expect this" about at
+this computer, and it opens a second one for a host only for a sign the
+closed case did not list or an alert after it was closed.
 
 A case holds:
 

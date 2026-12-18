@@ -158,7 +158,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted">{{if .Checked}}Last assessment {{.Checked}}{{if .AgeDays}} ({{.AgeDays}} {{if eq .AgeDays 1}}day{{else}}days{{end}} ago){{end}}. {{end}}Page written {{.Written}}.</p>
 {{if .Likely}}<details class="alert" open><summary><span class="when-open">Close this warning</span><span class="when-closed">Likely compromise: show the warning again</span></summary>
 <div class="box"><h2>Likely compromise</h2>
-<p>The last assessment found two or more different signs of an intrusion on the same host. This is a rule, not a certainty, and it reflects the last collection, not this minute.</p>
+<p>The last assessment found two or more different signs of an intrusion on the same host, or contact with a botnet's command server. This is a rule, not a certainty, and it reflects the last collection, not this minute.</p>
 {{range .Likely}}<p><b>{{.Host}}</b></p><ul>{{range .Signs}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <p><b>If you cannot explain every sign above:</b></p>
 <ul><li>Take that computer off the network: pull the cable or switch Wi-Fi off{{if .Live}}, or use Emergency stop if it is this computer{{end}}.</li>
@@ -233,7 +233,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted">The order is a fixed rule and the words are whitehat's own. No model adds to this list or ranks it.</p>
 {{else}}<p>It needs nothing from you right now.</p>{{end}}</div>
 {{end}}{{if .Cases}}<h2 id="cases">Open cases</h2>
-<p class="muted">A case is opened when a computer shows two or more signs of an attack. The steps and their words are a fixed list of whitehat's. It marks a step only when this folder shows it was done; the others are yours to mark. Marking a step or closing a case writes the case file and nothing else: no computer is reached or changed.</p>
+<p class="muted">A case is opened when a computer shows two or more signs of an attack, or was in contact with a botnet's command server. The steps and their words are a fixed list of whitehat's. It marks a step only when this folder shows it was done; the others are yours to mark. Marking a step or closing a case writes the case file and nothing else: no computer is reached or changed.</p>
 {{range .Cases}}{{$id := .ID}}<div class="card case"><p><b>{{.Host}}</b> <span class="pill bad">case open</span> <span class="muted">since {{.Opened}}{{if .From}}: {{.From}}{{end}}. {{.Done}} of {{.Total}} steps are marked. Case {{.ID}}.</span></p>
 {{if .Signs}}<p>The signs:</p><ul>{{range .Signs}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <ol>{{range .Steps}}<li>{{if .Done}}<span class="pill good">done</span> {{end}}{{.Text}}

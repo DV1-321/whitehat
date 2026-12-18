@@ -162,9 +162,10 @@ They are for matching the addresses this computer talks to, on this computer
 a range no honest network uses, is a sign of trouble. Private, local, shared
 (100.64.0.0/10), multicast and documentation addresses never match, and a
 listed range that touches any of them is left out. An address on both lists is
-named by its Feodo Tracker entry, which says which malware uses it. The
-findings that use this match are not built yet; until they are, the lists are
-downloaded and kept, and nothing is matched.
+named by its Feodo Tracker entry, which says which malware uses it. The live
+watch matches the open connections every minute, and the report matches 30
+days of kept inventories; HARDENING.md ("Known attacker addresses") says what
+each does with a match.
 
 The terms, as plain facts: Feodo Tracker's list is CC0. Spamhaus's DROP lists
 are free of charge; Spamhaus asks that they be fetched automatically no more

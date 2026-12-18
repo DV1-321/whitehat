@@ -154,7 +154,7 @@ func TestExpectedFindings(t *testing.T) {
 	if got := keys(); got != "events/h1/service-path events/h1/log-cleared" {
 		t.Errorf("a likely compromise was quieted: %s", got)
 	}
-	if e := Effect(env, cleared.Key, now); !strings.Contains(e, "two or more warning signs") {
+	if e := Effect(env, cleared.Key, now); !strings.Contains(e, "the signs of a likely compromise") {
 		t.Errorf("effect on a host with two signs: %s", e)
 	}
 	if p := page(); !strings.Contains(p, "an answer never sets those aside") {

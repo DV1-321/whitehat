@@ -542,7 +542,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	timeout := fs.Duration("model-timeout", 5*time.Minute, "time limit for the model summary")
 	now := fs.String("now", "", "assessment time, RFC3339 (testing)")
 	withPDF := fs.Bool("pdf", false, "also write the report as a PDF file")
-	alert := fs.Bool("popup", false, "on Windows, show a message box if a host shows two or more signs of compromise")
+	alert := fs.Bool("popup", false, "on Windows, show a message box if a host shows the signs of a likely compromise")
 	briefModel := fs.String("brief", "", "after the assessment, have this local model look into the findings you have not been briefed on yet and put a briefing on the overview (see: whitehat brief)")
 	briefSecond := fs.String("brief-second", "", "a second local model for the briefing, asked separately")
 	skills := fs.String("skills", "", "folders with remediation skills, comma-separated (default: <env>/skills and the skills folder two levels up)")
@@ -1163,7 +1163,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 // placed in it. It is used by the scheduled assessment, where nobody is
 // looking at a terminal.
 func popup(hosts int) {
-	messageBox("whitehat: likely compromise", fmt.Sprintf("whitehat found two or more signs of an intrusion on %d host(s). Run: whitehat ui   and read the warning. If you cannot explain the signs, take that computer off the network.", hosts))
+	messageBox("whitehat: likely compromise", fmt.Sprintf("whitehat found the signs of an intrusion on %d host(s). Run: whitehat ui   and read the warning. If you cannot explain the signs, take that computer off the network.", hosts))
 }
 
 // messageBox shows a Windows message box and does not wait for it. Callers

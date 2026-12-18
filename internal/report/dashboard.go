@@ -670,7 +670,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 						own.Always = decide.Repeats(decided, f.Key, f.Host)
 					}
 				default:
-					own.StillOpen = "this computer shows two or more warning signs, and an answer never sets those aside."
+					own.StillOpen = "this computer shows the signs of a likely compromise, and an answer never sets those aside."
 				}
 			}
 		}

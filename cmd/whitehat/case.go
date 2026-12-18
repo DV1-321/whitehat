@@ -86,7 +86,7 @@ func cmdCase(args []string) error {
 	}
 	cases := incident.Load(dir)
 	if len(cases) == 0 {
-		fmt.Printf("There are no cases in %s.\nwhitehat opens one when a host shows two or more signs of an attack (whitehat agent). You can open one yourself: whitehat case -env %s -open <host>\n",
+		fmt.Printf("There are no cases in %s.\nwhitehat opens one when a host shows two or more signs of an attack, or was in contact with a botnet's command server (whitehat agent). You can open one yourself: whitehat case -env %s -open <host>\n",
 			filepath.Join(*env, incident.Dir), *env)
 		return nil
 	}

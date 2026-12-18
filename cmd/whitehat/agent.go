@@ -435,7 +435,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 			round.Steps = append(round.Steps, s)
 		}
 	}
-	// Cases: open one for a host with two or more signs of an attack, and
+	// Cases: open one for a host that shows a likely compromise, and
 	// mark what the folder shows was done. The first round also notes the
 	// charter's rules, so a later one can say that they changed.
 	if !*dry {
@@ -445,13 +445,13 @@ func cmdAgent(ctx context.Context, args []string) error {
 		now = time.Now().UTC()
 		opened, marked, err := report.SyncCases(dir, now)
 		for _, id := range opened {
-			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: true, Note: id})
+			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows the signs of a likely compromise", OK: true, Note: id})
 		}
 		if marked > 0 {
 			round.Steps = append(round.Steps, agent.Step{ID: "follow", Why: "a case is open", OK: true})
 		}
 		if err != nil {
-			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows two or more signs of an attack", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
+			round.Steps = append(round.Steps, agent.Step{ID: "case", Why: "a host shows the signs of a likely compromise", OK: false, Note: feeds.Clean(llm.Clip(err.Error(), 200))})
 		}
 		// Lines of inquiry: questions the briefing left open are followed from
 		// round to round. With a model, it looks again where a newer inventory

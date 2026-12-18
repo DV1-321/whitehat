@@ -144,9 +144,10 @@ func (v caseView) evidence(host string) (out []incident.Evidence, first time.Tim
 }
 
 // SyncCases is the round's work on the case files (internal/incident). It
-// opens one for each host of the charter that shows two or more signs of an
-// attack and has none that covers them, and it marks the steps of open cases
-// that the folder shows were done. It writes only into cases/.
+// opens one for each host of the charter that shows a likely compromise (two
+// or more signs of an attack, or one strong one) and has none that covers
+// them, and it marks the steps of open cases that the folder shows were done.
+// It writes only into cases/.
 //
 // A case is not opened for signs the owner has already said they expect.
 func SyncCases(env string, now time.Time) (opened []string, marked int, err error) {

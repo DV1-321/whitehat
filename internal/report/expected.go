@@ -23,7 +23,8 @@ import (
 //
 // Two things an answer never does:
 //   - quiet a sign of compromise on a host that shows two or more different
-//     signs. That is the alert "likely compromise", and it stays whole;
+//     signs, or one strong one. That is the alert "likely compromise", and it
+//     stays whole;
 //   - count when it was given somewhere else than this computer (the phone
 //     view). Such an answer is kept and shown, and the finding stays open.
 
@@ -238,7 +239,7 @@ func Effect(env, key string, now time.Time) string {
 	}
 	for _, f := range latest.Findings {
 		if f.Key == key && signOf(f) != "" && covers(d, f) {
-			return "The finding stays open: " + hostLabel(f.Host) + " shows two or more warning signs, and an answer never sets those aside."
+			return "The finding stays open: " + hostLabel(f.Host) + " shows the signs of a likely compromise, and an answer never sets those aside."
 		}
 	}
 	return "The finding stays open and the score is unchanged."

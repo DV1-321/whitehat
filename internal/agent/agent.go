@@ -16,7 +16,7 @@
 //     are findings the owner has not been briefed on;
 //   - have that model draft one check from an answer "I do not expect this"
 //     (internal/rules). A draft checks nothing until the owner approves it;
-//   - open a case file for a host that shows two or more signs of an attack,
+//   - open a case file for a host that shows the signs of a likely compromise,
 //     and mark the steps of an open case that the folder shows were done
 //     (internal/incident);
 //   - follow a question from round to round: have that model look again at
@@ -469,7 +469,7 @@ func Needs(s State, model bool) []Need {
 		if hasCase[h] {
 			continue
 		}
-		add(0, "compromise", h, "The last assessment found two or more different signs of an intrusion on "+h+". If you cannot explain every one, take that computer off the network.",
+		add(0, "compromise", h, "The last assessment found the signs of an intrusion on "+h+": two or more different ones, or contact with a botnet's command server. If you cannot explain every one, take that computer off the network.",
 			"The warning at the top of the overview lists the signs.")
 	}
 	waiting := map[string][]string{}

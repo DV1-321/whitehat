@@ -37,6 +37,22 @@ func TestCompromise(t *testing.T) {
 		t.Errorf("warning = %+v", warning)
 	}
 
+	// Contact with a botnet's command server is a likely compromise alone; an
+	// address in a DROP range is one sign like the others.
+	bad := []assess.Finding{
+		f("badaddr/e/11.2.3.4", map[string]string{"list": "feodo"}),
+		f("badaddr/g/33.1.0.9", map[string]string{"list": "drop"}),
+		f("badaddr/h/2001:db8::9", map[string]string{"list": "drop6"}),
+		f("events/h/log-cleared", nil),
+	}
+	likely, warning = Compromise(bad)
+	if len(likely) != 2 || likely[0].Host != "e" || likely[0].Signs[0] != botnetSign || likely[1].Host != "h" || len(likely[1].Signs) != 2 {
+		t.Errorf("likely with known attacker addresses = %+v", likely)
+	}
+	if len(warning) != 1 || warning[0].Host != "g" || warning[0].Signs[0] != dropSign {
+		t.Errorf("warning with known attacker addresses = %+v", warning)
+	}
+
 	// The page shows the alert opened over the content, and still has no script.
 	env := t.TempDir()
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
