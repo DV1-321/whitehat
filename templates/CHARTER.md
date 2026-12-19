@@ -8,7 +8,7 @@ updated: YYYY-MM-DD
 # Charter: my-environment
 
 <!--
-This file is yours. The agent reads it and does not write it, with two exceptions that you start yourself: the share_decisions row, when you switch sharing on or off under Settings on the page, and the notifications row, when you switch messages to your phone on or off there or with "whitehat notify -setup".
+This file is yours. The agent reads it and writes a row only when you tell it to: under Settings on the page, in the setup program's questions, or with a command ("whitehat alone", "whitehat update -auto", "whitehat notify -setup"). The rows it may write that way are share_decisions, notifications, self_update, auto_actions_also, and what it may do on this computer: auto_actions, self_repair, live_drill, containment, unused_ports and finding_fixes. Only you write every other row.
 Only the five tables below bind the agent; everything else is notes for people.
 Rules for the tables:
   - Keep the column names exactly as shown. You may add columns; the agent ignores them.

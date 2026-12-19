@@ -12,11 +12,11 @@ import (
 
 // The setup program asks what a person wants beside the program itself: a
 // shield on the desktop, whitehat on the taskbar, whitehat starting with the
-// computer, and whitehat keeping itself up to date. "whitehat install" on
-// Linux and macOS asks the last two. On a first install Enter takes what most
-// people want; on an update Enter keeps what is there. Nobody to ask means
-// nothing is added and nothing is taken away, except what a switch of the
-// command line says.
+// computer, whitehat keeping itself up to date, and whitehat taking care of
+// the safe things by itself. "whitehat install" on Linux and macOS asks the
+// last three. On a first install Enter takes what most people want; on an
+// update Enter keeps what is there. Nobody to ask means nothing is added and
+// nothing is taken away, except what a switch of the command line says.
 
 // Start is how whitehat starts by itself on this computer now.
 type Start int
@@ -62,12 +62,53 @@ func UpdatesIn(env string) Updates {
 	return UpdatesUndecided
 }
 
+// Alone is what the charter says about whitehat taking care of the safe
+// things by itself (charter.Recommended).
+type Alone int
+
+const (
+	AloneUndecided Alone = iota // nobody has said anything yet
+	AloneOff                    // the owner said no: none of them is on
+	AloneSome                   // some of them are on, not all
+	AloneOn                     // all of them are on
+	AloneUnknown                // the charter cannot be read or its seal is broken
+)
+
+// AloneIn reads that from the charter in the environment folder env. The
+// charter a new environment starts with has said nothing yet.
+func AloneIn(env string) Alone {
+	if env == "" {
+		return AloneUndecided
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	switch {
+	case charter.Blank(env):
+		return AloneUndecided
+	case err != nil || c.Seal.Tripped():
+		return AloneUnknown
+	}
+	on, decided := charter.RecommendedOn(c.Rules)
+	switch {
+	case on:
+		return AloneOn
+	case !decided:
+		return AloneUndecided
+	}
+	for _, k := range charter.Recommended {
+		if o, _ := charter.OwnRuleOf(k); o.IsOn(c.Rules) {
+			return AloneSome
+		}
+	}
+	return AloneOff
+}
+
 // Present is how this computer is before the install.
 type Present struct {
 	Installed bool // whitehat was installed before: this is an update
 	Desktop   bool // the shield is on the desktop
 	Start     Start
 	Updates   Updates
+	Alone     Alone
 	// Bare: there is neither a desktop shield nor a taskbar to ask about.
 	Bare bool
 	// Other is the account that approved the Windows prompt when that is not
@@ -90,11 +131,12 @@ type Choice struct {
 	Desktop Do
 	Start   Do
 	Updates Do
+	Alone   Do   // the safe things by itself: Add all of them, Remove all
 	Taskbar bool // show how to keep whitehat on the taskbar
 }
 
 // Switches are what the command line said: yes, no or "" for each.
-type Switches struct{ Desktop, Startup, Updates string }
+type Switches struct{ Desktop, Startup, Updates, Alone string }
 
 // Given reads one of them: yes, no, or "" to ask, and without anybody to ask
 // to leave it as it is.
@@ -113,7 +155,7 @@ func Given(name, value string) (do Do, given bool, err error) {
 // Ask asks what no switch has said. A nil in asks nothing.
 func Ask(in *bufio.Reader, out io.Writer, now Present, said Switches) (Choice, error) {
 	var c Choice
-	var gotDesktop, gotStart, gotUpdates bool
+	var gotDesktop, gotStart, gotUpdates, gotAlone bool
 	var err error
 	if c.Desktop, gotDesktop, err = Given("desktop", said.Desktop); err != nil {
 		return c, err
@@ -124,8 +166,11 @@ func Ask(in *bufio.Reader, out io.Writer, now Present, said Switches) (Choice, e
 	if c.Updates, gotUpdates, err = Given("updates", said.Updates); err != nil {
 		return c, err
 	}
+	if c.Alone, gotAlone, err = Given("alone", said.Alone); err != nil {
+		return c, err
+	}
 	gotDesktop = gotDesktop || now.Bare
-	if in == nil || gotDesktop && gotStart && gotUpdates {
+	if in == nil || gotDesktop && gotStart && gotUpdates && gotAlone {
 		return c, nil
 	}
 	q := &asker{in: in, out: out}
@@ -152,10 +197,14 @@ func Ask(in *bufio.Reader, out io.Writer, now Present, said Switches) (Choice, e
 	if !gotStart {
 		c.Start = q.start(now.Start)
 	}
-	// What keeps whitehat up to date is its hourly run: without one, the
-	// answer would mean nothing.
-	if starts := c.Start == Add || now.Start != StartsNot && c.Start != Remove; starts && !gotUpdates {
+	// What keeps whitehat up to date and does the safe things is its hourly
+	// run: without one, the answers would mean nothing.
+	starts := c.Start == Add || now.Start != StartsNot && c.Start != Remove
+	if starts && !gotUpdates {
 		c.Updates = q.updates(now.Updates)
+	}
+	if starts && !gotAlone {
+		c.Alone = q.alone(now.Alone)
 	}
 	return c, nil
 }
@@ -197,6 +246,30 @@ func (q *asker) updates(now Updates) Do {
 		}
 	case UpdatesOn:
 		if yes, ok := q.yes("whitehat keeps itself up to date. Keep it so?", true); ok && !yes {
+			return Remove
+		}
+	}
+	return Leave
+}
+
+// alone asks whether whitehat should take care of the safe things by itself.
+func (q *asker) alone(now Alone) Do {
+	const what = "\nIt switches this computer's protections back on when they go off, repairs its\nown files, tests its alarms and your backup each week, blocks addresses that\npublic lists name as attackers', and closes ports nobody has used for 30 days,\nnever the ones for reaching this computer from another. Each can be switched\noff later in Settings."
+	switch now {
+	case AloneUndecided:
+		if yes, ok := q.yes("Let whitehat take care of the safe things by itself?"+what, true); ok && yes {
+			return Add
+		}
+	case AloneOff:
+		if yes, ok := q.yes("whitehat does not take care of the safe things by itself. Let it?"+what, false); ok && yes {
+			return Add
+		}
+	case AloneSome:
+		if yes, ok := q.yes("whitehat takes care of some of the safe things by itself. All of them?"+what, false); ok && yes {
+			return Add
+		}
+	case AloneOn:
+		if yes, ok := q.yes("whitehat takes care of the safe things by itself. Keep it so?", true); ok && !yes {
 			return Remove
 		}
 	}

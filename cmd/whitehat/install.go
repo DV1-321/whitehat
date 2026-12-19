@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"whitehat/internal/admindir"
+	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
 	"whitehat/internal/health"
@@ -69,6 +70,7 @@ func cmdInstall(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	starts := fs.String("startup", "", "yes or no: have whitehat start when the computer is switched on, without asking (no stops that)")
 	updates := fs.String("updates", "", "yes or no: have whitehat keep itself up to date, without asking (it writes the one row self_update of your charter)")
+	alone := fs.String("alone", "", "yes or no: have whitehat take care of the safe things by itself, without asking (it writes the rows "+strings.Join(charter.Recommended, ", ")+" of your charter)")
 	env := fs.String("env", "", "environment folder (without it: the one whitehat looks after now, else \"whitehat\" in your home folder, made on first use)")
 	model := fs.String("model", "", "the local model for the agent's round, if you want one")
 	quiet := fs.Bool("quiet", false, "ask nothing")
@@ -76,8 +78,8 @@ func cmdInstall(ctx context.Context, args []string) error {
 	remove := fs.Bool("remove", false, "take whitehat off this computer again; your environment folder stays")
 	asker := fs.String("for", "", "used by whitehat itself: the account that asked for this")
 	fs.Parse(args)
-	said := setup.Switches{Startup: *starts, Updates: *updates}
-	for name, v := range map[string]string{"startup": said.Startup, "updates": said.Updates} {
+	said := setup.Switches{Startup: *starts, Updates: *updates, Alone: *alone}
+	for name, v := range map[string]string{"startup": said.Startup, "updates": said.Updates, "alone": said.Alone} {
 		if _, _, err := setup.Given(name, v); err != nil {
 			return err
 		}
@@ -93,7 +95,7 @@ func cmdInstall(ctx context.Context, args []string) error {
 		*env = abs
 	}
 	again := []string{"install", "-for", whoami()}
-	for _, f := range []struct{ name, value string }{{"-startup", *starts}, {"-updates", *updates}, {"-env", *env}, {"-model", *model}} {
+	for _, f := range []struct{ name, value string }{{"-startup", *starts}, {"-updates", *updates}, {"-alone", *alone}, {"-env", *env}, {"-model", *model}} {
 		if f.value != "" {
 			again = append(again, f.name, f.value)
 		}
@@ -206,6 +208,12 @@ func install(ctx context.Context, w io.Writer, in *bufio.Reader, want installing
 			fmt.Fprintf(w, "That did not work: %v\nwhitehat itself is installed. To try again: %s update -auto %s\n", err, short, answer)
 		}
 	}
+	if answer := map[setup.Do]string{setup.Add: "yes", setup.Remove: "no"}[choice.Alone]; answer != "" {
+		fmt.Fprintln(w)
+		if err := setRecommended(want.folder(ctx, who), answer); err != nil {
+			fmt.Fprintf(w, "That did not work: %v\nwhitehat itself is installed. To try again: %s alone -recommended %s\n", err, short, answer)
+		}
+	}
 	if !runs && before.Start == setup.StartsNot {
 		fmt.Fprintln(w, "\nNothing of whitehat starts by itself. To change that: "+short+" tasks -register")
 	}
@@ -227,7 +235,7 @@ func (i installing) before(ctx context.Context, who account) setup.Present {
 	}
 	tasks, err := listTasks(ctx)
 	if err != nil {
-		p.Updates = setup.UpdatesUnknown
+		p.Updates, p.Alone = setup.UpdatesUnknown, setup.AloneUnknown
 		return p
 	}
 	for _, t := range tasks {
@@ -243,8 +251,22 @@ func (i installing) before(ctx context.Context, who account) setup.Present {
 			p.Start = setup.StartsSignIn
 		}
 	}
-	p.Updates = setup.UpdatesIn(i.folder(ctx, who))
+	env := i.folder(ctx, who)
+	p.Updates, p.Alone = setup.UpdatesIn(env), setup.AloneIn(env)
 	return p
+}
+
+// setRecommended is the owner's answer to the question about the safe
+// things, as "whitehat alone -recommended" writes it.
+func setRecommended(dir, answer string) error {
+	if dir == "" {
+		return errors.New("no environment was found. To make yours: whitehat init")
+	}
+	c, err := charter.Load(filepath.Join(dir, "CHARTER.md"))
+	if err != nil {
+		return err
+	}
+	return setOwn(dir, c, answer, "")
 }
 
 // folder is the environment folder whose charter counts: the one that was

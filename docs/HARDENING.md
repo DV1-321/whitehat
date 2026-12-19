@@ -129,10 +129,12 @@ owner knows. From then on:
   with messages on and without sharing, and whitehat finds `share_decisions`
   set to `pool`, it sends one message saying so, in the same way and with
   the same limits.
-- **Every other row needs the passphrase.** The rows `auto_actions_also` and
-  `self_update` are written only when the owner types the passphrase of the
-  seal, and the charter is then sealed again with it. whitehat writes no other
-  row.
+- **Every other row needs the passphrase.** The rows `auto_actions_also`,
+  `self_update` and those of what whitehat may do on this computer
+  (`auto_actions`, `self_repair`, `live_drill`, `containment`, `unused_ports`
+  and `finding_fixes`) are written only when the owner types the passphrase
+  of the seal, and the charter is then sealed again with it. whitehat writes
+  no other row.
 - **A charter that is a symbolic link becomes a normal file.** When whitehat
   writes a row it writes a new file and puts it in the charter's place; it
   never writes through a link. If your CHARTER.md is a link to a file kept
@@ -329,8 +331,11 @@ acting alone always needs a charter that says `safe`.
 ## Acting alone (`auto_actions | safe`): the one thing whitehat changes unasked
 
 This is the only place where whitehat changes a computer without a person
-pressing or typing something at that moment. It is off until you write
-`auto_actions | safe` into the charter and register the task that runs it.
+pressing or typing something at that moment. It is off until you choose
+**Also act by itself** under Settings (see "Choosing it with a press" below),
+answer yes to the setup program's question about the safe things, or write
+`auto_actions | safe` into the charter yourself, and whitehat starts with
+the computer.
 
 - **What it may touch.** Five protections, on the computer it runs on:
   Windows Firewall on, incoming connections blocked by default, Microsoft
@@ -375,7 +380,8 @@ pressing or typing something at that moment. It is off until you write
   puts User Account Control back as it was. whitehat does not switch a
   firewall or antivirus off; do that in Windows Security if you meant it, and
   answer "I expect this" on the finding.
-- **Stopping.** Set the rule back to `auto_actions | approve`. The task then
+- **Stopping.** Choose **Fix what I press Fix this on** under Settings, or set
+  the rule back to `auto_actions | approve` yourself. The task then
   refuses to act at its next run. `whitehat tasks -remove` removes the task,
   and whitehat's others with it.
 
@@ -396,6 +402,60 @@ What can go wrong:
 - **It is not a response to an intruder.** An intruder with administrator
   rights can switch a protection off again, or stop the task. The card showing
   "again within a day" is the sign to look for.
+
+### Choosing it with a press: Settings and the setup question
+
+You do not have to type these rows. Settings on the page, under **What
+whitehat does alone**, starts with how much whitehat does on this computer:
+
+- **Only report.** Fix this does nothing either (`auto_actions | none`, what a
+  new charter says).
+- **Fix what I press Fix this on**, and nothing by itself (`approve`).
+- **Also act by itself**: the five protections above (`safe`).
+
+Then a switch for each thing it may do by itself:
+
+| Switch | Row it writes |
+|---|---|
+| Put its own program files and scheduled tasks back, from a release its owner signed | `self_repair \| alone` (see the table in "Fixing a finding") |
+| Test its alarms and your backup once a week | `live_drill \| weekly` (see "The weekly alarm test") |
+| Block, for 7 days, an address a public list of attackers' servers names | `containment \| auto` (see "Known attacker addresses") |
+| Close a port nobody has connected to for 30 days, never one for reaching the computer from another | `unused_ports \| close`, needs **Also act by itself** (see "Closing what nobody uses") |
+| Apply what "Fix all" applies | `finding_fixes \| alone`, needs **Also act by itself** (see "Fixing a finding") |
+
+**Take care of the safe things** switches on the first four and **Also act
+by itself** at one press. Fixing findings by itself stays a choice of its own.
+
+The setup program on Windows and `whitehat install` on Linux and macOS ask
+the same once, after the question about updates, and only when whitehat
+starts with the computer: "Let whitehat take care of the safe things by
+itself?" On a first install Enter says yes; on an update Enter keeps what is
+there. `-alone yes` or `-alone no` answers beforehand. A no is written down
+too, as rows that say off, so that a later update does not ask as if nobody
+had answered; it leaves Fix this as it was.
+
+The command does the same: `whitehat alone -recommended yes` (or `no`), and
+`whitehat alone -rules live_drill=weekly,containment=auto` for rows by name.
+Without `-env` both write the charter of the folder whitehat's tasks look
+after, as `whitehat update -auto` does.
+
+The limits:
+
+- Only these six rows, each only to its own values (`auto_actions` to `none`,
+  `approve` or `safe`). What reaches another computer or sends something away
+  (`remote_fixes`, `remote_answers`, `cloud_models`, `read_secret_contents`,
+  `scheduled_collection`, `cluster_collector`, `model_fixes`, `mcp`) and the
+  emergency network cut stay rows you type.
+- A row is written only at your press, answer or command: never by a model,
+  a finding, a round, or the page by itself.
+- Going back from **Also act by itself** also switches off what needs it:
+  fixing findings by itself and the names under `auto_actions_also`. It is
+  refused while the charter says `remote_fixes | alone`; change that row
+  yourself first.
+- The rows are written one at a time, each step leaving a valid charter. On a
+  sealed charter that needs the passphrase of the seal, which seals the
+  changed charter again. Each change goes into `charter-changes.log` in the
+  environment folder, with where it was made.
 
 ### Adding to that list (`auto_actions_also`)
 
@@ -447,8 +507,8 @@ Both keep to these limits:
   than 0.3.52 does not know `choco-updates`, `maker-updates`, `scoop-updates`
   or `npm-updates` and refuses a charter that names them, so install the new
   version on a computer before you tick them there.
-- `auto_actions` must already say `safe`, and that row stays yours: neither
-  the page nor the command writes it.
+- `auto_actions` must already say `safe`. Choose **Also act by itself** above
+  the tick boxes first, or run `whitehat alone -rules auto_actions=safe`.
 - On a sealed charter both ask for the passphrase of the seal. A wrong one
   changes nothing. The right one writes the row and seals the charter again
   with the change in it. The passphrase is kept nowhere.

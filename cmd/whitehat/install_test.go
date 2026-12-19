@@ -141,14 +141,14 @@ func TestInstall(t *testing.T) {
 	i := newInstallTrial(t)
 	osqueryd := filepath.Join(filepath.Dir(i.exe), "osqueryd")
 
-	// Somebody new answers both questions with Enter.
-	out, err := i.install("\n\n", installing{})
+	// Somebody new answers the three questions with Enter.
+	out, err := i.install("\n\n\n", installing{})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	env := i.plan.Env
-	if i.holds(i.exe) != "the new whitehat" || i.holds(osqueryd) != "the new osquery" || i.plan.User != "pat" || setup.UpdatesIn(env) != setup.UpdatesOn {
-		t.Errorf("%+v, updates %v\n%s", i.plan, setup.UpdatesIn(env), out)
+	if i.holds(i.exe) != "the new whitehat" || i.holds(osqueryd) != "the new osquery" || i.plan.User != "pat" || setup.UpdatesIn(env) != setup.UpdatesOn || setup.AloneIn(env) != setup.AloneOn {
+		t.Errorf("%+v, updates %v, alone %v\n%s", i.plan, setup.UpdatesIn(env), setup.AloneIn(env), out)
 	}
 	if strings.Contains(out, "For now it cannot") || strings.Contains(out, "did not work") || !strings.Contains(out, "Tenkai whitehat") {
 		t.Errorf("%s", out)
@@ -175,16 +175,16 @@ func TestInstall(t *testing.T) {
 	}
 	// It stays up to date no longer, and then starts no longer either: with
 	// that, the question about updates has no sense.
-	if out, err = i.install("\nn\n", installing{}); err != nil || i.removed != 0 || setup.UpdatesIn(env) != setup.UpdatesOff {
-		t.Errorf("%v, %d removed, updates %v\n%s", err, i.removed, setup.UpdatesIn(env), out)
+	if out, err = i.install("\nn\nn\n", installing{}); err != nil || i.removed != 0 || setup.UpdatesIn(env) != setup.UpdatesOff || setup.AloneIn(env) != setup.AloneOff {
+		t.Errorf("%v, %d removed, updates %v, alone %v\n%s", err, i.removed, setup.UpdatesIn(env), setup.AloneIn(env), out)
 	}
 	if out, err = i.install("n\n", installing{}); err != nil || i.removed != 1 || setup.UpdatesIn(env) != setup.UpdatesOff {
 		t.Errorf("%v, %d removed, updates %v\n%s", err, i.removed, setup.UpdatesIn(env), out)
 	}
 	// Answered beforehand.
 	i.noNet = false
-	if out, err = i.install("-", installing{said: setup.Switches{Startup: "yes", Updates: "yes"}, env: env}); err != nil || i.plan.Env != env || setup.UpdatesIn(env) != setup.UpdatesOn {
-		t.Errorf("%v, %+v\n%s", err, i.plan, out)
+	if out, err = i.install("-", installing{said: setup.Switches{Startup: "yes", Updates: "yes", Alone: "yes"}, env: env}); err != nil || i.plan.Env != env || setup.UpdatesIn(env) != setup.UpdatesOn || setup.AloneIn(env) != setup.AloneOn {
+		t.Errorf("%v, %+v, alone %v\n%s", err, i.plan, setup.AloneIn(env), out)
 	}
 
 	var said bytes.Buffer

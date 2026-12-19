@@ -22,7 +22,9 @@ it:
   disable (never delete) a service, task or startup entry that runs from a
   folder anyone can write to, and install the updates you name.
 - Acting alone, a scheduled task you register, switches the five basic
-  protections back on by itself, and installs the updates you ticked.
+  protections back on by itself, and installs the updates you ticked. You
+  switch it on, and each other thing whitehat may do by itself, with a press
+  under Settings or one question of the setup program; no charter editing.
 - `whitehat isolate` cuts a computer off the network. `whitehat watch` keeps
   checking for signs of an attack in progress and does that by itself only if
   the charter says so.
@@ -46,9 +48,12 @@ who want to know how it works; this part is all you need.
 2. Double-click it. Windows may say "Windows protected your PC", because Tenkai
    cannot sign its programs yet: press **More info**, then **Run anyway**. When
    Windows asks whether the app may make changes, press **Yes**.
-3. It asks four questions. Pressing Enter for each gives you the green shield on
-   the desktop, whitehat starting with the computer, and whitehat keeping
-   itself up to date.
+3. It asks five questions. Pressing Enter for each gives you the green shield
+   on the desktop, whitehat starting with the computer, whitehat keeping itself
+   up to date, and whitehat taking care of the safe things by itself: it
+   switches your protections back on, repairs itself, tests its alarms and
+   your backup each week, blocks known attackers' addresses and closes ports
+   nobody uses. Each can be switched off later under **Settings**.
 4. Double-click the green shield, **Tenkai Security**. The first time, whitehat
    sets itself up for this computer and asks how you want to sign in to its
    page. Then press **Check this computer again**: Windows asks once for
@@ -59,8 +64,8 @@ who want to know how it works; this part is all you need.
 
 Open Terminal, paste these lines and press Enter. They download the newest
 release for your computer, check it against the release's list of SHA-256
-sums, and start the installer, which asks for your password and two questions
-(press Enter for each).
+sums, and start the installer, which asks for your password and three
+questions (press Enter for each).
 
 ```sh
 v=$(curl -fsSL https://api.github.com/repos/DV1-321/whitehat/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
@@ -121,7 +126,7 @@ internal reviews, and what they found, are in
 | Fix a finding | `whitehat fix -env <dir> -list`, `-key <finding>`, `-undo`, `-propose` | this computer; another host only if the charter allows | Off by default (`auto_actions \| none`). A finding can name a built-in fix: switch a protection back on, or disable (never delete) a service, scheduled task or startup entry that runs from a folder any user can write to. The fix checks the computer itself before it acts, is logged and can be undone. `remote_fixes \| ssh` lets you send the same fixes to another Windows host over your own SSH access. `model_fixes \| approve` lets a local model suggest something for a finding with no built-in fix: it picks one of the built-in fixes from a list whitehat makes (`-propose`, or "Suggest a fix" on the page), or names one at the end of an investigation. The model writes no command, and its pick runs only after you approve exactly what was shown. See HARDENING.md for what each of these does not protect against. |
 | Investigate (optional) | `whitehat investigate -env <dir> -key <finding> -model <name> [-second <name>]`, or the Investigate button on each finding | the machine that holds the environment; needs Ollama | A local model looks into one finding. It asks for lookups from a fixed list of thirteen (`whitehat investigate -list`), reads the results and ends with an opinion: probably expected, suspicious or not sure. Every lookup reads the inventories already collected, or the charter; none reaches a host or changes anything. You are shown each lookup with its result, and the whole run is recorded under `investigations/`. The opinion changes nothing: the finding stays open and the score stays as it is. With `model_fixes \| approve` the model may also point at one of whitehat's built-in fixes, which you approve or not; it writes no command for that. A small model often gets the opinion wrong, so read the lookups, not only the verdict. With `-second` (also a flag of `whitehat ui`) a second model looks into the same finding separately and the result starts with whether the two agree; a built-in fix is then offered only when both named the same one. |
 | Briefing (optional) | `whitehat assess -brief <model> [-brief-second <model>]`, `whitehat brief -env <dir> -model <name>`, or by itself while `whitehat ui -model <name>` runs | the machine that holds the environment | whitehat has the local model look into the findings you have not been briefed on yet, without a button press, and puts what it made of them at the top of the overview: what to look at first, what is not settled, what is probably expected. It is the investigator above, run for you: same lookups, same evidence check, inventories already collected only, and here the model is never shown the list of fixes. At most five findings a time, new and most severe first; the rest wait. A finding you have already answered is left out. It changes no finding and no score. While the page runs it also assesses by itself when a new inventory has arrived; it never collects. |
-| Acting alone | the hourly task of "Start with this computer" (`whitehat tasks -register`); results on the overview | this computer only | Off unless the charter says `auto_actions \| safe`. Then whitehat switches five protections back on by itself, once an hour: Windows Firewall, its block-by-default for incoming connections, Defender real-time protection, User Account Control and its prompt. You can add more by name, with a tick under Settings or `whitehat alone -allow <name>`: new Defender signatures, SMBv1 off, the Guest account off, and the updaters (Windows Update's security updates, winget, Chocolatey, Tailscale's and Docker Desktop's own updaters, a Linux computer's package manager). **Manage all updates** ticks every updater found on the computer; scoop and npm run as you, from a task of their own, without administrator rights. Updates cannot be undone and whitehat never restarts the computer; see docs/HARDENING.md. It disables no service or program, removes nothing, runs nothing a model chose and reaches no other host. A protection you answered "I expect this" about is left as it is. The overview lists every change and says when the same protection had to be switched on twice in a day. |
+| Acting alone | the hourly task of "Start with this computer" (`whitehat tasks -register`); results on the overview | this computer only | Off unless the charter says `auto_actions \| safe`: choose **Also act by itself** under Settings, "What whitehat does alone", or say yes to the setup program's question about the safe things, and that row is written for you. Then whitehat switches five protections back on by itself, once an hour: Windows Firewall, its block-by-default for incoming connections, Defender real-time protection, User Account Control and its prompt. You can add more by name, with a tick under Settings or `whitehat alone -allow <name>`: new Defender signatures, SMBv1 off, the Guest account off, and the updaters (Windows Update's security updates, winget, Chocolatey, Tailscale's and Docker Desktop's own updaters, a Linux computer's package manager). **Manage all updates** ticks every updater found on the computer; scoop and npm run as you, from a task of their own, without administrator rights. Updates cannot be undone and whitehat never restarts the computer; see docs/HARDENING.md. It disables no service or program, removes nothing, runs nothing a model chose and reaches no other host. A protection you answered "I expect this" about is left as it is. The overview lists every change and says when the same protection had to be switched on twice in a day. |
 | Scoring models | `whitehat eval -env <dir> -models a,b` | local models only | Replays the decisions you recorded and counts how often each local model gives the answer you gave, which misses it called expected and which false alarms it raised. Counts only; it decides nothing. |
 | Teaching a model | `training/tune.py`, `training/Modelfile.foundation-sec` | your own computer and GPU | Gives Foundation-Sec its chat format in Ollama, and fine-tunes a local model on your exported decisions (LoRA), then loads it into Ollama for `whitehat eval -part test`. Refuses below 200 examples. The examples and the tuned model stay private. See [docs/TRAINING.md](docs/TRAINING.md) for the steps and the licences. |
 | Sign-in for the page | Settings on the page, `whitehat signin` | this computer | Optional. A passkey (Windows Hello, Touch ID, a USB security key) or a passphrase in front of the page; the first start asks which, or none. Checked locally, no account anywhere. It keeps other people at the keyboard out of the page; it does not lock the environment folder. See [docs/SIGNIN.md](docs/SIGNIN.md). |
@@ -189,7 +194,7 @@ All commands from the repository folder in PowerShell unless noted. The examples
      a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
      Installed apps for removal. Removal also deletes whitehat's scheduled
      tasks; environments and threat data are left alone. It also adds
-     **whitehat** to the Start menu, and asks four things first:
+     **whitehat** to the Start menu, and asks five things first:
 
      | It asks | Enter, the first time | Enter, on an update |
      |---|---|---|
@@ -197,14 +202,20 @@ All commands from the repository folder in PowerShell unless noted. The examples
      | whitehat on the taskbar? Windows lets only you pin there, so the setup shows you how at the end | no | no |
      | start whitehat when the computer is switched on? | yes | as it is now; if the live watch starts only when you sign in, yes |
      | whitehat keeping itself up to date? (asked when it starts with the computer) | yes | as it is now; yes when nobody has decided yet |
+     | whitehat taking care of the safe things by itself? (asked when it starts with the computer) | yes | as it is now; yes when nobody has decided yet |
 
-     To answer beforehand, add `-desktop yes`, `-startup yes` or
-     `-updates yes`, or the same with `no`; no takes away what is there.
+     To answer beforehand, add `-desktop yes`, `-startup yes`,
+     `-updates yes` or `-alone yes`, or the same with `no`; no takes away
+     what is there.
      What starts with the computer is in docs/HARDENING.md, "whitehat starts
      with the computer"; the page has the same choice as a button, **Start
      with this computer**. Keeping itself up to date writes one row of your
      charter, `self_update`, and needs the passphrase when the charter is
-     sealed; see "whitehat updates itself" there.
+     sealed; see "whitehat updates itself" there. The safe things write the
+     rows `auto_actions`, `self_repair`, `live_drill`, `containment` and
+     `unused_ports` the same way; see "Choosing it with a press" there. Fixing
+     findings by itself is not among them: that is a switch of its own under
+     Settings.
 
      The Start menu entry and the shield open the page, and the first time it
      makes your environment folder (`whitehat` in your own folder) with a
@@ -336,15 +347,15 @@ sudo ./whitehat install
 `install` puts whitehat in `/opt/whitehat`, where only root can change it,
 with the osquery program beside it (downloaded, and checked against a fixed
 SHA-256; nothing of osquery runs as a service). It makes the command
-`whitehat` and an entry in the menu or in Applications, and asks two things:
-whether whitehat starts with the computer, and whether it keeps itself up to
-date. Afterwards open **Tenkai whitehat**: the page works as on Windows, and
+`whitehat` and an entry in the menu or in Applications, and asks three
+things: whether whitehat starts with the computer, whether it keeps itself up
+to date, and whether it takes care of the safe things by itself. Afterwards open **Tenkai whitehat**: the page works as on Windows, and
 what needs root's rights asks for your password in the terminal window it was
 opened from. An update is the same steps with the new release, or "Update now"
 on the page, or nothing at all when whitehat keeps itself up to date.
 
-- `-startup yes|no` and `-updates yes|no` answer beforehand, and `-quiet` asks
-  nothing. `sudo whitehat install -remove` takes all of it away again; your
+- `-startup yes|no`, `-updates yes|no` and `-alone yes|no` answer beforehand,
+  and `-quiet` asks nothing. `sudo whitehat install -remove` takes all of it away again; your
   environment folder stays.
 - **A Mac and the browser.** The programs are not signed with an Apple
   certificate. macOS refuses to open one that a browser downloaded; a file

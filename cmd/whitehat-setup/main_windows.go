@@ -40,6 +40,7 @@ import (
 	"unsafe"
 
 	"whitehat/internal/admindir"
+	"whitehat/internal/charter"
 	"whitehat/internal/health"
 	"whitehat/internal/setup"
 	"whitehat/internal/winps"
@@ -67,9 +68,10 @@ func main() {
 	desktop := flag.String("desktop", "", "yes or no: the shield on the desktop, without asking (no removes it)")
 	startup := flag.String("startup", "", "yes or no: have whitehat start when the computer is switched on, without asking (no stops that)")
 	updates := flag.String("updates", "", "yes or no: have whitehat keep itself up to date, without asking (it writes the one row self_update of your charter)")
+	alone := flag.String("alone", "", "yes or no: have whitehat take care of the safe things by itself, without asking (it writes the rows "+strings.Join(charter.Recommended, ", ")+" of your charter)")
 	asker := flag.String("as", "", "used by the setup itself: the account that started it")
 	flag.Parse()
-	for name, v := range map[string]string{"desktop": *desktop, "startup": *startup, "updates": *updates} {
+	for name, v := range map[string]string{"desktop": *desktop, "startup": *startup, "updates": *updates, "alone": *alone} {
 		if _, _, err := setup.Given(name, v); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat-setup:", err)
 			os.Exit(2)
@@ -92,7 +94,7 @@ func main() {
 	if *uninstall {
 		err = runUninstall()
 	} else {
-		err = runInstall(*skipOsquery, in, setup.Switches{Desktop: *desktop, Startup: *startup, Updates: *updates}, *asker)
+		err = runInstall(*skipOsquery, in, setup.Switches{Desktop: *desktop, Startup: *startup, Updates: *updates, Alone: *alone}, *asker)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat-setup: stopped:", err)
@@ -230,6 +232,7 @@ func runInstall(skipOsquery bool, in *bufio.Reader, said setup.Switches, asker s
 	}
 	runs := doStartup(exe, want.Start, asker)
 	doUpdates(exe, want.Updates, asker, in != nil)
+	doAlone(exe, want.Alone, asker, in != nil)
 	if !runs {
 		fmt.Println("\nNothing was started and no service was installed.")
 	}
@@ -288,10 +291,11 @@ func present(exe, asker string) setup.Present {
 	defer cancel()
 	tasks, err := health.ReadTasks(ctx)
 	if err != nil {
-		p.Updates = setup.UpdatesUnknown
+		p.Updates, p.Alone = setup.UpdatesUnknown, setup.AloneUnknown
 		return p
 	}
-	p.Updates = setup.UpdatesIn(environment(tasks, exe))
+	env := environment(tasks, exe)
+	p.Updates, p.Alone = setup.UpdatesIn(env), setup.AloneIn(env)
 	for _, t := range tasks {
 		if t.Name != health.WatchTask {
 			continue
@@ -398,6 +402,32 @@ func doUpdates(exe string, do setup.Do, asker string, attended bool) {
 	if err := cmd.Run(); err != nil {
 		fmt.Println("That did not work; the line above says why. whitehat itself is installed.")
 		fmt.Println("To try again: open whitehat, then Settings, Updates.")
+	}
+}
+
+// doAlone has the installed program write the rows of the charter that let
+// whitehat take care of the safe things by itself, or take that back
+// ("whitehat alone -recommended"). On a sealed charter that asks for the
+// passphrase of the seal, when a person is there to type it.
+func doAlone(exe string, do setup.Do, asker string, attended bool) {
+	answer := map[setup.Do]string{setup.Add: "yes", setup.Remove: "no"}[do]
+	if answer == "" {
+		return
+	}
+	fmt.Println()
+	if me := account(); asker != "" && !strings.EqualFold(asker, me) {
+		fmt.Printf("What whitehat does by itself was not changed: Windows was approved by %s,\nand the charter is the other account's. Open whitehat and use Settings, What whitehat does alone.\n", me)
+		return
+	}
+	cmd := exec.Command(exe, "alone", "-recommended", answer)
+	cmd.Env = winps.Env(os.Environ())
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if attended {
+		cmd.Stdin = os.Stdin
+	}
+	if err := cmd.Run(); err != nil {
+		fmt.Println("That did not work; the line above says why. whitehat itself is installed.")
+		fmt.Println("To try again: open whitehat, then Settings, What whitehat does alone.")
 	}
 }
 

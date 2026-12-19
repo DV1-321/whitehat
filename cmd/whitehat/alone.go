@@ -37,6 +37,20 @@ func cmdAlone(args []string) error {
 	recommended := fs.String("recommended", "", "yes or no: let whitehat take care of the safe things by itself on this computer, or stop it (rows "+strings.Join(charter.Recommended, ", ")+")")
 	rules := fs.String("rules", "", "rows to set, as row=value separated by commas, for example live_drill=weekly,containment=auto (the rows: "+ownRuleNames()+")")
 	fs.Parse(args)
+	own := *recommended != "" || *rules != ""
+	if named := false; own {
+		// What goes by these rows is the hourly task, so without -env the
+		// folder it looks after is the one that is meant, as with "whitehat
+		// update -auto". The setup programs name none.
+		fs.Visit(func(f *flag.Flag) { named = named || f.Name == "env" })
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		if tasks, err := listTasks(ctx); err == nil && !named {
+			if had, _, _ := health.Set(tasks, installedCopy()); had != "" {
+				*env = had
+			}
+		}
+		cancel()
+	}
 	if *env == "" {
 		return fmt.Errorf("alone needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
@@ -49,7 +63,7 @@ func cmdAlone(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *recommended != "" || *rules != "" {
+	if own {
 		if *allow != "" || *deny != "" {
 			return fmt.Errorf("-allow and -deny go in a command of their own, apart from -recommended and -rules")
 		}
@@ -235,7 +249,7 @@ func setOwn(dir string, c *charter.Charter, recommended, rules string) error {
 	fmt.Println("Your charter: " + path)
 	pass := ""
 	if len(want) > 0 && c.Seal.Intact() {
-		p, err := readPassphrase("The charter is sealed. Passphrase of the seal: ")
+		p, err := askPass("The charter is sealed. Passphrase of the seal: ")
 		if err != nil {
 			return err
 		}
@@ -261,8 +275,26 @@ func setOwn(dir string, c *charter.Charter, recommended, rules string) error {
 	} else {
 		fmt.Println("The charter is changed: " + strings.Join(changed, ", ") + ".")
 	}
-	printOwn(c)
+	if strings.TrimSpace(rules) == "" {
+		printRecommended(c)
+	} else {
+		printOwn(c)
+	}
 	return nil
+}
+
+// printRecommended says in plain words what -recommended, the setup
+// programs' question, left whitehat doing.
+func printRecommended(c *charter.Charter) {
+	if on, _ := charter.RecommendedOn(c.Rules); on {
+		fmt.Println("whitehat takes care of the safe things by itself: it switches this computer's protections back on when they go off, repairs its own files, tests its alarms and your backup each week, blocks addresses that public lists name as attackers', and closes ports nobody has used for 30 days.")
+	} else {
+		fmt.Println("whitehat does not take care of the safe things by itself; it tells you about them instead.")
+	}
+	if c.Rules.AutoActions == "none" {
+		fmt.Println("Fix this does nothing yet either. To let whitehat fix what you press Fix this on: open whitehat, Settings, What whitehat does alone, and choose \"Fix what I press Fix this on\".")
+	}
+	fmt.Println("To change any of it: open whitehat, then Settings, What whitehat does alone.")
 }
 
 func ownRuleNames() string {
