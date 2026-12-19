@@ -36,7 +36,7 @@ a{color:var(--note)}
 form{margin:10px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 form.col{flex-direction:column;align-items:flex-start}
 label{font-weight:600}
-label.check{font-weight:400;display:flex;gap:8px;align-items:center}
+label.check{font-weight:400;display:flex;gap:8px;align-items:center}label.check input{flex:none}
 input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:240px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .pw{position:relative;display:inline-block;max-width:100%}
 input.masked,input.masked:-webkit-autofill,input.masked:autofill{color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent}input.masked::selection{color:transparent;-webkit-text-fill-color:transparent;background:transparent}input.masked::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted)}
@@ -242,11 +242,11 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
 {{with .Own}}<h3>How much whitehat does on this computer</h3>
 <form class="col" method="post" action="/settings/own/set">
-<label class="check"><input type="radio" name="acts" value="none"{{if eq .Acts "none"}} checked{{end}}> <b>Only report.</b> Fix this does nothing.</label>
-<label class="check"><input type="radio" name="acts" value="approve"{{if eq .Acts "approve"}} checked{{end}}> <b>Fix what I press Fix this on</b>, and nothing by itself.</label>
-<label class="check"><input type="radio" name="acts" value="safe"{{if eq .Acts "safe"}} checked{{end}}> <b>Also act by itself:</b> {{.ActsWhat}}.</label>
-<p>And whitehat may, by itself:</p>
-{{range .Items}}<label class="check"><input type="checkbox" name="rule" value="{{.Key}}"{{if .On}} checked{{end}}> {{.What}}.{{if .NeedsSafe}} <span class="muted">Needs "Also act by itself".</span>{{end}} <span class="muted">({{.Key}})</span></label>
+<label class="check"><input type="radio" name="acts" value="none"{{if eq .Acts "none"}} checked{{end}}> <span><b>Only report.</b> Fix this does nothing.</span></label>
+<label class="check"><input type="radio" name="acts" value="approve"{{if eq .Acts "approve"}} checked{{end}}> <span><b>Fix what I press Fix this on</b>, and nothing by itself.</span></label>
+<label class="check"><input type="radio" name="acts" value="safe"{{if eq .Acts "safe"}} checked{{end}}> <span><b>Also act by itself:</b> {{.ActsWhat}}.</span></label>
+<p>And, whichever you chose above, whitehat may by itself:</p>
+{{range .Items}}<label class="check"><input type="checkbox" name="rule" value="{{.Key}}"{{if .On}} checked{{end}}> <span>{{.What}}.{{if .NeedsSafe}} <span class="muted">Needs "Also act by itself".</span>{{end}}</span> <span class="muted">({{.Key}})</span></label>
 {{end}}{{if $.Alone.Sealed}}<label for="owns">Passphrase of the seal</label><input id="owns" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
 <div><button>Save</button>{{if not .Recommended}} <button class="quiet" formaction="/settings/own/recommended">Take care of the safe things</button>{{end}}</div></form>
 {{if and .NoTask (eq .Acts "safe")}}<p class="pkmsg">whitehat does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
