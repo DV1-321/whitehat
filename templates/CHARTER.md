@@ -72,7 +72,7 @@ the evidence it rests on, and the report says what was not checked.
 
 ## Rules
 
-<!-- read_secret_contents must stay "never". auto_actions: none = whitehat only reports; approve = it may switch a fixed list of protections back on when you ask (whitehat remediate -apply); safe = whitehat also switches a shorter list back on by itself, on the computer it runs on (firewall, Defender real-time protection, User Account Control), from a scheduled task you register. See docs/HARDENING.md. -->
+<!-- read_secret_contents must stay "never". auto_actions: none = whitehat only reports; approve = it may switch a fixed list of protections back on when you ask (whitehat remediate -apply); safe = whitehat also switches a shorter list back on by itself, on the computer it runs on (firewall, Defender real-time protection, User Account Control), from a scheduled task you register. A new charter says approve, so Fix this works; Settings on the page ("What whitehat does alone") changes it for you. See docs/HARDENING.md. -->
 <!-- To let a person block one address at this computer's firewall after a tripwire fired ("whitehat contain"), add the row: | containment | allowed |  The default is off.
      With "auto" instead of "allowed", the live watch also blocks by itself an address this computer is talking with when a list of known attacker addresses names it: that one address only, never one inside your home network or one this charter names, and you can undo it like any other block. Every host must run 0.3.68 or newer before you write auto.
      To let whitehat test once a week that its alarms work, add the row: | live_drill | weekly |  Its hourly task with administrator rights then leaves the harmless antivirus test file where the antivirus should catch it, adds and removes a switched-off test account the live watch should notice, and sends you a test phone message. It removes what it made and tells you which part did not work. Every host must run 0.3.68 or newer before you add it. The default is off.
@@ -105,7 +105,7 @@ the evidence it rests on, and the report says what was not checked.
 
 | rule | value |
 |------|-------|
-| auto_actions | none |
+| auto_actions | approve |
 | read_secret_contents | never |
 | min_osquery_version | 5.24.1 |
 | max_snapshot_age_days | 7 |

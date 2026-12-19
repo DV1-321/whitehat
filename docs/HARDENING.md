@@ -408,9 +408,9 @@ What can go wrong:
 You do not have to type these rows. Settings on the page, under **What
 whitehat does alone**, starts with how much whitehat does on this computer:
 
-- **Only report.** Fix this does nothing either (`auto_actions | none`, what a
-  new charter says).
-- **Fix what I press Fix this on**, and nothing by itself (`approve`).
+- **Only report.** Fix this does nothing either (`auto_actions | none`).
+- **Fix what I press Fix this on**, and nothing by itself (`approve`, what a
+  new charter says; a charter made before 0.3.68 says `none`).
 - **Also act by itself**: the five protections above (`safe`).
 
 Then a switch for each thing it may do by itself:

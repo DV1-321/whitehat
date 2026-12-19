@@ -950,7 +950,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	case *auto && *undo != "":
 		return fmt.Errorf("-undo is for a person; run it without -auto")
 	case changing && mode == "none":
-		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask, set auto_actions to approve in CHARTER.md")
+		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask: open whitehat's Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save. Or run: whitehat alone -rules auto_actions=approve")
 	case changing && !collect.Elevated() && !*user:
 		return fmt.Errorf("changing settings needs administrator rights; run this from an elevated prompt (the updaters of your own folder, scoop and npm, run without them: -user)")
 	case changing && !*yes && !*auto:

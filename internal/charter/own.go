@@ -108,7 +108,7 @@ func ownField(key string) func(*Rules) *string {
 // RecommendedOn says whether every recommended row is on, and decided
 // whether the owner has said anything about them yet: a row of them other
 // than auto_actions is there, or auto_actions says safe. The charter init
-// writes says auto_actions: none and has none of the others.
+// writes says auto_actions: approve (none before 0.3.68) and has none of the others.
 func RecommendedOn(r Rules) (on, decided bool) {
 	on = true
 	for _, k := range Recommended {

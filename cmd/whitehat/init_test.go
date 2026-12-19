@@ -27,8 +27,12 @@ func TestStarterCharterIsValidAsWritten(t *testing.T) {
 		if strings.Contains(text, "server1 |") || !strings.Contains(text, "updated: 2026-12-05") {
 			t.Errorf("%s: the example host or the date placeholder is still there", goos)
 		}
-		if c.Rules.AutoActions != "none" {
-			t.Errorf("%s: a new charter lets whitehat act: %q", goos, c.Rules.AutoActions)
+		// Fix this works on a new charter, and nothing acts unasked.
+		if c.Rules.AutoActions != "approve" || len(c.Rules.AutoAlso) > 0 {
+			t.Errorf("%s: a new charter says auto_actions %q, also %v", goos, c.Rules.AutoActions, c.Rules.AutoAlso)
+		}
+		if on, decided := charter.RecommendedOn(c.Rules); on || decided {
+			t.Errorf("%s: a new charter has decided about the safe things", goos)
 		}
 	}
 	// The longest name a charter takes.
@@ -79,7 +83,7 @@ func TestNotACharterPointsToInit(t *testing.T) {
 	}
 	// A real charter with one mistake gets its mistake and no such hint.
 	text, _ := starterCharter(charterTemplate, "pc", "linux", time.Now())
-	_, err = charter.Parse(strings.Replace(text, "| auto_actions | none |", "| auto_actions | maybe |", 1))
+	_, err = charter.Parse(strings.Replace(text, "| auto_actions | approve |", "| auto_actions | maybe |", 1))
 	if err == nil || strings.Contains(err.Error(), "whitehat init") {
 		t.Fatalf("%v", err)
 	}
