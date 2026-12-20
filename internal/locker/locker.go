@@ -94,7 +94,7 @@ const (
 var maxFileSize int64 = 64 << 20
 
 // Kinds is the fixed list of what an entry can be about.
-var Kinds = []string{"decoy-read", "decoy-signin", "decoy-touched", "decoy-port", "seal", "watch", "contain", "isolate", "drill"}
+var Kinds = []string{"decoy-read", "decoy-signin", "decoy-touched", "decoy-port", "seal", "watch", "contain", "isolate", "drill", "alarm-test", "router", "ports", "admins"}
 
 func knownKind(k string) bool {
 	for _, x := range Kinds {

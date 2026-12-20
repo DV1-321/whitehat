@@ -163,7 +163,7 @@ func (r *run) linuxAutoUpdates(h charter.Host, s *snapshot.Snapshot) {
 			"`systemctl status apt-daily-upgrade.timer` shows the timer, and /var/log/unattended-upgrades/unattended-upgrades.log what the last run did."
 		installed := false
 		for _, p := range s.Rows("deb_packages") {
-			installed = installed || p["name"] == "unattended-upgrades" && (p["status"] == "" || strings.Contains(p["status"], "installed"))
+			installed = installed || p["name"] == "unattended-upgrades" && debInstalled(p["status"])
 		}
 		if !installed {
 			bad = append(bad, "the package unattended-upgrades is not installed")

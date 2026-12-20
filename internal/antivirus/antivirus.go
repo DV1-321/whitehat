@@ -38,6 +38,10 @@ type Product struct {
 	// Logs are where it writes its findings in the Windows event log. Most
 	// products keep them in a history of their own and have none.
 	Logs []Log
+	// Mirrored says its logs hold the same events twice, so the busiest of
+	// them counts and not their sum. Otherwise each log holds events of its
+	// own, as two parts of a product do, and they are added up.
+	Mirrored bool
 }
 
 // Log is where a product writes its findings in the Windows event log, and
@@ -94,7 +98,7 @@ var Products = []Product{
 		Realtime: "open Malwarebytes and check that every switch under Real-Time Protection is on"},
 	{Name: "Norton", Words: []string{"norton"}, Bundles: []string{"com.symantec.mes"},
 		Realtime: "open Norton and check that Auto-Protect is on"},
-	{Name: "Symantec Endpoint Protection", Words: []string{"symantec endpoint protection", "symantec antivirus"}, Managed: true,
+	{Name: "Symantec Endpoint Protection", Words: []string{"symantec endpoint protection", "symantec antivirus"}, Managed: true, Mirrored: true,
 		Logs: []Log{
 			{Channel: "Application", Source: "Symantec AntiVirus", Found: []int{5, 51}},
 			{Channel: "Symantec Endpoint Protection Client", Found: []int{51}},
@@ -113,8 +117,8 @@ var Products = []Product{
 	{Name: "ESET", Words: []string{"eset"}, Bundles: []string{"com.eset."}, Packages: []string{"eea", "efs"},
 		Realtime: "open ESET, press F5 for Advanced setup, open Protections, and check that Real-time file system protection is on"},
 	{Name: "Kaspersky", Words: []string{"kaspersky"}, Bundles: []string{"com.kaspersky."}, Packages: []string{"kesl"},
-		Realtime: "open Kaspersky and check that File Threat Protection is on",
-		Logs:     []Log{logIn("Application", "Kaspersky*", kasperskyLog), logIn("Kaspersky Event Log", "", kasperskyLog)}},
+		Realtime: "open Kaspersky and check that File Threat Protection is on", Mirrored: true,
+		Logs: []Log{logIn("Application", "Kaspersky*", kasperskyLog), logIn("Kaspersky Event Log", "", kasperskyLog)}},
 	{Name: "Sophos", Words: []string{"sophos"}, Bundles: []string{"com.sophos."}, Packages: []string{"sophos-spl"},
 		Realtime: "open Sophos and check that Real-Time Protection is on",
 		Logs: []Log{

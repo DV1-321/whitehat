@@ -54,6 +54,31 @@ func TestAntivirusInUseMacAndLinux(t *testing.T) {
 	if _, ch := findingsAndCheck(res, "pvebox", "none/", "antivirus"); ch.Status != "pass" || ch.Note != "antivirus installed: ClamAV (package clamav-daemon)" {
 		t.Errorf("linux: %+v", ch)
 	}
+
+	// ClamAV and its daemon are one antivirus; a removed package that kept its
+	// settings (dpkg's rc) is not there.
+	res = tablesRun(t, "pvebox", map[string][]map[string]string{"deb_packages": {
+		{"name": "clamav", "version": "1.4.3", "status": "install ok installed"}, {"name": "clamav-daemon", "version": "1.4.3", "status": "install ok installed"},
+		{"name": "mdatp", "version": "101", "status": "deinstall ok config-files"},
+	}})
+	if _, ch := findingsAndCheck(res, "pvebox", "none/", "antivirus"); ch.Status != "pass" || ch.Note != "antivirus installed: ClamAV (packages clamav, clamav-daemon)" {
+		t.Errorf("linux, one line per product: %+v", ch)
+	}
+	res = tablesRun(t, "pvebox", map[string][]map[string]string{"deb_packages": {
+		{"name": "clamav", "version": "1.4.3", "status": "deinstall ok config-files"}, {"name": "openssh-server", "version": "1", "status": "install ok installed"},
+	}})
+	if _, ch := findingsAndCheck(res, "pvebox", "none/", "antivirus"); ch.Status != "skip" {
+		t.Errorf("linux, removed: %+v", ch)
+	}
+}
+
+func TestDebInstalled(t *testing.T) {
+	for status, want := range map[string]bool{"": true, "install ok installed": true, "hold ok installed": true,
+		"deinstall ok config-files": false, "install ok half-installed": false, "install ok unpacked": false, "installed": false} {
+		if got := debInstalled(status); got != want {
+			t.Errorf("%q: %v", status, got)
+		}
+	}
 }
 
 func TestAlarmTestOtherAntivirus(t *testing.T) {
@@ -118,12 +143,14 @@ func TestAntivirusTallies(t *testing.T) {
 		row("Kaspersky Event Log", "KES", "307", "2", "2026-11-19T08:00:00Z", "2026-11-22T09:00:00Z"),
 		row("Kaspersky Event Log", "KES", "214", "1", "2026-11-25T08:00:00Z", "2026-11-25T08:00:00Z"),
 		row("Application", "Sophos", "42", "1", "2026-11-23T08:00:00Z", "2026-11-23T08:00:00Z"),
+		row("Application", "Sophos Anti-Virus", "32", "2", "2026-11-21T08:00:00Z", "2026-11-22T08:00:00Z"),
 		row("Application", "SecurityCenter", "15", "9", "2026-11-23T08:00:00Z", "2026-11-23T08:00:00Z"),
 	})
-	// Of Kaspersky's two logs the busier is taken, not the sum.
+	// Of Kaspersky's two logs, which hold the same events, the busier is
+	// taken, not the sum. Sophos' two parts each log their own, so they add up.
 	want := []AntivirusTally{
 		{Found: 3, Removed: 2, Off: 1, First: "2026-11-19", Last: "2026-11-22", OffLast: "2026-11-25"},
-		{Found: 1, First: "2026-11-23", Last: "2026-11-23"},
+		{Found: 3, First: "2026-11-21", Last: "2026-11-23"},
 	}
 	if len(got) != 2 || got[0].Product.Name != "Kaspersky" || got[1].Product.Name != "Sophos" {
 		t.Fatalf("products: %+v", got)
@@ -163,6 +190,24 @@ func TestOtherAntivirusEvents(t *testing.T) {
 	}
 	if f.Severity != "high" && f.Severity != "critical" {
 		t.Errorf("a failed removal is high: %s", f.Severity)
+	}
+
+	// Kaspersky could not remove something, and its record of finding it is
+	// older than the 30 days: still high, the threat may be there.
+	got, ch = run(map[string][]map[string]string{"security_products": product("Kaspersky Endpoint Security for Windows", "On"),
+		"events_antivirus": {kas("Application", "313", "1")}})
+	f, ok = got["events/winbox/malware-kaspersky"]
+	if !ok || f.Title != "Kaspersky could not remove malware on winbox (1 item in 30 days)" || !strings.Contains(f.Detail, "between 2026-11-20 and 2026-11-29") ||
+		!strings.Contains(f.Recommendation, "possibly infected") || (f.Severity != "high" && f.Severity != "critical") || ch.Status != "fail" {
+		t.Errorf("Kaspersky failed alone: %+v %+v", f, ch)
+	}
+
+	// Defender the same: a failed action alone is raised.
+	got, _ = run(map[string][]map[string]string{"events_defender": {{"eventid": "1118", "n": "2", "first": "2026-11-25T08:00:00Z", "last": "2026-11-26T08:00:00Z"}}})
+	f, ok = got["events/winbox/malware"]
+	if !ok || f.Title != "Microsoft Defender could not remove malware on winbox (2 failed actions in 30 days)" || !strings.Contains(f.Detail, "between 2026-11-25 and 2026-11-26") ||
+		(f.Severity != "high" && f.Severity != "critical") {
+		t.Errorf("Defender failed alone: %+v", f)
 	}
 
 	// Kaspersky on and nothing in its log: said so.

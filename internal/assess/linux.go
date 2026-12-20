@@ -71,7 +71,7 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	installed := map[string]string{}
 	var pveBuilt []string
 	for _, p := range s.Rows("deb_packages") {
-		if p["status"] != "" && !strings.Contains(p["status"], "installed") {
+		if !debInstalled(p["status"]) {
 			continue
 		}
 		n := sourceName(p)
@@ -439,7 +439,7 @@ func (r *run) kernelReboot(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	}
 	newest := ""
 	for _, p := range s.Rows("deb_packages") {
-		if p["status"] != "" && !strings.Contains(p["status"], "installed") {
+		if !debInstalled(p["status"]) {
 			continue
 		}
 		m := kernelPkgRe.FindStringSubmatch(p["name"])
@@ -755,3 +755,15 @@ func (r *run) containers(h charter.Host, s *snapshot.Snapshot) {
 }
 
 var _ = feeds.OSVRecord{}
+
+// debInstalled says whether a deb_packages row is installed: its dpkg state
+// (the third word, as in "install ok installed") is installed. A package
+// removed with its settings kept ("deinstall ok config-files", rc) or half
+// installed is not. An empty state, from an older reading, counts as installed.
+func debInstalled(status string) bool {
+	if status == "" {
+		return true
+	}
+	w := strings.Fields(status)
+	return len(w) == 3 && w[2] == "installed"
+}

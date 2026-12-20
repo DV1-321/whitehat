@@ -90,16 +90,24 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 	// Microsoft Defender.
 	def := counts("events_defender")
 	d := sum(def, "1006", "1015", "1116")
-	acted, failed := sum(def, "1117").n, sum(def, "1118", "1119").n
+	fl := sum(def, "1118", "1119")
+	acted, failed := sum(def, "1117").n, fl.n
 	switch {
 	case d.n > 0 && onlyAlarmTest(alarmDrops(s), d.n, acted, failed, d.first, d.last):
 		// whitehat's own weekly alarm test leaves the antivirus test file,
 		// and Defender rightly reports it.
 		notes = append(notes, fmt.Sprintf("%s on the days whitehat's alarm test left its test file, taken as the test", plural(d.n, "Defender detection", "Defender detections")))
-	case d.n > 0:
+	case d.n > 0 || failed > 0:
+		title := fmt.Sprintf("Microsoft Defender found malware on %s (%s in 30 days)", h.Name, plural(d.n, "detection", "detections"))
 		detail := fmt.Sprintf("Microsoft Defender logged %s on %s between %s and %s. It recorded %s on them", plural(d.n, "malware detection", "malware detections"), h.Name, d.first, d.last, plural(acted, "completed action", "completed actions"))
 		if failed > 0 {
 			detail += fmt.Sprintf(" and %s (the threat may still be there)", plural(failed, "failed action", "failed actions"))
+		}
+		if d.n == 0 {
+			// The detection itself is older than the 30 days, or was not
+			// written; the failure alone still means it may be there.
+			title = fmt.Sprintf("Microsoft Defender could not remove malware on %s (%s in 30 days)", h.Name, plural(failed, "failed action", "failed actions"))
+			detail = fmt.Sprintf("Microsoft Defender recorded %s on %s between %s and %s: it could not clean or remove what it found, so the threat may still be there. Its record of finding it is older than 30 days, or was not written", plural(failed, "failed action", "failed actions"), h.Name, fl.first, fl.last)
 		}
 		detail += ". The agent reads the count and the dates, not which file or threat was involved."
 		sev := "medium"
@@ -108,7 +116,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 		}
 		raise("malware detections", Finding{
 			Key: "events/" + h.Name + "/malware", Severity: bump(sev, h.Criticality, "critical"), Skill: "incident-response",
-			Title:  fmt.Sprintf("Microsoft Defender found malware on %s (%s in 30 days)", h.Name, plural(d.n, "detection", "detections")),
+			Title:  title,
 			Detail: detail,
 			Recommendation: "On " + h.Name + ", open Windows Security, Virus & threat protection, Protection history, and read what was found and where it came from. " +
 				"Then run a full scan. If an item says the action failed or was allowed, treat " + h.Name + " as possibly infected until the scan is clean.",
@@ -186,11 +194,18 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			acted = t.Found // its log does not say what it did, or was not asked to
 		}
 		switch {
-		case t.Found == 0:
+		case t.Found == 0 && t.Failed == 0:
 		case onlyAlarmTest(alarmDrops(s), t.Found, acted, t.Failed, t.First, t.Last):
 			notes = append(notes, fmt.Sprintf("%s on the days whitehat's alarm test left its test file, taken as the test", plural(t.Found, name+" detection", name+" detections")))
 		default:
+			title := fmt.Sprintf("%s found malware on %s (%s in 30 days)", name, h.Name, plural(t.Found, "detection", "detections"))
 			detail := fmt.Sprintf("%s logged %s on %s between %s and %s", name, plural(t.Found, "detection", "detections"), h.Name, t.First, t.Last)
+			if t.Found == 0 {
+				// The detection itself is older than the 30 days, or was not
+				// written; what it could not remove may still be there.
+				title = fmt.Sprintf("%s could not remove malware on %s (%s in 30 days)", name, h.Name, plural(t.Failed, "item", "items"))
+				detail = fmt.Sprintf("%s logged no detection on %s in 30 days, only, between %s and %s, what it could not clean or remove; its record of finding it is older or was not written", name, h.Name, t.FailFirst, t.FailLast)
+			}
 			var did []string
 			if t.Removed > 0 {
 				did = append(did, plural(t.Removed, "item cleaned or removed", "items cleaned or removed"))
@@ -215,7 +230,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			}
 			raise(name+" detections", Finding{
 				Key: "events/" + h.Name + "/malware-" + keyWord(name), Severity: bump(sev, h.Criticality, "critical"), Skill: "incident-response",
-				Title:          fmt.Sprintf("%s found malware on %s (%s in 30 days)", name, h.Name, plural(t.Found, "detection", "detections")),
+				Title:          title,
 				Detail:         detail,
 				Recommendation: rec,
 				Facts:          map[string]string{"detections": strconv.Itoa(t.Found), "last": t.Last, "failed_actions": strconv.Itoa(t.Failed)},

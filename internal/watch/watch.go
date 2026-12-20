@@ -223,10 +223,10 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 
 	// Events of the last 30 minutes.
 	if readable("live_defender", "the Defender log") {
-		if counts("live_defender", "1006", "1015", "1116") > 0 {
-			if failed := counts("live_defender", "1118", "1119"); failed > 0 {
-				add("malware", fmt.Sprintf("%d failed actions", failed))
-			}
+		// A failed action is a sign even when the detection it follows
+		// came before the window.
+		if failed := counts("live_defender", "1118", "1119"); failed > 0 {
+			add("malware", fmt.Sprintf("%d failed actions", failed))
 		}
 		if off := counts("live_defender", "5001", "5010", "5012"); off > 0 {
 			other := false
@@ -241,7 +241,7 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 	// Other antivirus products that write their findings to the event log.
 	if readable("live_antivirus", "the antivirus logs") {
 		for _, t := range assess.AntivirusTallies(s.Rows("live_antivirus")) {
-			if t.Found > 0 && t.Failed > 0 {
+			if t.Failed > 0 {
 				add("malware", fmt.Sprintf("%s: %d failed actions", t.Product.Name, t.Failed))
 			}
 		}

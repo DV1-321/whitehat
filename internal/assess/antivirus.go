@@ -124,12 +124,26 @@ func (r *run) antivirusInUse(h charter.Host, s *snapshot.Snapshot, v *HostView) 
 		r.check(h.Name, name, "pass", line)
 	case "linux":
 		found := map[string]bool{}
+		// One line per product, with its packages: ClamAV and its daemon are
+		// one antivirus. A package removed with its settings kept is not there.
+		pkgs := map[string][]string{}
 		for _, t := range []string{"deb_packages", "rpm_packages"} {
 			for _, p := range s.Rows(t) {
-				if pr, ok := antivirus.FindPackage(p["name"]); ok {
-					found[pr.Name+" (package "+p["name"]+")"] = true
+				if t == "deb_packages" && !debInstalled(p["status"]) {
+					continue
+				}
+				if pr, ok := antivirus.FindPackage(p["name"]); ok && !containsStr(pkgs[pr.Name], p["name"]) {
+					pkgs[pr.Name] = append(pkgs[pr.Name], p["name"])
 				}
 			}
+		}
+		for name, ps := range pkgs {
+			sort.Strings(ps)
+			word := "package "
+			if len(ps) > 1 {
+				word = "packages "
+			}
+			found[name+" ("+word+strings.Join(ps, ", ")+")"] = true
 		}
 		if names := keysSorted(found); len(names) > 0 {
 			line := "antivirus installed: " + strings.Join(names, ", ")
@@ -150,12 +164,15 @@ type AntivirusTally struct {
 	Product                     antivirus.Product
 	Found, Removed, Failed, Off int
 	First, Last, OffLast        string
+	// FailFirst and FailLast are the days of the items it could not clean
+	// or remove.
+	FailFirst, FailLast string
 }
 
 // AntivirusTallies adds up, for each product, rows of the events_antivirus
-// query (or its live twin). A product may write one event to two logs, so
-// the busiest of its logs is taken, not their sum. The live watch uses the
-// same reading.
+// query (or its live twin). A product that writes one event to two logs
+// (Mirrored) counts the busiest of them; the logs of any other product are
+// added up. The live watch uses the same reading.
 func AntivirusTallies(rows []map[string]string) []AntivirusTally {
 	type logKey struct{ product, channel, source string }
 	per := map[logKey]*AntivirusTally{}
@@ -185,6 +202,12 @@ func AntivirusTallies(rows []map[string]string) []AntivirusTally {
 			t.Removed += n
 		case "failed":
 			t.Failed += n
+			if f := day(row["first"]); t.FailFirst == "" || f < t.FailFirst {
+				t.FailFirst = f
+			}
+			if last := day(row["last"]); last > t.FailLast {
+				t.FailLast = last
+			}
 		case "off":
 			t.Off += n
 			if last := day(row["last"]); last > t.OffLast {
@@ -213,11 +236,33 @@ func AntivirusTallies(rows []map[string]string) []AntivirusTally {
 		switch last := len(out) - 1; {
 		case last < 0 || out[last].Product.Name != k.product:
 			out = append(out, *t)
+		case !t.Product.Mirrored:
+			out[last] = addTally(out[last], *t)
 		case size(*t) > size(out[last]):
 			out[last] = *t
 		}
 	}
 	return out
+}
+
+// addTally adds two logs' tallies of one product, keeping the widest dates.
+func addTally(a, b AntivirusTally) AntivirusTally {
+	a.Found, a.Removed, a.Failed, a.Off = a.Found+b.Found, a.Removed+b.Removed, a.Failed+b.Failed, a.Off+b.Off
+	early := func(x, y string) string {
+		if x == "" || (y != "" && y < x) {
+			return y
+		}
+		return x
+	}
+	late := func(x, y string) string {
+		if y > x {
+			return y
+		}
+		return x
+	}
+	a.First, a.Last, a.OffLast = early(a.First, b.First), late(a.Last, b.Last), late(a.OffLast, b.OffLast)
+	a.FailFirst, a.FailLast = early(a.FailFirst, b.FailFirst), late(a.FailLast, b.FailLast)
+	return a
 }
 
 // keyWord makes a product name fit a finding's key: lower case, a dash for

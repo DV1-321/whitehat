@@ -145,7 +145,7 @@ func (r *run) hostView(h charter.Host, s *snapshot.Snapshot) *HostView {
 	sort.Strings(v.Admins)
 	v.Admins = uniq(v.Admins)
 	for _, p := range s.Rows("deb_packages") {
-		if strings.Contains(p["status"], "installed") || p["status"] == "" {
+		if debInstalled(p["status"]) {
 			v.Packages++
 		}
 		if p["name"] == "pve-manager" {
