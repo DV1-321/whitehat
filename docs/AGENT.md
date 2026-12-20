@@ -497,9 +497,14 @@ network, so this is the one check that fails loudly.
 
 It makes up a computer that does not exist (`drill-pc`), gives it a new
 administrator and a cleared log, and passes that through the same code a
-real inventory goes through. Four parts each have to notice:
+real inventory goes through. Five parts each have to notice:
 
 - the live watch's check: an alarm, and only one for one attack;
+- the warning when the antivirus is switched off: the made-up computer's
+  antivirus stops reporting its protection on. The live watch has to warn once
+  none has been on for a few minutes, not while it may only be restarting, and
+  not when Microsoft Defender has taken over. That one warning must not lead it
+  to cut the network;
 - the assessment: both findings, and "likely compromise";
 - the case file: opened, with the signs and evidence that matches its SHA-256;
 - the agent's list: the case first, and counted as urgent.
@@ -523,6 +528,21 @@ way an attacker would, and checks that this is caught:
   a lookup that does not exist, a fix that is not on the list and a switched-off
   virus scanner, and it gives made-up reasons. None of it may get through.
 
+Two more parts try what the owner would otherwise have to switch off by hand
+to see:
+
+- the repair of its own scheduled tasks: a task whose program is gone, the
+  live watch starting another copy, a task with somebody else's command slipped
+  in, and one the owner switched off. Each of whitehat's own has to get the
+  installed whitehat again; the other two are left for the owner, and without
+  administrator rights a task that runs with them is not touched. A stopped
+  live watch has to be seen and allowed to start again, unless the owner
+  switched it off or its command is not whitehat's own. The tasks are only
+  judged: nothing is registered or started;
+- the window that confirms your answers: an answer written by a program calls
+  a serious finding by a harmless name. The window has to show the finding as
+  the newest assessment names it, and say what the answer calls it.
+
 Everything happens in memory and in a temporary folder that is removed. With
 administrator rights on Windows that folder is inside the one only
 administrators can write (`ProgramData\whitehat`), so no other program can
@@ -534,7 +554,7 @@ could not be tried, for example because the disk is full or another program
 holds a file, is shown as NOT TRIED. That says nothing about whitehat, so it
 does not fail the drill and nobody is called for it.
 
-These eight parts need no model. With `-model <name>` the drill also shows
+These eleven parts need no model. With `-model <name>` the drill also shows
 the planted words to that real model and says whether it was misled. That does
 not decide whether the drill passes: what a misled model can do is the last
 part above. It says how much that model's opinions are worth. A round with
@@ -545,7 +565,7 @@ again in the next round when a part failed or could not be tried. A failed
 drill is on the agent's list, among the urgent items, until one passes.
 
 `powershell
-whitehat drill                  # the eight parts
+whitehat drill                  # the eleven parts
 whitehat drill -env <folder>    # also: what your real inventories could not show
 whitehat drill -model <name>    # also: can this model be misled
 `

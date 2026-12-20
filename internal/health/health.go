@@ -679,6 +679,44 @@ func Startable(t Task, want, env string, problems []Problem) string {
 	return ""
 }
 
+// Repair is a task that self-repair gives a new command: the command, and why.
+type Repair struct {
+	Task, Why, Program, Arguments string
+}
+
+// Repairs lists the tasks that self-repair registers again for the installed
+// program want and the folder env: those of whitehat's own that start another
+// copy of whitehat, a copy that is gone, or whitehat with administrator rights
+// through PowerShell. Each gets the command whitehat's own scripts would give
+// it (Reform). Without administrator rights (elevated false) only the tasks
+// that run without them are listed. A task the owner disabled, and one whose
+// command is not whitehat's own with only the program differing, are left for
+// the owner.
+func Repairs(tasks []Task, problems []Problem, want, env string, elevated bool) []Repair {
+	why := map[string]string{}
+	for _, p := range problems {
+		switch p.Code {
+		case "other-copy":
+			why[p.Task] = "it started another copy of whitehat than the installed one"
+		case "missing":
+			why[p.Task] = "it started a program that is not there"
+		case "via-powershell":
+			why[p.Task] = "it started whitehat with administrator rights through PowerShell"
+		}
+	}
+	var out []Repair
+	for _, t := range tasks {
+		because, ok := why[t.Name]
+		if !ok || !elevated && strings.EqualFold(t.Level, "Highest") {
+			continue
+		}
+		if program, arguments, own := t.Reform(want, env); own {
+			out = append(out, Repair{Task: t.Name, Why: because, Program: program, Arguments: arguments})
+		}
+	}
+	return out
+}
+
 // Limits for a silence. The round runs every hour and the watch every minute;
 // a computer that sleeps runs neither, so these are generous.
 const (

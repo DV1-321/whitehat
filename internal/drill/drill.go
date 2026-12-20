@@ -60,7 +60,7 @@ const drillCharter = "---\nenvironment: drill\n---\n## Hosts\n| host | os | crit
 
 // Check is one part of the drill.
 type Check struct {
-	Part string // watch, assess, case, list, files, charter, tasks, model: see agent.DrillPart
+	Part string // watch, antivirus, assess, case, list, files, charter, tasks, repair, confirm, model: see agent.DrillPart
 	OK   bool
 	// Untried: something kept the drill from trying this part, so it is not
 	// known whether it works.
@@ -221,6 +221,12 @@ func itself(now time.Time, check func(name string, p *part)) {
 	p := &part{}
 	tasks(p)
 	check("tasks", p)
+	p = &part{}
+	repair(p, now)
+	check("repair", p)
+	p = &part{}
+	confirmWindow(p, now)
+	check("confirm", p)
 	in("model", confined)
 }
 
@@ -253,6 +259,9 @@ func attack(now time.Time, check func(name string, p *part)) {
 		p.miss("it would have acted twice on one attack")
 	}
 	check("watch", p)
+	p = &part{}
+	antivirus(p, now)
+	check("antivirus", p)
 
 	// The assessment, in a folder of its own.
 	rest := func(why string) {
@@ -435,7 +444,7 @@ func (res *Result) reads(env string, now time.Time) *Result {
 func (r *Result) Text() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "whitehat's drill of %s\n\n", r.At.UTC().Format("2006-01-02 15:04 UTC"))
-	b.WriteString("A made-up computer (" + Host + ") was given a new administrator and a cleared log. Then test copies of whitehat's own files, charter, tasks and suggestions were tampered with. Nothing real was touched.\n")
+	b.WriteString("A made-up computer (" + Host + ") was given a new administrator and a cleared log, and its antivirus was switched off. Then test copies of whitehat's own files, charter, tasks, answers and suggestions were tampered with. Nothing real was touched.\n")
 	for _, c := range r.Checks {
 		mark, part := "works   ", agent.DrillPart(c.Part)
 		switch {

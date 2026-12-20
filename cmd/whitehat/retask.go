@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 	"time"
 
 	"whitehat/internal/admindir"
@@ -104,18 +103,21 @@ func retask(ctx context.Context, dir string, tasks []health.Task, problems []hea
 	if want == "" || thisOS != "windows" {
 		return nil
 	}
-	why, battery := taskFixes(problems)
+	repairs := map[string]health.Repair{}
+	for _, r := range health.Repairs(tasks, problems, want, dir, elevated) {
+		repairs[r.Task] = r
+	}
+	battery := onBatteryTasks(problems)
 	var steps []agent.Step
 	for _, t := range tasks {
-		program, arguments, own := t.Reform(want, dir)
-		if !own {
+		if _, _, own := t.Reform(want, dir); !own {
 			continue // not whitehat's own command: for its owner to look at
 		}
-		if because, ok := why[t.Name]; ok && (elevated || !strings.EqualFold(t.Level, "Highest")) {
-			step := agent.Step{ID: "retask", Why: because, Note: t.Name}
+		if r, ok := repairs[t.Name]; ok {
+			step := agent.Step{ID: "retask", Why: r.Why, Note: t.Name}
 			what := fmt.Sprintf("register its own task %q again for the installed whitehat", t.Name)
 			if s, done := retaskOne(dir, retaskKey(t.Name), what, step, dry, now, func() error {
-				return setTask(ctx, t.Name, program, arguments)
+				return setTask(ctx, r.Task, r.Program, r.Arguments)
 			}); done {
 				steps = append(steps, s)
 			}
@@ -133,23 +135,16 @@ func retask(ctx context.Context, dir string, tasks []health.Task, problems []hea
 	return steps
 }
 
-// taskFixes is, by task, why its command is to be put right, and which tasks
-// are to run on battery too.
-func taskFixes(problems []health.Problem) (why map[string]string, battery map[string]bool) {
-	why, battery = map[string]string{}, map[string]bool{}
+// onBatteryTasks are the tasks that are to run on battery too. Why a task's
+// command is to be put right is health.Repairs', which the drill tries too.
+func onBatteryTasks(problems []health.Problem) map[string]bool {
+	battery := map[string]bool{}
 	for _, p := range problems {
-		switch p.Code {
-		case "other-copy":
-			why[p.Task] = "it started another copy of whitehat than the installed one"
-		case "missing":
-			why[p.Task] = "it started a program that is not there"
-		case "via-powershell":
-			why[p.Task] = "it started whitehat with administrator rights through PowerShell"
-		case "battery":
+		if p.Code == "battery" {
 			battery[p.Task] = true
 		}
 	}
-	return why, battery
+	return battery
 }
 
 // retaskOne makes one change, what, to the task s.Note names with set, unless

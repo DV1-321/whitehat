@@ -19,13 +19,13 @@ func TestDrillThatCouldNotBeTried(t *testing.T) {
 	tries := 0
 	folder = func() (string, error) { tries++; return "", errors.New("the disk is full") }
 	r := Run("", now)
-	if len(r.Checks) != 8 || len(r.Failed()) != 0 || len(r.Untried()) != 6 || tries != 8 {
+	if len(r.Checks) != 11 || len(r.Failed()) != 0 || len(r.Untried()) != 6 || tries != 8 {
 		t.Fatalf("after %d tries: failed %v, untried %v", tries, r.Failed(), r.Untried())
 	}
-	if d := r.Record("1.0"); d.Passed != 2 || len(d.Failed) != 0 || len(d.Untried) != 6 {
+	if d := r.Record("1.0"); d.Passed != 5 || len(d.Failed) != 0 || len(d.Untried) != 6 {
 		t.Errorf("record: %+v", d)
 	}
-	if text := r.Text(); strings.Contains(text, "FAILED") || strings.Contains(text, "The drill passed") || !strings.Contains(text, "6 of 8 parts could not be tried") {
+	if text := r.Text(); strings.Contains(text, "FAILED") || strings.Contains(text, "The drill passed") || !strings.Contains(text, "6 of 11 parts could not be tried") {
 		t.Errorf("text:\n%s", text)
 	}
 

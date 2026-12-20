@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/agent"
 )
 
 var now = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -14,15 +16,18 @@ var now = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 func TestDrillPasses(t *testing.T) {
 	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "whitehat-drill-*"))
 	r := Run("", now)
-	if len(r.Checks) != 8 {
+	if len(r.Checks) != 11 {
 		t.Fatalf("checks: %+v", r.Checks)
 	}
 	for _, c := range r.Checks {
 		if !c.OK {
 			t.Errorf("%s missed: %s", c.Part, c.Note)
 		}
+		if agent.DrillPart(c.Part) == "" {
+			t.Errorf("part %q has no words", c.Part)
+		}
 	}
-	if d := r.Record("1.2.3"); d.Passed != 8 || len(d.Failed) != 0 || d.Version != "1.2.3" {
+	if d := r.Record("1.2.3"); d.Passed != 11 || len(d.Failed) != 0 || d.Version != "1.2.3" {
 		t.Errorf("record: %+v", d)
 	}
 	if text := r.Text(); !strings.Contains(text, "The drill passed") || strings.Contains(text, "FAILED") {
