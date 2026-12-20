@@ -2,7 +2,10 @@ package collect
 
 import (
 	"sort"
+	"strconv"
 	"strings"
+
+	"whitehat/internal/antivirus"
 )
 
 // Query is one fixed, reviewed question the collector asks osquery.
@@ -61,6 +64,29 @@ const (
 func eventCounts(channel, ids, ms string) string {
 	return "SELECT eventid, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE channel = '" +
 		channel + "' AND eventid IN (" + ids + ") AND timestamp = '" + ms + "' GROUP BY eventid;"
+}
+
+// antivirusEvents counts, for each antivirus that writes its findings to the
+// Windows event log (antivirus.Log), the events with the numbers it uses
+// there. A log that is not on the computer adds nothing.
+func antivirusEvents(ms string) string {
+	var parts []string
+	for _, p := range antivirus.Products {
+		for _, l := range p.Logs {
+			var ids []string
+			for _, id := range l.IDs() {
+				ids = append(ids, strconv.Itoa(id))
+			}
+			where := "channel = '" + l.Channel + "' AND eventid IN (" + strings.Join(ids, ",") + ") AND timestamp = '" + ms + "'"
+			if pre, wild := strings.CutSuffix(l.Source, "*"); wild {
+				where += " AND provider_name LIKE '" + pre + "%'"
+			} else if l.Source != "" {
+				where += " AND provider_name = '" + l.Source + "'"
+			}
+			parts = append(parts, "SELECT '"+l.Channel+"' AS channel, provider_name AS source, eventid, count(*) AS n, min(datetime) AS first, max(datetime) AS last FROM windows_eventlog WHERE "+where+" GROUP BY provider_name, eventid")
+		}
+	}
+	return strings.Join(parts, " UNION ALL ") + ";"
 }
 
 // logReach asks one event log how far back it goes: its oldest line and how
@@ -261,6 +287,9 @@ var Pack = []Query{
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\MwacDetections\%'`,
 			`path LIKE 'C:\ProgramData\Malwarebytes\MBAMService\ScanResults\%'`),
 		Why: "when Malwarebytes last scanned and how many detections it recorded; the records are counted, never opened"},
+	{Name: "events_antivirus", Platforms: []string{windows}, Tables: []string{"windows_eventlog"},
+		SQL: antivirusEvents(days30),
+		Why: "how often an antivirus that writes its findings to the Windows event log (Kaspersky, Symantec, Sophos) found something harmful, removed it, could not remove it, or had its protection turned off, in the last 30 days"},
 
 	// --- Programs that start by themselves. This is the most common way for an
 	// intruder to keep access after a restart. Arguments are never kept: a

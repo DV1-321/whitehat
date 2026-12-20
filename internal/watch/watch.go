@@ -208,6 +208,14 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			}
 		}
 	}
+	// Other antivirus products that write their findings to the event log.
+	if readable("live_antivirus", "the antivirus logs") {
+		for _, t := range assess.AntivirusTallies(s.Rows("live_antivirus")) {
+			if t.Found > 0 && t.Failed > 0 {
+				add("malware", fmt.Sprintf("%s: %d failed actions", t.Product.Name, t.Failed))
+			}
+		}
+	}
 	// Any antivirus: one was on, and for avOffGrace none has been. Defender's
 	// own log speaks for Defender sooner; this is for the others, which that
 	// log does not see.

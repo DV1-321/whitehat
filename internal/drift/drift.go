@@ -73,6 +73,7 @@ var skipped = map[string]bool{
 	"events_application":   true,
 	"new_services":         true,
 	"malwarebytes_records": true,
+	"events_antivirus":     true,
 	"ssh_signins":          true,
 	"ssh_sources":          true,
 	"reach_defender":       true,

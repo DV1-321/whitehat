@@ -2,6 +2,7 @@ package assess
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"whitehat/internal/antivirus"
@@ -140,6 +141,89 @@ func (r *run) antivirusInUse(h charter.Host, s *snapshot.Snapshot, v *HostView) 
 			r.check(h.Name, name, "skip", "no antivirus package is installed; most Linux computers run without one, and whitehat does not ask for one")
 		}
 	}
+}
+
+// AntivirusTally is what one antivirus product's lines in the Windows event
+// log add up to: detections, items it removed, items it could not, and times
+// its protection was turned off, with the dates.
+type AntivirusTally struct {
+	Product                     antivirus.Product
+	Found, Removed, Failed, Off int
+	First, Last, OffLast        string
+}
+
+// AntivirusTallies adds up, for each product, rows of the events_antivirus
+// query (or its live twin). A product may write one event to two logs, so
+// the busiest of its logs is taken, not their sum. The live watch uses the
+// same reading.
+func AntivirusTallies(rows []map[string]string) []AntivirusTally {
+	type logKey struct{ product, channel, source string }
+	per := map[logKey]*AntivirusTally{}
+	for _, row := range rows {
+		p, l, ok := antivirus.FindLog(row["channel"], row["source"])
+		if !ok {
+			continue
+		}
+		id, _ := strconv.Atoi(row["eventid"])
+		n, _ := strconv.Atoi(row["n"])
+		k := logKey{p.Name, l.Channel, l.Source}
+		t := per[k]
+		if t == nil {
+			t = &AntivirusTally{Product: p}
+			per[k] = t
+		}
+		switch l.Kind(id) {
+		case "found":
+			t.Found += n
+			if f := day(row["first"]); t.First == "" || f < t.First {
+				t.First = f
+			}
+			if last := day(row["last"]); last > t.Last {
+				t.Last = last
+			}
+		case "removed":
+			t.Removed += n
+		case "failed":
+			t.Failed += n
+		case "off":
+			t.Off += n
+			if last := day(row["last"]); last > t.OffLast {
+				t.OffLast = last
+			}
+		}
+	}
+	keys := make([]logKey, 0, len(per))
+	for k := range per {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.product != b.product {
+			return a.product < b.product
+		}
+		if a.channel != b.channel {
+			return a.channel < b.channel
+		}
+		return a.source < b.source
+	})
+	var out []AntivirusTally
+	for _, k := range keys {
+		t := per[k]
+		size := func(t AntivirusTally) int { return t.Found + t.Removed + t.Failed + t.Off }
+		switch last := len(out) - 1; {
+		case last < 0 || out[last].Product.Name != k.product:
+			out = append(out, *t)
+		case size(*t) > size(out[last]):
+			out[last] = *t
+		}
+	}
+	return out
+}
+
+// keyWord makes a product name fit a finding's key: lower case, a dash for
+// each space.
+func keyWord(name string) string {
+	return strings.ReplaceAll(strings.ToLower(name), " ", "-")
 }
 
 func keysSorted(m map[string]bool) []string {

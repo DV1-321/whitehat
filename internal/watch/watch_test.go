@@ -95,6 +95,12 @@ func TestSigns(t *testing.T) {
 		"defender off":      {map[string]snapshot.Table{"live_defender": {Rows: rows{{"eventid": "5001", "n": "1"}}}}, "protection-off"},
 		"defender off, other antivirus on": {map[string]snapshot.Table{"live_defender": {Rows: rows{{"eventid": "5001", "n": "1"}}},
 			"security_products": {Rows: rows{{"type": "Antivirus", "name": "Malwarebytes", "state": "On"}}}}, ""},
+		"another antivirus could not remove it": {map[string]snapshot.Table{"live_antivirus": {Rows: rows{
+			{"channel": "Application", "source": "Kaspersky Endpoint Security", "eventid": "302", "n": "1"},
+			{"channel": "Application", "source": "Kaspersky Endpoint Security", "eventid": "312", "n": "1"}}}}, "malware"},
+		"another antivirus removed it": {map[string]snapshot.Table{"live_antivirus": {Rows: rows{
+			{"channel": "Kaspersky Event Log", "source": "KES", "eventid": "302", "n": "1"},
+			{"channel": "Kaspersky Event Log", "source": "KES", "eventid": "307", "n": "1"}}}}, ""},
 		"security log cleared":  {map[string]snapshot.Table{"live_security": {Rows: rows{{"eventid": "1102", "n": "1"}}}}, "log-cleared"},
 		"a few failed sign-ins": {map[string]snapshot.Table{"live_security": {Rows: rows{{"eventid": "4625", "n": "5"}}}}, ""},
 		"service from temp":     {map[string]snapshot.Table{"live_services": {Rows: rows{{"data": svc}, {"data": ok}}}}, "service-path"},

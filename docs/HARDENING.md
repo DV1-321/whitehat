@@ -2065,17 +2065,19 @@ to set off still work, on the computer it runs on. `whitehat alarmtest -env
 Each part is passed, failed, not tried (and why), or unchecked (the message
 was sent, and whether it got there could not be asked). A failed part is a
 finding with what to do; the antivirus's carries Fix this (Defender's
-real-time protection on). After a failure the test runs again the next day,
+real-time protection on) where Defender is the antivirus, and where another
+one is on, where that one's protection is checked. After a failure the test runs again the next day,
 not a week later, so what you put right shows as right within a day. A test
 more than 15 days old is not read as how things are now; with `live_drill |
 weekly` it becomes a finding that the test has not run. The result travels in
 the inventory, so every computer of yours shows it.
 
-How the report tells the test file from malware: Defender's log is read as
-counts with the first and last date. Its detections are taken as the test's
-only when the first and the last fall on days the test left its file, there
-are at most two for each time it did, Defender acted on them and no action
-failed. A detection of something else on a test day is therefore taken for
+How the report tells the test file from malware: Defender's log, and the
+event logs of the few other antivirus products that write their detections
+there (Kaspersky, Symantec Endpoint Protection, Sophos), are read as counts
+with the first and last date. Detections are taken as the test's only when
+the first and the last fall on days the test left its file, there are at most
+two for each time it did, the antivirus acted on them and no action failed. A detection of something else on a test day is therefore taken for
 the test too; on any other day it is not, and then all of them are reported
 as malware.
 

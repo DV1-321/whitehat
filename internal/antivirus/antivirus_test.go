@@ -52,7 +52,7 @@ func TestAdvice(t *testing.T) {
 	if a := Advice("CrowdStrike Falcon Sensor"); !strings.HasPrefix(a, "ask whoever looks after") {
 		t.Errorf("managed: %q", a)
 	}
-	if a := Advice("AVG Internet Security"); a != "open AVG and check that its real-time protection is on" {
+	if a := Advice("Panda Dome"); a != "open Panda and check that its real-time protection is on" {
 		t.Errorf("known without a path: %q", a)
 	}
 	if a := Advice("Contoso Shield"); a != "open Contoso Shield and check that its real-time protection is on" {
@@ -78,6 +78,55 @@ func TestTestFileTests(t *testing.T) {
 		}
 		if !ok && !strings.HasPrefix(why, "Malwarebytes, the antivirus that is on here,") {
 			t.Errorf("%v: why %q", c.on, why)
+		}
+	}
+}
+
+func TestFindLog(t *testing.T) {
+	for _, c := range []struct {
+		channel, source, want string
+		id                    int
+		kind                  string
+	}{
+		{"Application", "Kaspersky Endpoint Security", "Kaspersky", 302, "found"},
+		{"Application", "KASPERSKY Security", "Kaspersky", 312, "failed"},
+		{"Kaspersky Event Log", "anything", "Kaspersky", 307, "removed"},
+		{"Kaspersky Event Log", "", "Kaspersky", 214, "off"},
+		{"Application", "Symantec AntiVirus", "Symantec Endpoint Protection", 5, "found"},
+		{"Symantec Endpoint Protection Client", "SepClient", "Symantec Endpoint Protection", 51, "found"},
+		{"Application", "Sophos", "Sophos", 42, "found"},
+		{"Application", "Sophos Anti-Virus", "Sophos", 32, "found"},
+		{"Application", "Sophos Anti-Virus", "Sophos", 42, ""},
+	} {
+		p, l, ok := FindLog(c.channel, c.source)
+		if !ok || p.Name != c.want || l.Kind(c.id) != c.kind {
+			t.Errorf("FindLog(%q, %q) = %q %v, kind of %d %q; want %q %q", c.channel, c.source, p.Name, ok, c.id, l.Kind(c.id), c.want, c.kind)
+		}
+	}
+	for _, c := range [][2]string{{"Application", "SecurityCenter"}, {"Application", "Kasp"}, {"Application", "Sophos Network Threat Protection"}, {"System", "Symantec AntiVirus"}} {
+		if p, _, ok := FindLog(c[0], c[1]); ok {
+			t.Errorf("FindLog(%q, %q) = %q; want none", c[0], c[1], p.Name)
+		}
+	}
+}
+
+// The logs go into the collector's query as they are written here.
+func TestLogsAreSafeAndDistinct(t *testing.T) {
+	for _, p := range Products {
+		for _, l := range p.Logs {
+			if l.Channel == "" || strings.ContainsAny(l.Channel+l.Source, `'"\%_`) || strings.Contains(strings.TrimSuffix(l.Source, "*"), "*") {
+				t.Errorf("%s: log %q source %q", p.Name, l.Channel, l.Source)
+			}
+			seen := map[int]bool{}
+			for _, id := range l.IDs() {
+				if seen[id] || id <= 0 {
+					t.Errorf("%s: event %d in %q twice or not a number", p.Name, id, l.Channel)
+				}
+				seen[id] = true
+			}
+			if len(l.Found) == 0 {
+				t.Errorf("%s: %q is read for no detections", p.Name, l.Channel)
+			}
 		}
 	}
 }

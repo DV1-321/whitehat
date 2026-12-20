@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/antivirus"
 	"whitehat/internal/charter"
 	"whitehat/internal/snapshot"
 )
@@ -171,6 +172,77 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			}, "malwarebytes_records")
 		} else {
 			notes = append(notes, fmt.Sprintf("no Malwarebytes detections in 30 days (%d websites blocked)", web))
+		}
+	}
+
+	// Other antivirus products that write their findings to the event log.
+	// Most do not, and keep them in a history of their own.
+	logged := map[string]bool{}
+	for _, t := range AntivirusTallies(s.Rows("events_antivirus")) {
+		name := t.Product.Name
+		logged[name] = true
+		acted := t.Removed
+		if acted == 0 && t.Failed == 0 {
+			acted = t.Found // its log does not say what it did, or was not asked to
+		}
+		switch {
+		case t.Found == 0:
+		case onlyAlarmTest(alarmDrops(s), t.Found, acted, t.Failed, t.First, t.Last):
+			notes = append(notes, fmt.Sprintf("%s on the days whitehat's alarm test left its test file, taken as the test", plural(t.Found, name+" detection", name+" detections")))
+		default:
+			detail := fmt.Sprintf("%s logged %s on %s between %s and %s", name, plural(t.Found, "detection", "detections"), h.Name, t.First, t.Last)
+			var did []string
+			if t.Removed > 0 {
+				did = append(did, plural(t.Removed, "item cleaned or removed", "items cleaned or removed"))
+			}
+			if t.Failed > 0 {
+				did = append(did, plural(t.Failed, "item it could not clean or remove", "items it could not clean or remove")+" (the threat may still be there)")
+			}
+			if len(did) > 0 {
+				detail += ". It recorded " + strings.Join(did, " and ")
+			}
+			detail += ". The agent reads the count and the dates, not which file or threat was involved."
+			sev := "medium"
+			if t.Failed > 0 {
+				sev = "high"
+			}
+			rec := "On " + h.Name + ", open " + name + " and read its detection history or reports: what was found and where it came from. Then run a full scan with it."
+			if t.Product.Managed {
+				rec = "Ask whoever looks after " + name + " for you what it found on " + h.Name + " and whether it was removed: they see the detail in its console."
+			}
+			if t.Failed > 0 {
+				rec += " Until it is removed, treat " + h.Name + " as possibly infected."
+			}
+			raise(name+" detections", Finding{
+				Key: "events/" + h.Name + "/malware-" + keyWord(name), Severity: bump(sev, h.Criticality, "critical"), Skill: "incident-response",
+				Title:          fmt.Sprintf("%s found malware on %s (%s in 30 days)", name, h.Name, plural(t.Found, "detection", "detections")),
+				Detail:         detail,
+				Recommendation: rec,
+				Facts:          map[string]string{"detections": strconv.Itoa(t.Found), "last": t.Last, "failed_actions": strconv.Itoa(t.Failed)},
+			}, "events_antivirus")
+		}
+		switch {
+		case t.Off == 0:
+		case len(onAntivirus(s)) > 0:
+			notes = append(notes, fmt.Sprintf("%s protection turned off %s, most recently on %s (an antivirus is on now)", name, plural(t.Off, "time", "times"), t.OffLast))
+		default:
+			raise(name+" protection turned off", Finding{
+				Key: "events/" + h.Name + "/protection-off-" + keyWord(name), Severity: bump("medium", h.Criticality, "high"),
+				Title:          fmt.Sprintf("%s protection was turned off on %s (%s in 30 days)", name, h.Name, plural(t.Off, "time", "times")),
+				Detail:         fmt.Sprintf("%s recorded that its protection or its self-defence was turned off %s on %s, most recently on %s, and Windows Security reports no antivirus on now. Malware often turns the antivirus off first.", name, plural(t.Off, "time", "times"), h.Name, t.OffLast),
+				Recommendation: "If you turned it off yourself, turn it on again. Otherwise, on " + h.Name + ", " + antivirus.Advice(name) + ", then run a full scan with it.",
+			}, "events_antivirus", "security_products")
+		}
+	}
+	if s.Has("events_antivirus") {
+		var quiet []string
+		for _, n := range onAntivirus(s) {
+			if p, ok := antivirus.Find(n); ok && len(p.Logs) > 0 && !logged[p.Name] && !containsStr(quiet, p.Name) {
+				quiet = append(quiet, p.Name)
+			}
+		}
+		for _, n := range quiet {
+			notes = append(notes, "no "+n+" detections in its event log in 30 days")
 		}
 	}
 
