@@ -53,6 +53,16 @@ jobs:
           grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' tags.txt | sort -rV | head -n 2 > two.txt
           new="$(sed -n 1p two.txt)"; old="$(sed -n 2p two.txt)"
           echo "from $old to $new"
+          # GitHub keeps its answers to computers that are not signed in for up
+          # to a minute, and whitehat keeps the list of releases it got for 50
+          # minutes: asked in the first minute after the release was published,
+          # it is told of the one before and stays on it (v0.3.69, Windows).
+          age="$(.github/bin/retry gh api "repos/$GITHUB_REPOSITORY/releases/tags/$new" --jq '(now - (.published_at | fromdateiso8601)) | floor')"
+          if [ "$age" -lt 0 ]; then age=0; fi
+          if [ "$age" -lt 150 ]; then
+            echo "$new was published $age seconds ago; waiting until it is 150"
+            sleep $((150 - age))
+          fi
           echo "NEW=${new#v}" >> "$GITHUB_ENV"
           echo "OLD=${old#v}" >> "$GITHUB_ENV"
       - name: It updates itself
