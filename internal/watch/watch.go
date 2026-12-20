@@ -70,6 +70,10 @@ const (
 	Window = collect.LiveWindowMinutes * time.Minute
 	// MinInterval is the shortest time between checks.
 	MinInterval = 15 * time.Second
+	// avOffGrace is how long no antivirus may be on, after one was, before it
+	// is a sign: an antivirus that restarts as it updates itself is off for
+	// less.
+	avOffGrace = 3 * time.Minute
 )
 
 // Sign is one thing the watch saw that an attacker typically causes.
@@ -143,6 +147,10 @@ type Watcher struct {
 	spent bool // level 2 was reached and has not cleared yet
 	// alarmed is when the owner was last told about each tripwire sign.
 	alarmed map[string]time.Time
+	// avOn is the antivirus products last seen on; avOff is since when none
+	// has been, after avOn.
+	avOn  map[string]bool
+	avOff time.Time
 }
 
 // Check evaluates one live snapshot.
@@ -198,6 +206,32 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			if !other {
 				add("protection-off", "")
 			}
+		}
+	}
+	// Any antivirus: one was on, and for avOffGrace none has been. Defender's
+	// own log speaks for Defender sooner; this is for the others, which that
+	// log does not see.
+	if readable("security_products", "Windows Security's antivirus list") {
+		cur := map[string]bool{}
+		for _, p := range s.Rows("security_products") {
+			if strings.EqualFold(p["type"], "Antivirus") && strings.EqualFold(p["state"], "On") {
+				cur[p["name"]] = true
+			}
+		}
+		switch {
+		case len(cur) > 0:
+			w.avOn, w.avOff = cur, time.Time{}
+		case len(w.avOn) == 0:
+			// None on since the watch started: that is the assessment's to say.
+		case w.avOff.IsZero():
+			w.avOff = now
+		case now.Sub(w.avOff) >= avOffGrace && !hasSign(res, "protection-off"):
+			var was []string
+			for n := range w.avOn {
+				was = append(was, n)
+			}
+			sort.Strings(was)
+			add("protection-off", strings.Join(was, " and ")+" no longer reports its protection on, and no antivirus is on")
 		}
 	}
 	cleared := 0
@@ -878,4 +912,14 @@ func PrintStatus(w io.Writer, env string, now time.Time) {
 	if !ok || !st.Running(now) {
 		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in an elevated prompt:\n    whitehat watch -env %s -host <its name in the charter>\n", env)
 	}
+}
+
+// hasSign says whether the check found the sign already.
+func hasSign(r Result, key string) bool {
+	for _, s := range r.Signs {
+		if s.Key == key {
+			return true
+		}
+	}
+	return false
 }

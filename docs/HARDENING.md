@@ -2039,11 +2039,16 @@ to set off still work, on the computer it runs on. `whitehat alarmtest -env
 <folder>` (elevated) runs it at once; `-status` says how the last one went.
 
 - **The antivirus.** whitehat leaves the antivirus test file (a harmless file
-  every antivirus is built to catch, by agreement among their makers) in its
-  admin folder and watches for 90 seconds whether it is taken. Windows only;
-  on macOS and Linux this part says it was not tried. Windows Security shows
-  that it found a threat: that notice is the test. The report does not count
-  the test file's own detections as malware.
+  nearly every antivirus is built to catch, by agreement among their makers)
+  in its admin folder and watches for 90 seconds whether it is taken. Windows
+  only; on macOS and Linux this part says it was not tried. Windows Security
+  shows that it found a threat: that notice is the test. The report does not
+  count the test file's own detections as malware. A few antivirus products
+  leave the test file alone by their makers' choice (Malwarebytes is one).
+  Before it leaves the file, whitehat asks Windows Security which antivirus
+  is on; when every one that is on is such a product, it leaves no file, says
+  why, and the report reads the antivirus's state from Windows Security
+  instead.
 - **The live watch.** whitehat adds a switched-off account named `wh-test-`
   and six random characters, with a random password nobody keeps, and waits
   up to four minutes for the live watch to see it; then it removes it. Before

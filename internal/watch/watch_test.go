@@ -406,3 +406,54 @@ func TestRunTripwire(t *testing.T) {
 	}
 
 }
+
+// An antivirus other than Defender that stops reporting its protection on,
+// with none on in its place, is a sign once it has been off for avOffGrace:
+// Defender's own log does not see it.
+func TestOtherAntivirusOff(t *testing.T) {
+	av := func(mb string) map[string]snapshot.Table {
+		return map[string]snapshot.Table{"security_products": {Rows: rows{
+			{"type": "Antivirus", "name": "Malwarebytes", "state": mb},
+			{"type": "Antivirus", "name": "Microsoft Defender Antivirus", "state": "Off"},
+		}}}
+	}
+	w := &Watcher{}
+	steps := []struct {
+		at    time.Duration
+		state string
+		want  string
+	}{
+		{0, "On", ""},
+		{time.Minute, "Off", ""},     // off: the grace starts
+		{2 * time.Minute, "On", ""},  // back on as it finished updating
+		{3 * time.Minute, "Off", ""}, // off again: the grace starts again
+		{5 * time.Minute, "Off", ""}, // two minutes: still within it
+		{6 * time.Minute, "Off", "protection-off"},
+		{7 * time.Minute, "On", ""},
+	}
+	for _, st := range steps {
+		r := w.Check(snap(av(st.state)), t0.Add(st.at))
+		if got := keys(r); got != st.want {
+			t.Fatalf("at %v (%s): signs %q, want %q", st.at, st.state, got, st.want)
+		}
+		if st.want != "" && r.Signs[0].Detail != "Malwarebytes no longer reports its protection on, and no antivirus is on" {
+			t.Errorf("detail %q", r.Signs[0].Detail)
+		}
+	}
+	// None on since the watch started is the assessment's to say, not a sign.
+	w = &Watcher{}
+	for i := 0; i < 3; i++ {
+		if r := w.Check(snap(av("Off")), t0.Add(time.Duration(i)*5*time.Minute)); len(r.Signs) != 0 {
+			t.Fatalf("never on: %+v", r)
+		}
+	}
+	// Defender's own log and the list together give one sign, not two.
+	w = &Watcher{}
+	w.Check(snap(av("On")), t0)
+	w.Check(snap(av("Off")), t0.Add(time.Minute))
+	off := av("Off")
+	off["live_defender"] = snapshot.Table{Rows: rows{{"eventid": "5001", "n": "1"}}}
+	if r := w.Check(snap(off), t0.Add(5*time.Minute)); keys(r) != "protection-off" {
+		t.Fatalf("one sign: %+v", r)
+	}
+}
