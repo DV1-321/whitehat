@@ -79,18 +79,18 @@ Then open **Tenkai whitehat** from Applications or the menu. More in
 [Linux and Mac](#linux-and-mac).
 ## Project health
 
-Measured on 2026-12-18, on the source of release 0.3.68. The checks
+Measured on 2026-12-19, on the source of release 0.3.69. The checks
 run again on every push; the badge above and the
 [Actions tab](https://github.com/DV1-321/whitehat/actions) show the current
 result.
 
 | Check | Result | How it is measured |
 |---|---|---|
-| Tests | 923 passing (with 352 sub-tests), 0 failing, 11 skipped | `go test ./...` on Windows; they also run on Linux and macOS at every push. The 11 skipped need administrator rights, a real osquery, a live host, this computer's own administrators or backups, the right to make symbolic links, a POSIX system, or a computer without an SSH client; those for administrator rights run at every push |
+| Tests | 938 passing (with 352 sub-tests), 0 failing, 11 skipped | `go test ./...` on Windows; they also run on Linux and macOS at every push. The 11 skipped need administrator rights, a real osquery, a live host, this computer's own administrators or backups, the right to make symbolic links, a POSIX system, or a computer without an SSH client; those for administrator rights run at every push |
 | A real install | passes | at every push, on a Linux computer and a Mac of GitHub's: whitehat is installed, starts with the computer, reads it, is replaced by a newer version and removed (`.github/bin/trial`) |
 | A real self-update | passes | after each release and once a week, on Windows, Linux and macOS computers of GitHub's: the release before the newest is installed, and its hourly run fetches the newest one, checks who signed it, installs it and tries it out (`.github/workflows/update.yml`) |
-| Test coverage | 72.7% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
-| Coverage of the core logic | relsign 95.2%, assess 92.0%, hunt 92.0%, watch 91.4%, agent 90.2%, brief 89.9%, investigate 87.5%, startup 85.8%, charter 85.6%, llm 85.5%, remediate 84.5%, decide 84.1%, feeds 82.7%, trim 81.4%, fix 80.1%, seal 79.2%, ui 77.1%, report 75.5%, selfcheck 70.7% | same run, per package |
+| Test coverage | 72.9% of statements overall | `go test -coverprofile` over `cmd` and `internal` |
+| Coverage of the core logic | antivirus 100.0%, relsign 95.2%, assess 92.1%, hunt 92.0%, watch 91.9%, agent 90.2%, brief 89.9%, investigate 87.5%, startup 85.8%, charter 85.6%, llm 85.5%, remediate 84.5%, decide 84.1%, feeds 82.7%, trim 81.4%, fix 80.1%, seal 79.2%, ui 77.1%, report 75.5%, selfcheck 70.7% | same run, per package |
 | Known vulnerabilities | 0 found in the code for Windows, Linux and macOS | `govulncheck` with the Go release that whitehat is built with, at every push and every day, against the Go vulnerability database of that day |
 | Third-party dependencies | 0 | `go.mod` requires nothing; the standard library only |
 | Secrets in the code or history | 0 found in the whole history | `gitleaks` 8.30.1 over every commit; it also runs before every commit and every build |
@@ -98,7 +98,7 @@ result.
 What the numbers do not say: the command-line entry points have few automated
 tests (`cmd/whitehat` 31.7%) and the Windows setup program none of its own; the
 parts that talk to osquery, nmap and the network adapters are tested against
-recorded output rather than the real tools (collect 64.4%, scan 58.8%,
+recorded output rather than the real tools (collect 64.8%, scan 58.8%,
 isolate 57.3%); and none of this has had an outside security review. The
 internal reviews, and what they found, are in
 [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
