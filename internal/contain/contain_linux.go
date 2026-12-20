@@ -31,25 +31,28 @@ const (
 
 var errNoFirewall = errors.New("neither nft nor iptables was found in /usr/sbin or /sbin, so whitehat cannot block an address here; nothing was changed. Install nftables (the package is called nftables) and try again")
 
-// linuxFirewall picks nft when it is installed, else iptables. The same
-// choice is made every time, so rules are always looked for where they were
-// made, as long as nobody installs nft between a block and its undo.
-func linuxFirewall() (firewall, error) {
+// linuxFirewall picks nft when it is installed, else iptables. With both
+// there, iptables is also among others: rules made with it before nft was
+// installed are then still looked at and taken away (see unixSystem).
+func linuxFirewall() (fw firewall, others []firewall, err error) {
 	nft, err := firstBinary(nftPaths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	ipt, iptErr := firstBinary(iptPaths)
 	if nft != "" {
-		return nftFirewall{bin: nft, run: execRun}, nil
+		if iptErr == nil && ipt != "" {
+			others = append(others, iptFirewall{bin: ipt, run: execRun})
+		}
+		return nftFirewall{bin: nft, run: execRun}, others, nil
 	}
-	ipt, err := firstBinary(iptPaths)
-	if err != nil {
-		return nil, err
+	if iptErr != nil {
+		return nil, nil, iptErr
 	}
 	if ipt != "" {
-		return iptFirewall{bin: ipt, run: execRun}, nil
+		return iptFirewall{bin: ipt, run: execRun}, nil, nil
 	}
-	return nil, errNoFirewall
+	return nil, nil, errNoFirewall
 }
 
 // procGateways reads the default gateways from /proc/net/route: no command
@@ -66,11 +69,11 @@ func (local) system() (unixSystem, error) {
 	if !isRoot() {
 		return unixSystem{}, errNotRoot
 	}
-	fw, err := linuxFirewall()
+	fw, others, err := linuxFirewall()
 	if err != nil {
 		return unixSystem{}, err
 	}
-	return unixSystem{fw: fw, root: isRoot, own: ownPrefixes, gateways: procGateways}, nil
+	return unixSystem{fw: fw, others: others, root: isRoot, own: ownPrefixes, gateways: procGateways}, nil
 }
 
 func (l local) Look(ctx context.Context) (Facts, error) {

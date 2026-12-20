@@ -817,3 +817,60 @@ func TestUnixCommandShapes(t *testing.T) {
 		}
 	}
 }
+
+// memFirewall is a firewall that holds its rules in memory.
+type memFirewall struct {
+	group string
+	rules map[string]Rule
+	fail  bool // look fails, as a firewall that cannot be read
+}
+
+func (m *memFirewall) look(context.Context) (Facts, error) {
+	if m.fail {
+		return Facts{}, errors.New("cannot be read")
+	}
+	f := Facts{Profiles: 1, Group: m.group}
+	for _, r := range m.rules {
+		f.Rules = append(f.Rules, r)
+	}
+	return f, nil
+}
+
+func (m *memFirewall) add(_ context.Context, a netip.Addr, in, out string) error {
+	m.rules[in] = Rule{Name: in, Enabled: true, Action: "Block", Direction: "Inbound", Remote: a.String()}
+	m.rules[out] = Rule{Name: out, Enabled: true, Action: "Block", Direction: "Outbound", Remote: a.String()}
+	return nil
+}
+
+func (m *memFirewall) remove(_ context.Context, names []string) error {
+	if m.fail {
+		return errors.New("cannot be changed")
+	}
+	for _, n := range names {
+		delete(m.rules, n)
+	}
+	return nil
+}
+
+// A block made with iptables before nft was installed is still seen, and its
+// undo takes it away there; a firewall that cannot be read is left alone.
+func TestBlockMadeWithAnotherFirewall(t *testing.T) {
+	a := ip("198.51.100.7")
+	in, out := ruleName("in", a), ruleName("out", a)
+	ipt := &memFirewall{group: "whitehat's iptables chain", rules: map[string]Rule{}}
+	ipt.add(context.Background(), a, in, out)
+	nft := &memFirewall{group: "whitehat's nftables table", rules: map[string]Rule{}}
+	broken := &memFirewall{group: "pf", rules: map[string]Rule{}, fail: true}
+	u := unixOn(nft)
+	u.others = []firewall{broken, ipt}
+	f, err := u.Look(context.Background())
+	if err != nil || len(f.Rules) != 2 || len(f.Notes) != 1 || !strings.Contains(f.Notes[0], "whitehat's iptables chain") {
+		t.Fatalf("look: %v %+v", err, f)
+	}
+	if err := u.Remove(context.Background(), []string{in, out}); err != nil || len(ipt.rules) != 0 {
+		t.Fatalf("remove: %v, left %v", err, ipt.rules)
+	}
+	if f, _ := u.Look(context.Background()); len(f.Rules) != 0 || len(f.Notes) != 0 {
+		t.Errorf("after: %+v", f)
+	}
+}

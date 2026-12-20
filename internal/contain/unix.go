@@ -47,7 +47,12 @@ var errNotRoot = errors.New("reading and changing the firewall needs root on thi
 // unixSystem is the System of Linux and macOS: a firewall, plus this
 // computer's own addresses and default gateways.
 type unixSystem struct {
-	fw       firewall
+	fw firewall
+	// others are firewalls of this computer that whitehat does not block with
+	// now but may have before: iptables, on a computer that got nft after an
+	// address was blocked. Their rules of whitehat's are looked at and taken
+	// away with the others, so a block is never forgotten where it was made.
+	others   []firewall
 	root     func() bool
 	own      func() ([]netip.Prefix, error)
 	gateways func(ctx context.Context) ([]netip.Addr, error)
@@ -60,6 +65,12 @@ func (u unixSystem) Look(ctx context.Context) (Facts, error) {
 	f, err := u.fw.look(ctx)
 	if err != nil {
 		return Facts{}, err
+	}
+	for _, o := range u.others {
+		if of, err := o.look(ctx); err == nil && len(of.Rules) > 0 {
+			f.Rules = append(f.Rules, of.Rules...)
+			f.Notes = append(f.Notes, fmt.Sprintf("%d of whitehat's rules are in %s, made before whitehat blocked with %s; they count, and undoing a block takes them away there", len(of.Rules), of.Group, f.Group))
+		}
 	}
 	if f.Own, err = u.own(); err != nil {
 		return Facts{}, fmt.Errorf("could not read this computer's own addresses: %w", err)
@@ -90,7 +101,20 @@ func (u unixSystem) Remove(ctx context.Context, names []string) error {
 	if !u.root() {
 		return errNotRoot
 	}
-	return u.fw.remove(ctx, names)
+	if err := u.fw.remove(ctx, names); err != nil {
+		return err
+	}
+	for _, o := range u.others {
+		// Only a firewall that holds rules of whitehat's is changed: one
+		// that cannot even be read keeps nothing of a block.
+		if of, err := o.look(ctx); err != nil || len(of.Rules) == 0 {
+			continue
+		}
+		if err := o.remove(ctx, names); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkAdd lets through only a plain IPv4 address with the two names that
