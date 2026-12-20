@@ -223,7 +223,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	noFeeds := fs.Bool("no-feeds", false, "do not fetch threat data in this round (it is the one step that uses the internet)")
 	dry := fs.Bool("dry-run", false, "say what the round would do and what it needs, and do nothing")
 	show := fs.Bool("show", false, "print the last round again and exit")
-	pop := fs.Bool("popup", false, "on Windows, show a message box when this round needs you urgently for something the last round did not")
+	pop := fs.Bool("popup", false, "on Windows, show a message box when this round needs you urgently for something the last round did not; with -news -every, show whitehat's shield by the clock too")
 	noReach := fs.Bool("no-reach", false, "in this round, reach no other host and start none of whitehat's own tasks, whatever the charter allows")
 	news := fs.Bool("news", false, "only ask CISA and Microsoft whether their lists of weaknesses used in attacks changed, and run a round when they did; nothing is written when they did not")
 	every := fs.Duration("every", 0, "with -news: keep running and ask again this often (5m; not below 1m). Without it, -news asks once")
@@ -253,6 +253,11 @@ func cmdAgent(ctx context.Context, args []string) error {
 		}
 		if *pop {
 			round = append(round, "-popup")
+		}
+		if *pop && *every != 0 {
+			// On Windows the shield by the clock lives as long as this program:
+			// the task that starts it when somebody signs in shows the icon too.
+			defer iconAlongside(ctx, dir, *model)()
 		}
 		return agentNews(ctx, dir, *data, *every, round)
 	}

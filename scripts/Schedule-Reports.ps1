@@ -188,14 +188,16 @@ if ($Agent) {
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $often = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
+  # And at once when you sign in: it shows whitehat's shield by the clock.
+  $signIn = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
   # One that is already running keeps the program it was started with: stop it,
   # so that the one running afterwards is the program named here.
   if (Get-ScheduledTask -TaskName $names[6] -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $names[6] -ErrorAction SilentlyContinue }
   $want = '\sagent\s.*-news\s.*-env\s+["'']?' + [regex]::Escape($EnvDir) + '["'']?(\s|$)'
   Get-CimInstance Win32_Process -Filter "Name='whitehat.exe'" | Where-Object { $_.CommandLine -match $want } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  Register-ScheduledTask -TaskName $names[6] -Action $action -Trigger $often -Settings $settings -Force | Out-Null
+  Register-ScheduledTask -TaskName $names[6] -Action $action -Trigger $often, $signIn -Settings $settings -Force | Out-Null
   Start-ScheduledTask -TaskName $names[6]
-  Write-Host "registered and started: $($names[6]) (asks CISA every 5 minutes and Microsoft every hour whether their lists changed; downloads data only, installs nothing)"
+  Write-Host "registered and started: $($names[6]) (asks CISA every 5 minutes and Microsoft every hour whether their lists changed; downloads data only, installs nothing; shows whitehat's shield by the clock from sign-in)"
 }
 if ($Watch) {
   # whitehat.exe itself (see Format-Arg). S4U: as you, from the moment the

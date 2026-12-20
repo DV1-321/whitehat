@@ -97,6 +97,19 @@ within 90 "the live watch reports in" watches 90.0.1
 say "what whitehat says of its own jobs"
 fine
 
+say "the notice at sign-in"
+if [ "$os" = darwin ]; then
+  [ -e /Library/LaunchAgents/whitehat.notice.plist ] || fail "the notice at sign-in was not set up"
+  "$program" notice -env "$env" || echo "note: macOS did not show the notice here"
+elif [ -d /etc/xdg/autostart ]; then
+  [ -e /etc/xdg/autostart/whitehat-notice.desktop ] || fail "the notice at sign-in was not set up"
+fi
+if [ "$os" = linux ] && [ ! -e /usr/bin/notify-send ] && [ ! -e /bin/notify-send ]; then
+  # Without a desktop to show it on, it is said in the terminal.
+  "$program" notice -env "$env" | tee "$work/notice"
+  grep -q '^Tenkai whitehat' "$work/notice" || fail "the notice says nothing"
+fi
+
 say "the live watch is started again when it is killed"
 pid() {
   if [ "$os" = linux ]; then
@@ -136,7 +149,7 @@ fine
 
 say "remove"
 sudo "$program" install -remove
-for left in /opt/whitehat /usr/local/bin/whitehat "/Applications/Tenkai whitehat.app" /usr/share/applications/whitehat.desktop; do
+for left in /opt/whitehat /usr/local/bin/whitehat "/Applications/Tenkai whitehat.app" /usr/share/applications/whitehat.desktop /Library/LaunchAgents/whitehat.notice.plist /etc/xdg/autostart/whitehat-notice.desktop; do
   [ ! -e "$left" ] || fail "$left was left"
 done
 if ls /Library/LaunchDaemons/whitehat.* /etc/systemd/system/whitehat-* 2> /dev/null; then fail "jobs were left"; fi

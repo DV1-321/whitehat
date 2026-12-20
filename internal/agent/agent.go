@@ -283,6 +283,9 @@ type Warn struct {
 // in attacks, a warning of the live watch, a failed drill.
 const urgentRank = 3
 
+// Pressing reports whether a need calls for the owner now (urgentRank).
+func (n Need) Pressing() bool { return n.Rank <= urgentRank }
+
 // NeedFeeds says whether a round should fetch the threat data, and why.
 func NeedFeeds(s State) (bool, string) {
 	switch {

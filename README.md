@@ -227,6 +227,18 @@ All commands from the repository folder in PowerShell unless noted. The examples
      [Environment]::SetEnvironmentVariable('WHITEHAT_ENV', '<your environment folder>', 'User')
      ```
 
+     **The shield by the clock.** Where whitehat starts with the computer, a
+     small shield shows by the clock from the moment you sign in: green when
+     nothing needs you, amber when something waits for you to look at it, red
+     when something is urgent, grey before whitehat's first look. Its tooltip
+     says how many things there are, a notice comes when it gets worse, and a
+     click opens the page. Right-click it to hide it until you sign in again.
+     The task `whitehat threat news` shows it; `whitehat icon` shows it on a
+     computer without that task. It holds no rights: it reads the agent's last
+     round and starts the page, which asks for its own sign-in. Windows may
+     put a new icon under the ^ arrow first; drag it beside the clock to keep
+     it in sight.
+
      A desktop shield you have changed is left as it is by later updates.
      The file is not
      code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
@@ -354,6 +366,12 @@ what needs root's rights asks for your password in the terminal window it was
 opened from. An update is the same steps with the new release, or "Update now"
 on the page, or nothing at all when whitehat keeps itself up to date.
 
+- **At each sign-in** a notice on the desktop says how things stand: that
+  nothing needs you, or how many things do, and where to open whitehat. It is
+  said only to the person whose environment folder whitehat looks after, in
+  fixed words and counts (`whitehat notice`; on Linux it needs `notify-send`).
+  An icon by the clock, as on Windows, would need code in C, which whitehat
+  does not have.
 - `-startup yes|no`, `-updates yes|no` and `-alone yes|no` answer beforehand,
   and `-quiet` asks nothing. `sudo whitehat install -remove` takes all of it away again; your
   environment folder stays.

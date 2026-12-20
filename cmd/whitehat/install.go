@@ -186,6 +186,15 @@ func install(ctx context.Context, w io.Writer, in *bufio.Reader, want installing
 	case name != "":
 		fmt.Fprintln(w, "  menu       entry added ("+name+")")
 	}
+	switch when, err := putNotice(dst); {
+	case err != nil:
+		fmt.Fprintf(w, "  notice     NOT set up (%v)\n", err)
+	case when != "":
+		fmt.Fprintln(w, "  notice     says how things stand "+when)
+	}
+	if d := adminDir(); d != "" {
+		safefile.WriteThrough(extrasMark(), []byte(Version+"\n"), 0o644)
+	}
 
 	runs := false
 	now := time.Now().UTC()
@@ -472,6 +481,10 @@ func uninstall(ctx context.Context, w io.Writer) error {
 		os.Remove(filepath.Join(filepath.Dir(dst), "Tenkai whitehat.command"))
 	} else {
 		os.Remove(menuFile)
+	}
+	removeNotice()
+	if d := adminDir(); d != "" {
+		os.Remove(extrasMark())
 	}
 	for _, f := range []string{dst, filepath.Join(filepath.Dir(dst), "osqueryd")} {
 		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {

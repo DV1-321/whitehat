@@ -80,6 +80,8 @@ Usage:
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
   whitehat ui       [-env dir] [-data dir]                    the overview with buttons, served to this computer only until you stop it; Settings there holds the sign-in and the sharing switch
+  whitehat icon     [-env dir] [-model name]                 Windows: whitehat's shield by the clock, green, amber or red by how things stand; a click opens the page (the threat news task shows it from sign-in)
+  whitehat notice   [-env dir] [-after 30s]                  Linux and macOS: say in a notice on the desktop how things stand (shown at each sign-in once whitehat is installed)
   whitehat signin   -env dir [-reset]                         show whether the page asks for a sign-in (passkey or passphrase); -reset removes it, for when you are locked out
   whitehat view     -env dir [-port n] [-new-link] [-off]     the overview without buttons, served on this computer's Tailscale address for your phone, behind a private link (charter: remote_view)
   whitehat doctor   [-env dir] [-data dir]                    check whitehat's own setup: tools, threat data, collectors, inventory age
@@ -162,6 +164,10 @@ func main() {
 		err = cmdDashboard(os.Args[2:])
 	case "ui":
 		err = cmdUI(ctx, os.Args[2:])
+	case "icon":
+		err = cmdIcon(ctx, os.Args[2:])
+	case "notice":
+		err = cmdNotice(ctx, os.Args[2:])
 	case "doctor":
 		err = cmdDoctor(ctx, os.Args[2:])
 	case "selfcheck":

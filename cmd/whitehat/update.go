@@ -653,6 +653,7 @@ func keepItself(ctx context.Context, dir, rule string, heals bool, now time.Time
 	if !able {
 		return false
 	}
+	freshenExtras()
 	var version string
 	var ok bool
 	if rule != "off" {

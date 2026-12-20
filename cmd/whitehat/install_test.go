@@ -44,9 +44,11 @@ func newInstallTrial(t *testing.T) *installTrial {
 	}
 	oEl, oF, oJ, oRm, oW, oS, oP, oIP, oD, oE := elevated, forWhom, registerJobs, removeJobs, watchWord, selfExe, putInPlace, installPath, adminDir, adminEnsure
 	oB, oM, oA, oFO, oH, oL, oPl := binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem, placeProblem
+	oNA, oNS := noticeAgent, noticeStart
 	t.Cleanup(func() {
 		elevated, forWhom, registerJobs, removeJobs, watchWord, selfExe, putInPlace, installPath, adminDir, adminEnsure = oEl, oF, oJ, oRm, oW, oS, oP, oIP, oD, oE
 		binLink, menuFile, macApp, fetchOsquery, hasOsquery, linkProblem, placeProblem = oB, oM, oA, oFO, oH, oL, oPl
+		noticeAgent, noticeStart = oNA, oNS
 	})
 	thisOS, watchWord = "linux", 0
 	elevated = func() bool { return true }
@@ -67,7 +69,9 @@ func newInstallTrial(t *testing.T) *installTrial {
 	binLink = filepath.Join(i.top, "usr", "local", "bin", "whitehat")
 	menuFile = filepath.Join(i.top, "usr", "share", "applications", "whitehat.desktop")
 	macApp = filepath.Join(i.top, "Applications", "Tenkai whitehat.app")
-	for _, d := range []string{filepath.Dir(binLink), filepath.Dir(menuFile)} {
+	noticeAgent = filepath.Join(i.top, "Library", "LaunchAgents", "whitehat.notice.plist")
+	noticeStart = filepath.Join(i.top, "etc", "xdg", "autostart", "whitehat-notice.desktop")
+	for _, d := range []string{filepath.Dir(binLink), filepath.Dir(menuFile), filepath.Dir(noticeAgent), filepath.Dir(noticeStart)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -156,6 +160,12 @@ func TestInstall(t *testing.T) {
 	if s := i.holds(menuFile); !strings.Contains(s, "Exec="+i.exe+" ui\n") {
 		t.Errorf("the menu: %s", s)
 	}
+	if s := i.holds(noticeStart); !strings.Contains(s, "Exec="+i.exe+" notice -after 30s\n") || !strings.Contains(out, "notice     says how things stand") {
+		t.Errorf("the notice at sign-in: %s\n%s", s, out)
+	}
+	if s := i.holds(extrasMark()); s != Version+"\n" {
+		t.Errorf("the version of the extras: %q", s)
+	}
 	if to, err := os.Readlink(binLink); err == nil && to != i.exe {
 		t.Errorf("the command is %s", to)
 	} else if err != nil && !strings.Contains(out, "its whole path works") {
@@ -191,7 +201,7 @@ func TestInstall(t *testing.T) {
 	if err := uninstall(context.Background(), &said); err != nil || i.removed != 2 {
 		t.Errorf("%v, %d removed", err, i.removed)
 	}
-	for _, f := range []string{i.exe, osqueryd, filepath.Dir(i.exe), binLink, menuFile} {
+	for _, f := range []string{i.exe, osqueryd, filepath.Dir(i.exe), binLink, menuFile, noticeStart, extrasMark()} {
 		if _, err := os.Lstat(f); err == nil {
 			t.Errorf("%s was left", f)
 		}
@@ -241,10 +251,13 @@ func TestInstallOnAMac(t *testing.T) {
 	if i.holds(filepath.Join(macApp, "Contents", "Info.plist")) == "" {
 		t.Error("no Info.plist")
 	}
+	if s := i.holds(noticeAgent); !strings.Contains(s, "<string>"+i.exe+"</string>") || !strings.Contains(s, "<string>notice</string>") || !strings.Contains(s, "Aqua") {
+		t.Errorf("the notice at sign-in: %s", s)
+	}
 	if err := uninstall(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{macApp, start, filepath.Dir(i.exe)} {
+	for _, f := range []string{macApp, start, filepath.Dir(i.exe), noticeAgent} {
 		if _, err := os.Lstat(f); err == nil {
 			t.Errorf("%s was left", f)
 		}

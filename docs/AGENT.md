@@ -597,13 +597,17 @@ of the release: `.\scripts\Schedule-Reports.ps1 -EnvDir <folder> -Agent -Model
 signed in. Without a model it neither briefs nor drafts. The same step
 registers the check for
 news ("whitehat threat news"): one program that keeps running and asks every
-5 minutes. Its task starts it again within 5 minutes when it stops.
+5 minutes. Its task starts it again within 5 minutes when it stops, and at
+once when you sign in, because it also shows whitehat's shield by the clock:
+green, amber or red by the last round's list, with a notice when the list
+gets worse (README, "The shield by the clock"). Something newly urgent gets
+its message box from the round, so the shield's notice does not say it twice.
 `whitehat tasks -remove` takes the task away with the others.
 
 ## What it keeps
 
 `agent/last-round.json`, `agent/rounds.jsonl`, `agent/charter-seen.json`,
-`agent/exploited-seen.json`, `agent/inquiries.json`, `agent/looks.json`, `agent/habits.json` and `agent/drill.json` in the environment
+`agent/exploited-seen.json`, `agent/inquiries.json`, `agent/looks.json`, `agent/habits.json`, `agent/drill.json` and `agent/icon.json` (what the shield by the clock last showed: a level and two counts) in the environment
 folder, the case files in `cases/`, and one bill of materials for each host in
 `sbom/`, which is replaced when the inventory changes. Rounds older than
 30 days are dropped. Cases are kept.
