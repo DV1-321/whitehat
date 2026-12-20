@@ -95,6 +95,7 @@ func confirmed(env string) []Decision {
 	if _, err := os.Lstat(path); err != nil || ownProblem(path) != "" {
 		return nil
 	}
+	readable(path)
 	ds, _ := readFile(path)
 	var out []Decision
 	for _, d := range ds {
@@ -186,7 +187,7 @@ func Confirm(env string, shown []Decision) error {
 		}
 		buf.Write(append(line, '\n'))
 	}
-	f, err := safefile.Append(path, 0o640)
+	f, err := safefile.Append(path, 0o644)
 	if err != nil {
 		return err
 	}
@@ -194,7 +195,27 @@ func Confirm(env string, shown []Decision) error {
 		f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	readable(path)
+	return nil
+}
+
+// readable lets every account read the confirmed answers, as Users may read
+// them on Windows: the owner's own runs of whitehat, without administrator
+// rights, then count them too, and can take one back. Only a run with
+// administrator rights can change that, and only for a file nobody else could
+// have written. A file written 0640 by an earlier version is opened up so.
+func readable(path string) {
+	if runtime.GOOS == "windows" || !elevated() {
+		return
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o044 == 0o044 || ownProblem(path) != "" {
+		return
+	}
+	os.Chmod(path, st.Mode().Perm()|0o044)
 }
 
 // forget takes a confirmed answer back: its ID is noted in the environment

@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -313,9 +314,10 @@ func Forget(env, id string) (bool, error) {
 	if !idRe.MatchString(id) {
 		return false, fmt.Errorf("%q is not a decision's ID", id)
 	}
+	inLedger := false
 	for _, d := range confirmed(env) {
 		if d.ID == id {
-			return true, forget(env, id)
+			inLedger = true
 		}
 	}
 	ds, err := readFile(filepath.Join(env, Dir, file))
@@ -332,8 +334,23 @@ func Forget(env, id string) (bool, error) {
 		line, _ := json.Marshal(d)
 		buf.Write(append(line, '\n'))
 	}
-	if !found {
+	if !found && !inLedger {
+		if path := ledger(env); path != "" {
+			if f, err := os.Open(path); os.IsPermission(err) {
+				return false, fmt.Errorf("the answers you confirmed are kept in %s, which this account cannot read, so whitehat cannot tell whether %s is one of them; run this again with administrator rights", path, id)
+			} else if err == nil {
+				f.Close()
+			}
+		}
 		return false, nil
+	}
+	// The ID is noted as taken back in any case: a confirmed copy of the
+	// answer is then left out too, also one this account could not read.
+	if err := forget(env, id); err != nil {
+		return false, err
+	}
+	if !found {
+		return true, nil
 	}
 	path := filepath.Join(env, Dir, file)
 	return true, safefile.Write(path, buf.Bytes(), 0o600)
