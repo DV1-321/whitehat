@@ -176,7 +176,10 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 		return fmt.Errorf("the charter has problems, so it was not changed: %v", err)
 	}
 	was := rw.get(&before.Rules)
-	if was == value {
+	// A row that is not there is written even when its value is what the
+	// charter means without it: the owner's answer is then on record, and a
+	// question that waits for one is not asked again.
+	if was == value && before.Rules.Raw[key] != "" {
 		return nil
 	}
 	// A sealed charter is changed by its owner only: a change to what

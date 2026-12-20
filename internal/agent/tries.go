@@ -24,6 +24,10 @@ const MaxTries = 3
 
 const triesFile = "fix-tries.json"
 
+// triesAhead is how far past now a try may be dated and still count: clocks
+// differ by a few minutes.
+const triesAhead = 10 * time.Minute
+
 // Try is what whitehat tried by itself about one finding of one host.
 type Try struct {
 	Host string    `json:"host"`
@@ -74,7 +78,9 @@ func (t Tries) Save(env string) error {
 
 // Due reports whether the fix of that finding is to be tried now: at once the
 // first time, six hours after the first try, a day after the second, and not
-// again after MaxTries.
+// again after MaxTries. A try dated later than now (beyond the few minutes
+// clocks may differ by) says nothing about when the last one was, so the fix
+// is due: such a note never keeps whitehat from trying.
 func (t Tries) Due(host, key string, now time.Time) bool {
 	x := t[TryID(host, key)]
 	switch {
@@ -82,6 +88,8 @@ func (t Tries) Due(host, key string, now time.Time) bool {
 		return true
 	case x.N >= MaxTries:
 		return false
+	case x.Last.After(now.Add(triesAhead)):
+		return true
 	case x.N == 1:
 		return now.Sub(x.Last) >= 6*time.Hour
 	}

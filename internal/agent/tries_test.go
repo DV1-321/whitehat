@@ -53,3 +53,22 @@ func TestTries(t *testing.T) {
 		t.Errorf("needs: %v", kinds)
 	}
 }
+
+// A try dated in the future (a clock that was ahead, or a note written by
+// hand) never keeps whitehat from trying again; a few minutes ahead still
+// counts as now.
+func TestTriesFutureDate(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	tr := Tries{TryID("h", "k"): {Host: "h", Key: "k", N: 1, Last: now.Add(30 * 24 * time.Hour)}}
+	if !tr.Due("h", "k", now) {
+		t.Error("a try dated a month ahead stops the next try")
+	}
+	tr = Tries{TryID("h", "k"): {Host: "h", Key: "k", N: 1, Last: now.Add(5 * time.Minute)}}
+	if tr.Due("h", "k", now) {
+		t.Error("a try five minutes ahead is due again at once")
+	}
+	tr = Tries{TryID("h", "k"): {Host: "h", Key: "k", N: MaxTries, Last: now.Add(30 * 24 * time.Hour)}}
+	if tr.Due("h", "k", now) {
+		t.Error("a finding it gave up on is tried again")
+	}
+}

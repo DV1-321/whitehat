@@ -12,6 +12,7 @@ import (
 	"whitehat/internal/health"
 	"whitehat/internal/remediate"
 	"whitehat/internal/seal"
+	"whitehat/internal/setup"
 )
 
 // said runs f and returns what it printed.
@@ -133,5 +134,23 @@ func TestUpdateAuto(t *testing.T) {
 	}
 	if c, _ := charter.Load(path); !c.Seal.Intact() {
 		t.Errorf("the seal: %+v", c.Seal)
+	}
+}
+
+// A no to "keep whitehat up to date" is written down although it changes
+// nothing, so the setup program does not ask again as if nobody had answered.
+func TestUpdateAutoNoIsKept(t *testing.T) {
+	pc := newPC(t, "0.4.0")
+	path := filepath.Join(pc.env, "CHARTER.md")
+	without := strings.Replace(soloCharter("none", "off"), "| self_update | off |\n", "", 1)
+	os.WriteFile(path, []byte(without), 0o640)
+	if setup.UpdatesIn(pc.env) != setup.UpdatesUndecided {
+		t.Fatal("a charter without the row is not undecided")
+	}
+	if _, err := said(t, func() error { return cmdUpdate(context.Background(), []string{"-auto", "no", "-env", pc.env}) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := setup.UpdatesIn(pc.env); got != setup.UpdatesOff {
+		t.Errorf("after a no: %v", got)
 	}
 }

@@ -237,8 +237,13 @@ func (q *asker) updates(now Updates) Do {
 	const what = "It installs only a release its owner signed, tries it\nout, and goes back to the version before if it does not work here."
 	switch now {
 	case UpdatesUndecided, UpdatesOff:
-		if yes, ok := q.yes("Keep whitehat up to date by itself? "+what, now == UpdatesUndecided); ok && yes {
+		switch yes, ok := q.yes("Keep whitehat up to date by itself? "+what, now == UpdatesUndecided); {
+		case ok && yes:
 			return Add
+		case ok && now == UpdatesUndecided:
+			// A no is written down too, so it is not asked again as if
+			// nobody had answered.
+			return Remove
 		}
 	case UpdatesWaits:
 		if yes, ok := q.yes("whitehat waits for another computer to run a new version first, and your charter names\nno other computer. Have it update by itself? "+what, true); ok && yes {
@@ -257,8 +262,12 @@ func (q *asker) alone(now Alone) Do {
 	const what = "\nIt switches this computer's protections back on when they go off, repairs its\nown files, tests its alarms and your backup each week, blocks addresses that\npublic lists name as attackers', and closes ports nobody has used for 30 days,\nnever the ones for reaching this computer from another. Each can be switched\noff later in Settings."
 	switch now {
 	case AloneUndecided:
-		if yes, ok := q.yes("Let whitehat take care of the safe things by itself?"+what, true); ok && yes {
+		switch yes, ok := q.yes("Let whitehat take care of the safe things by itself?"+what, true); {
+		case ok && yes:
 			return Add
+		case ok:
+			// A no is written down too, so it is not asked again.
+			return Remove
 		}
 	case AloneOff:
 		if yes, ok := q.yes("whitehat does not take care of the safe things by itself. Let it?"+what, false); ok && yes {

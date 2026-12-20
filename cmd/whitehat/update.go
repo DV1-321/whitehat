@@ -447,7 +447,9 @@ func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
 		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
 	}
 	fmt.Println("Your charter: " + path)
-	if c.Rules.SelfUpdate != value {
+	// A no is written down even where it changes nothing, so the setup
+	// program does not ask again as if nobody had answered.
+	if c.Rules.SelfUpdate != value || c.Rules.Raw["self_update"] == "" {
 		pass := ""
 		if c.Seal.Intact() {
 			if pass, err = askPass("The charter is sealed. Passphrase of the seal: "); err != nil {

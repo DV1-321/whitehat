@@ -30,9 +30,9 @@ func TestAsk(t *testing.T) {
 		said, notSaid    string
 	}{
 		"first install, Enter for all": {fresh, "\n\n\n\n\n", "", "", and(with(all(Add, Add, false), Add), Add), "safe things by itself?\nIt switches", ""},
-		"first install, not alone":     {fresh, "\n\n\n\nn\n", "", "", with(all(Add, Add, false), Add), "up to date by itself?", ""},
+		"first install, not alone":     {fresh, "\n\n\n\nn\n", "", "", and(with(all(Add, Add, false), Add), Remove), "up to date by itself?", ""},
 		"first install, no to all":     {fresh, "n\nn\nN\n", "", "", all(Leave, Leave, false), "", "up to date"},
-		"first install, but not that":  {fresh, "\n\n\nn\n", "", "", all(Add, Add, false), "", ""},
+		"first install, but not that":  {fresh, "\n\n\nn\n", "", "", with(all(Add, Add, false), Remove), "", ""},
 		"first install, yes to all":    {fresh, "y\r\nYES\r\ny\r\ny\r\ny\r\n", "", "", and(with(all(Add, Add, true), Add), Add), "", ""},
 		// An update keeps what is there when only Enter is pressed.
 		"update, Enter for all":          {update, "\n\n\n\n\n", "", "", all(Leave, Leave, false), "whitehat keeps itself up to date. Keep it so?", ""},
