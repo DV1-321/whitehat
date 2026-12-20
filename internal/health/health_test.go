@@ -359,3 +359,15 @@ func TestRemote(t *testing.T) {
 		t.Errorf("unclean: %q", odd)
 	}
 }
+
+// One of whitehat's own tasks made to start something else is said, also
+// when it runs without administrator rights (as a Linux unit given another
+// user): what it should do does not happen.
+func TestOwnTaskStartsSomethingElse(t *testing.T) {
+	round := Task{Name: RoundTask, State: "Ready", Program: "/usr/bin/curl", Arguments: "-s http://198.51.100.7/x", User: "nobody", Level: "Limited"}
+	theirs := Task{Name: "whitehat of someone else", State: "Ready", Program: "notepad.exe", Level: "Limited"}
+	ps := Judge([]Task{round, theirs}, "/opt/whitehat/whitehat", nil, func(string) bool { return true })
+	if len(ps) != 1 || ps[0].Task != RoundTask || ps[0].Code != "foreign" || !strings.Contains(ps[0].Text(), "starts no whitehat program (/usr/bin/curl") || ps[0].Weak() {
+		t.Errorf("%+v", ps)
+	}
+}

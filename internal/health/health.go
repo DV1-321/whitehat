@@ -384,7 +384,9 @@ type Problem struct {
 	Task string
 	// Code: other-copy (starts another whitehat than the installed one),
 	// missing (the program it names is not there), unsafe (a person without
-	// administrator rights could replace the program), disabled, failed;
+	// administrator rights could replace the program), disabled, failed,
+	// unreadable (runs with administrator rights and starts no whitehat this
+	// can read), foreign (the same without administrator rights);
 	// weak, the task still runs: via-powershell, battery (not on battery).
 	Code   string
 	Detail string
@@ -409,6 +411,8 @@ func (p Problem) Text() string {
 		return task + stillRuns + "not while this computer runs on battery, so it is skipped for as long as the computer is unplugged; register the task again"
 	case "unreadable":
 		return task + " runs with administrator rights and starts something whitehat cannot read as one of its own (" + d + "); register it again with the scripts of the release, or remove it if you did not make it"
+	case "foreign":
+		return task + " starts no whitehat program (" + d + "), so what it should do here does not happen; register it again with the scripts of the release, or remove it if you did not make it"
 	case "failed":
 		return task + " ended with an error: " + d
 	}
@@ -554,9 +558,15 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 		if exe == "" {
 			// Not a task that starts whitehat in a way this can read. One with
 			// administrator rights is said, so that nothing runs with them
-			// under whitehat's name unlooked at.
-			if strings.EqualFold(t.Level, "Highest") {
+			// under whitehat's name unlooked at. One of the names whitehat itself
+			// registers is said too, with or without them: what whitehat should
+			// do there does not happen. Another task called whitehat something
+			// without them is someone else's.
+			switch {
+			case strings.EqualFold(t.Level, "Highest"):
 				out = append(out, Problem{t.Name, "unreadable", strings.TrimSpace(t.Program + " " + t.Arguments)})
+			case ownName(t.Name):
+				out = append(out, Problem{t.Name, "foreign", strings.TrimSpace(t.Program + " " + t.Arguments)})
 			}
 			continue
 		}
@@ -592,6 +602,16 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 		}
 	}
 	return out
+}
+
+// ownName reports whether name is that of a task whitehat itself registers.
+func ownName(name string) bool {
+	for _, n := range []string{startup.Watch, startup.Alone, startup.Round, startup.News, startup.Daily, startup.Weekly, startup.Monthly, remediate.UserTaskName} {
+		if strings.EqualFold(n, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Table is the inventory table that carries this computer's own state of
