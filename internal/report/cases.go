@@ -10,6 +10,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
+	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/incident"
 	"whitehat/internal/isolate"
@@ -305,6 +306,28 @@ func watchGaps(env string, hosts map[string]bool, now time.Time) (host string, o
 		}
 	}
 	return st.Host, out
+}
+
+// watchExposed is the ports of the live watch's host, if the charter names it,
+// that listed addresses reached from the internet in the last day, as long as
+// the first of them is no older than exposedFor.
+func watchExposed(env string, hosts map[string]bool, now time.Time, exposedFor time.Duration) []agent.Exposure {
+	st, ok := watch.LoadStatus(env)
+	if !ok || !hosts[st.Host] {
+		return nil
+	}
+	e := agent.Exposure{Host: st.Host}
+	for _, r := range st.Reached {
+		n, _ := r.Count(now)
+		if n == 0 || r.Since.IsZero() || r.Since.After(now) || now.Sub(r.Since) > exposedFor {
+			continue
+		}
+		e.Ports = append(e.Ports, agent.OpenPort{Port: r.Port, Program: feeds.Clean(r.Program), Count: n, Since: r.Since})
+	}
+	if len(e.Ports) == 0 {
+		return nil
+	}
+	return []agent.Exposure{e}
 }
 
 func watchNotes(env string, hosts map[string]bool, now time.Time) (warned []agent.Warn, host string, last time.Time, stopped bool) {

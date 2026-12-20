@@ -25,6 +25,17 @@
 //   - with containment: auto, the one address of a bad-address sign is blocked
 //     at this computer's firewall (internal/contain), once per address while
 //     the watch runs. Nothing else is ever blocked by the watch;
+//   - a connection from an address in a range of hijacked networks (not a
+//     botnet's command server, which stays the tripwire whichever way it
+//     came) to a port this computer has offered
+//     since the watch started, or for longer than Window, is somebody on the
+//     internet reaching a service here, which every computer that offers one
+//     sees each day: scanners. It is no sign and is not blocked (scanners
+//     would use up the few blocks that are kept for this computer's own
+//     contacts). The status keeps such addresses for a day, by port, so that
+//     the round can say the port is open to the internet. A port that started
+//     listening less than Window ago is no such service yet: a listed address
+//     on it is the tripwire as before;
 //   - the account of the weekly alarm test (internal/alarmtest) is written
 //     down as seen and is no sign;
 //   - the charter is read again at the moment of acting, so switching auto off
@@ -128,6 +139,22 @@ type Result struct {
 	Drill []string `json:"drill,omitempty"`
 	// Bad is the addresses of the bad-address sign, each once.
 	Bad []netip.Addr `json:"-"`
+	// Visits are listed addresses that reached a service of this computer
+	// (see the package comment): no sign, and nothing to block.
+	Visits []Visit `json:"-"`
+}
+
+// Listed is what a list of known attacker addresses says about an address.
+type Listed struct {
+	Words  string // which list, in a few words
+	Botnet bool   // a botnet's command server, rather than a range of hijacked networks
+}
+
+// Visit is a listed address connected to a port this computer offers.
+type Visit struct {
+	Addr    netip.Addr
+	Port    int
+	Program string // the program that listens on the port; "" when unknown
 }
 
 // Watcher remembers the state at the first check, so later checks can tell
@@ -137,9 +164,12 @@ type Watcher struct {
 	Drill string
 	// Bad says whether a list of known attacker addresses names an address,
 	// and which list; nil: no list is loaded.
-	Bad func(netip.Addr) (string, bool)
+	Bad func(netip.Addr) (Listed, bool)
 	// tried is the addresses the watch asked to block since it started.
 	tried map[netip.Addr]bool
+	// offered is since when each TCP port has listened beyond this computer;
+	// zero: since before the watch started.
+	offered map[string]time.Time
 
 	base  map[string]map[string]bool // kind -> items present when the watch started
 	first map[string]time.Time       // kind + item -> when it was first seen
@@ -336,9 +366,11 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 	// Connections with an address on a list of known attacker addresses. A
 	// connection is an event: one that was open when the watch started is a
 	// sign as much as a new one.
+	served := w.served(s, now)
 	if w.Bad != nil && readable("connections", "open connections") {
 		var hits []string
 		seen := map[netip.Addr]bool{}
+		visited := map[Visit]bool{}
 		for _, r := range s.Rows("connections") {
 			a, err := netip.ParseAddr(r["remote_address"])
 			if err != nil {
@@ -349,11 +381,19 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			if !ok {
 				continue
 			}
+			if program, in := served[r["local_port"]]; in && r["protocol"] == "6" && !list.Botnet {
+				port, _ := strconv.Atoi(r["local_port"])
+				if v := (Visit{Addr: a, Port: port, Program: program}); !visited[v] {
+					visited[v] = true
+					res.Visits = append(res.Visits, v)
+				}
+				continue
+			}
 			prog := r["process"]
 			if prog == "" {
 				prog = "an unknown program"
 			}
-			hits = append(hits, a.String()+" ("+list+", by "+prog+")")
+			hits = append(hits, a.String()+" ("+list.Words+", by "+prog+")")
 			if !seen[a] {
 				seen[a] = true
 				res.Bad = append(res.Bad, a)
@@ -473,6 +513,42 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 	return res
 }
 
+// served returns the TCP ports this computer offers beyond itself that count
+// as its services (see the package comment), each with the program behind
+// it; nil when the listening ports could not be read.
+func (w *Watcher) served(s *snapshot.Snapshot, now time.Time) map[string]string {
+	if t, ok := s.Tables["listening_ports"]; !ok || t.Error != "" {
+		return nil
+	}
+	start := w.offered == nil
+	if start {
+		w.offered = map[string]time.Time{}
+	}
+	out := map[string]string{}
+	for _, r := range s.Rows("listening_ports") {
+		port, a := r["port"], r["address"]
+		if r["protocol"] != "6" || port == "" || port == "0" || strings.HasPrefix(a, "127.") || a == "::1" {
+			continue
+		}
+		at, known := w.offered[port]
+		if !known {
+			if !start {
+				at = now
+			}
+			w.offered[port] = at
+		}
+		if !at.IsZero() && now.Sub(at) <= Window {
+			continue // listening too short a time to be a service yet
+		}
+		program, had := out[port]
+		if p := feeds.Clean(r["process"]); !had || p != "" && (program == "" || p < program) {
+			program = p
+		}
+		out[port] = program
+	}
+	return out
+}
+
 // distinct returns the different lines of items, sorted.
 func distinct(items []string) []string {
 	sort.Strings(items)
@@ -539,6 +615,96 @@ type Status struct {
 	// longer than the interval: the computer slept or was off, or the watch
 	// was held up or stopped. Nothing looked at the computer then.
 	Gaps []Gap `json:"gaps,omitempty"`
+	// Reached are the ports this computer offers that listed addresses
+	// reached in the last day (see the package comment).
+	Reached []Reach `json:"reached,omitempty"`
+}
+
+// Reach is the listed addresses that reached one port this computer offers in
+// the last day: the newest reachKeep, each with when it was last seen. Since
+// is when the port was first reached; it starts again after a day without.
+type Reach struct {
+	Port    int       `json:"port"`
+	Program string    `json:"program,omitempty"`
+	Since   time.Time `json:"since"`
+	From    []Seen    `json:"from"`
+}
+
+// Seen is one address and when it was last seen.
+type Seen struct {
+	Addr string    `json:"addr"`
+	At   time.Time `json:"at"`
+}
+
+const (
+	reachKeep  = 100 // addresses kept for each port
+	reachPorts = 20  // ports kept
+)
+
+// Count is how many addresses reached the port in the day before now, and
+// when the last did.
+func (r Reach) Count(now time.Time) (n int, last time.Time) {
+	for _, s := range r.From {
+		if !s.At.After(now) && now.Sub(s.At) <= 24*time.Hour {
+			n++
+			if s.At.After(last) {
+				last = s.At
+			}
+		}
+	}
+	return n, last
+}
+
+// addReach adds a check's visits to the ports reached, and drops what is older
+// than a day.
+func addReach(reached []Reach, visits []Visit, now time.Time) []Reach {
+	var out []Reach
+	at := map[int]int{}
+	for _, r := range reached {
+		var keep []Seen
+		for _, s := range r.From {
+			if !s.At.After(now) && now.Sub(s.At) <= 24*time.Hour {
+				keep = append(keep, s)
+			}
+		}
+		if len(keep) > 0 {
+			r.From = keep
+			at[r.Port] = len(out)
+			out = append(out, r)
+		}
+	}
+	for _, v := range visits {
+		i, ok := at[v.Port]
+		if !ok {
+			i = len(out)
+			at[v.Port] = i
+			out = append(out, Reach{Port: v.Port, Since: now})
+		}
+		if v.Program != "" {
+			out[i].Program = v.Program
+		}
+		addr, found := v.Addr.String(), false
+		for j := range out[i].From {
+			if out[i].From[j].Addr == addr {
+				out[i].From[j].At, found = now, true
+			}
+		}
+		if !found {
+			out[i].From = append(out[i].From, Seen{Addr: addr, At: now})
+		}
+	}
+	for i := range out {
+		from := out[i].From
+		sort.SliceStable(from, func(a, b int) bool { return from[a].At.Before(from[b].At) })
+		if len(from) > reachKeep {
+			out[i].From = from[len(from)-reachKeep:]
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Port < out[b].Port })
+	if len(out) > reachPorts {
+		out = out[:reachPorts]
+	}
+	return out
 }
 
 // Gap is a time without a check: the last check before it and the first after.
@@ -619,7 +785,7 @@ type Options struct {
 	// address of a bad-address sign at this computer's firewall, once per
 	// address while the watch runs; it reads the charter itself and returns
 	// what was done, for the record. nil: nothing is blocked.
-	Bad   func(netip.Addr) (string, bool)
+	Bad   func(netip.Addr) (Listed, bool)
 	Block func(context.Context, netip.Addr) string
 	// Tally is given every check's snapshot, to note which listening ports
 	// other computers use and who is an administrator (internal/usage);
@@ -641,7 +807,7 @@ func Run(ctx context.Context, opt Options) error {
 	// carries the gaps on, and the time since the watch before it counts.
 	var prev time.Time
 	if old, ok := LoadStatus(opt.Env); ok && old.Host == opt.Host && !old.Once && !opt.Once {
-		prev, st.Gaps = old.At, old.Gaps
+		prev, st.Gaps, st.Reached = old.At, old.Gaps, old.Reached
 	}
 	for {
 		now := opt.Now()
@@ -672,6 +838,7 @@ func Run(ctx context.Context, opt Options) error {
 				opt.Tally(s, now)
 			}
 			st.Level, st.Signs, st.Notes = res.Level, res.Signs, res.Notes
+			st.Reached = addReach(st.Reached, res.Visits, now)
 			if st.Checks == 1 {
 				for _, n := range res.Notes {
 					say("note: %s", n)
@@ -902,6 +1069,14 @@ func PrintStatus(w io.Writer, env string, now time.Time) {
 		}
 		if st.Error != "" {
 			fmt.Fprintf(w, "  the last check failed: %s\n", st.Error)
+		}
+		for _, r := range st.Reached {
+			n, last := r.Count(now)
+			if n == 0 {
+				continue
+			}
+			fmt.Fprintf(w, "  reached from the internet: port %d%s, by %d %s on a list of known attacker addresses in the last day, the last at %s. A port open to the internet gets that every day: it is no sign, and nothing was blocked for it.\n",
+				r.Port, paren(feeds.Clean(r.Program)), n, map[bool]string{true: "address", false: "addresses"}[n == 1], last.UTC().Format(stamp))
 		}
 	}
 	alerts := Alerts(env, 10)

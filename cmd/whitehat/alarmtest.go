@@ -150,7 +150,7 @@ func watchAlarmTest(opt *watch.Options, elevated bool) {
 func watchBadAddresses(opt *watch.Options, env, data string, elevated bool) {
 	var list *badaddr.List
 	var read time.Time
-	opt.Bad = func(a netip.Addr) (string, bool) {
+	opt.Bad = func(a netip.Addr) (watch.Listed, bool) {
 		if time.Since(read) > time.Hour {
 			read = time.Now()
 			if l, _ := badaddr.Load(data); l != nil && l.Len() > 0 {
@@ -158,13 +158,13 @@ func watchBadAddresses(opt *watch.Options, env, data string, elevated bool) {
 			}
 		}
 		if list == nil {
-			return "", false
+			return watch.Listed{}, false
 		}
 		h, ok := list.Match(a)
 		if !ok {
-			return "", false
+			return watch.Listed{}, false
 		}
-		return badaddrWords(h), true
+		return watch.Listed{Words: badaddrWords(h), Botnet: h.Source == "feodo"}, true
 	}
 	opt.Block = func(ctx context.Context, a netip.Addr) string {
 		return blockAlone(ctx, env, a, elevated)

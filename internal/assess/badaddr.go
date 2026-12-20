@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,12 @@ type contact struct {
 // search goes back only as far as inventories with connections are kept: to
 // the version of whitehat that began to read them, and no further than 30
 // days. The live watch checks the connections every minute in between.
+//
+// An address in a range of hijacked networks that connected to a port the
+// host offers beyond itself, in the same inventory, gets no finding: a
+// computer that offers something on the internet is reached by scanners
+// every day, and some come from those ranges. The check's note counts them.
+// A botnet's command server is a finding whichever way it came.
 func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 	const name = "known attacker addresses"
 	if r.in.BadAddr.Len() == 0 {
@@ -54,6 +61,7 @@ func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	found := map[netip.Addr]*contact{}
+	visitors := map[string]map[netip.Addr]bool{} // port -> scanners that reached it
 	read := 0
 	var since time.Time
 	for _, sn := range snaps {
@@ -65,6 +73,7 @@ func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 			since = sn.CollectedAt
 		}
 		ev := r.connEv(sn, sn == s)
+		served := offeredPorts(sn)
 		for _, row := range sn.Rows("connections") {
 			a, err := netip.ParseAddr(strings.TrimSpace(row["remote_address"]))
 			if err != nil {
@@ -72,6 +81,13 @@ func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 			}
 			hit, ok := r.in.BadAddr.Match(a)
 			if !ok {
+				continue
+			}
+			if port := row["local_port"]; hit.Source != "feodo" && row["protocol"] == "6" && served[port] {
+				if visitors[port] == nil {
+					visitors[port] = map[netip.Addr]bool{}
+				}
+				visitors[port][hit.Address] = true
 				continue
 			}
 			c := found[hit.Address]
@@ -97,8 +113,9 @@ func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 		return // no kept inventory reads the connections yet
 	}
 	span := fmt.Sprintf("%s since %s", plural(read, "inventory", "inventories"), since.UTC().Format("2006-01-02"))
+	scans := scannersSaid(visitors)
 	if len(found) == 0 {
-		r.check(h.Name, name, "pass", span+": no connection to an address on the lists ("+r.listsSaid()+")")
+		r.check(h.Name, name, "pass", span+": no connection to an address on the lists ("+r.listsSaid()+")"+scans)
 		return
 	}
 	addrs := make([]netip.Addr, 0, len(found))
@@ -125,7 +142,44 @@ func (r *run) knownBad(h charter.Host, s *snapshot.Snapshot) {
 	if len(rest) > 0 {
 		note += "; without a finding of their own: " + strings.Join(rest, ", ")
 	}
-	r.check(h.Name, name, "fail", note)
+	r.check(h.Name, name, "fail", note+scans)
+}
+
+// offeredPorts is the TCP ports an inventory shows listening beyond the computer
+// itself.
+func offeredPorts(s *snapshot.Snapshot) map[string]bool {
+	out := map[string]bool{}
+	for _, row := range s.Rows("listening_ports") {
+		port, a := row["port"], strings.TrimSpace(row["address"])
+		if row["protocol"] == "6" && port != "" && port != "0" && !strings.HasPrefix(a, "127.") && a != "::1" {
+			out[port] = true
+		}
+	}
+	return out
+}
+
+// scannersSaid is, for the check's note, the addresses in ranges of hijacked
+// networks that connected to ports the host offers; "" when none did.
+func scannersSaid(visitors map[string]map[netip.Addr]bool) string {
+	if len(visitors) == 0 {
+		return ""
+	}
+	ports := make([]string, 0, len(visitors))
+	who := map[netip.Addr]bool{}
+	for p, from := range visitors {
+		ports = append(ports, p)
+		for a := range from {
+			who[a] = true
+		}
+	}
+	n := len(who)
+	sort.Slice(ports, func(i, j int) bool {
+		a, _ := strconv.Atoi(ports[i])
+		b, _ := strconv.Atoi(ports[j])
+		return a < b
+	})
+	return fmt.Sprintf("; %s in ranges of hijacked networks connected to %s this host offers (%s): scanners from the internet, which reach every port open to it, so no finding",
+		plural(n, "address", "addresses"), map[bool]string{true: "a port", false: "ports"}[len(ports) == 1], strings.Join(ports, ", "))
 }
 
 // badFinding is the finding for one listed address a host talked to.

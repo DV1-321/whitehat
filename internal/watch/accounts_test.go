@@ -75,7 +75,7 @@ func TestNewAccount(t *testing.T) {
 // the record.
 func TestBadAddress(t *testing.T) {
 	listed := netip.MustParseAddr("203.0.113.9")
-	bad := func(a netip.Addr) (string, bool) { return "feodo", a == listed }
+	bad := func(a netip.Addr) (Listed, bool) { return Listed{Words: "feodo", Botnet: true}, a == listed }
 	conns := snapshot.Table{Rows: rows{
 		{"remote_address": "203.0.113.9", "remote_port": "443", "process": "evil.exe"},
 		{"remote_address": "::ffff:203.0.113.9", "remote_port": "8080", "process": "evil.exe"},

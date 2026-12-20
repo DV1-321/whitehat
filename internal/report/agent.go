@@ -82,6 +82,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		names[h.Name] = true
 	}
 	s.Warned, s.WatchHost, s.WatchLast, s.WatchStopped = watchNotes(env, names, now)
+	s.Exposed = watchExposed(env, names, now, agent.ExposedFor)
 	s.WatchGapHost, s.WatchGaps = watchGaps(env, names, now)
 	s.SleepOff = agent.FillCauses(env, s.WatchGaps)
 	lookState(&s, env, names, snaps)

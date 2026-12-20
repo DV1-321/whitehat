@@ -147,6 +147,10 @@ type State struct {
 	Isolated time.Time
 	// Warned is what the live watch warned about in the last day, by host.
 	Warned []Warn
+	// Exposed are the ports of a host that addresses on lists of known
+	// attacker addresses reached from the internet in the last day, by the
+	// live watch there, while that is no more than ExposedFor old.
+	Exposed []Exposure
 	// WatchHost is the host the live watch last ran on, and WatchLast its
 	// last check. WatchStopped: it ran as a standing watch and no longer does.
 	WatchHost    string
@@ -278,6 +282,25 @@ type Warn struct {
 	Signs []string // whitehat's fixed words for each kind of sign
 }
 
+// Exposure is the ports of one host that the internet reached.
+type Exposure struct {
+	Host  string
+	Ports []OpenPort
+}
+
+// OpenPort is one port: the program behind it ("" when unknown), how many
+// listed addresses reached it in the last day, and since when it is reached.
+type OpenPort struct {
+	Port    int
+	Program string
+	Count   int
+	Since   time.Time
+}
+
+// ExposedFor is how long a port reached from the internet stays on the list
+// of needs: long enough to be seen, and a port meant to be open leaves it.
+const ExposedFor = 7 * Day
+
 // urgentRank is the last rank that calls for the owner now: a case, a cut
 // network, a changed charter, a fix that did not hold, a weakness newly used
 // in attacks, a warning of the live watch, a failed drill.
@@ -325,7 +348,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, drill, question, collect, reach, reach-fix, fix, fix-stuck, alike, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, exposed, drill, question, collect, reach, reach-fix, fix, fix-stuck, alike, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -397,6 +420,27 @@ func Needs(s State, model bool) []Need {
 		}
 		add(3, "watch-warn", w.Host, "The live watch on "+w.Host+" warned "+plural(w.Count, "time", "times")+" in the last day: "+strings.Join(w.Signs, "; ")+
 			". One sign alone often has an innocent cause. Two different ones within half an hour are treated as an attack.",
+			"whitehat watch -env "+env+" -status")
+	}
+	for _, e := range s.Exposed {
+		var ports []string
+		first := s.Now
+		for _, p := range e.Ports {
+			where := fmt.Sprintf("%d on port %d", p.Count, p.Port)
+			if p.Program != "" {
+				where += " (" + p.Program + ")"
+			}
+			ports = append(ports, where)
+			if p.Since.Before(first) {
+				first = p.Since
+			}
+		}
+		if len(ports) == 0 {
+			continue
+		}
+		it := map[bool]string{true: "that port is", false: "those ports are"}[len(ports) == 1]
+		add(6, "exposed", e.Host, "Since "+first.UTC().Format(stamp)+", addresses on lists of known attacker addresses have reached "+e.Host+" from the internet, in the last day "+strings.Join(ports, ", ")+
+			". So "+it+" open to the internet. A computer that offers something on the internet is reached like this every day, so the live watch counts it as no sign and blocks nothing for it. If you did not mean to offer it to the internet, close it: stop the program behind it, or take the port forward off your router. If you meant it, nothing more is needed: this leaves the list 7 days after it was first seen.",
 			"whitehat watch -env "+env+" -status")
 	}
 	for _, e := range s.Exploited {

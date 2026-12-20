@@ -1425,7 +1425,7 @@ The signs, a fixed list:
 | A decoy file was read (tripwire) | Security 4663 for a recorded decoy file; only after `whitehat decoy audit` |
 | A sign-in attempt on the decoy account, or the account enabled or changed (tripwire) | Security 4624/4625/4648/4722/4724/4738 for the recorded decoy account |
 | A new account a person could sign in with | the accounts, compared the same way; the weekly alarm test's own account, while its note says so, is written down as the test's |
-| Contact with an address on a list of known attacker addresses (tripwire) | the open connections, against the lists whitehat fetches (see "Known attacker addresses") |
+| Contact with an address on a list of known attacker addresses (tripwire) | the open connections, against the lists whitehat fetches; not an address in a DROP range that connected to a port this computer has offered for 30 minutes or more (see "Known attacker addresses") |
 
 The response:
 
@@ -1672,13 +1672,36 @@ matched here. Two parts of whitehat look for them:
   network or one the charter names, only while the watch runs as
   administrator and the seal is intact, and each address once while the watch
   runs. With `allowed` or `off` it only tells you.
+
+  An address in a DROP range that connected **to** a service of this
+  computer is another matter. When a computer offers something on the
+  internet (a website, a port forwarded from the router), scanners from all
+  over reach it every day, and some come from those ranges. So when the
+  connection's port
+  on this computer is one that has listened beyond this computer since the
+  watch started, or for longer than 30 minutes, the watch counts it as no
+  sign, tells nobody and blocks nothing for it: blocking scanners one by one
+  cannot keep up, and would use up the few blocks that are kept for addresses
+  this computer reaches itself. It keeps those addresses for a day, by port,
+  in its status (`whitehat watch -status` lists them), and the agent's round
+  lists the port among the things to look at, not the urgent ones: that port
+  is open to the internet. If you did not mean that, close it (stop the
+  program, or take the port forward off your router). If you meant it, it
+  leaves the list 7 days after it was first reached. A port that started
+  listening less than 30 minutes ago is no service yet: a listed address on it
+  is the tripwire as before, because a new program that listens and is
+  reached at once from a listed range is what a backdoor looks like. A
+  botnet's command server (Feodo Tracker) stays the tripwire whichever way
+  the connection came.
 - **The assessment**, in the connections of the newest inventory and of every
   kept one of the last 30 days, so a contact that came and went between two
   minutes of the watch is still found if an inventory caught it. Only
   inventories that read the connections count: those of whitehat 0.3.68 and
   later. Each address found is a finding of its own, at most 20 a host, with
   the programs, the ports and the days it was seen, and the list record as
-  evidence.
+  evidence. An address in a DROP range that connected to a port the host
+  offers beyond itself, in the same inventory, gets no finding: that is a
+  scanner, as above. The check's note counts them.
   - An address on Feodo Tracker is **critical**. A program reaches a botnet's
     command server only to take its orders, and abuse.ch lists one only after
     it has seen the malware talk to it, so this one sign alone is a likely
