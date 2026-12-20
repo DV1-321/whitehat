@@ -3,7 +3,8 @@
 // links an attack would need to set off still work:
 //
 //   - the antivirus: whitehat leaves the antivirus test file, a harmless file
-//     every antivirus is built to catch, in its own folder and watches it go;
+//     nearly every antivirus is built to catch, in its own folder and watches
+//     it go; not where the antivirus on is one whose makers chose not to;
 //   - the live watch: it adds a switched-off account that nobody can sign in
 //     with, named wh-test- and six random characters, waits for the live
 //     watch to see it, and removes it;

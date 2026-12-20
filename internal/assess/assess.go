@@ -395,6 +395,7 @@ func Run(in Input) *Result {
 			}
 			r.check(h.Name, "platform", "skip", "only inventory and the firewall state are assessed for "+s.Platform+" in this version")
 		}
+		r.antivirusInUse(h, s, v)
 		r.sshAccess(h, s)
 		r.hardening(h, s)
 		if s.Platform == "windows" {

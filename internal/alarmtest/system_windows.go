@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	av "whitehat/internal/antivirus"
 	"whitehat/internal/winps"
 )
 
@@ -42,6 +43,13 @@ if ($u) {
 'done'`
 	description = "whitehat alarm test, removed within minutes"
 	psTimeout   = 2 * time.Minute
+
+	// psAntivirus lists the antivirus products Windows Security knows, with
+	// the state each reports (antivirusOn reads it). Windows Server has no
+	// Security Center: there it fails, and the test is made.
+	psAntivirus = `Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object { '{0}|{1}' -f $_.displayName, $_.productState }
+'done'`
+	psReadTimeout = 30 * time.Second
 )
 
 func (local) AddAccount(ctx context.Context, name string) error {
@@ -58,7 +66,21 @@ func (local) RemoveAccount(ctx context.Context, name string) error {
 	return ps(ctx, psRemove, envAccount+"="+name)
 }
 
-func (local) Antivirus() (bool, string) { return true, "" }
+// Antivirus says whether the test file tests the antivirus that is on: not
+// when each product Windows Security reports on is one whose makers chose not
+// to report the test file. When Windows Security cannot be asked, the test
+// is made.
+func (local) Antivirus() (bool, string) {
+	out, err := run(context.Background(), psReadTimeout, psAntivirus)
+	if err != nil {
+		return true, ""
+	}
+	ok, why := av.TestFileTests(antivirusOn(out))
+	if !ok {
+		why += ". Windows Security reports that its protection is on"
+	}
+	return ok, why
+}
 
 // refusedAsVirus says whether Windows refused a write because the antivirus
 // found the file (ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED).
@@ -69,7 +91,14 @@ func refusedAsVirus(err error) bool {
 // ps runs one of the package's fixed commands with Windows' own PowerShell,
 // as internal/contain does.
 func ps(ctx context.Context, command string, env ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, psTimeout)
+	_, err := run(ctx, psTimeout, command, env...)
+	return err
+}
+
+// run runs one of the package's fixed commands and returns what it wrote
+// before its last line, which must be "done".
+func run(ctx context.Context, timeout time.Duration, command string, env ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
 	cmd.Env = append(winps.Env(os.Environ()), env...)
@@ -77,12 +106,12 @@ func ps(ctx context.Context, command string, env ...string) error {
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, lastLine(text))
+		return "", fmt.Errorf("%v: %s", err, lastLine(text))
 	}
 	if !strings.HasSuffix(text, "done") {
-		return fmt.Errorf("the command did not finish: %s", lastLine(text))
+		return "", fmt.Errorf("the command did not finish: %s", lastLine(text))
 	}
-	return nil
+	return strings.TrimSuffix(text, "done"), nil
 }
 
 func lastLine(s string) string {

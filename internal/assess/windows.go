@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/antivirus"
 	"whitehat/internal/charter"
 	"whitehat/internal/feeds"
 	"whitehat/internal/snapshot"
@@ -300,6 +301,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 		var bad []string
 		var fixes []Fix
 		partial := false // a problem here that no built-in fix speaks for
+		avAdvice := ""   // where another antivirus is switched on
 		sev := ""
 		for _, it := range items {
 			val := row[it.col]
@@ -329,7 +331,13 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 				case "firewall":
 					fixes = append(fixes, Fix{"control", "firewall-on"})
 				case "antivirus":
-					fixes = append(fixes, Fix{"control", "defender-realtime"})
+					if other := otherAntivirus(s); other != "" {
+						// Defender's switch is not this antivirus's.
+						partial = true
+						avAdvice = "On " + h.Name + ", " + antivirus.Advice(other) + ". If you no longer use " + other + ", uninstall it: Microsoft Defender then takes over again by itself. "
+					} else {
+						fixes = append(fixes, Fix{"control", "defender-realtime"})
+					}
 				default:
 					partial = true
 				}
@@ -343,7 +351,7 @@ func (r *run) windowsProtection(h charter.Host, s *snapshot.Snapshot, v *HostVie
 				Key: "windows/" + h.Name + "/security-center", Host: h.Name, Category: "windows-protection", Severity: bump(sev, h.Criticality, "critical"),
 				Title:          "Windows Security reports problems on " + h.Name,
 				Detail:         "Windows Security Center reported: " + strings.Join(bad, "; ") + ". \"Good\" is the healthy state for each item.",
-				Recommendation: "Open Windows Security on " + h.Name + " and turn the affected protections back on. If another product replaced Microsoft Defender, make sure it is running and registered with Windows Security.",
+				Recommendation: avAdvice + "Open Windows Security on " + h.Name + " and turn the affected protections back on. If another product replaced Microsoft Defender, make sure it is running and registered with Windows Security.",
 				Evidence:       []string{r.snapEv(s, "security_center")},
 				Fixes:          fixes,
 				FixesPartial:   partial && len(fixes) > 0,

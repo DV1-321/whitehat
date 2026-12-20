@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"whitehat/internal/alarmtest"
+	"whitehat/internal/antivirus"
 	"whitehat/internal/charter"
 	"whitehat/internal/snapshot"
 )
@@ -56,6 +57,13 @@ func (r *run) alarmTest(h charter.Host, s *snapshot.Snapshot) {
 
 	var pass, fail, other []string
 	for _, p := range rec.Parts {
+		if p.Name == alarmtest.Antivirus && p.Result == alarmtest.Failed && s.Platform == "windows" {
+			// A test made by a version that did not yet know that the
+			// antivirus on here leaves the test file alone by choice.
+			if ok, why := antivirus.TestFileTests(onAntivirus(s)); !ok {
+				p.Result, p.Why = alarmtest.Untried, why+"; the test that left the file anyway was made before whitehat knew this"
+			}
+		}
 		line := p.Name + " " + p.Result
 		switch p.Result {
 		case alarmtest.Passed:
@@ -113,10 +121,15 @@ func alarmFinding(h charter.Host, s *snapshot.Snapshot, p alarmtest.Part, when s
 	case p.Name == alarmtest.Antivirus:
 		f.Key, f.Severity = "alarmtest/"+h.Name+"/antivirus", bump("high", h.Criticality, "critical")
 		f.Title = "The antivirus on " + h.Name + " did not catch whitehat's test file"
-		f.Detail = "On " + when + " whitehat's weekly alarm test left the antivirus test file, a harmless file every antivirus is built to catch, in whitehat's own folder: " + p.Why + ". Malware written to the disk would likely not be caught either." + again
+		f.Detail = "On " + when + " whitehat's weekly alarm test left the antivirus test file, a harmless file nearly every antivirus is built to catch, in whitehat's own folder: " + p.Why + ". Malware written to the disk would likely not be caught either." + again
 		f.Recommendation = "Open Windows Security on " + h.Name + ", Virus & threat protection, and turn on Real-time protection and Tamper Protection. If another antivirus is installed, open it and check that its real-time protection is on."
 		f.Substance = []string{"the antivirus did not catch the test file"}
-		if s.Platform == "windows" {
+		if others := othersOn(s); s.Platform == "windows" && len(others) > 0 {
+			// Another antivirus is the one on: Defender's switch is not its.
+			names := strings.Join(others, " and ")
+			f.Title = names + " on " + h.Name + " did not catch whitehat's test file"
+			f.Recommendation = "On " + h.Name + ", " + antivirus.Advice(others[0]) + ". If its protection is on and up to date, ask its maker whether it reports the standard antivirus test file: a few leave it alone by choice."
+		} else if s.Platform == "windows" {
 			f.Fixes = []Fix{{"control", "defender-realtime"}}
 		}
 	case p.Name == alarmtest.Watch:

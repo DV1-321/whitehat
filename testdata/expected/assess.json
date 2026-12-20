@@ -298,6 +298,12 @@
   },
   {
    "host": "pvebox",
+   "name": "antivirus",
+   "status": "skip",
+   "note": "no antivirus package is installed; most Linux computers run without one, and whitehat does not ask for one"
+  },
+  {
+   "host": "pvebox",
    "name": "automatic updates",
    "status": "skip",
    "note": "not judged: Proxmox VE advises against unattended upgrades of its own packages; the pending-updates check covers this host"
@@ -421,6 +427,12 @@
    "name": ".NET Framework updates",
    "status": "skip",
    "note": "the downloaded Microsoft releases name no .NET Framework update for Windows 11 version 24H2"
+  },
+  {
+   "host": "winbox",
+   "name": "antivirus",
+   "status": "pass",
+   "note": "Microsoft Defender Antivirus: on, signatures up to date"
   },
   {
    "host": "winbox",

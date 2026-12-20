@@ -37,6 +37,7 @@ type HostView struct {
 	Encryption                  []string
 	KernelGuard                 []string
 	SecurityCenter              []string
+	Antivirus                   []string // which antivirus guards it, one line each
 	Containers                  []string
 	Accounts, Modules           int
 	Notes                       []string

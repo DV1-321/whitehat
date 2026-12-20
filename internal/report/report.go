@@ -359,8 +359,11 @@ func hostMarkdown(res *assess.Result, v *assess.HostView) string {
 	if len(v.Containers) > 0 {
 		item("Containers", strings.Join(v.Containers, "; "))
 	}
-	if len(v.KernelGuard)+len(v.SecurityCenter)+len(v.Encryption) > 0 {
+	if len(v.Antivirus)+len(v.KernelGuard)+len(v.SecurityCenter)+len(v.Encryption) > 0 {
 		w("\n## Protection\n\n")
+		for _, s := range v.Antivirus {
+			w("- Antivirus: %s\n", md(s))
+		}
 		for _, s := range v.SecurityCenter {
 			w("- %s\n", md(s))
 		}
