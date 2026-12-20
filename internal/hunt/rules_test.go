@@ -160,6 +160,21 @@ func TestAutostartNoise(t *testing.T) {
 	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, task("0")), snap(1, task("0")), snap(2, task("1")))); got != "" {
 		t.Errorf("Windows' own task switched on counted:\n%s", got)
 	}
+	// The same, with the whole action line as osquery gives it; a program
+	// that climbs out of System32 still counts.
+	line := func(action, enabled string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["scheduled_tasks"] = rows{{"path": `\Microsoft\Windows\UpdateOrchestrator\Schedule Scan`, "action": action, "enabled": enabled, "hidden": "1"}}
+		})
+	}
+	const uso = ` C:\Windows\system32\usoclient.exe StartScan`
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, line(uso, "0")), snap(1, line(uso, "0")), snap(2, line(uso, "1")))); got != "" {
+		t.Errorf("Windows' own task switched on, whole action line, counted:\n%s", got)
+	}
+	const up = ` C:\Windows\system32\..\..\Users\pat\run.exe StartScan`
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, line(up, "0")), snap(1, line(up, "0")), snap(2, line(up, "1")))); !strings.Contains(got, "new-autostart") {
+		t.Errorf("a task climbing out of System32, switched on, counted nothing:\n%s", got)
+	}
 	// A task that was not there at the start and is switched on later counts.
 	noTasks := with(func(t map[string]rows) { t["scheduled_tasks"] = rows{} })
 	if got := kindsOf(analyze(day0.AddDate(0, 0, 3), nil, snap(0, noTasks), snap(1, task("0")), snap(2, task("1")))); !strings.Contains(got, "new-autostart") {
@@ -342,5 +357,23 @@ func TestWatchWarningsOncePerDay(t *testing.T) {
 	}
 	if rep.Signals[1].Times != 1 {
 		t.Errorf("the next day's warning: %+v", rep.Signals[1])
+	}
+}
+
+// A path that climbs out of a folder only administrators write is not in it.
+func TestSystemPathClimbs(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\Program Files\whitehat\whitehat.exe`:      true,
+		`C:\Windows\System32\OpenSSH\sshd.exe`:        true,
+		`C:\Program Files\..\Users\pat\run.exe`:       false,
+		`C:\Windows\System32\..\..\Users\pat\run.exe`: false,
+		`C:\Program Files\. . .\..\Users\pat\run.exe`: false,
+		`C:\Program Files\x\... \run.exe`:             false,
+		`C:/Program Files/../ProgramData/x/run.exe`:   false,
+		`C:\Program Files\app..v2\run.exe`:            true,
+	} {
+		if got := SystemPath(p); got != want {
+			t.Errorf("SystemPath(%q) = %v, want %v", p, got, want)
+		}
 	}
 }

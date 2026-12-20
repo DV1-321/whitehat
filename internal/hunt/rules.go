@@ -160,6 +160,9 @@ var userWritable = map[string]bool{"tasks": true, "tasks_migrated": true, "spool
 // it that users can write to.
 func SystemPath(p string) bool {
 	p = strings.ToLower(strings.ReplaceAll(p, "/", `\`))
+	if climbs(p) {
+		return false
+	}
 	for _, root := range []string{`c:\program files\`, `c:\program files (x86)\`} {
 		if strings.HasPrefix(p, root) {
 			return true
@@ -169,6 +172,17 @@ func SystemPath(p string) bool {
 		if rest, ok := strings.CutPrefix(p, root); ok {
 			parts := strings.Split(rest, `\`)
 			return len(parts) == 1 || len(parts) == 2 && !userWritable[parts[0]]
+		}
+	}
+	return false
+}
+
+// climbs reports whether a path has a part that leads up out of the folder
+// before it: "..", or dots and spaces that Windows reads as "..".
+func climbs(p string) bool {
+	for _, part := range strings.Split(strings.ReplaceAll(p, "/", `\`), `\`) {
+		if strings.Count(part, ".") >= 2 && strings.Trim(part, ". ") == "" {
+			return true
 		}
 	}
 	return false
@@ -331,8 +345,10 @@ func windowsTaskFlip(c drift.Change) bool {
 	if c.Table != "scheduled_tasks" || c.Was == nil || c.Was["action"] != c.Row["action"] {
 		return false
 	}
-	action := strings.ToLower(c.Row["action"])
-	return strings.HasPrefix(strings.ToLower(c.Row["path"]), `\microsoft\windows\`) &&
+	// osquery gives the whole action line, the program with its arguments;
+	// the program is what is judged (ownTask).
+	action := strings.ToLower(collect.ProgramOnly(c.Row["action"]))
+	return strings.HasPrefix(strings.ToLower(c.Row["path"]), `\microsoft\windows\`) && !climbs(action) &&
 		(strings.HasPrefix(action, `%systemroot%\system32\`) || strings.HasPrefix(action, `%windir%\system32\`) || strings.HasPrefix(action, `c:\windows\system32\`))
 }
 
