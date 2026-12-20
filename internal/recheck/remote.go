@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"whitehat/internal/remediate"
 )
 
 // Another host of the charter is read again the way its owner reads it by
@@ -74,8 +76,11 @@ func Inventory(host, answer string) ([]byte, error) {
 	return b, nil
 }
 
+// short is the other host's words as they may be shown: without the escape
+// codes and control characters a terminal would act on, on one line, and no
+// longer than a few lines.
 func short(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(remediate.PlainText(s)), " ")
 	if s == "" {
 		return "nothing"
 	}

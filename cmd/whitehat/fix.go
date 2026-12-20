@@ -389,7 +389,7 @@ func keepDecoyList(list, sum string) error {
 func failedAll(results []remediate.Result) bool {
 	for _, r := range results {
 		switch r.State {
-		case "fixed", "ok", "skip", "stuck", "left": // stuck and left are said as such, and are no failure
+		case "fixed", "ok", "skip", "stuck", "left", remediate.Held: // stuck, left and held are said as such, and are no failure
 			return false
 		}
 	}
@@ -422,7 +422,7 @@ func endAsYou(tr *progress.Tracker, p *fix.Plan, results []remediate.Result) {
 	}
 	for _, r := range results {
 		switch r.State {
-		case "fixed", "ok":
+		case "fixed", "ok", remediate.Held:
 		case "skip":
 			tr.End(progress.Refused, "Nothing was changed: "+plainError(fmt.Errorf("%s", r.Detail)))
 			return

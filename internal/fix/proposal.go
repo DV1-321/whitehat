@@ -338,9 +338,9 @@ func (pr *Proposal) Describe(p *Plan) string {
 		}
 		b.WriteString("The fix first checks the computer itself and does nothing when the thing is gone, already off, or not what its own check requires.\n")
 		if w := remediate.Lasting(pr.Kind, pr.Target); w == "" {
-			b.WriteString("Nothing is deleted. The change is written to " + remediate.LogName + " in the environment folder and can be undone with: whitehat fix -env <this folder> -undo -proposal " + pr.ID + "\n")
+			b.WriteString("Nothing is deleted. The change is written to " + remediate.LogWords + " and can be undone with: whitehat fix -env <this folder> -undo -proposal " + pr.ID + "\n")
 		} else {
-			b.WriteString("The change is written to " + remediate.LogName + " in the environment folder. " + strings.ToUpper(w[:1]) + w[1:] + ".\n")
+			b.WriteString("The change is written to " + remediate.LogWords + ". " + strings.ToUpper(w[:1]) + w[1:] + ".\n")
 		}
 		b.WriteString("Nothing has been done yet.\n")
 		return b.String()

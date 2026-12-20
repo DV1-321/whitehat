@@ -108,6 +108,14 @@ func TestInventory(t *testing.T) {
 			t.Errorf("%q: %v, want %q", answer, err, want)
 		}
 	}
+	// What the other host says is shown without the codes a terminal acts on,
+	// whether it reports a failure or answers without an inventory.
+	for _, answer := range []string{"whitehat-remote: failed\nosquery \x1b[2J\x1b[31mwas\x07 not found\x1b]0;title\x07\n", "Access \x1b[1Adenied\x1b[0m\r\x08"} {
+		_, err := Inventory("pc2", answer)
+		if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\x08\r") || strings.Contains(err.Error(), "[2J") || strings.Contains(err.Error(), "itle") || !strings.Contains(err.Error(), "was not found") && !strings.Contains(err.Error(), "Access denied") {
+			t.Errorf("%q: %q", answer, err)
+		}
+	}
 	if !strings.Contains(RemoteScript, "collect -host ' + $env:WHITEHAT_TARGET + ' -o -") || strings.Contains(RemoteScript, "\n") {
 		t.Error("the script on the other host is not the one read-only collection")
 	}

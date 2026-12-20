@@ -301,7 +301,7 @@ func (p *Plan) Describe() string {
 	}
 	if p.AsYou {
 		b.WriteString("\nIt first checks the computer itself and does nothing when the finding is already gone. It runs as you, without administrator rights.\n" +
-			"Every change is written to " + remediate.LogName + " in the environment folder.\n")
+			"Every change is written to " + remediate.LogWords + ".\n")
 		return b.String()
 	}
 	undoable := 0
@@ -317,11 +317,11 @@ func (p *Plan) Describe() string {
 	b.WriteString("\nEach step first checks the computer itself and is skipped when there is nothing to do.\n")
 	undo := "whitehat fix -env <this folder> -undo -key " + p.Finding.Key
 	if len(lasting) == 0 {
-		b.WriteString("Nothing is deleted. Every change is written to " + remediate.LogName + " in the environment folder and can be undone with: " + undo + "\n")
+		b.WriteString("Nothing is deleted. Every change is written to " + remediate.LogWords + " and can be undone with: " + undo + "\n")
 		return b.String()
 	}
 	w := strings.Join(lasting, "; ")
-	b.WriteString("Every change is written to " + remediate.LogName + " in the environment folder. " + strings.ToUpper(w[:1]) + w[1:])
+	b.WriteString("Every change is written to " + remediate.LogWords + ". " + strings.ToUpper(w[:1]) + w[1:])
 	b.WriteString(".\n")
 	if undoable > 0 {
 		// The command ends its own line: a period after it would be copied
@@ -469,7 +469,7 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 // Lines renders results as text.
 func Lines(results []remediate.Result) string {
 	var b strings.Builder
-	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong", "stuck": "needs you", "left": "left as you said"}
+	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong", "stuck": "needs you", "left": "left as you said", remediate.Held: "left alone on purpose"}
 	for _, r := range results {
 		fmt.Fprintf(&b, "[%s] %s", words[r.State], r.Title)
 		if r.Detail != "" {

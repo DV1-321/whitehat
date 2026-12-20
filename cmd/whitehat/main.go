@@ -1037,6 +1037,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if n["stuck"] > 0 {
 		fmt.Printf("%d stuck: the updater could install nothing, so it needs you.\n", n["stuck"])
 	}
+	if n[remediate.Held] > 0 {
+		fmt.Printf("%d left alone on purpose, as each says: nothing for you to do.\n", n[remediate.Held])
+	}
 	switch {
 	case *apply:
 		fmt.Printf("Changes are logged in %s.\n", remediate.LogPath(logDir))

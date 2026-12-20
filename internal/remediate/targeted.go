@@ -490,7 +490,7 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	}
 	e, ok := lastTargeted(opt.LogDir, kind, target, where)
 	if !ok {
-		return fmt.Errorf("the log in %s does not show that whitehat made that fix on %s, so there is nothing of its own to undo", opt.LogDir, where)
+		return fmt.Errorf("%s does not show that whitehat made that fix on %s, so there is nothing of its own to undo", LogWords, where)
 	}
 	command := k.Undo(e.Was)
 	if command == "" {

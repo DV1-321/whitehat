@@ -81,7 +81,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) error {
 				fmt.Println("      " + s.Title)
 			}
 		}
-		fmt.Print("Each is what \"whitehat fix -key\" does for that finding; every change is written to " + remediate.LogName + " in the environment folder.\nType APPLY to go ahead: ")
+		fmt.Print("Each is what \"whitehat fix -key\" does for that finding; every change is written to " + remediate.LogWords + ".\nType APPLY to go ahead: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "APPLY" {
 			return fmt.Errorf("not confirmed; nothing was changed")

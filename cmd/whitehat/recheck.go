@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -120,6 +121,10 @@ func recheckOther(c *charter.Charter, name string) (charter.Host, error) {
 // sends into the environment's inventory folder. run is that SSH access.
 func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv string) error {
 	answer, err := run(ctx, recheck.RemoteScript, h.Name)
+	var much *remediate.TooMuchError
+	if errors.As(err, &much) {
+		return err // it was reached; the error says what went wrong
+	}
 	if err != nil {
 		return fmt.Errorf("%s could not be reached over SSH as %s without a password: %w", h.Name, h.SSH, err)
 	}

@@ -102,7 +102,7 @@ func SSHFor(dest string, most time.Duration) Runner {
 		err = cmd.Run()
 		out := buf.b
 		if err == nil && buf.over {
-			return "", fmt.Errorf("%s sent more than %d MB, which no answer of whitehat's is; nothing of it was used", dest, remoteMost>>20)
+			return "", &TooMuchError{Dest: dest}
 		}
 		if err != nil {
 			hint := ""
@@ -110,10 +110,18 @@ func SSHFor(dest string, most time.Duration) Runner {
 			if elevated && errors.As(err, &ee) && ee.ExitCode() == 255 {
 				hint = " (with administrator rights whitehat does not read your SSH configuration file, ~/.ssh/config, so a host name, port, key or jump host set only there is not used: write the address the host is reached at in the charter's ssh column, or start this from a prompt without administrator rights)"
 			}
-			return "", fmt.Errorf("%v: %s%s", err, plainText(string(out)), hint)
+			return "", fmt.Errorf("%v: %s%s", err, PlainText(string(out)), hint)
 		}
 		return string(out), nil
 	}
+}
+
+// TooMuchError is another host sending more than remoteMost for one command:
+// it was reached, and answered too much.
+type TooMuchError struct{ Dest string }
+
+func (e *TooMuchError) Error() string {
+	return fmt.Sprintf("%s answered over SSH with more than %d MB, which no answer of whitehat's is; nothing of it was used", e.Dest, remoteMost>>20)
 }
 
 // remoteMost is the most that is kept of what another host sends for one
@@ -136,24 +144,54 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// plainText is the text of another host's error as a person may be shown it:
+// PlainText is the text of another host's error as a person may be shown it:
 // without the escape codes and other control characters a terminal would act
 // on (a host someone else controls could use them to hide or fake lines), and
 // no longer than a screen.
-func plainText(s string) string {
+func PlainText(s string) string {
 	var b strings.Builder
-	esc := false
+	// An escape sequence is dropped whole: ESC and one character; a control
+	// sequence (ESC [) up to its final character; an operating system command
+	// (ESC ], such as a window title) up to its end, BEL or ESC \. A line
+	// break ends any of them.
+	const (
+		plain = iota
+		esc
+		csi
+		osc
+	)
+	state := plain
 	for _, r := range s {
+		if state != plain && r == '\n' {
+			state = plain
+		}
+		switch {
+		case state == esc:
+			switch r {
+			case '[':
+				state = csi
+			case ']':
+				state = osc
+			default:
+				state = plain
+			}
+			continue
+		case state == csi:
+			if r >= 0x40 && r <= 0x7e {
+				state = plain
+			}
+			continue
+		case state == osc:
+			if r == 0x07 {
+				state = plain
+			} else if r == 0x1b {
+				state = esc // ESC \ ends it; the backslash goes as ESC's one character
+			}
+			continue
+		}
 		switch {
 		case r == 0x1b:
-			esc = true // an escape sequence: dropped up to its final letter
-		case esc:
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '\n' {
-				esc = false
-			}
-			if r == '\n' {
-				b.WriteRune(r)
-			}
+			state = esc
 		case r == '\n' || r == '\t':
 			b.WriteRune(r)
 		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069):

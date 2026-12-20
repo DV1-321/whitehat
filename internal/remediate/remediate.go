@@ -106,17 +106,17 @@ func (c Control) here() bool {
 	return c.OS == thisOS
 }
 
-// count is the number a check's answer begins with, or -1.
 // leftAlone counts the programs a fix says it left alone on purpose: the
-// names before its reason in brackets, separated by commas.
+// names before its reason in brackets, separated by commas or semicolons.
 func leftAlone(left string) int {
 	names, _, _ := strings.Cut(left, " (")
 	if strings.TrimSpace(names) == "" {
 		return 0
 	}
-	return strings.Count(names, ", ") + 1
+	return strings.Count(names, ", ") + strings.Count(names, "; ") + 1
 }
 
+// count is the number a check's answer begins with, or -1.
 func count(detail string) int {
 	n, i := 0, 0
 	for i < len(detail) && detail[i] >= '0' && detail[i] <= '9' && i < 6 {
@@ -749,11 +749,15 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 				r.Detail += "; takes effect after a restart"
 			}
 		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
-			r.State, r.Detail = "fixed", "was: "+was+"; what is left needs a person: "+again.Detail
+			rest := "what is left needs a person: "
+			if after > 0 && leftAlone(left) >= after {
+				rest = "what is left, it leaves alone on purpose: "
+			}
+			r.State, r.Detail = "fixed", "was: "+was+"; "+rest+again.Detail
 		} else if n := count(again.Detail); c.Partial && again.State == "bad" && n > 0 && leftAlone(left) >= n {
 			// Everything still waiting is what the fix leaves alone on
 			// purpose (said below, with the reason): nobody is needed.
-			r.State, r.Detail = "stuck", again.Detail+"; nothing was installed, because all of it is left alone on purpose"
+			r.State, r.Detail = Held, again.Detail+"; nothing was installed, because all of it is left alone on purpose"
 		} else if c.Partial && again.State == "bad" {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
 		} else {
@@ -783,7 +787,7 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 			return fmt.Errorf("whitehat does not switch %q off again; change it in Windows Security if you must", c.Title)
 		}
 		if !lastFixed(opt.LogDir, id, opt.Where) {
-			return fmt.Errorf("the log in %s does not show that whitehat fixed %s, so there is nothing of its own to undo", opt.LogDir, id)
+			return fmt.Errorf("%s does not show that whitehat fixed %s, so there is nothing of its own to undo", LogWords, id)
 		}
 		_, err := run(ctx, c.Undo, opt.Target)
 		outcome := "undone"
@@ -798,6 +802,16 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 
 // LogName is the record of every change, one JSON object per line.
 const LogName = "remediation-log.jsonl"
+
+// Held is a fix's result when everything it found is what it leaves alone
+// on purpose, such as OpenSSH updated over SSH: nothing was done and nobody
+// is needed. It is no failure, and not "stuck" either.
+const Held = "held"
+
+// LogWords is how the log is named to a person. A run with administrator
+// rights keeps it in whitehat's admin folder and any other in the environment
+// folder (see LogPath), so neither place is named.
+const LogWords = "whitehat's log of changes"
 
 type logEntry struct {
 	At      time.Time `json:"at"`

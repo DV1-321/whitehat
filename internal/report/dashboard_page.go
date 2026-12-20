@@ -261,7 +261,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Again}}<br>Something keeps switching this off. If it is not you, treat it as a sign of an attack and look at the findings for this computer.{{end}}
 {{if .Undo}}<br><span class="muted">To put it back as it was, {{if .Remote}}on {{.Host}}, {{end}}from an elevated prompt: <code>{{.Undo}}</code></span>{{else if .Update}}{{if not .Failed}}<br><span class="muted">whitehat takes no update out again; the program's own uninstaller or Windows' update history does.</span>{{end}}{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</li>
 {{end}}</ul>
-<p class="muted">The last 30 days, newest first. Every change is also in <code>remediation-log.jsonl</code> in the environment folder of the computer it was made on.</p>
+<p class="muted">The last 30 days, newest first. Every change is also in whitehat's log of changes on the computer it was made on.</p>
 {{else}}<p class="muted">It has changed nothing by itself in the last 30 days.</p>{{end}}</div>
 {{end}}{{if .Questions}}<h2>Questions for you</h2>
 <p class="muted">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. A yes given at this computer also takes the finding out of the open ones and out of the score, for as long as it stays about the same things. The questions are whitehat's own words, not a model's.</p>
