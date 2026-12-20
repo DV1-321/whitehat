@@ -251,7 +251,11 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return nil
 	}
 
-	p, err := fix.For(dir, *key, local)
+	find := fix.For
+	if *undo {
+		find = fix.ForUndo
+	}
+	p, err := find(dir, *key, local)
 	if err != nil {
 		return err
 	}

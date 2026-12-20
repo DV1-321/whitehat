@@ -464,3 +464,25 @@ func TestDescribeInWords(t *testing.T) {
 		t.Errorf("service commands:\n%s", c)
 	}
 }
+
+// A fix that worked takes its finding away; undoing it then goes by the
+// newest earlier assessment that had the finding.
+func TestForUndoAfterTheFindingIsGone(t *testing.T) {
+	env := environment(t, "| auto_actions | approve |\n", svc("here"))
+	later := map[string]any{"at": now.Add(time.Hour), "findings": []assess.Finding{{Key: "banner/here", Host: "here", Severity: "info", Title: "no banner"}}}
+	earlier := map[string]any{"at": now, "findings": []assess.Finding{svc("here")}}
+	b, _ := json.Marshal(earlier)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), b, 0o640)
+	b, _ = json.Marshal(later)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1300Z-findings.json"), b, 0o640)
+	if _, err := For(env, "events/here/service-path", "here"); err == nil {
+		t.Fatal("the newest assessment still has it")
+	}
+	p, err := ForUndo(env, "events/here/service-path", "here")
+	if err != nil || len(p.Steps) != 1 || p.Steps[0].Target != "Odd Service" {
+		t.Fatalf("%v %+v", err, p)
+	}
+	if _, err := ForUndo(env, "events/here/never", "here"); err == nil || !strings.Contains(err.Error(), "no assessment has") {
+		t.Errorf("a finding no assessment had: %v", err)
+	}
+}

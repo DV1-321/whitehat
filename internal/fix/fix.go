@@ -72,6 +72,12 @@ type Plan struct {
 
 // Latest returns the findings of the newest assessment.
 func Latest(env string) ([]assess.Finding, error) {
+	return newestWith(env, nil)
+}
+
+// newestWith returns the findings of the newest assessment for which has
+// says true (nil: any).
+func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, error) {
 	files, _ := filepath.Glob(filepath.Join(env, "reports", "*-findings.json"))
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
@@ -99,7 +105,7 @@ func Latest(env string) ([]assess.Finding, error) {
 			bad = fmt.Errorf("%s: %v", f, err)
 			continue
 		}
-		if run.At.After(now) {
+		if run.At.After(now) || has != nil && !has(run.Findings) {
 			continue
 		}
 		if newest == nil || !run.At.Before(newest.At) {
@@ -180,6 +186,37 @@ func For(env, key, local string) (*Plan, error) {
 		return nil, fmt.Errorf("the newest assessment has no finding %q; it may be resolved already. Re-assess and look again", key)
 	}
 	return planFor(env, c, *of, local)
+}
+
+// ForUndo builds the plan for undoing whitehat's fixes of one finding. A fix
+// that worked takes its finding away, so where the newest assessment no
+// longer has it, the newest earlier one that did says which fixes it had;
+// Undo then reverses those the log shows whitehat made, as before.
+func ForUndo(env, key, local string) (*Plan, error) {
+	if !ValidKey(key) {
+		return nil, fmt.Errorf("%q is not a finding's key", key)
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return nil, err
+	}
+	findings, err := newestWith(env, func(fs []assess.Finding) bool {
+		for _, f := range fs {
+			if f.Key == key {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return nil, fmt.Errorf("no assessment has a finding %q, so whitehat does not know which of its fixes to undo", key)
+	}
+	for _, f := range findings {
+		if f.Key == key {
+			return planFor(env, c, f, local)
+		}
+	}
+	return nil, fmt.Errorf("no assessment has a finding %q", key)
 }
 
 // planFor builds the plan for one finding under the charter c.

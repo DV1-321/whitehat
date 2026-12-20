@@ -353,7 +353,7 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) error {
 	was, ok := remediate.LastFix(opt.LogDir, s.Kind, s.Target, p.Host.Name)
 	if !ok {
-		return fmt.Errorf("the log in %s does not show that whitehat made that change on %s, so there is nothing of its own to undo", opt.LogDir, p.Host.Name)
+		return fmt.Errorf("%s does not show that whitehat made that change on %s, so there is nothing of its own to undo", remediate.LogWords, p.Host.Name)
 	}
 	err := n.Undo(ctx, opt.LogDir, s.Target, was, opt.Now)
 	outcome := "undone"
