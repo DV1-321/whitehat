@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"whitehat/internal/decide"
 	"whitehat/internal/recheck"
 	"whitehat/internal/snapshot"
 )
@@ -78,5 +80,35 @@ func TestConfirmDue(t *testing.T) {
 	os.WriteFile(filepath.Join(env, "inventory", "h1-20261202T110000Z.json"), []byte("{}"), 0o640)
 	if confirmDue(env, "h1", now) {
 		t.Fatal("tried again within six hours, with a newer inventory")
+	}
+}
+
+// The confirm window shows each finding under the title and severity the
+// newest assessment gives it, not those a program could have written into
+// the answer; the answer's own title is shown beside it where it differs.
+func TestConfirmListTitles(t *testing.T) {
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-20T1200Z-findings.json"), []byte(`{"environment":"lab","generated_at":"2026-12-20T12:00:00Z","findings":[`+
+		`{"key":"defender/pc1/off","host":"pc1","severity":"critical","title":"Microsoft Defender is switched off on pc1"},`+
+		`{"key":"ports/pc1/open","host":"pc1","severity":"low","title":"pc1 offers port 8080"}]}`), 0o640)
+	at := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
+	waiting := []decide.Decision{
+		{Key: "defender/pc1/off", Host: "pc1", Severity: "low", Title: "A printer driver is old", At: at, Verdict: "expected"},
+		{Key: "ports/pc1/open", Host: "pc1", Severity: "low", Title: "pc1 offers port 8080", At: at, Verdict: "expected"},
+		{Key: "gone/pc1/x", Host: "pc1", Severity: "medium", Title: "Something gone", At: at, Verdict: "expected"},
+	}
+	list, n := confirmList(env, waiting)
+	if n != 3 {
+		t.Errorf("findings: %d", n)
+	}
+	for _, want := range []string{
+		" 1. [critical] pc1: Microsoft Defender is switched off on pc1\n    the answer itself calls it \"A printer driver is old\"\n",
+		" 2. [low] pc1: pc1 offers port 8080\n    answered 2026-12-20 12:30 UTC\n",
+		" 3. [medium] pc1: Something gone\n    this finding is not in the newest assessment",
+	} {
+		if !strings.Contains(list, want) {
+			t.Errorf("no %q in:\n%s", want, list)
+		}
 	}
 }

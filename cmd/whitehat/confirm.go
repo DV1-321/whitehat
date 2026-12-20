@@ -8,9 +8,11 @@ import (
 	"runtime"
 	"strings"
 
+	"whitehat/internal/assess"
 	"whitehat/internal/collect"
 	"whitehat/internal/decide"
 	"whitehat/internal/feeds"
+	"whitehat/internal/fix"
 	"whitehat/internal/notify"
 )
 
@@ -59,37 +61,9 @@ func confirmAnswers(dir string, pause bool) (err error) {
 	if !collect.Elevated() {
 		return fmt.Errorf("%d answer(s) wait for your confirmation, and confirming needs administrator rights. Run this from an elevated prompt:\n    whitehat decisions -confirm -env %s\nor press \"Confirm my answers\" on the page", len(waiting), dir)
 	}
-	// The newest answer about each finding is shown; earlier ones about the
-	// same finding are kept with it.
-	newest := map[string]int{}
-	var order []string
-	for i, d := range waiting {
-		k := d.Host + "\x00" + d.Key
-		if _, seen := newest[k]; !seen {
-			order = append(order, k)
-		}
-		newest[k] = i
-	}
+	list, findings := confirmList(dir, waiting)
 	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\n\n")
-	for n, k := range order {
-		d := waiting[newest[k]]
-		always := ""
-		if d.Standing {
-			always = "  ALWAYS: also when it lists something more"
-		}
-		sev := d.Severity
-		if sev == "" {
-			sev = "severity not noted"
-		}
-		fmt.Printf("%2d. [%s] %s: %s%s\n    answered %s", n+1, feeds.Clean(sev), feeds.Clean(d.Host), feeds.Clean(d.Title), always, d.At.UTC().Format("2006-01-02 15:04 UTC"))
-		if d.Note != "" {
-			fmt.Printf(", with the words %q", feeds.Clean(d.Note))
-		}
-		fmt.Println()
-	}
-	if more := len(waiting) - len(order); more > 0 {
-		fmt.Printf("\nand %d earlier answer(s) about the same findings.\n", more)
-	}
+	fmt.Print(list)
 	fmt.Print("\nAre these all yours? An answer you did not give means a program on this computer wrote it: then type anything else, and look at the finding it is about.\nType YES to confirm them: ")
 	line, err := consoleLine()
 	if err != nil {
@@ -101,8 +75,63 @@ func confirmAnswers(dir string, pause bool) (err error) {
 	if err := decide.Confirm(dir, waiting); err != nil {
 		return err
 	}
-	fmt.Printf("Confirmed %d answer(s) about %d finding(s). They count from now on.\n", len(waiting), len(order))
+	fmt.Printf("Confirmed %d answer(s) about %d finding(s). They count from now on.\n", len(waiting), findings)
 	// A second witness, away from this computer.
-	tellAwayAnchored(context.Background(), dir, notify.Answers, len(order), "")
+	tellAwayAnchored(context.Background(), dir, notify.Answers, findings, "")
 	return nil
+}
+
+// confirmList is what the window shows of the answers that wait: the newest
+// about each finding (earlier ones about the same finding are kept with it),
+// under the title and severity the newest assessment gives that finding. A
+// program that wrote an answer could have written any title into it, so the
+// title in the answer is shown only beside the real one, where they differ.
+func confirmList(dir string, waiting []decide.Decision) (string, int) {
+	newest := map[string]int{}
+	var order []string
+	for i, d := range waiting {
+		k := d.Host + "\x00" + d.Key
+		if _, seen := newest[k]; !seen {
+			order = append(order, k)
+		}
+		newest[k] = i
+	}
+	now := map[string]assess.Finding{}
+	if all, err := fix.Latest(dir); err == nil {
+		for _, f := range all {
+			now[f.Host+"\x00"+f.Key] = f
+		}
+	}
+	var b strings.Builder
+	for n, k := range order {
+		d := waiting[newest[k]]
+		always := ""
+		if d.Standing {
+			always = "  ALWAYS: also when it lists something more"
+		}
+		title, sev := d.Title, d.Severity
+		f, known := now[k]
+		if known {
+			title, sev = f.Title, f.Severity
+		}
+		if sev == "" {
+			sev = "severity not noted"
+		}
+		fmt.Fprintf(&b, "%2d. [%s] %s: %s%s\n", n+1, feeds.Clean(sev), feeds.Clean(d.Host), feeds.Clean(title), always)
+		switch {
+		case !known:
+			fmt.Fprintf(&b, "    this finding is not in the newest assessment, so the title above is the one written in the answer\n")
+		case feeds.Clean(d.Title) != feeds.Clean(f.Title):
+			fmt.Fprintf(&b, "    the answer itself calls it %q\n", feeds.Clean(d.Title))
+		}
+		fmt.Fprintf(&b, "    answered %s", d.At.UTC().Format("2006-01-02 15:04 UTC"))
+		if d.Note != "" {
+			fmt.Fprintf(&b, ", with the words %q", feeds.Clean(d.Note))
+		}
+		b.WriteString("\n")
+	}
+	if more := len(waiting) - len(order); more > 0 {
+		fmt.Fprintf(&b, "\nand %d earlier answer(s) about the same findings.\n", more)
+	}
+	return b.String(), len(order)
 }
