@@ -209,6 +209,17 @@ func TestWhitehatOwnTasks(t *testing.T) {
 	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, none), snap(1, state(nil)))); got != "" {
 		t.Errorf("whitehat's own tasks counted:\n%s", got)
 	}
+	// osquery itself gives the whole action line: no working folder (so a
+	// space first), the program and its arguments.
+	full := func(ts, ms rows) (rows, rows) {
+		ts[0]["action"] = ` C:\WINDOWS\system32\conhost.exe --headless powershell.exe -NoProfile -Command "& 'C:\Program Files\whitehat\whitehat.exe' watch -env 'C:\e'"`
+		ts[1]["action"] = " " + pf + ` remediate -apply -auto -env "C:\e"`
+		ts[2]["action"] = ` powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "& 'C:\Program Files\whitehat\whitehat.exe' news -env 'C:\e'"`
+		return ts, ms
+	}
+	if got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, none), snap(1, state(full)))); got != "" {
+		t.Errorf("whitehat's own tasks counted when read with osquery's whole action line:\n%s", got)
+	}
 	for name, c := range map[string]struct {
 		change func(tasks, marks rows) (rows, rows)
 		want   string
@@ -225,6 +236,10 @@ func TestWhitehatOwnTasks(t *testing.T) {
 		}, "whitehat auto remediation"},
 		"a place anyone can write": {func(ts, ms rows) (rows, rows) {
 			ts[1]["action"] = `C:\Users\pat\whitehat.exe`
+			return ts, ms
+		}, "whitehat auto remediation"},
+		"a place anyone can write, in osquery's whole line": {func(ts, ms rows) (rows, rows) {
+			ts[1]["action"] = ` C:\Users\pat\whitehat.exe remediate -apply -auto`
 			return ts, ms
 		}, "whitehat auto remediation"},
 		"another program": {func(ts, ms rows) (rows, rows) {

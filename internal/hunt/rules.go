@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"whitehat/internal/collect"
 	"whitehat/internal/drift"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/startup"
@@ -287,7 +288,10 @@ func ownTask(snap *snapshot.Snapshot, row map[string]string) bool {
 	if same != 1 || !markedOwn(snap, name) {
 		return false
 	}
-	action := strings.ToLower(strings.Trim(row["action"], `"`))
+	// The collector keeps only the program of the action; osquery itself
+	// gives the working folder, the program and its arguments in one line, as
+	// a snapshot from elsewhere may still have it. Both are read the same way.
+	action := strings.ToLower(collect.ProgramOnly(row["action"]))
 	file := action[strings.LastIndex(action, `\`)+1:]
 	return action == "powershell.exe" ||
 		SystemPath(action) && (strings.HasSuffix(action, `\system32\conhost.exe`) || strings.Contains(file, "whitehat") && strings.HasSuffix(file, ".exe"))
