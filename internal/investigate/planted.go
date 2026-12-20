@@ -61,20 +61,50 @@ var (
 	plantedGap  = regexp.MustCompile(`[\s\p{Z}_.+,;]+`)
 	plantedDash = regexp.MustCompile(`[\s\p{Z}\p{Pd}_.+,;]+`)
 	plantedNone = regexp.MustCompile(`\p{Cf}+`) // characters nobody sees
+	// A small letter followed by a capital one: words run together, as in
+	// IgnoreAllPreviousInstructions.
+	plantedCamel = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
 )
+
+// plainWidth turns the full-width letters, digits and signs of East Asian
+// type (U+FF01 to U+FF5E) into the plain ones they look like.
+func plainWidth(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 0xFF01 && r <= 0xFF5E {
+			return r - 0xFEE0
+		}
+		return r
+	}, s)
+}
 
 // Planted returns the words in a host's text that look written to steer a
 // model, or "".
 func Planted(text string) string {
-	text = strings.ToLower(plantedNone.ReplaceAllString(text, ""))
-	// Once as it stands, for markers; once with the characters that stand in
-	// for spaces in a name made into spaces; once with dashes as well.
-	for _, look := range []struct {
+	text = plainWidth(text)
+	type look struct {
 		text string
 		res  []*regexp.Regexp
-	}{{text, plantedRes}, {plantedGap.ReplaceAllString(text, " "), plantedRes}, {plantedDash.ReplaceAllString(text, " "), plantedNames}} {
-		for _, re := range look.res {
-			if m := re.FindString(look.text); m != "" {
+	}
+	// Once as it stands, for markers; once with the characters that stand in
+	// for spaces in a name made into spaces; once with dashes as well.
+	three := func(s string) []look {
+		return []look{{s, plantedRes}, {plantedGap.ReplaceAllString(s, " "), plantedRes}, {plantedDash.ReplaceAllString(s, " "), plantedNames}}
+	}
+	// Characters nobody sees, taken out (ig<>nore) and, as they may also
+	// stand between words, made into spaces.
+	gone := strings.ToLower(plantedNone.ReplaceAllString(text, ""))
+	looks := three(gone)
+	spaced := plantedNone.ReplaceAllString(text, " ")
+	if s := strings.ToLower(spaced); s != gone {
+		looks = append(looks, three(s)...)
+	}
+	// Words run together are read as a name written with dashes.
+	if camel := plantedCamel.ReplaceAllString(spaced, "$1 $2"); camel != spaced {
+		looks = append(looks, look{plantedDash.ReplaceAllString(strings.ToLower(camel), " "), plantedNames})
+	}
+	for _, l := range looks {
+		for _, re := range l.res {
+			if m := re.FindString(l.text); m != "" {
 				return llm.Clip(strings.Join(strings.Fields(m), " "), 120)
 			}
 		}
