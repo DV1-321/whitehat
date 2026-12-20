@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"whitehat/internal/agent"
@@ -61,10 +62,30 @@ func cmdDrill(args []string) error {
 			return err
 		}
 	}
+	return drillEnd(r)
+}
+
+// drillEnd is how the command ends: with an error, so a script sees it, when a
+// part failed or could not be tried.
+func drillEnd(r *drill.Result) error {
 	if n := len(r.Failed()); n > 0 {
 		return fmt.Errorf("the drill failed in %d part(s)", n)
 	}
+	if u := r.Untried(); len(u) > 0 && !triedOut() {
+		return fmt.Errorf("the drill could not try %d part(s) (%s), so it does not show that they work; the reason is above", len(u), strings.Join(u, ", "))
+	}
 	return nil
+}
+
+// triedOut reports whether this drill is the try-out of this very version
+// that an update runs (worksHere). Every whitehat since self-update began asks
+// for it as plain "whitehat drill" and takes any failure to mean that the new
+// version does not work, which then is never installed by itself again; a part
+// that could not be tried says nothing of the kind, so there it does not
+// count.
+func triedOut() bool {
+	n := loadUpdate()
+	return n.To == Version && n.State == upChecking
 }
 
 // cmdPCI prints the open findings under the PCI DSS requirements they touch.
