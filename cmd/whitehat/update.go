@@ -498,6 +498,8 @@ func notYet(dir, v, rule string, n updateNote, now time.Time) string {
 	switch {
 	case rule != "alone" && rule != "follow":
 		return "the charter does not let whitehat update itself (self_update)"
+	case n.TakenBack && n.To == v:
+		return "you took it back after it was installed, so it is not installed by itself again"
 	case slices.Contains(n.Never, v):
 		return "it was installed before, did not work here and was taken back"
 	case n.Try.To == v && !n.Try.At.After(now) && now.Sub(n.Try.At) < agent.ReachRetry:
@@ -1162,6 +1164,9 @@ func updateText(n updateNote) string {
 	case upDone:
 		return fmt.Sprintf("The last update, from %s to %s at %s, went well.", n.From, n.To, at)
 	case upUndone:
+		if n.TakenBack {
+			return fmt.Sprintf("You took the update to %s back at %s, and %s was installed again. It is not installed by itself again.", n.To, at, n.From)
+		}
 		return fmt.Sprintf("The update to %s at %s was taken back, and %s was installed again: %s. It is not tried again by itself.", n.To, at, n.From, why)
 	case upStuck:
 		return fmt.Sprintf("The update to %s at %s went wrong: %s; and %s could not be put back: %s. Install whitehat again from its release page.", n.To, at, why, n.From, strings.TrimSuffix(n.Back, "."))

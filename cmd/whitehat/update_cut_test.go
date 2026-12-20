@@ -347,8 +347,11 @@ func TestUpdateAskedFor(t *testing.T) {
 	}
 	pc.restart()
 	n := loadUpdate()
-	if got := updateTrouble(n, noon); got != "" || !strings.Contains(updateText(n), "you took it back") {
+	if got := updateTrouble(n, noon); got != "" || !strings.Contains(updateText(n), "You took the update to 0.5.0 back") || strings.Contains(updateText(n), "did not work") {
 		t.Errorf("%q, %q", got, updateText(n))
+	}
+	if why := notYet(pc.env, "0.5.0", "alone", n, noon); !strings.Contains(why, "you took it back") || strings.Contains(why, "did not work") {
+		t.Errorf("not yet: %q", why)
 	}
 	if hourly(ctx, pc.env, "alone", noon.Add(9*time.Hour)) || pc.installed() != "0.4.0" {
 		t.Error("what the owner took back was installed again")
