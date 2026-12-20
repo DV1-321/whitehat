@@ -159,3 +159,29 @@ func TestRunSawDrill(t *testing.T) {
 		t.Fatalf("saw %v, err %v, alerts %v", saw, err, Alerts(env, 10))
 	}
 }
+
+// On Linux an account with id 0 that is not root is a new administrator,
+// though it is in no administrators' group.
+func TestNewRootByAnotherName(t *testing.T) {
+	linux := func(users rows) *snapshot.Snapshot {
+		s := snap(map[string]snapshot.Table{"users": {Rows: users}, "admins": {Rows: rows{{"username": "alex", "groupname": "sudo"}}}})
+		s.Platform = "linux"
+		return s
+	}
+	base := rows{{"uid": "0", "username": "root", "shell": "/bin/bash"}, {"uid": "1000", "username": "alex", "shell": "/bin/bash"}}
+	w := &Watcher{}
+	if r := w.Check(linux(base), t0); len(r.Signs) != 0 {
+		t.Fatalf("baseline: %+v", r)
+	}
+	r := w.Check(linux(append(append(rows{}, base...), map[string]string{"uid": "0", "username": "toor", "shell": "/bin/sh"})), t0.Add(time.Minute))
+	if keys(r) != "new-admin" || r.Signs[0].Detail != "toor" {
+		t.Fatalf("a second root: %+v", r)
+	}
+	// A low id with a shell to sign in with is a new account.
+	w = &Watcher{}
+	w.Check(linux(base), t0)
+	r = w.Check(linux(append(append(rows{}, base...), map[string]string{"uid": "998", "username": "svc", "shell": "/bin/bash"})), t0.Add(time.Minute))
+	if keys(r) != "new-account" || r.Signs[0].Detail != "svc" {
+		t.Fatalf("a low id with a shell: %+v", r)
+	}
+}

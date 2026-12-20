@@ -198,7 +198,9 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 			return false // not asked on this platform
 		}
 		if t.Error != "" {
-			res.Notes = append(res.Notes, label+" could not be read")
+			if !contains(res.Notes, label+" could not be read") {
+				res.Notes = append(res.Notes, label+" could not be read")
+			}
 			return false
 		}
 		return true
@@ -334,6 +336,21 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		return out
 	}
 	newAdmin := fresh("new-admin", "admins", "the administrators list", func(r map[string]string) string { return r["username"] })
+	// On Linux and macOS an account with id 0 is root by another name: an
+	// administrator, whatever group it is in or is not in.
+	if s.Platform == "linux" || s.Platform == "darwin" {
+		for _, u := range fresh("new-root", "users", "local accounts", func(r map[string]string) string {
+			if strings.TrimSpace(r["uid"]) == "0" && r["username"] != "root" {
+				return r["username"]
+			}
+			return ""
+		}) {
+			if !contains(newAdmin, u) {
+				newAdmin = append(newAdmin, u)
+			}
+		}
+		sort.Strings(newAdmin)
+	}
 	if len(newAdmin) > 0 {
 		add("new-admin", limit(newAdmin))
 	}
@@ -563,8 +580,9 @@ func distinct(items []string) []string {
 
 // personAccount reports whether a row of the users table is an account a
 // person could sign in with, rather than one a program installed for itself:
-// on Linux an id from 1000 (below "nobody"), on macOS from 500 and no name
-// starting with an underscore. On Windows every local account counts.
+// on Linux an id from 1000 (below "nobody") or any account with a shell to
+// sign in with, on macOS from 500 and no name starting with an underscore.
+// On Windows every local account counts.
 func personAccount(platform string, r map[string]string) bool {
 	if r["username"] == "" {
 		return false
@@ -572,13 +590,26 @@ func personAccount(platform string, r map[string]string) bool {
 	uid, err := strconv.ParseInt(r["uid"], 10, 64)
 	switch platform {
 	case "linux":
-		return err == nil && uid >= 1000 && uid < 60000
+		return err == nil && uid >= 1000 && uid < 60000 || loginShell(r["shell"])
 	case "darwin":
 		return err == nil && uid >= 500 && !strings.HasPrefix(r["username"], "_")
 	}
 	return true
 }
 
+// loginShell reports whether shell is one a person can sign in with: not
+// empty, and none of those that refuse a sign-in or only do one thing.
+func loginShell(shell string) bool {
+	shell = strings.TrimSpace(shell)
+	if shell == "" {
+		return false
+	}
+	switch filepath.Base(shell) {
+	case "nologin", "false", "true", "sync", "halt", "shutdown", "git-shell":
+		return false
+	}
+	return true
+}
 func contains(list []string, v string) bool {
 	for _, x := range list {
 		if strings.EqualFold(x, v) {
