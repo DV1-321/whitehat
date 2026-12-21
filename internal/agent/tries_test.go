@@ -78,6 +78,16 @@ func TestTries(t *testing.T) {
 	if w := words(State{Now: now, FixesAlone: true}); w != "" {
 		t.Errorf("nothing to come: %q", w)
 	}
+	// What whitehat leaves for the owner is still said with finding_fixes: alone.
+	var wait string
+	for _, n := range Needs(State{Now: now, FixesAlone: true, Waiting: 2}, true) {
+		if n.Kind == "fix-wait" {
+			wait = n.Text + " " + n.How
+		}
+	}
+	if !strings.Contains(wait, "2 open findings") || !strings.Contains(wait, "They wait for you") || !strings.Contains(wait, "Fix all") {
+		t.Errorf("what waits for the owner: %q", wait)
+	}
 }
 
 // A try dated in the future (a clock that was ahead, or a note written by

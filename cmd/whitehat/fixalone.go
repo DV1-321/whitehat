@@ -118,7 +118,7 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 			changed = true
 		}
 		switch {
-		case !allFine(results):
+		case !fineOrHeld(results):
 			d.Failed++
 		case made:
 			d.Fixed++
@@ -137,6 +137,19 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 		tellAway(ctx, dir, notify.FixedAlone, d.Fixed)
 	}
 	return d
+}
+
+// fineOrHeld reports whether every step found the computer fine, made it so,
+// or left what it found alone on purpose (remediate.Held, such as OpenSSH over
+// SSH). Such a fix is noted as tried, so that it waits before the next try,
+// but it did not fail.
+func fineOrHeld(results []remediate.Result) bool {
+	for _, r := range results {
+		if r.State != "fixed" && r.State != "ok" && r.State != remediate.Held {
+			return false
+		}
+	}
+	return len(results) > 0
 }
 
 // answered is what a fix's steps answered, on one line, for the note of what

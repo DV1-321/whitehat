@@ -132,8 +132,13 @@ type State struct {
 	// still open; Tried is how often.
 	FixesAlone bool
 	Later      int
-	Stuck      []Follow
-	Tried      int
+	// Waiting: with finding_fixes: alone, the open findings of medium
+	// severity or worse with a built-in fix that whitehat leaves for the
+	// owner (it removes something for good, or the charter does not let it
+	// reach the host alone).
+	Waiting int
+	Stuck   []Follow
+	Tried   int
 	// Alike are the findings whitehat set aside by itself, the way the owner
 	// answered them before (auto_answers: alike).
 	Alike []Follow
@@ -351,7 +356,7 @@ func NeedBrief(s State, model bool) (bool, string) {
 // Need is one thing only the owner can do.
 type Need struct {
 	Rank int    `json:"rank"` // lower is more urgent
-	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, exposed, drill, question, collect, reach, reach-fix, fix, fix-stuck, alike, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
+	Kind string `json:"kind"` // inquiry, case, isolated, compromise, charter, fix-back, exploited, watch-warn, exposed, drill, question, collect, reach, reach-fix, fix, fix-wait, fix-stuck, alike, confirm, draft, look, alone, alone-again, alone-failed, alone-update, alone-down, alone-host, notify, watch, watch-gap, model, habit, whitehat
 	Host string `json:"host,omitempty"`
 	Text string `json:"text"`
 	How  string `json:"how,omitempty"` // a command or a place on the page
@@ -609,7 +614,13 @@ func Needs(s State, model bool) []Need {
 		}
 		add(9, "fix", "", said+" One that removes something for good, or that the charter does not let it reach, still waits for you.",
 			"\"What whitehat did by itself\" on the overview lists each, with how to undo it; the finding itself says what the fix answered.")
-	} else if s.Fixable > 0 && !s.FixesAlone {
+	}
+	if s.FixesAlone && s.Waiting > 0 {
+		add(6, "fix-wait", "", plural(s.Waiting, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Waiting == 1]+
+			" a built-in fix that whitehat does not apply by itself: it removes something for good, or the charter does not let whitehat reach that computer alone. "+map[bool]string{true: "It waits", false: "They wait"}[s.Waiting == 1]+" for you.",
+			"\"Fix this\" on the finding on the overview, or \"Fix all\" above the findings.")
+	}
+	if s.Fixable > 0 && !s.FixesAlone {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
 			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+env+" -all   (-list shows what it would do)")

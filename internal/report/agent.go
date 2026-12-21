@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"whitehat/internal/agent"
@@ -138,8 +139,22 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		// does not let it reach are not counted.
 		tries := agent.LoadTries(env)
 		s.Fixable = 0
+		// What it leaves: a fixable finding that is neither applied alone nor
+		// kept right by the run that keeps the protections waits for the owner.
+		leaves := map[string]bool{}
+		for _, f := range open {
+			if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] && !tries.Stuck(f.Host, f.Key) {
+				leaves[agent.TryID(f.Host, f.Key)] = true // one it gave up on has its own item
+			}
+		}
 		if b, err := FixAll(env, now); err == nil {
+			for _, p := range b.Do {
+				if p.KeptAlone(c.Rules.AutoAlso) {
+					delete(leaves, agent.TryID(p.Host.Name, p.Finding.Key))
+				}
+			}
 			for _, p := range b.Alone(c) {
+				delete(leaves, agent.TryID(p.Host.Name, p.Finding.Key))
 				switch {
 				case tries.Stuck(p.Host.Name, p.Finding.Key):
 				case tries.Due(p.Host.Name, p.Finding.Key, now):
@@ -149,6 +164,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 				}
 			}
 		}
+		s.Waiting = len(leaves)
 		for _, f := range open {
 			if tries.Stuck(f.Host, f.Key) {
 				s.Stuck = append(s.Stuck, agent.Follow{Host: f.Host, Title: f.Title, Key: f.Key})
@@ -170,8 +186,9 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 
 // triedWords says what whitehat's own tries to fix a finding by itself came
 // to (finding_fixes: alone), for the finding on the overview; "" when it has
-// not tried. What the fix answered is the host's words, kept in the note.
-func triedWords(tries agent.Tries, f assess.Finding) string {
+// not tried. still says whether the charter still lets it try (triesAlone).
+// What the fix answered is the host's words, kept in the note.
+func triedWords(tries agent.Tries, f assess.Finding, still bool) string {
 	x, ok := tries[agent.TryID(f.Host, f.Key)]
 	if !ok || x.N <= 0 {
 		return ""
@@ -181,15 +198,31 @@ func triedWords(tries agent.Tries, f assess.Finding) string {
 		times = "once"
 	}
 	s := "whitehat tried its fix by itself " + times + ", the last time at " + x.Last.UTC().Format("2006-01-02 15:04 UTC")
-	if x.N >= agent.MaxTries {
+	switch {
+	case x.N >= agent.MaxTries:
 		s += ", and has stopped trying: this one is yours."
-	} else {
+	case !still:
+		s += ". The charter no longer lets it fix this by itself, so it does not try again."
+	default:
 		s += ", and tries again later."
 	}
 	if x.Said == "" {
 		return s + " What the fix answered then was not kept; Fix this shows it."
 	}
 	return s + " The fix answered: " + x.Said
+}
+
+// triesAlone says whether the charter lets whitehat try the fix of f by
+// itself: finding_fixes: alone, on another host only with remote_fixes:
+// alone; or, for a port of this computer nobody uses, unused_ports: close.
+func triesAlone(c *charter.Charter, local string, f assess.Finding) bool {
+	switch {
+	case c == nil:
+		return false
+	case local != "" && f.Host == local && strings.HasPrefix(f.Key, "unused/"+local+"/port-tcp-") && c.Rules.ClosesUnused():
+		return true
+	}
+	return c.Rules.FixesFindings() && ((local != "" && f.Host == local) || c.Rules.RemoteAlone())
 }
 
 // aloneWatched is how far back the record of acting alone is read for the

@@ -84,7 +84,7 @@ func TestFixFindingsAlone(t *testing.T) {
 	// The round counts what is still to come as whitehat would do it: the two
 	// fixed are gone, the low one is never done alone, and the one that did
 	// not take waits for its next try.
-	if s, err := report.AgentState(env, now.Add(time.Hour)); err != nil || s.Fixable != 0 || s.Later != 1 || len(s.Stuck) != 0 {
+	if s, err := report.AgentState(env, now.Add(time.Hour)); err != nil || s.Fixable != 0 || s.Later != 1 || len(s.Stuck) != 0 || s.Waiting != 0 {
 		t.Errorf("round's count after the first pass: fixable %d, later %d, stuck %d (%v)", s.Fixable, s.Later, len(s.Stuck), err)
 	}
 	// The one that did not take is tried again six hours later, a day after
@@ -102,7 +102,35 @@ func TestFixFindingsAlone(t *testing.T) {
 	if !agent.LoadTries(env).Stuck("pc2", "events/pc2/hard") {
 		t.Error("it is not noted as given up")
 	}
-	if s, err := report.AgentState(env, now.Add(91*time.Hour)); err != nil || s.Fixable+s.Later != 0 || len(s.Stuck) != 1 {
-		t.Errorf("a fix it gave up on is still counted as to come: fixable %d, later %d, stuck %d (%v)", s.Fixable, s.Later, len(s.Stuck), err)
+	if s, err := report.AgentState(env, now.Add(91*time.Hour)); err != nil || s.Fixable+s.Later+s.Waiting != 0 || len(s.Stuck) != 1 {
+		t.Errorf("a fix it gave up on is still counted as to come: fixable %d, later %d, waiting %d, stuck %d (%v)", s.Fixable, s.Later, s.Waiting, len(s.Stuck), err)
+	}
+	// Without remote_fixes: alone, another host's fixable finding waits for
+	// the owner, and the round says so.
+	os.Remove(filepath.Join(env, "agent", "fix-tries.json"))
+	charter("| auto_actions | safe |\n| remote_fixes | ssh |\n| finding_fixes | alone |\n")
+	if s, err := report.AgentState(env, now.Add(91*time.Hour)); err != nil || s.Waiting != 1 || s.Fixable+s.Later != 0 {
+		t.Errorf("what waits for the owner: fixable %d, later %d, waiting %d (%v)", s.Fixable, s.Later, s.Waiting, err)
+	}
+}
+
+// A fix that left everything it found alone on purpose (OpenSSH over SSH) is
+// no failure, and nothing is fine that did not end fixed, fine or held.
+func TestFineOrHeld(t *testing.T) {
+	r := func(states ...string) []remediate.Result {
+		var out []remediate.Result
+		for _, s := range states {
+			out = append(out, remediate.Result{State: s})
+		}
+		return out
+	}
+	if !fineOrHeld(r(remediate.Held)) || !fineOrHeld(r("fixed", remediate.Held, "ok")) {
+		t.Error("held is taken for a failure")
+	}
+	if fineOrHeld(nil) || fineOrHeld(r(remediate.Held, "failed")) || fineOrHeld(r("error")) || fineOrHeld(r("stuck")) {
+		t.Error("a failure is taken for fine")
+	}
+	if allFine(r(remediate.Held)) {
+		t.Error("held counts as fine, so it would be tried again every hour")
 	}
 }

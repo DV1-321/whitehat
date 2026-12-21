@@ -266,9 +266,17 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			byKey[f.Key] = f
 		}
 		tries := agent.LoadTries(env)
+		ch, cerr := charter.Load(filepath.Join(env, "CHARTER.md"))
+		local := ""
+		if cerr != nil {
+			ch = nil
+		} else {
+			local = fix.LocalHost(env, ch, now)
+		}
+		tried := func(f assess.Finding) string { return triedWords(tries, f, triesAlone(ch, local, f)) }
 		for i := range v.First {
 			v.First[i].Waiting = Waiting(env, byKey[v.First[i].Key], now)
-			v.First[i].Tried = triedWords(tries, byKey[v.First[i].Key])
+			v.First[i].Tried = tried(byKey[v.First[i].Key])
 		}
 		// "Suggest a fix" only where a model would have something to pick from.
 		var snaps map[string]*snapshot.Snapshot
@@ -279,7 +287,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			for j := range v.Hosts[i].Findings {
 				d := &v.Hosts[i].Findings[j]
 				d.Waiting = Waiting(env, byKey[d.Key], now)
-				d.Tried = triedWords(tries, byKey[d.Key])
+				d.Tried = tried(byKey[d.Key])
 				if f, ok := byKey[d.Key]; ok && remote != nil && remote.Fix != nil && d.Fixable && d.Waiting == "" {
 					d.PhoneFix = remote.Fix(f)
 				}
