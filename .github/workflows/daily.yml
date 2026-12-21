@@ -13,7 +13,10 @@
 #   propose  then puts the change on a branch and opens an issue with the link
 #            that makes it a pull request. Nothing is merged by itself.
 #   tell     opens an issue when a check fails or a vulnerability has no fix,
-#            and keeps "this is wrong" apart from "this could not be checked"
+#            and keeps "this is wrong" apart from "this could not be checked".
+#            It closes its issue about main once main has moved on from the
+#            commit where the check failed and the check passes, and its
+#            vulnerability issues once the scan finds none in main
 #
 # whitehat uses the Go standard library and nothing else, so a vulnerability
 # in what it is built from is always settled by a newer Go release.
@@ -56,11 +59,17 @@ jobs:
     outputs:
       vulnerable: ${{ steps.scan.outputs.vulnerable }}
       why: ${{ steps.why.outputs.why }}
+      sha: ${{ steps.head.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+      # Which commit of main is looked at: an issue names it, and a pass on
+      # the same commit does not close that issue.
+      - name: Which commit
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
@@ -339,6 +348,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           CODE: ${{ needs.code.result }}
           CODE_WHY: ${{ needs.code.outputs.why }}
+          SHA: ${{ needs.code.outputs.sha }}
           VULNERABLE: ${{ needs.code.outputs.vulnerable }}
           RELEASE: ${{ needs.release.result }}
           RELEASE_WHY: ${{ needs.release.outputs.why }}
@@ -349,10 +359,14 @@ jobs:
           PROPOSE: ${{ needs.propose.result }}
         run: |
           run="The run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          open="$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | "\(.number) \(.title)"')"
+          # Only the issues this check opened and wrote in: anybody can open an
+          # issue with the same title, or comment on one.
+          mine='def mine: test("^(app/)?github-actions(\\[bot\\])?$");'
+          open="$(gh issue list --state open --limit 1000 --json number,title,author --jq "$mine"' .[] | select(.author.login // "" | mine) | "\(.number) \(.title)"')"
           number() { awk -v t="$1" '{n = $1; sub(/^[0-9]+ /, "")} $0 == t {print n; exit}' <<< "$open"; }
           # again: an issue that is open already gets a comment, because what is
-          # wrong today need not be what was wrong then. once: it does not.
+          # wrong today need not be what was wrong then; the fourth word, when
+          # there is one, goes into that comment. once: it does not.
           say() {
             n="$(number "$2")"
             if [ -z "$n" ]; then
@@ -360,7 +374,7 @@ jobs:
 
           $run"
             elif [ "$1" = again ]; then
-              gh issue comment "$n" --body "Still so, or so again. $run"
+              gh issue comment "$n" --body "Still so, or so again.${4:+ $4} $run"
             else
               echo "already open: $2"
             fi
@@ -369,13 +383,45 @@ jobs:
             n="$(number "$1")"
             if [ -n "$n" ]; then gh issue close "$n" --comment "It could be checked again. $run"; fi
           }
+          # Every open issue of this check whose title starts with the first word.
+          settled_all() {
+            awk -v p="$1" '{n = $1; sub(/^[0-9]+ /, "")} index($0, p) == 1 {print n}' <<< "$open" |
+              while read -r n; do gh issue close "$n" --comment "$2 $run" < /dev/null; done
+          }
+          # A failed check is settled when it passes on a newer main, not on
+          # the commit where it last failed: that code is what it was, and a
+          # fuzz test that misses the same input once more proves nothing.
+          passed() {
+            n="$(number "$1")"
+            if [ -z "$n" ] || [ -z "$SHA" ]; then return 0; fi
+            last="$(gh issue view "$n" --json author,body,comments --jq "$mine"' (select(.author.login // "" | mine) | .body), (.comments[] | select(.author.login // "" | mine) | .body)' |
+              { grep -o 'at commit [0-9a-f]\{40\}' || true; } | tail -n 1 | awk '{print $3}')"
+            if [ "$last" = "$SHA" ]; then
+              echo "main is still at $SHA, where the check failed: \"$1\" stays open"
+            else
+              gh issue close "$n" --comment "The check passed on main at commit $SHA. $run"
+            fi
+          }
 
           unread="The daily check of the code could not be made"
+          failed="The daily check of the code failed"
           case "$CODE/$CODE_WHY" in
-            success/*) settled "$unread" ;;
-            failure/wrong | failure/) say again "The daily check of the code failed" "A code check or a fuzz test did not pass on main. The run shows which." ;;
+            success/*) settled "$unread"; passed "$failed" ;;
+            failure/wrong | failure/) say again "$failed" "A code check or a fuzz test did not pass on main at commit $SHA. The run shows which." "Main was at commit $SHA." ;;
             *) say again "$unread" "Something the check needs did not answer or took too long, also when it was tried again. This says nothing about the code yet. When the next check goes through, this issue is closed by itself." ;;
           esac
+
+          # The scan went through and found nothing known in main: what was
+          # said about a vulnerability in main is settled, also a fix that was
+          # proposed for it.
+          if [ "$VULNERABLE" = false ]; then
+            none="The scan finds no known vulnerability in main at commit $SHA."
+            for t in "A known vulnerability has no fix yet" "A known vulnerability, and the newest Go does not settle it" \
+              "A known vulnerability, and the newest Go could not be tried" "A fix is ready and could not be put forward: " \
+              "A fix is ready: build whitehat with "; do
+              settled_all "$t" "$none"
+            done
+          fi
 
           if [ "$VULNERABLE" = true ] && [ -z "$FIX" ]; then
             case "$DRAFT/$DRAFT_WHY" in
