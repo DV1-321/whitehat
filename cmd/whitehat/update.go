@@ -453,7 +453,14 @@ func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
 		pass := ""
 		if c.Seal.Intact() {
 			if pass, err = askPass("The charter is sealed. Passphrase of the seal: "); err != nil {
-				return err
+				if c.Rules.SelfUpdate != value {
+					return err
+				}
+				// Only the row would be new, not what the charter means: where
+				// nobody can type the passphrase (the setup program run over
+				// SSH), that is no failure.
+				fmt.Println("Your charter already means that. It is sealed and the passphrase could not be read here (" + err.Error() + "), so the row was not written; nothing changes.")
+				return nil
 			}
 		}
 		if err := charter.SetSelfUpdate(path, value, "the command whitehat update", pass, now); err != nil {

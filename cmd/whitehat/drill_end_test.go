@@ -20,6 +20,20 @@ func TestDrillEndUntried(t *testing.T) {
 	if err := drillEnd(untried); err != nil {
 		t.Errorf("in the try-out: %v", err)
 	}
+	// The copy for the page can lag behind the note; with administrator
+	// rights the note itself counts.
+	was := elevated
+	t.Cleanup(func() { elevated = was })
+	elevated = func() bool { return true }
+	pc.note(updateNote{From: "0.4.0", To: "0.5.0", State: upDone})
+	saveCopy(updateNote{From: "0.4.0", To: "0.5.0", State: upChecking})
+	if err := drillEnd(untried); err == nil {
+		t.Error("an old copy of the note made a drill by hand a try-out")
+	}
+	elevated = func() bool { return false }
+	if err := drillEnd(untried); err != nil {
+		t.Errorf("without administrator rights the copy counts: %v", err)
+	}
 	failed := &drill.Result{Checks: []drill.Check{{Part: "watch", Note: "it did not notice"}}}
 	if err := drillEnd(failed); err == nil {
 		t.Error("a part that failed in the try-out passed")

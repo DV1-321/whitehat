@@ -80,7 +80,8 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 	if err != nil {
 		return d
 	}
-	tries := agent.LoadTries(dir)
+	read := agent.LoadTries(dir)
+	tries := read.Copy()
 	open := map[string]bool{}
 	for _, p := range b.Do {
 		open[agent.TryID(p.Host.Name, p.Finding.Key)] = true
@@ -129,7 +130,7 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 		}
 	}
 	if changed {
-		if err := tries.Save(dir); err != nil {
+		if err := tries.SaveOver(dir, read); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat: could not note what it tried to fix by itself:", err)
 		}
 	}

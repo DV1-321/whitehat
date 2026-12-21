@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -152,5 +153,26 @@ func TestUpdateAutoNoIsKept(t *testing.T) {
 	}
 	if got := setup.UpdatesIn(pc.env); got != setup.UpdatesOff {
 		t.Errorf("after a no: %v", got)
+	}
+
+	// On a sealed charter where nobody can type the passphrase, a no that
+	// changes nothing the charter means is no failure; a yes still is.
+	os.WriteFile(path, []byte(without), 0o640)
+	pins, ask := seal.PinDir, askPass
+	seal.PinDir = t.TempDir()
+	t.Cleanup(func() { seal.PinDir, askPass = pins, ask })
+	if _, err := seal.Make(pc.env, "a long enough passphrase", false, noon); err != nil {
+		t.Fatal(err)
+	}
+	askPass = func(string) (string, error) { return "", errors.New("nobody is there to type it") }
+	out, err := said(t, func() error { return cmdUpdate(context.Background(), []string{"-auto", "no", "-env", pc.env}) })
+	if err != nil || !strings.Contains(out, "already means that") || setup.UpdatesIn(pc.env) != setup.UpdatesUndecided {
+		t.Errorf("a no without the passphrase: %v, %q", err, out)
+	}
+	if _, err := said(t, func() error { return cmdUpdate(context.Background(), []string{"-auto", "yes", "-env", pc.env}) }); err == nil {
+		t.Error("a yes without the passphrase did not fail")
+	}
+	if c, _ := charter.Load(path); !c.Seal.Intact() {
+		t.Errorf("the seal: %+v", c.Seal)
 	}
 }

@@ -85,6 +85,13 @@ func drillEnd(r *drill.Result) error {
 // count.
 func triedOut() bool {
 	n := loadUpdate()
+	if elevated() {
+		// The note itself where it can be read: the copy for the page lags
+		// behind it when writing the copy failed.
+		if own, err := loadNote(); err == nil {
+			n = own
+		}
+	}
 	return n.To == Version && n.State == upChecking
 }
 

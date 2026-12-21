@@ -113,7 +113,8 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 		return 0, 0
 	}
 	notOpen := report.NotOpen(env, findings, now)
-	tries := agent.LoadTries(env)
+	read := agent.LoadTries(env)
+	tries := read.Copy()
 	changed := false
 	prefix := "unused/" + local + "/port-tcp-"
 	for _, f := range findings {
@@ -148,7 +149,7 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 		}
 	}
 	if changed {
-		if err := tries.Save(env); err != nil {
+		if err := tries.SaveOver(env, read); err != nil {
 			fmt.Fprintln(os.Stderr, "whitehat: could not note which ports it tried to close:", err)
 		}
 	}

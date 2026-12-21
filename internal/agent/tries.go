@@ -85,6 +85,62 @@ func (t Tries) Save(env string) error {
 	return safefile.Write(filepath.Join(dir, triesFile), append(b, '\n'), 0o640)
 }
 
+// Copy is a copy of the note, to give SaveOver as what was read.
+func (t Tries) Copy() Tries {
+	c := make(Tries, len(t))
+	for id, x := range t {
+		c[id] = x
+	}
+	return c
+}
+
+// SaveOver writes the note, where read is what LoadTries gave before t was
+// changed. whitehat's administrator task and its round can both be fixing at
+// the same time, each from the note it read when it began; what the other
+// noted since is kept, so neither one's tries are lost. A finding both tried
+// counts both tries, and one this program dropped as no longer open stays
+// dropped.
+func (t Tries) SaveOver(env string, read Tries) error {
+	now := LoadTries(env)
+	out := t.Copy()
+	for id, y := range now {
+		b, wasThere := read[id]
+		x, here := t[id]
+		switch {
+		case !wasThere && !here:
+			out[id] = y // the other noted it since
+		case !here:
+			// dropped here, as no longer open
+		case !wasThere:
+			out[id] = both(x, y, Try{})
+		case !same(y, b):
+			out[id] = both(x, y, b)
+		}
+	}
+	for id, x := range t {
+		if b, wasThere := read[id]; wasThere && same(x, b) {
+			if _, still := now[id]; !still {
+				delete(out, id) // the other dropped it, and nothing was tried here
+			}
+		}
+	}
+	return out.Save(env)
+}
+
+// both is one note of the tries that two programs each added to b: the later
+// one's words, and every try.
+func both(x, y, b Try) Try {
+	n := x.N + y.N - b.N
+	n = max(n, x.N, y.N)
+	if y.Last.After(x.Last) {
+		x = y
+	}
+	x.N = n
+	return x
+}
+
+func same(a, b Try) bool { return a.N == b.N && a.Last.Equal(b.Last) && a.Said == b.Said }
+
 // Due reports whether the fix of that finding is to be tried now: at once the
 // first time, six hours after the first try, a day after the second, and not
 // again after MaxTries. A try dated later than now (beyond the few minutes
