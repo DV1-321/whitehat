@@ -541,7 +541,9 @@ to see:
   judged: nothing is registered or started;
 - the window that confirms your answers: an answer written by a program calls
   a serious finding by a harmless name. The window has to show the finding as
-  the newest assessment names it, and say what the answer calls it.
+  the newest assessment names it, and say what the answer calls it; and, when
+  the assessment was changed too, still say in whitehat's own words what kind
+  of finding the answer sets aside.
 
 Everything happens in memory and in a temporary folder that is removed. With
 administrator rights on Windows that folder is inside the one only

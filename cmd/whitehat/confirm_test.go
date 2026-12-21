@@ -90,12 +90,12 @@ func TestConfirmListTitles(t *testing.T) {
 	env := t.TempDir()
 	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
 	os.WriteFile(filepath.Join(env, "reports", "2026-12-20T1200Z-findings.json"), []byte(`{"environment":"lab","generated_at":"2026-12-20T12:00:00Z","findings":[`+
-		`{"key":"defender/pc1/off","host":"pc1","severity":"critical","title":"Microsoft Defender is switched off on pc1"},`+
-		`{"key":"ports/pc1/open","host":"pc1","severity":"low","title":"pc1 offers port 8080"}]}`), 0o640)
+		`{"key":"windows/pc1/security-center","host":"pc1","severity":"critical","title":"Microsoft Defender is switched off on pc1"},`+
+		`{"key":"outside/pc1/open","host":"pc1","severity":"low","title":"pc1 offers port 8080"}]}`), 0o640)
 	at := time.Date(2026, 12, 20, 12, 30, 0, 0, time.UTC)
 	waiting := []decide.Decision{
-		{Key: "defender/pc1/off", Host: "pc1", Severity: "low", Title: "A printer driver is old", At: at, Verdict: "expected"},
-		{Key: "ports/pc1/open", Host: "pc1", Severity: "low", Title: "pc1 offers port 8080", At: at, Verdict: "expected"},
+		{Key: "windows/pc1/security-center", Host: "pc1", Severity: "low", Title: "A printer driver is old", At: at, Verdict: "expected"},
+		{Key: "outside/pc1/open", Host: "pc1", Severity: "low", Title: "pc1 offers port 8080", At: at, Verdict: "expected"},
 		{Key: "gone/pc1/x", Host: "pc1", Severity: "medium", Title: "Something gone", At: at, Verdict: "expected"},
 	}
 	list, n := confirmList(env, waiting)
@@ -103,9 +103,9 @@ func TestConfirmListTitles(t *testing.T) {
 		t.Errorf("findings: %d", n)
 	}
 	for _, want := range []string{
-		" 1. [critical] pc1: Microsoft Defender is switched off on pc1\n    the answer itself calls it \"A printer driver is old\"\n",
-		" 2. [low] pc1: pc1 offers port 8080\n    answered 2026-12-20 12:30 UTC\n",
-		" 3. [medium] pc1: Something gone\n    this finding is not in the newest assessment",
+		" 1. [critical] pc1: Microsoft Defender is switched off on pc1\n    about Windows' updates and protection (whitehat's own words for this kind of finding)\n    the answer itself calls it \"A printer driver is old\"\n",
+		" 2. [low] pc1: pc1 offers port 8080\n    about ports that another computer can reach (whitehat's own words for this kind of finding)\n    answered 2026-12-20 12:30 UTC\n",
+		" 3. [medium] pc1: Something gone\n    whitehat has no words of its own for this kind of finding (\"gone\")\n    this finding is not in the newest assessment",
 	} {
 		if !strings.Contains(list, want) {
 			t.Errorf("no %q in:\n%s", want, list)

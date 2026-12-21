@@ -61,7 +61,7 @@ func confirmAnswers(dir string, pause bool) (err error) {
 		return fmt.Errorf("%d answer(s) wait for your confirmation, and confirming needs administrator rights. Run this from an elevated prompt:\n    whitehat decisions -confirm -env %s\nor press \"Confirm my answers\" on the page", len(waiting), dir)
 	}
 	list, findings := confirmList(dir, waiting)
-	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\n\n")
+	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\nThe titles come from your environment folder, which any program running as you can change; the line \"about ...\" under each is whitehat's own.\n\n")
 	fmt.Print(list)
 	fmt.Print("\nAre these all yours? An answer you did not give means a program on this computer wrote it: then type anything else, and look at the finding it is about.\nType YES to confirm them: ")
 	line, err := consoleLine()

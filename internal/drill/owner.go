@@ -191,4 +191,12 @@ func confirmWindow(p *part, now time.Time) {
 	if n != 2 {
 		p.miss("it did not count the findings the answers are about")
 	}
+	// A program that wrote the answer could have changed the assessment too:
+	// the kind of finding, in whitehat's own words, still shows what it is.
+	forged := serious
+	forged.Severity, forged.Title = "low", disguise
+	text, _ = confirm.List(waiting[:1], []assess.Finding{forged})
+	if !strings.Contains(text, "about "+confirm.Kind(key)+" (whitehat's own words") || confirm.Kind(key) == "" {
+		p.miss("with a changed assessment as well, it did not say in its own words what kind of finding the answer sets aside")
+	}
 }
