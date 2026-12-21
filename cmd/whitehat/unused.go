@@ -14,7 +14,9 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/contain"
+	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
+	"whitehat/internal/llm"
 	"whitehat/internal/notify"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
@@ -128,7 +130,11 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 		}
 		fmt.Fprintf(os.Stderr, "whitehat: closing port %d to other computers by itself, because the charter says unused_ports: close: nobody connected to it for 30 days\n", port)
 		results, err := p.Apply(ctx, fix.Options{LogDir: env, Now: now, Mode: remediate.ModeAlone})
-		tries.Tried(local, f.Key, now)
+		said := answered(results)
+		if err != nil {
+			said = feeds.Clean(llm.Clip(plainError(err), 300))
+		}
+		tries.Tried(local, f.Key, now, said)
 		changed = true
 		if err != nil || !allFine(results) {
 			failed++

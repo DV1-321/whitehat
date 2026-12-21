@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"strings"
 	"time"
 
 	"whitehat/internal/agent"
@@ -41,37 +41,12 @@ import (
 // fix -undo -key" reverses it, and one phone message says how many were made.
 // A fix is tried at most agent.MaxTries times for one finding (tries.go).
 
-var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2}
-
-// coveredAlone reports whether every step of the plan is a protection the run
-// alone already keeps right under auto_actions and auto_actions_also. That
-// run has its own record and its own list of what to leave.
-func coveredAlone(p *fix.Plan, also []string) bool {
-	for _, s := range p.Steps {
-		if s.Kind != "control" {
-			return false
-		}
-		may := false
-		for _, c := range remediate.Controls {
-			if c.ID == s.Target {
-				may = c.MayAlone(also)
-			}
-		}
-		if !may {
-			return false
-		}
-	}
-	return len(p.Steps) > 0
-}
-
 // alonePlans picks, from everything one press would fix, what this part may
-// apply by itself now.
+// apply by itself now (fix.Batch.Alone says what whitehat applies alone at
+// all, the most severe first).
 func alonePlans(b *fix.Batch, c *charter.Charter, part string, elevated bool, tries agent.Tries, now time.Time) []*fix.Plan {
 	var out []*fix.Plan
-	for _, p := range b.Do {
-		if _, ok := sevRank[p.Finding.Severity]; !ok || coveredAlone(p, c.Rules.AutoAlso) {
-			continue
-		}
+	for _, p := range b.Alone(c) {
 		var mine bool
 		switch {
 		case p.Local && !p.AsYou:
@@ -79,13 +54,12 @@ func alonePlans(b *fix.Batch, c *charter.Charter, part string, elevated bool, tr
 		case p.Local:
 			mine = part == "here" && !elevated
 		default:
-			mine = part == "here" && c.Rules.RemoteAlone()
+			mine = part == "here"
 		}
 		if mine && tries.Due(p.Host.Name, p.Finding.Key, now) {
 			out = append(out, p)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return sevRank[out[i].Finding.Severity] < sevRank[out[j].Finding.Severity] })
 	return out
 }
 
@@ -125,8 +99,9 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 		fmt.Fprintf(os.Stderr, "whitehat: fixing by itself, because the charter says finding_fixes: alone: %s (%s, %s)\n", p.Finding.Title, p.Host.Name, p.Finding.Severity)
 		results, err := q.Apply(ctx, fix.Options{LogDir: dir, Now: now, Run: allRun, Mode: remediate.ModeAlone})
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "  "+feeds.Clean(llm.Clip(plainError(err), 300)))
-			tries.Tried(p.Host.Name, p.Finding.Key, now)
+			said := feeds.Clean(llm.Clip(plainError(err), 300))
+			fmt.Fprintln(os.Stderr, "  "+said)
+			tries.Tried(p.Host.Name, p.Finding.Key, now, said)
 			changed = true
 			d.Failed++
 			continue
@@ -139,7 +114,7 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 		// A fix that found everything already fine is no try: the log now says
 		// so, and the finding leaves the open ones with the next reading.
 		if made || !allFine(results) {
-			tries.Tried(p.Host.Name, p.Finding.Key, now)
+			tries.Tried(p.Host.Name, p.Finding.Key, now, answered(results))
 			changed = true
 		}
 		switch {
@@ -162,6 +137,12 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 		tellAway(ctx, dir, notify.FixedAlone, d.Fixed)
 	}
 	return d
+}
+
+// answered is what a fix's steps answered, on one line, for the note of what
+// whitehat tried (the overview shows it on the finding).
+func answered(results []remediate.Result) string {
+	return feeds.Clean(llm.Clip(strings.Join(strings.Fields(fix.Lines(results)), " "), 500))
 }
 
 // fixStep is the round's step "fix": the part "here" of fixing alone, and a

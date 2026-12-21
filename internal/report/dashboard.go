@@ -13,6 +13,7 @@ import (
 
 	"regexp"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/assess"
 	"whitehat/internal/brief"
 	"whitehat/internal/charter"
@@ -264,8 +265,10 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		for _, f := range latest.Findings {
 			byKey[f.Key] = f
 		}
+		tries := agent.LoadTries(env)
 		for i := range v.First {
 			v.First[i].Waiting = Waiting(env, byKey[v.First[i].Key], now)
+			v.First[i].Tried = triedWords(tries, byKey[v.First[i].Key])
 		}
 		// "Suggest a fix" only where a model would have something to pick from.
 		var snaps map[string]*snapshot.Snapshot
@@ -276,6 +279,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			for j := range v.Hosts[i].Findings {
 				d := &v.Hosts[i].Findings[j]
 				d.Waiting = Waiting(env, byKey[d.Key], now)
+				d.Tried = triedWords(tries, byKey[d.Key])
 				if f, ok := byKey[d.Key]; ok && remote != nil && remote.Fix != nil && d.Fixable && d.Waiting == "" {
 					d.PhoneFix = remote.Fix(f)
 				}
@@ -502,6 +506,9 @@ type dashFinding struct {
 	// Draft: the finding has no fix of its own, and names something a model
 	// could pick a built-in fix for (fix.Offers).
 	Draft bool
+	// Tried says what whitehat's own tries to fix it by itself came to, and
+	// what the fix answered (see triedWords); "" when it has not tried.
+	Tried string
 }
 
 type dashHost struct {

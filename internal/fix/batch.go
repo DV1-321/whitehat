@@ -7,6 +7,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
+	"whitehat/internal/remediate"
 )
 
 // AllKey is the key the progress note of "fix everything" carries, in place
@@ -102,6 +103,50 @@ func (b *Batch) Here() []*Plan {
 			out = append(out, p)
 		}
 	}
+	return out
+}
+
+// AloneRank orders the severities whose findings whitehat fixes by itself
+// (charter: finding_fixes: alone), the most severe first. A finding of any
+// other severity waits for the owner.
+var AloneRank = map[string]int{"critical": 0, "high": 1, "medium": 2}
+
+// KeptAlone reports whether every step of the plan is a protection that the
+// run alone (auto_actions; also is the charter's auto_actions_also) already
+// keeps right. That run has its own record and its own list of what to leave,
+// so fixing findings alone leaves such a plan to it.
+func (p *Plan) KeptAlone(also []string) bool {
+	for _, s := range p.Steps {
+		if s.Kind != "control" {
+			return false
+		}
+		may := false
+		for _, c := range remediate.Controls {
+			if c.ID == s.Target {
+				may = c.MayAlone(also)
+			}
+		}
+		if !may {
+			return false
+		}
+	}
+	return len(p.Steps) > 0
+}
+
+// Alone are the plans whitehat applies by itself under charter c when it says
+// finding_fixes: alone, the most severe first: findings of medium severity or
+// worse, not kept right by the run alone, and on another host only when the
+// charter also says remote_fixes: alone. Which task runs each, and whether a
+// try is due, is for the caller.
+func (b *Batch) Alone(c *charter.Charter) []*Plan {
+	var out []*Plan
+	for _, p := range b.Do {
+		if _, ok := AloneRank[p.Finding.Severity]; !ok || p.KeptAlone(c.Rules.AutoAlso) || (!p.Local && !c.Rules.RemoteAlone()) {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return AloneRank[out[i].Finding.Severity] < AloneRank[out[j].Finding.Severity] })
 	return out
 }
 

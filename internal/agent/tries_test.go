@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // A fix whitehat applies alone is tried at once, six hours after the first
@@ -15,25 +17,31 @@ func TestTries(t *testing.T) {
 	if !tr.Due("h1", "k", now) || tr.Stuck("h1", "k") {
 		t.Fatal("a first try is not due")
 	}
-	tr.Tried("h1", "k", now)
+	tr.Tried("h1", "k", now, "")
 	if tr.Due("h1", "k", now.Add(5*time.Hour)) || !tr.Due("h1", "k", now.Add(6*time.Hour)) {
 		t.Error("the second try is not six hours after the first")
 	}
-	tr.Tried("h1", "k", now.Add(6*time.Hour))
+	tr.Tried("h1", "k", now.Add(6*time.Hour), "")
 	if tr.Due("h1", "k", now.Add(29*time.Hour)) || !tr.Due("h1", "k", now.Add(30*time.Hour)) {
 		t.Error("the third try is not a day after the second")
 	}
-	tr.Tried("h1", "k", now.Add(30*time.Hour))
+	tr.Tried("h1", "k", now.Add(30*time.Hour), "[could not be checked] A service: could not be checked: access denied")
 	if tr.Due("h1", "k", now.Add(300*time.Hour)) || !tr.Stuck("h1", "k") {
 		t.Error("it went on after the last try")
 	}
-	tr.Tried("h2", "k", now)
+	tr.Tried("h2", "k", now, strings.Repeat("é", 400))
 	if err := tr.Save(env); err != nil {
 		t.Fatal(err)
 	}
 	back := LoadTries(env)
 	if !back.Stuck("h1", "k") || back[TryID("h2", "k")].N != 1 {
 		t.Fatalf("read back: %+v", back)
+	}
+	if got := back[TryID("h1", "k")].Said; got != "[could not be checked] A service: could not be checked: access denied" {
+		t.Errorf("what the fix answered: %q", got)
+	}
+	if got := back[TryID("h2", "k")].Said; len(got) > saidMax+3 || !utf8.ValidString(got) || !strings.HasSuffix(got, "...") {
+		t.Errorf("a long answer is not cut at a whole character: %d bytes", len(got))
 	}
 	if !back.Keep(map[string]bool{TryID("h2", "k"): true}) || back.Stuck("h1", "k") || !back.Due("h1", "k", now) {
 		t.Error("a finding that is gone was not forgotten")
@@ -51,6 +59,24 @@ func TestTries(t *testing.T) {
 	}
 	if len(kinds) != 2 || kinds[0] != "fix-stuck" || kinds[1] != "fix" {
 		t.Errorf("needs: %v", kinds)
+	}
+	// What did not take is said apart from what comes within the hour.
+	words := func(s State) string {
+		for _, n := range Needs(s, true) {
+			if n.Kind == "fix" {
+				return n.Text
+			}
+		}
+		return ""
+	}
+	if w := words(State{Now: now, FixesAlone: true, Fixable: 1, Later: 2}); !strings.Contains(w, "1 open finding") || !strings.Contains(w, "applies it by itself within the hour") || !strings.Contains(w, "2 more did not take") {
+		t.Errorf("fixable and later: %q", w)
+	}
+	if w := words(State{Now: now, FixesAlone: true, Later: 1}); !strings.Contains(w, "did not take the last time") || strings.Contains(w, "within the hour") {
+		t.Errorf("later only: %q", w)
+	}
+	if w := words(State{Now: now, FixesAlone: true}); w != "" {
+		t.Errorf("nothing to come: %q", w)
 	}
 }
 

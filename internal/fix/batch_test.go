@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"whitehat/internal/assess"
+	"whitehat/internal/charter"
 )
 
 // one is a finding with one built-in fix that Undo reverses.
@@ -76,5 +77,46 @@ func TestAll(t *testing.T) {
 	}
 	if q := b.Do[2].Fresh(ran); len(q.Steps) != 1 {
 		t.Errorf("another host's fix was taken for the same: %+v", q.Steps)
+	}
+}
+
+// What whitehat applies by itself under finding_fixes: alone: findings of
+// medium severity or worse, the most severe first; not a plan whose every step
+// is a protection the run alone keeps; another host's only with
+// remote_fixes: alone.
+func TestBatchAlone(t *testing.T) {
+	plan := func(host, sev string, local bool, steps ...Step) *Plan {
+		return &Plan{Finding: assess.Finding{Key: "k/" + host + "/" + sev, Host: host, Severity: sev}, Host: charter.Host{Name: host}, Local: local, Steps: steps}
+	}
+	svc := Step{Kind: "service-disable", Target: "Odd"}
+	b := &Batch{Do: []*Plan{
+		plan("here", "medium", true, svc),
+		plan("here", "low", true, svc),
+		plan("here", "critical", true, svc),
+		plan("here", "high", true, Step{Kind: "control", Target: "firewall-on"}),
+		plan("here", "high", true, Step{Kind: "control", Target: "smb1-off"}),
+		plan("there", "high", false, svc),
+	}}
+	got := func(c *charter.Charter) string {
+		var out []string
+		for _, p := range b.Alone(c) {
+			out = append(out, p.Finding.Key+"|"+p.Steps[0].Target)
+		}
+		return strings.Join(out, " ")
+	}
+	c := &charter.Charter{}
+	if s := got(c); s != "k/here/critical|Odd k/here/high|smb1-off k/here/medium|Odd" {
+		t.Errorf("alone: %s", s)
+	}
+	c.Rules.AutoAlso = []string{"smb1-off"}
+	if s := got(c); s != "k/here/critical|Odd k/here/medium|Odd" {
+		t.Errorf("a protection the run alone keeps was taken: %s", s)
+	}
+	c.Rules.RemoteFixes, c.Rules.AutoActions = "alone", "safe"
+	if s := got(c); s != "k/here/critical|Odd k/there/high|Odd k/here/medium|Odd" {
+		t.Errorf("with remote_fixes: alone: %s", s)
+	}
+	if (&Plan{}).KeptAlone(nil) {
+		t.Error("a plan without steps is kept by the run alone")
 	}
 }

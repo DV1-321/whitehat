@@ -126,9 +126,12 @@ type State struct {
 	Fixable   int      // open findings of medium severity or worse that name a built-in fix
 	Follow    []Follow
 	// FixesAlone: the charter says finding_fixes: alone, so whitehat applies
-	// those fixes by itself. Stuck are the findings it tried to fix alone as
-	// often as it tries and that are still open; Tried is how often.
+	// those fixes by itself. Fixable is then what it applies at its next
+	// chance, and Later what did not take and waits for its next try. Stuck
+	// are the findings it tried to fix alone as often as it tries and that are
+	// still open; Tried is how often.
 	FixesAlone bool
+	Later      int
 	Stuck      []Follow
 	Tried      int
 	// Alike are the findings whitehat set aside by itself, the way the owner
@@ -576,7 +579,7 @@ func Needs(s State, model bool) []Need {
 	}
 	for _, f := range s.Stuck {
 		add(2, "fix-stuck", f.Host, fmt.Sprintf("whitehat tried %d times to fix %s by itself, and it is still there. It has stopped trying, so this one is yours.", s.Tried, titleOn(f.Title, f.Host)),
-			"Open the finding on the overview ("+f.Key+"): it says what the fix answered. After you change something there, press Fix this to try once more.")
+			"Open the finding under Findings on the overview: it says what the fix answered the last time. After you change something there, press Fix this to try once more.")
 	}
 	if len(s.Alike) > 0 {
 		var titles []string
@@ -587,11 +590,21 @@ func Needs(s State, model bool) []Need {
 			". Each shows something more than when you last answered, and is no more severe.",
 			"If one is not what you expect, answer \"I do not expect this\" on it under \"You said you expect these\" on the overview.")
 	}
-	if s.Fixable > 0 && s.FixesAlone {
-		add(9, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
-			" a built-in fix. The charter says finding_fixes: alone, so whitehat applies them by itself within the hour, the most severe first, and tells you afterwards. One that removes something for good, or that the charter does not let it reach, still waits for you.",
-			"\"What whitehat did by itself\" on the overview lists each, with how to undo it.")
-	} else if s.Fixable > 0 {
+	if s.FixesAlone && s.Fixable+s.Later > 0 {
+		var said string
+		if s.Fixable > 0 {
+			said = plural(s.Fixable, "open finding", "open findings") + " of medium severity or worse " + map[bool]string{true: "has", false: "have"}[s.Fixable == 1] +
+				" a built-in fix. The charter says finding_fixes: alone, so whitehat applies " + map[bool]string{true: "it", false: "them"}[s.Fixable == 1] + " by itself within the hour, the most severe first, and tells you afterwards."
+			if s.Later > 0 {
+				said += " " + fmt.Sprint(s.Later) + " more did not take the last time; whitehat tries " + map[bool]string{true: "it", false: "them"}[s.Later == 1] + " again later."
+			}
+		} else {
+			said = plural(s.Later, "open finding", "open findings") + " of medium severity or worse " + map[bool]string{true: "has", false: "have"}[s.Later == 1] +
+				" a built-in fix that did not take the last time whitehat applied it by itself (the charter says finding_fixes: alone). It tries again later."
+		}
+		add(9, "fix", "", said+" One that removes something for good, or that the charter does not let it reach, still waits for you.",
+			"\"What whitehat did by itself\" on the overview lists each, with how to undo it; the finding itself says what the fix answered.")
+	} else if s.Fixable > 0 && !s.FixesAlone {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
 			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+env+" -all   (-list shows what it would do)")

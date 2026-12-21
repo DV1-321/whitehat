@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"whitehat/internal/safefile"
 )
@@ -34,7 +36,13 @@ type Try struct {
 	Key  string    `json:"finding"`
 	N    int       `json:"tries"`
 	Last time.Time `json:"last"`
+	// Said is what the fix answered the last time, on one line; the overview
+	// shows it on the finding. A host's words, and the note's.
+	Said string `json:"said,omitempty"`
 }
+
+// saidMax bounds what the note keeps of an answer.
+const saidMax = 600
 
 // Tries holds them by host and finding (TryID).
 type Tries map[string]Try
@@ -56,6 +64,7 @@ func LoadTries(env string) Tries {
 	}
 	for _, x := range list {
 		if x.Host != "" && x.Key != "" && x.N > 0 {
+			x.Said = clipSaid(x.Said)
 			t[TryID(x.Host, x.Key)] = x
 		}
 	}
@@ -96,12 +105,26 @@ func (t Tries) Due(host, key string, now time.Time) bool {
 	return now.Sub(x.Last) >= Day
 }
 
-// Tried notes one more try.
-func (t Tries) Tried(host, key string, now time.Time) {
+// Tried notes one more try, and what the fix answered.
+func (t Tries) Tried(host, key string, now time.Time, said string) {
 	x := t[TryID(host, key)]
-	x.Host, x.Key, x.Last = host, key, now.UTC()
+	x.Host, x.Key, x.Last, x.Said = host, key, now.UTC(), clipSaid(said)
 	x.N++
 	t[TryID(host, key)] = x
+}
+
+// clipSaid keeps an answer to one line of at most saidMax bytes, cut at a
+// whole character.
+func clipSaid(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= saidMax {
+		return s
+	}
+	cut := saidMax
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
 
 // Keep drops what is no longer open: open says so by TryID. It reports

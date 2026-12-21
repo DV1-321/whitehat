@@ -10,6 +10,7 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/remediate"
+	"whitehat/internal/report"
 )
 
 // With finding_fixes: alone the round applies, on another host, the fix one
@@ -76,6 +77,16 @@ func TestFixFindingsAlone(t *testing.T) {
 	if !found {
 		t.Error("the record of acting alone does not list the fix")
 	}
+	// The note keeps what the fix answered, for the finding on the overview.
+	if said := agent.LoadTries(env)[agent.TryID("pc2", "events/pc2/hard")].Said; !strings.Contains(said, "FAILED") || !strings.Contains(said, "Odd H") {
+		t.Errorf("what the fix answered: %q", said)
+	}
+	// The round counts what is still to come as whitehat would do it: the two
+	// fixed are gone, the low one is never done alone, and the one that did
+	// not take waits for its next try.
+	if s, err := report.AgentState(env, now.Add(time.Hour)); err != nil || s.Fixable != 0 || s.Later != 1 || len(s.Stuck) != 0 {
+		t.Errorf("round's count after the first pass: fixable %d, later %d, stuck %d (%v)", s.Fixable, s.Later, len(s.Stuck), err)
+	}
 	// The one that did not take is tried again six hours later, a day after
 	// that, and then left for the owner.
 	order = nil
@@ -90,5 +101,8 @@ func TestFixFindingsAlone(t *testing.T) {
 	}
 	if !agent.LoadTries(env).Stuck("pc2", "events/pc2/hard") {
 		t.Error("it is not noted as given up")
+	}
+	if s, err := report.AgentState(env, now.Add(91*time.Hour)); err != nil || s.Fixable+s.Later != 0 || len(s.Stuck) != 1 {
+		t.Errorf("a fix it gave up on is still counted as to come: fixable %d, later %d, stuck %d (%v)", s.Fixable, s.Later, len(s.Stuck), err)
 	}
 }

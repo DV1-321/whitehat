@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -130,7 +131,24 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		}
 	}
 	s.FixesAlone, s.Tried = c.Rules.FixesFindings(), agent.MaxTries
-	if tries := agent.LoadTries(env); s.FixesAlone && len(tries) > 0 {
+	if s.FixesAlone {
+		// What whitehat applies by itself, picked as the fixer picks it
+		// (fix.Batch.Alone): a finding it has stopped trying, one whose fix the
+		// run that keeps the protections takes care of, and one the charter
+		// does not let it reach are not counted.
+		tries := agent.LoadTries(env)
+		s.Fixable = 0
+		if b, err := FixAll(env, now); err == nil {
+			for _, p := range b.Alone(c) {
+				switch {
+				case tries.Stuck(p.Host.Name, p.Finding.Key):
+				case tries.Due(p.Host.Name, p.Finding.Key, now):
+					s.Fixable++
+				default:
+					s.Later++
+				}
+			}
+		}
 		for _, f := range open {
 			if tries.Stuck(f.Host, f.Key) {
 				s.Stuck = append(s.Stuck, agent.Follow{Host: f.Host, Title: f.Title, Key: f.Key})
@@ -148,6 +166,30 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		s.Exploited = agent.NewKEV(seen, openKEV(open, names), now)
 	}
 	return s, nil
+}
+
+// triedWords says what whitehat's own tries to fix a finding by itself came
+// to (finding_fixes: alone), for the finding on the overview; "" when it has
+// not tried. What the fix answered is the host's words, kept in the note.
+func triedWords(tries agent.Tries, f assess.Finding) string {
+	x, ok := tries[agent.TryID(f.Host, f.Key)]
+	if !ok || x.N <= 0 {
+		return ""
+	}
+	times := fmt.Sprintf("%d times", x.N)
+	if x.N == 1 {
+		times = "once"
+	}
+	s := "whitehat tried its fix by itself " + times + ", the last time at " + x.Last.UTC().Format("2006-01-02 15:04 UTC")
+	if x.N >= agent.MaxTries {
+		s += ", and has stopped trying: this one is yours."
+	} else {
+		s += ", and tries again later."
+	}
+	if x.Said == "" {
+		return s + " What the fix answered then was not kept; Fix this shows it."
+	}
+	return s + " The fix answered: " + x.Said
 }
 
 // aloneWatched is how far back the record of acting alone is read for the

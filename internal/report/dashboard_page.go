@@ -286,7 +286,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}{{if .First}}<h2>What to do first</h2>
 {{range .First}}<details class="card first"><summary><b>{{.Title}}</b>
 <span class="muted">{{.Host}} · {{.Severity}} · open since {{.Since}}{{if .ReadAgo}} · as {{.Host}} stood {{.ReadAgo}}{{end}}{{if .Exploited}} · being exploited in the wild{{end}}</span></summary>
-<div class="body">{{if .AsOf}}<p class="muted">{{.AsOf}}</p>{{end}}{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>{{else}}<p class="text">{{.Todo}}</p>{{end}}</div></details>
+<div class="body">{{if .AsOf}}<p class="muted">{{.AsOf}}</p>{{end}}{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>{{else}}<p class="text">{{.Todo}}</p>{{end}}{{if .Tried}}<p class="muted"><b>Fixing it by itself.</b> {{.Tried}}</p>{{end}}</div></details>
 {{end}}{{if .MoreUrgent}}<p class="muted">{{.MoreUrgent}} more critical or high {{if eq .MoreUrgent 1}}finding is{{else}}findings are{{end}} listed under <a href="#findings">Findings</a>.</p>{{end}}{{end}}
 </section>
 
@@ -305,7 +305,8 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">{{.Todo}}</p></details>
 {{else}}<p class="text">{{.Todo}}</p>
 {{end}}<p class="muted">Open since {{.Since}} ({{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}). Evidence: {{.Evidence}}</p>
-{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
+{{if .Tried}}<p class="muted"><b>Fixing it by itself.</b> {{.Tried}}</p>
+{{end}}{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
 {{if .Always}}{{if $.Live}}<form class="fixit" method="post" action="/run/decide/always/{{.Key}}#findings"><button>Always expect this here</button> <span class="muted">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times. With this, whitehat stops asking when it lists something more, unless it gets more severe. What it lists stays on this page.</span></form>
 {{else}}<p class="muted">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times. To stop being asked when it lists something more: <code>whitehat decisions -key {{.Key}} -always</code></p>{{end}}{{end}}
 {{end}}{{if .Peers}}<p class="muted">{{.Peers}}</p>
