@@ -633,6 +633,10 @@ type Options struct {
 	// Away: the run is on another host, over SSH (Where names it). The
 	// environment folder is this computer's and is not handed over.
 	Away bool
+	// Finding is the key of the finding whose fix this is, for the log, so
+	// that what whitehat did can say how to undo it; "" for a run of the
+	// catalogue's protections.
+	Finding string
 }
 
 // Down is what Apply writes into a failed update's detail when the fix says
@@ -771,7 +775,7 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 				r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
 			}
 		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode})
+		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding})
 		out = append(out, r)
 	}
 	return out
@@ -825,6 +829,7 @@ type logEntry struct {
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
 	Mode    string    `json:"mode"`
+	Finding string    `json:"finding,omitempty"` // the finding whose fix this was
 }
 
 // LogCommand records a command that did not come from this package's
@@ -837,12 +842,12 @@ func LogCommand(dir string, at time.Time, where, source, command, undo, outcome,
 // command of this catalogue (internal/fix, native.go), as a targeted fix is
 // recorded: so that the page shows the finding fixed (Settled) and UndoOne's
 // counterpart finds what was there before (LastFix). outcome is "fixed",
-// "failed" or "already".
-func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail, mode string) {
+// "failed" or "already"; finding is the key of the finding it was for.
+func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail, mode, finding string) {
 	if mode == "" {
 		mode = "asked"
 	}
-	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode})
+	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode, Finding: finding})
 }
 
 // LogUndo records that such a fix was undone; outcome is "undone" or "undo

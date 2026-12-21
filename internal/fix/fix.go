@@ -474,7 +474,7 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 			out = append(out, p.applyNative(ctx, n, s, opt))
 			continue
 		}
-		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now}))
+		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now, Finding: p.Finding.Key}))
 	}
 	return out, nil
 }

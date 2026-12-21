@@ -52,7 +52,11 @@ type dashAct struct {
 	Over                    bool   // made on another host from this one, over SSH
 	Undo                    string // the command that reverses it, or ""
 	ID                      string
-	at                      time.Time
+	// Fix: the fix of a finding, not a protection switched back on. Keep
+	// says, when there is no command to give, how it stays or comes undone.
+	Fix  bool
+	Keep string
+	at   time.Time
 }
 
 func aloneView(env string, now time.Time) *dashAlone {
@@ -90,6 +94,18 @@ func aloneView(env string, now time.Time) *dashAlone {
 		// no command to give for that host.
 		if d.Over = !remote && a.Host != "" && local != "" && a.Host != local; d.Over {
 			d.Undo = ""
+		}
+		if d.Fix = a.Finding; d.Fix && a.Fixed && !remote {
+			// "whitehat fix -undo" reads this folder's log and reaches another
+			// host over SSH as the fix did, so it is the command either way.
+			switch lasting := remediate.Lasting(a.Control.ID, a.Target); {
+			case lasting != "" && !fix.IsNative(a.Control.ID):
+				d.Keep = strings.ToUpper(lasting[:1]) + lasting[1:] + "."
+			case a.Key != "":
+				d.Undo = "whitehat fix -env <this folder> -undo -key " + a.Key
+			default:
+				d.Keep = "To put it back as it was: whitehat fix -env <this folder> -undo -key <its finding's key>, from an elevated prompt."
+			}
 		}
 		v.Acts = append(v.Acts, d)
 	}

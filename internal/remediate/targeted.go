@@ -439,7 +439,7 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 		for _, r := range Apply(ctx, run, o) {
 			if r.ID == target {
 				if r.State == "ok" {
-					appendLog(opt.LogDir, logEntry{At: opt.Now, ID: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode})
+					appendLog(opt.LogDir, logEntry{At: opt.Now, ID: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding})
 				}
 				return r
 			}
@@ -453,7 +453,7 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 		if r.State == "ok" {
 			// Already as the fix would leave it: worth a line, so the page
 			// can stop showing the finding as open (see Settled).
-			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode})
+			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding})
 		}
 		return r
 	}
@@ -471,7 +471,7 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 	} else {
 		r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 	}
-	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Was: prior, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode})
+	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Was: prior, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding})
 	return r
 }
 

@@ -282,6 +282,19 @@ func IsNative(kind string) bool {
 	return ok
 }
 
+// nativeTitle names a native fix for what reads the log (remediate.Fixes,
+// remediate.Alone), which cannot know this package. The log is a file on
+// disk: a target the fix would not take is not named.
+func nativeTitle(kind, target string) (string, bool) {
+	n, ok := NativeByID(kind)
+	if !ok || n.Valid == nil || !n.Valid.MatchString(target) {
+		return "", false
+	}
+	return fmt.Sprintf(n.Title, target), true
+}
+
+func init() { remediate.NativeTitle = nativeTitle }
+
 // neverBlock is every address the charter gives a host: whitehat never
 // blocks one of the owner's own computers.
 func neverBlock(c *charter.Charter) []netip.Prefix {
@@ -335,7 +348,7 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 	if state != "bad" {
 		r.State, r.Detail = state, detail
 		if state == "ok" {
-			remediate.LogFix(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, "", "already", detail, opt.mode())
+			remediate.LogFix(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, "", "already", detail, opt.mode(), p.Finding.Key)
 		}
 		return r
 	}
@@ -345,7 +358,7 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 	} else {
 		r.State, r.Detail = "fixed", "was: "+detail+"; now: "+done
 	}
-	remediate.LogFix(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, was, r.State, r.Detail, opt.mode())
+	remediate.LogFix(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, was, r.State, r.Detail, opt.mode(), p.Finding.Key)
 	return r
 }
 

@@ -441,7 +441,7 @@ func (pr *Proposal) Run(ctx context.Context, env, local string, opt Options) (st
 		if err := p.checkChoice(env, pr.Kind, pr.Target, opt.Now); err != nil {
 			return "", fmt.Errorf("whitehat will not apply this fix: %v", err)
 		}
-		r := remediate.ApplyOne(ctx, p.runner(opt), pr.Kind, pr.Target, pr.Host, remediate.Options{LogDir: opt.LogDir, Mode: "asked, chosen by model:" + pr.Model, Now: opt.Now})
+		r := remediate.ApplyOne(ctx, p.runner(opt), pr.Kind, pr.Target, pr.Host, remediate.Options{LogDir: opt.LogDir, Mode: "asked, chosen by model:" + pr.Model, Now: opt.Now, Finding: pr.Key})
 		out := Lines([]remediate.Result{r})
 		if r.State == "failed" || r.State == "error" {
 			return out, fmt.Errorf("the fix did not go through")

@@ -2,7 +2,6 @@ package remediate
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -130,6 +129,11 @@ type Act struct {
 	Detail  string // what the computer answered; a host's words
 	Again   bool   // the same control had been fixed alone within a day before
 	Down    bool   // an update that restarted a program which has not started again (see Down)
+	// Finding: the fix of a finding (finding_fixes: alone, unused_ports:
+	// close), not a protection the run alone keeps. Target is what it
+	// changed, and Key the finding, when the log says (older logs do not).
+	Finding     bool
+	Target, Key string
 }
 
 // Alone lists what whitehat changed alone since then, newest first.
@@ -150,18 +154,25 @@ func Alone(dir string, since time.Time) []Act {
 			continue
 		}
 		c, known := byID[e.ID]
-		if k, ok := KindByID(e.ID); !known && ok {
-			// The fix of a finding, made alone (finding_fixes: alone).
-			c, known = Control{ID: e.ID, Title: fmt.Sprintf(k.Title, e.Target)}, true
+		finding := false
+		if !known && e.Target != "" {
+			// The fix of a finding, made alone (finding_fixes: alone, or
+			// unused_ports: close for one of whitehat's own code).
+			if title, ok := fixTitle(e.ID, e.Target); ok {
+				c, known, finding = Control{ID: e.ID, Title: title}, true, true
+				if k, ok := KindByID(e.ID); ok {
+					c.Repeats = k.Update // an update is no protection switched back on
+				}
+			}
 		}
 		if !known || (e.Outcome != "fixed" && e.Outcome != "failed") {
 			continue
 		}
-		a := Act{At: e.At, Control: c, Host: e.Where, Fixed: e.Outcome == "fixed", Detail: oneLine(e.Detail)}
+		a := Act{At: e.At, Control: c, Host: e.Where, Fixed: e.Outcome == "fixed", Detail: oneLine(e.Detail), Finding: finding, Target: e.Target, Key: e.Finding}
 		a.Down = !a.Fixed && c.Repeats && strings.Contains(a.Detail, Down)
 		// The log of this folder holds this computer's changes and, where the
 		// charter says remote_fixes: alone, those made on other hosts from here.
-		k := e.Where + "\x00" + e.ID
+		k := e.Where + "\x00" + e.ID + "\x00" + e.Target
 		if t := last[k]; a.Fixed && !c.Repeats && !t.IsZero() && e.At.Sub(t) <= againWithin {
 			a.Again = true
 		}

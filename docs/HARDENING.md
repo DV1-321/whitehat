@@ -1845,6 +1845,7 @@ safe`, the hourly task closes such ports by itself: before each one it reads
 the record again, and a port somebody used since the last assessment stays
 open. It acts only on a record in the machine-wide folder that only
 administrators could have written, logs every port it closes as made alone,
+lists it under "What whitehat did by itself" with the command that undoes it,
 sends one phone message, and Undo on the finding reverses it as before. It
 never closes by itself the ports people use to reach a computer from another
 one (SSH 22, Remote Desktop 3389, VNC 5900, Windows remote management 5985 and

@@ -72,7 +72,7 @@ func TestFixFindingsAlone(t *testing.T) {
 	}
 	found := false
 	for _, a := range remediate.Alone(env, now.Add(-time.Minute)) {
-		found = found || (a.Host == "pc2" && a.Fixed && strings.Contains(a.Control.Title, "Odd C"))
+		found = found || (a.Host == "pc2" && a.Fixed && strings.Contains(a.Control.Title, "Odd C") && a.Finding && a.Key == "events/pc2/crit")
 	}
 	if !found {
 		t.Error("the record of acting alone does not list the fix")

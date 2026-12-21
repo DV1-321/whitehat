@@ -15,7 +15,25 @@ type Made struct {
 	Kind   string // "control" or a targeted kind
 	Target string // the control's ID, or the service, task or entry
 	Title  string
-	Alone  bool // nobody asked for it (see alone.go)
+	Alone  bool   // nobody asked for it (see alone.go)
+	Key    string // the finding it was for, when the log says; "" in older logs
+}
+
+// NativeTitle names a fix whitehat makes with its own code (internal/fix,
+// native.go), which this package cannot know: the fix package sets it. ok is
+// false for a kind or target it does not know.
+var NativeTitle func(kind, target string) (title string, ok bool)
+
+// fixTitle names a logged fix: from the catalogue, or else one of whitehat's
+// own code. ok is false for one whitehat cannot describe.
+func fixTitle(kind, target string) (string, bool) {
+	if title, _, err := Describe(kind, target); err == nil {
+		return title, true
+	}
+	if NativeTitle != nil && kind != "control" && target != "" {
+		return NativeTitle(kind, target)
+	}
+	return "", false
 }
 
 // Fixes lists the fixes made after since that still stand, newest first. A
@@ -53,12 +71,12 @@ func Fixes(dir string, since time.Time) []Made {
 		if e.Action != "fix" || e.Outcome != "fixed" || !e.At.After(since) {
 			continue
 		}
-		m := Made{At: e.At, Host: e.Where, Kind: e.ID, Target: e.Target, Alone: e.Mode == ModeAlone}
+		m := Made{At: e.At, Host: e.Where, Kind: e.ID, Target: e.Target, Alone: e.Mode == ModeAlone, Key: e.Finding}
 		if e.Target == "" {
 			m.Kind, m.Target = "control", e.ID
 		}
-		title, _, err := Describe(m.Kind, m.Target)
-		if err != nil {
+		title, ok := fixTitle(m.Kind, m.Target)
+		if !ok {
 			continue
 		}
 		m.Title = title
