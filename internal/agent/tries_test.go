@@ -98,3 +98,22 @@ func TestTriesFutureDate(t *testing.T) {
 		t.Error("a finding it gave up on is tried again")
 	}
 }
+
+// The computer whitehat runs on files its own inventory, so the advice for it
+// is the page's button, not a file to copy; another host's still is.
+func TestCollectHow(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	s := State{Now: now, Env: "home", Hosts: []Host{{Name: "pc1", Local: true, Collector: "osquery"}, {Name: "pc2", Collector: "osquery"}}}
+	how := map[string]string{}
+	for _, n := range Needs(s, true) {
+		if n.Kind == "collect" {
+			how[n.Host] = n.How
+		}
+	}
+	if h := how["pc1"]; !strings.Contains(h, "Check this computer again") || !strings.Contains(h, "whitehat recheck -env home") || strings.Contains(h, "copy the file") {
+		t.Errorf("this computer: %q", h)
+	}
+	if h := how["pc2"]; !strings.Contains(h, "copy the file") {
+		t.Errorf("another host: %q", h)
+	}
+}

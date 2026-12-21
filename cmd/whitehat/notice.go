@@ -110,6 +110,10 @@ func showNotice(ctx context.Context, title, text string) error {
 		fmt.Println(title + ": " + text)
 		return nil
 	}
+	// A helper the program leaves behind (a D-Bus service it started, say)
+	// may hold its output open after the program has gone or been stopped at
+	// the time limit; the notice does not wait for it longer than this.
+	cmd.WaitDelay = 5 * time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("the notice was not shown: %v %s", err, strings.TrimSpace(string(out)))
 	}

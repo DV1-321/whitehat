@@ -170,7 +170,10 @@ func cmdContain(ctx context.Context, args []string) error {
 		if err != nil {
 			return errors.New("-block takes one IPv4 address, like 192.168.1.50")
 		}
-		if *keep < 0 || *keep > 30*24*time.Hour {
+		switch {
+		case *keep < 0:
+			return errors.New("-for is how long the block lasts, so it cannot be less than nothing: give a time such as 24h, or leave -for out to keep the block until it is undone")
+		case *keep > 30*24*time.Hour:
 			return errors.New("-for is at most 720h (30 days)")
 		}
 		if err := needAdmin(); err != nil {
