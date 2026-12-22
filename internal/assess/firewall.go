@@ -113,7 +113,7 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 		return
 	}
 	var denies, ufw bool
-	rules := 0
+	rules, narrow := 0, 0
 	for _, row := range s.Rows("iptables") {
 		if strings.HasPrefix(row["chain"], "ufw-") {
 			ufw = true
@@ -122,10 +122,18 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 			continue
 		}
 		rules++
-		for _, v := range []string{row["policy"], row["target"]} {
-			if v == "DROP" || v == "REJECT" {
-				denies = true
-			}
+		// A chain that refuses what no rule lets in is a firewall, and so is
+		// a rule that refuses whatever reaches it. A rule that refuses one
+		// address or one port is not: whitehat writes such rules itself when
+		// it blocks an address, and the rest of the computer stays open.
+		switch {
+		case refuses(row["policy"]):
+			denies = true
+		case !refuses(row["target"]):
+		case oneAddressOrPort(row):
+			narrow++
+		default:
+			denies = true
 		}
 	}
 	var managers []string
@@ -152,6 +160,9 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 		r.check(h.Name, "firewall", "skip", "the "+strings.Join(managers, " and ")+" service is active, but its rules cannot be read on this host (it uses nftables); check with: sudo nft list ruleset")
 	default:
 		detail := "No iptables rule on " + h.Name + " blocks incoming traffic, and none of the UFW, nftables or firewalld services is active. Every listening port is then reachable by any machine that can reach the host."
+		if narrow > 0 {
+			detail = "The only iptables rules on " + h.Name + " that block incoming traffic block single addresses or ports, and none of the UFW, nftables or firewalld services is active. Every other listening port is then reachable by any machine that can reach the host."
+		}
 		if rules == 0 {
 			detail += " One caveat: the agent cannot read nftables rules, so rules loaded by hand with nft would not show here."
 		}
@@ -165,6 +176,19 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 			Evidence: ev,
 		})
 	}
+}
+
+// refuses says whether an iptables policy or target turns traffic away.
+func refuses(v string) bool { return v == "DROP" || v == "REJECT" }
+
+// oneAddressOrPort says whether an iptables rule is for one source or one
+// port only, as osquery shows it: a source that is not "any", or a port.
+func oneAddressOrPort(row map[string]string) bool {
+	all := func(v string) bool { return v == "" || v == "0.0.0.0" || v == "::" || v == "0" }
+	if !all(row["src_ip"]) && !all(row["src_mask"]) {
+		return true
+	}
+	return !all(row["dst_port"]) || !all(row["src_port"])
 }
 
 // macFirewall reports a Mac whose application firewall is off.

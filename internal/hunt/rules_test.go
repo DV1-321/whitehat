@@ -401,3 +401,27 @@ func TestSystemPathClimbs(t *testing.T) {
 		}
 	}
 }
+
+// whitehat's own page for the phone and its decoy port are not signs; a
+// program that only carries the name, from anywhere else, still is.
+func TestOwnListener(t *testing.T) {
+	for _, c := range []struct {
+		process string
+		paths   string
+		want    bool
+	}{
+		{"whitehat.exe", `C:\Program Files\whitehat\whitehat.exe`, true},
+		{"WHITEHAT.EXE", `C:\Program Files\whitehat\whitehat.exe`, true},
+		{"whitehat.exe", `C:\Users\Public\whitehat.exe`, false},
+		{"whitehat.exe", "", false},
+		{"sshd.exe", `C:\Program Files\OpenSSH\sshd.exe`, false},
+	} {
+		var fresh []string
+		if c.paths != "" {
+			fresh = append(fresh, c.paths)
+		}
+		if got := ownListener(c.process, fresh); got != c.want {
+			t.Errorf("ownListener(%q, %q) = %v, want %v", c.process, c.paths, got, c.want)
+		}
+	}
+}

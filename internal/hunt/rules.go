@@ -217,6 +217,8 @@ func (p *pass) listener(c drift.Change) {
 		}
 	}
 	switch {
+	case ownListener(c.Row["process"], fresh):
+		return // whitehat's own page for the phone, or its decoy port
 	case c.Row["process"] != "" && p.known(c):
 		return // established before, and back with the same program
 	case c.Kind == "added":
@@ -231,6 +233,21 @@ func (p *pass) listener(c drift.Change) {
 			}
 		}
 	}
+}
+
+// ownListener says whether a new listener is whitehat's own: the program is
+// named whitehat and every path it runs from is where programs are installed
+// (a program of that name anywhere else is not taken at its word).
+func ownListener(process string, fresh []string) bool {
+	if n := strings.ToLower(strings.TrimSpace(process)); n != "whitehat" && n != "whitehat.exe" {
+		return false
+	}
+	for _, v := range fresh {
+		if !SystemPath(v) {
+			return false
+		}
+	}
+	return len(fresh) > 0
 }
 
 func (p *pass) autostart(c drift.Change) {

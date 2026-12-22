@@ -2,6 +2,7 @@ package assess
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,24 @@ func TestLinuxFirewall(t *testing.T) {
 		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT", "target": "ACCEPT"}})
 	}); got[id].Key == "" {
 		t.Error("accept-everything should be reported")
+	}
+	// One blocked address, as whitehat's own block of an address writes it,
+	// is not a firewall: every port is still open to everyone else.
+	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
+		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT", "target": "DROP", "src_ip": "203.0.113.9", "src_mask": "255.255.255.255"}})
+	}); got[id].Key == "" || !strings.Contains(got[id].Detail, "single addresses or ports") {
+		t.Errorf("one blocked address passed as a firewall: %+v", got[id])
+	}
+	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
+		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT", "target": "REJECT", "src_ip": "0.0.0.0", "src_mask": "0.0.0.0", "dst_port": "23"}})
+	}); got[id].Key == "" {
+		t.Error("one refused port passed as a firewall")
+	}
+	// A last rule that refuses whatever reached it is one.
+	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
+		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT", "target": "DROP", "src_ip": "0.0.0.0", "src_mask": "0.0.0.0"}})
+	}); len(got) != 0 {
+		t.Errorf("a rule that refuses everything was reported: %v", got)
 	}
 	// nftables active: the rules cannot be read, so nothing is claimed.
 	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {

@@ -1,0 +1,64 @@
+# The checks that need a Mac: the tests, and a real install with launchd.
+#
+# They have a run of their own. GitHub has few Mac runners, and when none is
+# free within fifteen minutes it ends the job as "not acquired by Runner".
+# Inside ci.yml that marked the whole run as failed, the Windows and Linux
+# results with it, though nothing in the code had failed. Here a missing
+# runner shows as what it is: a Mac run that did not start.
+#
+# Each action is pinned to the commit of a release, as in ci.yml.
+name: checks (macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Once a day as well, so that a day of pushes that found no runner is still
+  # followed by one tested commit.
+  schedule:
+    - cron: "40 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# On a pull request a newer push ends the run of the one before. On main
+# every push has its own run.
+concurrency:
+  group: mac-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-macos:
+    name: tests (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Test
+        run: go test ./...
+
+  # The real launchd, sudo and osquery: whitehat is installed, starts with the
+  # computer, is replaced by a newer version and is taken away again.
+  trial:
+    name: a real install (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      # They do more, or something else, with root's rights.
+      - name: The tests as root
+        run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/root-cache" "GOFLAGS=-buildvcs=false" "$(command -v go)" test ./internal/safefile ./internal/admindir ./internal/startup ./internal/isolate ./internal/health ./cmd/whitehat
+      - name: Install, run, replace, remove
+        if: ${{ !cancelled() }}
+        run: .github/bin/trial

@@ -514,7 +514,7 @@ func Parse(text string) (*Charter, error) {
 	}
 
 	tables := map[string]*table{}
-	section := ""
+	section, sectionLine := "", 0
 	inComment := false
 	for ; i < len(lines); i++ {
 		raw := lines[i]
@@ -533,6 +533,7 @@ func Parse(text string) (*Charter, error) {
 		}
 		if strings.HasPrefix(l, "## ") {
 			section = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(l, "## ")))
+			sectionLine = i + 1
 			continue
 		}
 		if !strings.HasPrefix(l, "|") || section == "" {
@@ -562,6 +563,11 @@ func Parse(text string) (*Charter, error) {
 			t.lines = append(t.lines, i+1)
 		}
 		tables[section] = t
+		// A table under a heading that is one of whitehat's but for a slip
+		// of the hand would be left out without a word, and its rules with it.
+		if meant := misspelled(section); meant != "" {
+			bad(sectionLine, "the heading %q is not one whitehat reads, so its table is left out. Did you mean \"## %s\"?", "## "+section, meant)
+		}
 	}
 
 	// Hosts are required; everything else is optional.

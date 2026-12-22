@@ -212,7 +212,17 @@ func setRow(path string, rw row, value, by, pass string, now time.Time) error {
 	lines := strings.Split(string(raw), "\n")
 	line := "| " + key + " | " + value + " |"
 	at, last := -1, -1
+	// A row inside a comment is not a row of the charter, as when it is
+	// read: writing over it would change nothing.
+	inComment := false
 	for i, l := range lines {
+		if t := strings.TrimSpace(l); inComment {
+			inComment = !strings.Contains(t, "-->")
+			continue
+		} else if strings.HasPrefix(t, "<!--") {
+			inComment = !strings.Contains(t, "-->")
+			continue
+		}
 		if rw.re.MatchString(l) {
 			at = i
 		}

@@ -14,8 +14,8 @@ permissions:
   contents: read
 
 # On a pull request a newer push ends the run of the one before. On main every
-# push has its own run: one waiting for a macOS runner must not hold back the
-# Windows and Linux results of the pushes after it.
+# push has its own run: one that is still going must not hold back the
+# results of the pushes after it.
 concurrency:
   group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -85,34 +85,13 @@ jobs:
         run: |
           if LC_ALL=C.UTF-8 git grep -nIP '[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]'; then exit 1; fi
 
-  test-macos:
-    name: tests (macOS)
-    runs-on: macos-latest
-    # Mac runners are few, so this job may wait a while for one. Every commit
-    # is tested all the same: a newer push must not end the Mac jobs of the
-    # one before, which makes that run read as failed though nothing in it
-    # failed.
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
-      - name: Test
-        run: go test ./...
-
-  # The real systemd, launchd, sudo and osquery: whitehat is installed, starts
-  # with the computer, is replaced by a newer version and is taken away again.
+  # The real systemd, sudo and osquery: whitehat is installed, starts with the
+  # computer, is replaced by a newer version and is taken away again. The same
+  # on a Mac, and the Mac tests, are in mac.yml: a Mac runner that never came
+  # must not mark this run as failed.
   trial:
-    name: a real install (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    # As above: every commit has its own, on the Mac too.
+    name: a real install (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
