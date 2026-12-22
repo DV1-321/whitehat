@@ -198,6 +198,24 @@ func Run(opt Options) Result {
 		res.Removed = append(res.Removed, c.rel)
 		res.BytesRemoved += fi.Size()
 	}
+	// What a write that was cut short left behind: whitehat writes a file
+	// under a passing name and renames it, and a program stopped between the
+	// two leaves that name there for good.
+	for _, rel := range leftovers(opt.Env, opt.Now) {
+		full := filepath.Join(opt.Env, rel)
+		fi, err := os.Lstat(full)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if !opt.DryRun {
+			if err := os.Remove(full); err != nil {
+				res.Problems = append(res.Problems, err.Error())
+				continue
+			}
+		}
+		res.Removed = append(res.Removed, rel)
+		res.BytesRemoved += fi.Size()
+	}
 	sort.Strings(res.Removed)
 
 	// The alerts file: drop old lines that are neither incidents nor held.

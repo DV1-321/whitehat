@@ -369,11 +369,11 @@ func Delivered(ctx context.Context, env, code string, since time.Time, doer *htt
 	req.Header.Set("User-Agent", "whitehat")
 	resp, err := c.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("the address did not answer within %s", timeout)
+		return false, unreached(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return false, fmt.Errorf("the address answered with status %d", resp.StatusCode)
+		return false, refusedBy(resp.StatusCode)
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
 	want := codeLine(code)
@@ -408,11 +408,11 @@ func post(ctx context.Context, to, title, text string, doer *http.Client) error 
 	if err != nil {
 		// The error of the transport can quote the address; the address can
 		// hold a private topic, so it is not repeated in a record.
-		return fmt.Errorf("the address did not answer within %s", timeout)
+		return unreached(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("the address answered with status %d", resp.StatusCode)
+		return refusedBy(resp.StatusCode)
 	}
 	return nil
 }
