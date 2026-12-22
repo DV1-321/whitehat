@@ -42,7 +42,20 @@ func Write(env string, res *assess.Result, sum *llm.Summary, opt Options) ([]str
 	// title and a copy under a fixed name, so it is easy to find later.
 	earlier, _ := filepath.Glob(filepath.Join(env, "reports", "*-findings.json"))
 	initial := len(earlier) == 0
-	stamp := res.GeneratedAt.UTC().Format("2006-01-02T1504Z")
+	// Files are named by the minute. An assessment made in the same minute as
+	// another one (the look after a fix that took seconds) takes the next
+	// free minute for its name, so that it does not write over the one that
+	// found what was fixed: undoing the fix reads that one. The time inside
+	// the file stays the true one, and that is what orders assessments.
+	at := res.GeneratedAt.UTC()
+	stamp := at.Format("2006-01-02T1504Z")
+	for i := 0; i < 60; i++ {
+		if _, err := os.Lstat(filepath.Join(env, "reports", stamp+"-findings.json")); err != nil {
+			break
+		}
+		at = at.Add(time.Minute)
+		stamp = at.Format("2006-01-02T1504Z")
+	}
 	skills := loadSkills(opt.SkillDirs)
 	var paths []string
 

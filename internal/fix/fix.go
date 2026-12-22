@@ -88,7 +88,7 @@ func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, 
 	// stop every fix, or have a run that acts alone forget what the owner
 	// said to leave.
 	type past struct {
-		At       time.Time        `json:"at"`
+		At       time.Time        `json:"generated_at"`
 		Findings []assess.Finding `json:"findings"`
 	}
 	sort.Strings(files)

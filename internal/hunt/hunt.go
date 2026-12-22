@@ -59,6 +59,7 @@ var weights = map[string]struct {
 	"decoy-signin":   {3, "a sign-in attempt on the decoy account, or the account enabled or changed"},
 	"new-autostart":  {1, "a new program set to start by itself"},
 	"protection":     {2, "a protection setting changed or went away"},
+	"whitehat-job":   {2, "one of whitehat's own jobs was changed, switched off or removed from under it"},
 	"av-handover":    {1, "another antivirus was installed and took over from Microsoft Defender"},
 	"watch":          {2, "a warning from the live watch"},
 	"new-account":    {1, "a new local account"},
@@ -303,6 +304,7 @@ func fromSnapshots(list []*snapshot.Snapshot, opt Options) []Signal {
 				p.protection(c)
 			}
 		}
+		by["whitehat-job"] = ownJobsChanged(prev, cur)
 		// Decoys that were as planted in the previous snapshot and are not now.
 		was := map[string]bool{}
 		for _, row := range prev.Rows("decoys") {

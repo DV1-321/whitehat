@@ -144,3 +144,32 @@ func TestUntrustedTextIsEscaped(t *testing.T) {
 		t.Error("a note was written outside the environment folder")
 	}
 }
+
+// An assessment made in the same minute as another one does not write over
+// it: undoing a fix reads the one that found what was fixed.
+func TestWriteSameMinute(t *testing.T) {
+	root := testutil.Root()
+	c, err := charter.Load(filepath.Join(root, "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := t.TempDir()
+	at := time.Date(2026, 12, 2, 12, 0, 5, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		res := assess.Run(assess.Input{Charter: c, Feeds: feeds.NewStore(testutil.BuildStore(t)).Load(feeds.LoadOptions{}), Now: at.Add(time.Duration(i) * 10 * time.Second)})
+		if _, err := Write(env, res, nil, Options{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"2026-12-02T1200Z", "2026-12-02T1201Z", "2026-12-02T1202Z"} {
+		for _, end := range []string{"-findings.json", "-report.md"} {
+			if _, err := os.Stat(filepath.Join(env, "reports", name+end)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	runs, unread := loadRuns(env, at.Add(time.Hour))
+	if len(runs) != 3 || len(unread) != 0 || !runs[2].At.Equal(at.Add(20*time.Second)) || runs[2].file != "2026-12-02T1202Z-findings.json" {
+		t.Errorf("runs: %d, unread %v", len(runs), unread)
+	}
+}

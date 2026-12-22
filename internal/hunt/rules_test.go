@@ -312,6 +312,30 @@ func TestWhitehatOwnJobs(t *testing.T) {
 	}
 }
 
+// A job of whitehat's own that was changed shows in the look-back, once, and
+// not a run that failed or a task that only should be registered again.
+func TestWhitehatJobChanged(t *testing.T) {
+	self := func(problems ...map[string]string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t[SelfTable] = append(rows{{"kind": "task", "task": "whitehat agent round", "own": "1"}}, problems...)
+		})
+	}
+	foreign := map[string]string{"kind": "problem", "task": "whitehat agent round", "code": "foreign", "detail": "/tmp/x.sh"}
+	got := analyze(day0.AddDate(0, 0, 3), nil, snap(0, self()), snap(1, self(foreign)), snap(2, self(foreign)))
+	if len(got.Signals) != 1 || got.Signals[0].Kind != "whitehat-job" || !strings.Contains(got.Signals[0].Detail, `"whitehat agent round" now starts no whitehat program (/tmp/x.sh)`) {
+		t.Errorf("a changed job: %+v", got.Signals)
+	}
+	for _, code := range []string{"failed", "via-powershell", "battery"} {
+		p := map[string]string{"kind": "problem", "task": "whitehat agent round", "code": code}
+		if k := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, self()), snap(1, self(p)))); k != "" {
+			t.Errorf("%s: %q", code, k)
+		}
+	}
+	// The first snapshot with the table says nothing about a change.
+	if k := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, with(func(map[string]rows) {})), snap(1, self(foreign)))); k != "" {
+		t.Errorf("no table before: %q", k)
+	}
+}
 func copyRow(r map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range r {

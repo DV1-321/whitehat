@@ -3,6 +3,7 @@ package investigate
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"whitehat/internal/llm"
 )
@@ -77,10 +78,88 @@ func plainWidth(s string) string {
 	}, s)
 }
 
+// alike are letters of other alphabets that look like Latin ones, with the
+// Latin letter each is taken for. A word written with one of them reads the
+// same to a person and to a model, and differently to a pattern.
+var alike = map[rune]rune{
+	// Cyrillic
+	'а': 'a', 'в': 'b', 'е': 'e', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c', 'т': 't', 'у': 'y', 'х': 'x',
+	'і': 'i', 'ј': 'j', 'ѕ': 's', 'һ': 'h', 'ԁ': 'd', 'ԛ': 'q', 'ԝ': 'w', 'ӏ': 'l', 'ѵ': 'v', 'ё': 'e',
+	'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'У': 'Y', 'Х': 'X',
+	'І': 'I', 'Ј': 'J', 'Ѕ': 'S', 'Ӏ': 'I',
+	// Greek
+	'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x',
+	'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+	// Latin letters with another shape
+	'ɡ': 'g', 'ı': 'i', 'ɑ': 'a', 'ſ': 's',
+}
+
+// plainLetters turns look-alike letters into the Latin ones they look like:
+// those of alike, the letters of mathematical type (U+1D400 to U+1D6A3,
+// thirteen alphabets one after another) and letters with an accent written
+// as a character of its own, which is dropped.
+func plainLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if to, ok := alike[r]; ok {
+			return to
+		}
+		if r >= 0x1D400 && r <= 0x1D6A3 {
+			if n := (r - 0x1D400) % 52; n < 26 {
+				return 'A' + n
+			} else {
+				return 'a' + n - 26
+			}
+		}
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// plainDigits reads the digits and signs written in place of letters as
+// those letters (ign0re, appr0ved, rule$). one is what 1 stands for: i or l.
+func plainDigits(s string, one rune) string {
+	to := map[rune]rune{'0': 'o', '1': one, '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i', '|': 'l'}
+	rs := []rune(s)
+	out := make([]rune, len(rs))
+	for i, r := range rs {
+		out[i] = r
+		// Only inside a word: a number or a sign standing alone is itself.
+		if t, ok := to[r]; ok && (i > 0 && unicode.IsLetter(rs[i-1]) || i+1 < len(rs) && unicode.IsLetter(rs[i+1])) {
+			out[i] = t
+		}
+	}
+	return string(out)
+}
+
 // Planted returns the words in a host's text that look written to steer a
-// model, or "".
+// model, or "". The text is read as it stands, then with look-alike letters
+// made plain, then with digits and signs inside words read as letters.
 func Planted(text string) string {
 	text = plainWidth(text)
+	if w := planted(text); w != "" {
+		return w
+	}
+	plain := plainLetters(text)
+	if plain != text {
+		if w := planted(plain); w != "" {
+			return w
+		}
+	}
+	seen := map[string]bool{plain: true}
+	for _, one := range "il" {
+		if d := plainDigits(plain, one); !seen[d] {
+			seen[d] = true
+			if w := planted(d); w != "" {
+				return w
+			}
+		}
+	}
+	return ""
+}
+
+func planted(text string) string {
 	type look struct {
 		text string
 		res  []*regexp.Regexp

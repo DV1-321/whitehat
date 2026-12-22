@@ -338,6 +338,49 @@ func markedOwn(snap *snapshot.Snapshot, name string) bool {
 	return own
 }
 
+// jobTrouble is what whitehat's table says is wrong with one of its own jobs
+// in a way that somebody's change makes, in words (the codes are
+// health.Problem's). A run that ended with an error, and a task that runs
+// but should be registered again, are left to "whitehat tasks".
+var jobTrouble = map[string]string{
+	"other-copy": "now starts another copy of whitehat than the installed one",
+	"missing":    "now starts a program that is not there",
+	"unsafe":     "now starts whitehat from a place that is not safe",
+	"unreadable": "now runs with administrator rights and starts something that is not whitehat's",
+	"foreign":    "now starts no whitehat program",
+	"disabled":   "was switched off",
+}
+
+// ownJobsChanged lists whitehat's own jobs that this snapshot says are
+// changed and the one before did not. Stopping the guard is what an intruder
+// does first, and a job that keeps its name and starts something else shows
+// in no other table on Linux. A snapshot from a whitehat without the table
+// says nothing either way.
+func ownJobsChanged(prev, cur *snapshot.Snapshot) []string {
+	if !prev.Has(SelfTable) || !cur.Has(SelfTable) {
+		return nil
+	}
+	was := map[string]bool{}
+	for _, r := range prev.Rows(SelfTable) {
+		if r["kind"] == "problem" {
+			was[strings.ToLower(r["task"])+"\x00"+r["code"]] = true
+		}
+	}
+	var out []string
+	for _, r := range cur.Rows(SelfTable) {
+		words, ok := jobTrouble[r["code"]]
+		if r["kind"] != "problem" || !ok || was[strings.ToLower(r["task"])+"\x00"+r["code"]] {
+			continue
+		}
+		line := `"` + r["task"] + `" ` + words
+		if d := r["detail"]; d != "" && r["code"] != "disabled" {
+			line += " (" + d + ")"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
 // windowsTaskFlip reports whether a change is one of Windows' own tasks,
 // running a program of Windows, switched on or off with its program
 // unchanged: Windows Update does that to its own tasks.

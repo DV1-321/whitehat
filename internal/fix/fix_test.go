@@ -469,8 +469,8 @@ func TestDescribeInWords(t *testing.T) {
 // newest earlier assessment that had the finding.
 func TestForUndoAfterTheFindingIsGone(t *testing.T) {
 	env := environment(t, "| auto_actions | approve |\n", svc("here"))
-	later := map[string]any{"at": now.Add(time.Hour), "findings": []assess.Finding{{Key: "banner/here", Host: "here", Severity: "info", Title: "no banner"}}}
-	earlier := map[string]any{"at": now, "findings": []assess.Finding{svc("here")}}
+	later := map[string]any{"generated_at": now.Add(time.Hour), "findings": []assess.Finding{{Key: "banner/here", Host: "here", Severity: "info", Title: "no banner"}}}
+	earlier := map[string]any{"generated_at": now, "findings": []assess.Finding{svc("here")}}
 	b, _ := json.Marshal(earlier)
 	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), b, 0o640)
 	b, _ = json.Marshal(later)
