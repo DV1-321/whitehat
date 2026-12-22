@@ -1,0 +1,27 @@
+# Proposes updates, as pull requests, for the things this repository pins by
+# hand: the actions the workflows run (each pinned to a commit), the base
+# images of the two container images, and the Python packages of the training
+# kit. Nothing is merged by itself: every proposal runs the checks and waits
+# for its owner.
+#
+# whitehat itself has no Go dependency outside the standard library, so there
+# is nothing for Go here; the daily workflow checks the Go release instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directories:
+      - /deploy/docker
+      - /deploy/k8s-collector
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: pip
+    directory: /training
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
