@@ -13,12 +13,11 @@ on:
 permissions:
   contents: read
 
-# One run at a time for a branch. On a pull request a newer push ends the run
-# of the one before; on main a run that has started finishes, and of those
-# still waiting only the newest is kept, so a row of pushes does not fill the
-# queue for the few macOS runners.
+# On a pull request a newer push ends the run of the one before. On main every
+# push has its own run: one waiting for a macOS runner must not hold back the
+# Windows and Linux results of the pushes after it.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
