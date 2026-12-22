@@ -44,6 +44,10 @@ var wayIn = map[int]string{
 	3389: "Remote Desktop", 5900: "VNC", 5985: "remote PowerShell (WinRM)", 5986: "remote PowerShell (WinRM)",
 }
 
+// windowsOwn are the ports of wayIn that Windows itself opens on every
+// computer beside 445: an unused one is a small matter next to that.
+var windowsOwn = map[int]bool{135: true, 139: true}
+
 // unusedPort is one port nobody used.
 type unusedPort struct {
 	usage.Port
@@ -98,6 +102,14 @@ func (r *run) unusedPorts(h charter.Host, s *snapshot.Snapshot) {
 		u := unusedPort{Port: p, addr: row["address"], proc: nonEmpty(strings.TrimSpace(row["process"]), p.Process), path: row["process_path"], sev: "low"}
 		if w, ok := wayIn[port]; ok {
 			u.why, u.sev = w, "medium"
+			// Every Windows computer listens on these from the day it is set
+			// up, whether anyone shares a folder or not, beside port 445,
+			// which is the one file sharing is reached by today and keeps
+			// its weight. Three findings of weight for one cause on every
+			// new computer would bury the ones that matter.
+			if s.Platform == "windows" && windowsOwn[port] {
+				u.sev = "low"
+			}
 		} else if rk, ok := riskyPorts["tcp/"+strconv.Itoa(port)]; ok {
 			u.why, u.sev = rk.name, maxSev("low", lowerSev(rk.sev))
 		}

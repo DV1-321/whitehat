@@ -276,6 +276,11 @@ func (r *run) neighbours() {
 			continue
 		}
 		line := device + ", seen by " + strings.Join(uniq(n.seenBy), ", ")
+		// whitehat does not read which device is the way out of the network,
+		// so it can only say where routers are usually found.
+		if strings.HasSuffix(n.addr, ".1") || strings.HasSuffix(n.addr, ".254") {
+			line += "; routers usually have an address like this one, so it is probably yours"
+		}
 		if randomMAC(n.mac) {
 			line += "; the hardware address is one the device made up, as phones and tablets do"
 		}

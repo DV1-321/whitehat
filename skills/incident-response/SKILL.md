@@ -79,9 +79,15 @@ Only if you want to understand what happened or may report it.
 
 - Copy the newest snapshot, the previous one and the report somewhere off the
   host. They are already hashed in the report's Evidence table.
-- Save the logs before they rotate. Windows, in an elevated PowerShell:
-  `wevtutil epl Security C:\ir-security.evtx` and the same for `System`.
-  Linux: `journalctl --since "-14 days" > /root/ir-journal.txt`.
+- Save the logs before they rotate, onto a USB drive or another disk that
+  you then take away: a copy left on the suspect computer can be changed or
+  deleted by whoever is on it. With the drive at `E:`, in a PowerShell
+  window opened as administrator:
+  `wevtutil epl Security E:\ir-security.evtx` and the same for `System`.
+  Linux, with the drive mounted at `/mnt/usb`:
+  `journalctl --since "-14 days" > /mnt/usb/ir-journal.txt`.
+  If you have no drive at hand, save them on the computer for now and copy
+  them off it as soon as you can.
 - For a virtual machine, take a snapshot including memory before changing
   anything.
 

@@ -63,6 +63,7 @@ func TestUnusedPorts(t *testing.T) {
 	l := &usage.Ledger{Host: "winbox", Since: since, At: Now.Add(-time.Minute), Checks: 40000, File: "port-use.json",
 		Ports: []usage.Port{
 			port(445, time.Time{}),
+			port(135, time.Time{}),
 			port(3389, Now.Add(-2*24*time.Hour)), // used two days ago
 			port(5357, Now.Add(-35*24*time.Hour)),
 			port(7680, time.Time{}),
@@ -73,6 +74,7 @@ func TestUnusedPorts(t *testing.T) {
 		"listening_ports": {
 			listenRow(445, "0.0.0.0", "System"), listenRow(445, "::", "System"),
 			listenRow(3389, "0.0.0.0", "svchost.exe"),
+			listenRow(135, "0.0.0.0", "svchost.exe"),
 			listenRow(5357, "0.0.0.0", "System"),
 			listenRow(7680, "0.0.0.0", "svchost.exe"),
 			listenRow(8443, "0.0.0.0", "app.exe"),
@@ -96,6 +98,11 @@ func TestUnusedPorts(t *testing.T) {
 		!strings.Contains(smb.Detail, "Windows file sharing") || !strings.Contains(smb.Recommendation, "Undo removes the rule") {
 		t.Errorf("445: %+v", smb)
 	}
+	// Windows opens 135 by itself on every computer: unused, it is a small
+	// matter beside 445.
+	if f, ok := got["unused/winbox/port-tcp-135"]; !ok || f.Severity != "low" || !strings.Contains(f.Detail, "remote procedure calls") {
+		t.Errorf("135: %+v", f)
+	}
 	if f, ok := got["unused/winbox/port-tcp-5357"]; !ok || f.Severity != "low" || !strings.Contains(f.Detail, "192.0.2.30") {
 		t.Errorf("5357: %+v", f)
 	}
@@ -105,7 +112,7 @@ func TestUnusedPorts(t *testing.T) {
 		}
 	}
 	ch := checks["ports nobody uses"]
-	if ch.Status != "fail" || !strings.Contains(ch.Note, "445, 5357") || !strings.Contains(ch.Note, "closed to other computers by whitehat: 7680") {
+	if ch.Status != "fail" || !strings.Contains(ch.Note, "445, 135, 5357") || !strings.Contains(ch.Note, "closed to other computers by whitehat: 7680") {
 		t.Errorf("check: %+v", ch)
 	}
 
