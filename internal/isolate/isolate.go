@@ -24,6 +24,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -159,24 +160,51 @@ func Run(ctx context.Context, opt Options) error {
 		say("Done. This computer is back on the network.")
 		return save(opt.Env, st)
 	}
-	if st.Active {
-		return fmt.Errorf("this computer was already isolated at %s; run: whitehat isolate -undo", st.At.UTC().Format("2006-01-02 15:04 UTC"))
-	}
 	ups, err := opt.Sys.Up(ctx)
 	if err != nil {
 		return err
+	}
+	if st.Active {
+		// The record says cut off. If an adapter it names is up, the record
+		// is out of date: the cut failed half-way, or somebody enabled the
+		// adapters by hand. Refusing then would leave the emergency stop
+		// doing nothing exactly when it is pressed.
+		back := false
+		for _, a := range ups {
+			for _, i := range st.Adapters {
+				back = back || a.Index == i
+			}
+		}
+		if !back {
+			return fmt.Errorf("this computer was already isolated at %s; run: whitehat isolate -undo", st.At.UTC().Format("2006-01-02 15:04 UTC"))
+		}
+		say("The record says this computer was cut off at %s, but its network is on again. Cutting it off again.", st.At.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if len(ups) == 0 {
 		return fmt.Errorf("no physical network adapter is up; there is nothing to disable")
 	}
 	sort.Slice(ups, func(i, j int) bool { return ups[i].Index < ups[j].Index })
 	host, _ := os.Hostname()
+	// What an out-of-date record still names stays in the new one: an
+	// adapter of it that is still down must come back with the undo too.
+	was := st
 	st = State{Active: true, At: opt.Now, Computer: host, ManualHint: manual}
 	for _, a := range ups {
 		st.Adapters = append(st.Adapters, a.Index)
 		st.Names = append(st.Names, a.Name)
 	}
-	say("Emergency stop: disabling %s.", strings.Join(st.Names, ", "))
+	cut := append([]int(nil), st.Adapters...)
+	if was.Active {
+		for n, i := range was.Adapters {
+			if !slices.Contains(st.Adapters, i) {
+				st.Adapters = append(st.Adapters, i)
+				if n < len(was.Names) {
+					st.Names = append(st.Names, was.Names[n])
+				}
+			}
+		}
+	}
+	say("Emergency stop: disabling %s.", strings.Join(st.Names[:len(cut)], ", "))
 	if opt.DryRun {
 		say("Dry run: nothing was changed.")
 		return nil
@@ -186,7 +214,14 @@ func Run(ctx context.Context, opt Options) error {
 	if err := save(opt.Env, st); err != nil {
 		return err
 	}
-	if err := opt.Sys.Disable(ctx, st.Adapters); err != nil {
+	if err := opt.Sys.Disable(ctx, cut); err != nil {
+		// Nothing went down and nothing was down before: the record must
+		// not say otherwise, or the next press would be refused as "already
+		// isolated".
+		if still, uerr := opt.Sys.Up(ctx); uerr == nil && len(still) >= len(st.Adapters) {
+			st.Active = false
+			save(opt.Env, st)
+		}
 		return fmt.Errorf("could not disable the adapters: %w. Pull the network cable or switch Wi-Fi off by hand", err)
 	}
 	say("Done. This computer is off the network. Anything already running on it is still running.")

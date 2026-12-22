@@ -501,6 +501,12 @@ func (p *pass) protection(c drift.Change) {
 		p.put("av-handover", "Microsoft Defender Antivirus switched off when "+p.handover+" was installed in the same days and registered as the antivirus")
 		return
 	}
+	// A drive that is not there any more took its row with it: unplugging a
+	// USB drive is not a protection going away. The drive Windows runs from
+	// cannot be unplugged, so its row going away still counts.
+	if c.Table == "bitlocker" && c.Kind == "removed" && !strings.EqualFold(c.Row["drive_letter"], "C:") {
+		return
+	}
 	p.put("protection", c.Line())
 }
 

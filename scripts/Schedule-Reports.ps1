@@ -60,7 +60,7 @@ param(
   [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
-$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round', 'whitehat threat news', 'whitehat updates as you'
+$names = 'whitehat daily report', 'whitehat weekly report', 'whitehat monthly report', 'whitehat auto remediation', 'whitehat live watch', 'whitehat agent round', 'whitehat threat news', 'whitehat updates as you', 'whitehat scheduled collection', 'whitehat pool sync'
 if ($Model -and $Model -notmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$') { throw '-Model must be a model name as "ollama list" shows it' }
 if ($HostName -and $HostName -notmatch '^[a-z0-9][a-z0-9._-]{0,62}$') { throw '-HostName must be a host name as written in the charter (lowercase letters, digits, dot, dash, underscore)' }
 if ($Remove) {

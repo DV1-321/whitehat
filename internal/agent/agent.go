@@ -557,7 +557,7 @@ func Needs(s State, model bool) []Need {
 		if h.Local {
 			// The computer whitehat runs on files its own inventory: nothing
 			// to copy.
-			how = wording.In("On the overview, press \"Check this computer again\" under This computer (Windows asks for administrator approval), or from an elevated prompt: whitehat recheck -env " + env)
+			how = wording.In("On whitehat's page, press \"Check this computer\" on the Dashboard or on this finding (Windows asks for administrator approval), or from an elevated prompt: whitehat recheck -env " + env)
 		}
 		if h.Reads {
 			how = "whitehat reads " + h.Name + " again by itself over your SSH access, and tries every 6 hours while that fails. See that " + h.Name + " is on and that ssh to the address in the charter's ssh column works without a password. To read it now: whitehat recheck -env " + env + " -host " + h.Name

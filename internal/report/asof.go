@@ -64,3 +64,56 @@ func (v *dashView) markAsOf(notes map[string]asOf) {
 		v.Hosts[i].AsOf, v.Hosts[i].Again = notes[v.Hosts[i].Name].Text, notes[v.Hosts[i].Name].Again
 	}
 }
+
+// markUnread is for the hosts no inventory has ever arrived from. Their
+// finding gets the button that reads the host, where whitehat can: this
+// computer, and a Windows host it reaches over SSH. And while nothing at all
+// has been read, the page shows no score: 95 out of 100 for a computer
+// nobody looked at would be the opposite of the truth.
+func (v *dashView) markUnread(env string, now time.Time) {
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		return
+	}
+	local := fix.LocalHost(env, c, now)
+	how := map[string]string{} // by the finding's key
+	unread, collected := 0, 0
+	snaps, _, _ := snapshot.LoadLatest(filepath.Join(env, "inventory"), now)
+	for _, h := range c.Hosts {
+		if h.Collector == "none" {
+			continue
+		}
+		if snaps[h.Name] != nil {
+			collected++
+			continue
+		}
+		unread++
+		switch {
+		case h.Name == local && h.Collector == "osquery":
+			how["coverage/"+h.Name+"/missing"] = "recheck"
+		case h.Collector == "osquery" && h.OS == "windows" && remediate.ValidDest(h.SSH):
+			how["coverage/"+h.Name+"/missing"] = "reread/" + h.Name
+		}
+	}
+	mark := func(fs []dashFinding) {
+		for i := range fs {
+			fs[i].Read = how[fs[i].Key]
+		}
+	}
+	mark(v.First)
+	for i := range v.Hosts {
+		mark(v.Hosts[i].Findings)
+	}
+	if !v.HasScore || unread == 0 {
+		return
+	}
+	if collected == 0 {
+		v.HasScore, v.Class, v.Headline = false, "note", "Nothing has been checked yet"
+		v.Subline = "whitehat has not read a computer yet, so it knows nothing about how things stand."
+		if how["coverage/"+local+"/missing"] != "" {
+			v.FirstRead = "recheck"
+		}
+		return
+	}
+	v.Subline += " " + plural(unread, "computer has", "computers have") + " not been read yet: the score says nothing about " + map[bool]string{true: "it", false: "them"}[unread == 1] + "."
+}

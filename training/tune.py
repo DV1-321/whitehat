@@ -59,6 +59,9 @@ def load_model(base, dtype=None, **kw):
     """from_pretrained, under either name the dtype argument has had."""
     from transformers import AutoModelForCausalLM
 
+    # Weights in the safetensors format only: the older pickled format can
+    # carry code that runs when it is loaded.
+    kw.setdefault("use_safetensors", True)
     if dtype is None:
         return AutoModelForCausalLM.from_pretrained(base, **kw)
     try:

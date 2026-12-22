@@ -166,7 +166,7 @@ type Watcher struct {
 	// and which list; nil: no list is loaded.
 	Bad func(netip.Addr) (Listed, bool)
 	// tried is the addresses the watch asked to block since it started.
-	tried map[netip.Addr]bool
+	tried map[netip.Addr]time.Time
 	// offered is since when each TCP port has listened beyond this computer;
 	// zero: since before the watch started.
 	offered map[string]time.Time
@@ -330,6 +330,14 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 				delete(w.first, id)
 			default:
 				out = append(out, v)
+			}
+		}
+		// What was reported and is gone again is forgotten, so that it is
+		// new when it comes back: an account made, removed and made again
+		// an hour later must not slip into the known state unsaid.
+		for id := range w.first {
+			if k, v, _ := strings.Cut(id, "\x00"); k == kind && !cur[v] {
+				delete(w.first, id)
 			}
 		}
 		sort.Strings(out)
@@ -881,7 +889,7 @@ func Run(ctx context.Context, opt Options) error {
 					opt.Saw(acct, now)
 				}
 			}
-			block := w.untried(res.Bad)
+			block := w.untried(res.Bad, now)
 			if len(res.New) > 0 || len(res.Alarm) > 0 || len(block) > 0 {
 				a := Alert{At: now, Host: opt.Host, Level: res.Level, Signs: res.Signs, New: res.New, Alarm: res.Alarm, Action: "warning logged"}
 				if opt.Record != nil && !opt.DryRun {
@@ -993,16 +1001,24 @@ func tripped(opt Options, alarm []string) string {
 	return "alarm: " + what + " and the owner was told. The network was not cut: one sign alone never cuts it"
 }
 
-// untried returns the addresses not yet asked to be blocked since the watch
-// started, and notes them as asked.
-func (w *Watcher) untried(addrs []netip.Addr) []netip.Addr {
+// blockAgain is how long the watch waits before it asks again for a block
+// of an address it already asked for.
+const blockAgain = 30 * time.Minute
+
+// untried returns the addresses to ask a block for now, and notes them as
+// asked: those not asked for yet, and those asked for a while ago that are
+// still in touch. A blocked address cannot be in touch, so one that is was
+// not blocked (the limit was reached, the firewall did not answer) or its
+// block has run out; asking once and never again would leave it talking for
+// as long as the watch runs.
+func (w *Watcher) untried(addrs []netip.Addr, now time.Time) []netip.Addr {
 	var out []netip.Addr
 	for _, a := range addrs {
 		if w.tried == nil {
-			w.tried = map[netip.Addr]bool{}
+			w.tried = map[netip.Addr]time.Time{}
 		}
-		if !w.tried[a] {
-			w.tried[a] = true
+		if at, asked := w.tried[a]; !asked || now.Sub(at) >= blockAgain {
+			w.tried[a] = now
 			out = append(out, a)
 		}
 	}

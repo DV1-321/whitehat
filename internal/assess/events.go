@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"whitehat/internal/collect"
 
 	"whitehat/internal/antivirus"
 	"whitehat/internal/charter"
@@ -303,10 +304,25 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 			disabledNow[strings.ToLower(row["name"])] = true
 		}
 	}
-	var off []string
+	// One that is not there any more cannot start either, and there is
+	// nothing left to disable. Installers do this all the time, an
+	// antivirus updating itself among them: they set up a helper service
+	// from a temporary folder and take it away again. It is still said, as
+	// a small finding without a fix, because malware can do the same.
+	hereNow := map[string]bool{}
+	for _, row := range s.Rows("services") {
+		hereNow[strings.ToLower(row["name"])] = true
+	}
+	knowsServices := len(hereNow) > 0
+	var off, gone, goneWhat []string
 	for _, row := range s.Rows("new_services") {
 		if name, _, ok := UserFolderService(row["data"]); ok && disabledNow[strings.ToLower(name)] {
 			off = append(off, name)
+			continue
+		}
+		if name, path, ok := UserFolderService(row["data"]); ok && knowsServices && !hereNow[strings.ToLower(name)] {
+			gone = append(gone, fmt.Sprintf("%s ran %s (installed %s)", strconvQuote(name), path, day(row["last"])))
+			goneWhat = append(goneWhat, fmt.Sprintf("%s ran %s", strconvQuote(name), path))
 			continue
 		}
 		if name, path, ok := UserFolderService(row["data"]); ok {
@@ -322,6 +338,23 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 	}
 	if off = uniq(off); len(off) > 0 {
 		notes = append(notes, plural(len(off), "service", "services")+" installed from a folder any user can write to in 30 days, disabled now ("+strings.Join(off, ", ")+")")
+	}
+	if gone = uniq(gone); len(gone) > 0 {
+		sort.Strings(gone)
+		if len(gone) > 20 {
+			gone = append(gone[:20], fmt.Sprintf("and %d more", len(gone)-20))
+		}
+		notes = append(notes, plural(len(gone), "service", "services")+" installed from a folder any user can write to in 30 days, no longer there")
+		f := Finding{
+			Key: "events/" + h.Name + "/service-gone", Severity: "low", Skill: "incident-response",
+			Title:          fmt.Sprintf("%s set up on %s from a folder any user can write to, and removed again", plural(len(gone), "service was", "services were"), h.Name),
+			Detail:         "Windows recorded each of these being installed in the last 30 days, and none is on " + h.Name + " now, so nothing of it starts any more. Installers and updaters do this while they work, an antivirus updating itself among them. Malware can do it too, to run once with full rights:\n- " + strings.Join(gone, "\n- "),
+			Recommendation: "If you recognise each name as a program you installed or that updates itself, answer \"I expect this\". If you do not recognise one, run a full scan with your antivirus.",
+			Substance:      sortedUniq(goneWhat),
+			Host:           h.Name, Category: "events",
+		}
+		f.Evidence = append(f.Evidence, r.snapEv(s, "new_services"))
+		r.add(f)
 	}
 	if odd = uniq(odd); len(odd) > 0 {
 		sort.Strings(odd)
@@ -371,7 +404,10 @@ func UserFolderService(data string) (name, path string, ok bool) {
 	if json.Unmarshal([]byte(data), &ev) != nil {
 		return "", "", false
 	}
-	p := strings.ToLower(ev.EventData.ImagePath)
+	// The program is what is judged, not what is passed to it: a service
+	// under Program Files that writes its log to a temporary folder runs from
+	// Program Files.
+	p := strings.ToLower(collect.ProgramOnly(ev.EventData.ImagePath))
 	for _, dir := range []string{`\appdata\`, `\temp\`, `\tmp\`, `\users\public\`, `\downloads\`, `\programdata\temp`} {
 		if strings.Contains(p, dir) {
 			return ev.EventData.ServiceName, ev.EventData.ImagePath, true

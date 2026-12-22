@@ -59,7 +59,11 @@ const (
 
 // Scheduled tasks that scripts/Schedule-Reports.ps1 may have registered. The
 // Settings page and "whitehat alone" register the last one too.
-var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round", "whitehat threat news", "whitehat updates as you"}
+var taskNames = []string{"whitehat daily report", "whitehat weekly report", "whitehat monthly report", "whitehat auto remediation", "whitehat live watch", "whitehat agent round", "whitehat threat news", "whitehat updates as you",
+	// Registered by scripts of their own (Schedule-Collect.ps1,
+	// Schedule-Pool.ps1); removed with the rest, or they would go on starting
+	// a program that is no longer there.
+	"whitehat scheduled collection", "whitehat pool sync"}
 
 func main() {
 	uninstall := flag.Bool("uninstall", false, "remove whitehat from this computer")

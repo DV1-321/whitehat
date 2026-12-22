@@ -37,8 +37,8 @@ form{margin:10px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 form.col{flex-direction:column;align-items:flex-start}
 label{font-weight:600}
 label.check{font-weight:400;display:flex;gap:8px;align-items:center}label.check input{flex:none}
-input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:240px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-.pw{position:relative;display:inline-block;max-width:100%}
+input[type=text],input[type=password]{font:inherit;padding:7px 12px;min-width:min(100%,340px);box-sizing:border-box;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.pw{position:relative;display:inline-block;max-width:100%}.pw input{min-width:min(340px,78vw)}
 input.masked,input.masked:-webkit-autofill,input.masked:autofill{color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent}input.masked::selection{color:transparent;-webkit-text-fill-color:transparent;background:transparent}input.masked::placeholder{color:var(--muted);-webkit-text-fill-color:var(--muted)}
 .dots{position:absolute;left:13px;right:13px;top:0;bottom:0;display:flex;align-items:center;overflow:hidden;white-space:nowrap;pointer-events:none;letter-spacing:1px}
 .pw:focus-within .dots::after{content:"";flex:none;width:1px;height:1.15em;margin-left:1px;background:var(--text)}
@@ -102,10 +102,10 @@ var welcomeTmpl = template.Must(template.New("welcome").Parse(pageHead + `<main 
 <p class="muted">Windows Hello (PIN, fingerprint or face), Touch ID, or a USB security key. Nothing secret is kept by whitehat, and it works without the internet.</p>
 ` + addPasskeyForm + `</div>
 <div class="card"><h3>Use a passphrase</h3>
-<p class="muted">Kept here as a salted hash only. You can add a passkey later under Settings.</p>
+<p class="muted">whitehat keeps only a scrambled form of it that cannot be turned back into the passphrase. You can add a passkey later under Settings.</p>
 ` + passphraseForm + `</div>
 <div class="card"><h3>No sign-in</h3>
-<p class="muted">The page opens for whoever starts whitehat on this computer, as before. You can add a sign-in later under Settings.</p>
+<p class="muted">The page opens for whoever starts whitehat on this computer, without asking. You can add a sign-in later under Settings.</p>
 <form method="post" action="/welcome/skip"><button class="quiet">Continue without sign-in</button></form></div>
 </main>
 ` + pageFoot))

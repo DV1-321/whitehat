@@ -176,7 +176,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Self}}<div class="card signs">{{if .SelfWeak}}<b>whitehat's own scheduled tasks on this computer should be registered again.</b> {{if .SelfRisk}}They run; until they are registered again, a program running as your account could use them to gain administrator rights.{{else}}They run, but not always: each line says when they do not.{{end}}{{else}}<b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.{{end}}
 <ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul>
 <form method="post" action="/run/start-with"><p><button>Start with this computer</button></p></form>
-<p class="muted">To put it right: {{.SelfFix}}. Run doctor shows the same list.</p></div>{{end}}
+<p class="muted">To put it right: {{.SelfFix}}. The button &ldquo;Run doctor&rdquo; under Tools shows the same list.</p></div>{{end}}
 {{if .Checked}}<div class="card checked {{or .CheckedTone "note"}}"><p>{{.Checked}}</p>{{with .CheckedLines}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
 {{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
 {{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
@@ -211,7 +211,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <text class="gauge-l" x="100" y="138" text-anchor="middle">{{.ScoreLabel}}</text></svg>
 <p class="sub">{{.Subline}}</p>
 <p class="muted">It starts at 100 and each open finding takes points off: critical 25, high 15, medium 5, low 1. It shows how much is open, as of the last assessment. It does not measure how safe you are.</p>
-{{else}}<p class="sub"><b>{{.Headline}}</b></p><p class="muted">{{.Subline}}</p><p class="muted">There is no score until an assessment has run.</p>{{end}}
+{{else}}<p class="sub"><b>{{.Headline}}</b></p><p class="muted">{{.Subline}}</p>{{if and .Live .FirstRead}}<form method="post" action="/run/{{.FirstRead}}"><p><button>Check this computer</button></p></form><p class="muted">Reads this computer and changes nothing on it. Windows asks for administrator approval; it takes a few minutes.</p>{{end}}<p class="muted">There is no score until a computer has been read and assessed.</p>{{end}}
 </div>
 </div>
 
@@ -314,6 +314,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if $.Live.CanInvestigate}}<form class="fixit" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
 {{end}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Fix this</button> <span class="muted">Starts at once and does what is said above. On this computer Windows asks for administrator approval first; nothing else is asked.</span></form>
 {{else if and $.Live.CanDraft .Draft (not .Waiting)}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Suggest a fix</button> <span class="muted">Nothing is set up for this finding yet. The local model picks one of whitehat's built-in fixes; you approve it before anything runs.</span></form>
+{{else if and .Read $.Live (not .Waiting)}}<form class="fixit" method="post" action="/run/{{.Read}}#findings"><button>{{if eq .Read "recheck"}}Check this computer{{else}}Read {{.Host}} now{{end}}</button> <span class="muted">Reads it and changes nothing on it; takes a few minutes.{{if eq .Read "recheck"}} Windows asks for administrator approval.{{end}}</span></form>
 {{else if and (not .Fixable) (not .Waiting)}}<p class="muted">Nothing that whitehat can switch or install settles this one: it is a question for you. If it is as you expect, &ldquo;I expect this&rdquo; above takes it out of the open findings; otherwise follow the steps under What to do.</p>{{end}}{{else if .PhoneFix}}<form class="fixit" method="post" action="answer"><input type="hidden" name="q" value="{{.PhoneFix}}"> <button name="a" value="fix">Fix this</button> <span class="muted">Starts at once on {{.Host}} and does what is said above; whitehat then reads {{.Host}} again. Nothing else is asked. This page shows the finding as fixed when it is done; load it again in a few minutes.</span></form>{{end}}</div></details>
 {{end}}</div>
 {{end}}</div>
@@ -368,7 +369,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}{{with .Feeds}}<form class="card feeds" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
 <div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
 <span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
-<p class="muted">The buttons run whitehat on this computer, as you. Fix protections, Emergency stop and Reconnect change this computer only if the charter allows it; Start with this computer, Update now and Self-repair change whitehat itself here. Windows asks you before each of them. Trim logs removes old dated files from the environment folder. No button collects from a host. The page is served only to this computer.</p></section>{{end}}
+<p class="muted">The buttons run whitehat on this computer, as you. Fix protections, Emergency stop and Reconnect change this computer only if the charter allows it; Start with this computer, Update now and Self-repair change whitehat itself here. Windows asks you before each of them. Trim logs removes old dated files from the environment folder. Check this computer again reads this computer and changes nothing on it; no button reads another computer unless the charter lets whitehat reach it. The page is served only to this computer.</p></section>{{end}}
 
 <section class="page" id="about">
 <h2>What this page does not tell you</h2>

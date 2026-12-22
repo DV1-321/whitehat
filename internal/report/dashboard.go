@@ -227,6 +227,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		await(env, &runs[len(runs)-1], now)
 		v = dashboardView(runs, unread, now, decided)
 		v.markAsOf(hostsAsOf(env, now))
+		v.markUnread(env, now)
 		v.Brief = briefView(env, runs[len(runs)-1].At)
 		latest := runs[len(runs)-1]
 		open := latest.stillOpen()
@@ -308,7 +309,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 	case live != nil:
 		abs, _ := filepath.Abs(env)
 		v = dashView{Environment: filepath.Base(abs), Written: now.UTC().Format("2006-01-02 15:04 UTC"), Class: "note",
-			Headline: "No assessment yet", Subline: "Collect an inventory from each host, then press Re-assess now. Run doctor shows what is missing."}
+			Headline: "No assessment yet", Subline: "whitehat has not read a computer yet. Under Tools, This computer, press \"Check this computer again\"; \"Run doctor\" there shows what else is missing."}
 	default:
 		return nil, fmt.Errorf("%w in %s; run: whitehat assess -env %s", ErrNoAssessment, filepath.Join(env, "reports"), env)
 	}
@@ -488,6 +489,9 @@ type dashFinding struct {
 	Key                          string // for the Fix buttons of the live page
 	FixedAt                      string // set for a finding whitehat fixed since the last collection
 	Fixable                      bool   // the finding names a built-in fix
+	// Read is the page's action that reads the finding's host for the first
+	// time (recheck, reread/<host>), for a host with no inventory yet.
+	Read string
 	// The owner's own newest answer about this finding, if any.
 	Decided, DecidedAt, DecisionNote string
 	Stale                            bool // the evidence has changed since that answer
@@ -594,8 +598,12 @@ type dashView struct {
 	// FixAll is the live page's button that fixes every open problem whitehat
 	// can fix by itself; nil when fewer than two could go at one press.
 	FixAll *dashFixAll
-	// The score gauge. HasScore is false before the first assessment.
-	HasScore               bool
+	// The score gauge. HasScore is false before the first assessment, and
+	// while no computer has been read: nothing open is then nothing known.
+	HasScore bool
+	// FirstRead is the page's action that reads this computer when no
+	// computer has been read yet (see markUnread).
+	FirstRead              string
 	Score, ScoreDash       int
 	ScoreLabel, ScoreClass string
 }

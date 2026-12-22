@@ -225,6 +225,7 @@ jobs:
           retry go install "$GOVULNCHECK"
           GOOS=windows retry govulncheck ./...
           GOOS=linux retry govulncheck ./...
+          GOOS=darwin retry govulncheck ./...
       - name: What went wrong
         id: why
         if: failure()
@@ -436,7 +437,13 @@ jobs:
 
           unread="The newest release could not be checked"
           case "$RELEASE/$RELEASE_WHY" in
-            success/*) settled "$unread" ;;
+            success/*)
+              settled "$unread"
+              # What was wrong with a release is settled once the newest
+              # release passes: a new one with the fix, or this one again.
+              settled_all "A vulnerability is known in release " "Nothing is known against release $VERSION, the newest one."
+              settled_all "Release $VERSION is not what it should be" "Release $VERSION passed every check."
+              ;;
             failure/vulnerable) say once "A vulnerability is known in release $VERSION" "Release $VERSION is what its owner signed, but a vulnerability became known in it since. A new release with the fix settles it. The run shows which vulnerability." ;;
             failure/wrong | failure/) say again "Release $VERSION is not what it should be" "The newest release did not pass: its signature, its files, the programs built again from its source, or its image. The run shows which. Until you know why, do not install it on another computer." ;;
             *) say again "$unread" "Something the check needs did not answer or took too long, also when it was tried again. This says nothing about the release yet. If it stays like this for days, look whether the files and the image of the release are still there. When the next check goes through, this issue is closed by itself." ;;

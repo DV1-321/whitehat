@@ -547,7 +547,7 @@ var sysctlBaseline = map[string]sysctlRule{
 	"fs.suid_dumpable":                 {0, true, "keeps setuid programs from writing core dumps"},
 	"net.core.bpf_jit_harden":          {1, false, "hardens the BPF just-in-time compiler"},
 	"kernel.perf_event_paranoid":       {2, false, "limits unprivileged access to performance events"},
-	"net.ipv4.tcp_syncookies":          {1, true, "resists SYN flood attacks"},
+	"net.ipv4.tcp_syncookies":          {1, false, "resists SYN flood attacks"}, // 2 is always on, the stronger setting
 }
 
 func (r *run) kernelSysctl(h charter.Host, s *snapshot.Snapshot) {

@@ -93,6 +93,12 @@ func (s *Snapshot) First(name string) map[string]string {
 // Load reads a snapshot file. It accepts UTF-8 with or without a byte-order
 // mark and UTF-16 (which Windows PowerShell 5.1 writes when output is redirected).
 func Load(path string) (*Snapshot, error) {
+	// A real inventory is a few megabytes. One far beyond that is not an
+	// inventory, and reading it whole would take the memory of every
+	// assessment that meets it.
+	if fi, err := os.Stat(path); err == nil && fi.Size() > MaxBytes {
+		return nil, fmt.Errorf("%s: %d MB is too large to be an inventory (the limit is %d MB)", path, fi.Size()>>20, MaxBytes>>20)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -100,13 +106,19 @@ func Load(path string) (*Snapshot, error) {
 	return decode(path, raw)
 }
 
+// MaxBytes is the largest inventory file that is read.
+const MaxBytes = 256 << 20
+
 func decode(path string, raw []byte) (*Snapshot, error) {
 	b, err := toUTF8(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	// A field this whitehat does not know is let through: of two computers
+	// that keep themselves up to date, one is always the newer for a while,
+	// and its inventory must not look unreadable to the other. The schema
+	// line below is what says the format changed.
 	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
 	var s Snapshot
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("%s: not a whitehat snapshot: %w", path, err)

@@ -22,6 +22,17 @@ func (f *fake) Disable(_ context.Context, i []int) error {
 	if f.fail {
 		return fmt.Errorf("denied")
 	}
+	var left []Adapter
+	for _, a := range f.ups {
+		down := false
+		for _, n := range i {
+			down = down || a.Index == n
+		}
+		if !down {
+			left = append(left, a)
+		}
+	}
+	f.ups = left
 	return nil
 }
 func (f *fake) Enable(_ context.Context, i []int) error {
@@ -65,10 +76,25 @@ func TestIsolate(t *testing.T) {
 	if err := Run(ctx, opt); err == nil {
 		t.Error("with no adapter up there is nothing to disable")
 	}
-	// A failed disable still leaves the record, so undo stays possible.
+	// A failed disable that took nothing down reports the error and does not
+	// leave a record saying "isolated": the next press must try again.
 	sys.ups, sys.fail = []Adapter{{7, "Ethernet 2"}}, true
-	if err := Run(ctx, opt); err == nil || !Load(env).Active {
-		t.Error("a failed disable must report the error and keep the record")
+	if err := Run(ctx, opt); err == nil || Load(env).Active {
+		t.Error("a failed disable must report the error and not call the computer isolated")
+	}
+	sys.fail = false
+	if err := Run(ctx, opt); err != nil || !Load(env).Active || indexList(Load(env).Adapters) != "7" {
+		t.Errorf("the press after a failed one: %v %+v", err, Load(env))
+	}
+	// Somebody enabled one adapter by hand: the record is out of date, the
+	// stop works again, and undo still brings back both.
+	sys.ups = []Adapter{{7, "Ethernet 2"}, {9, "Wi-Fi 2"}}
+	if err := Run(ctx, opt); err != nil || indexList(Load(env).Adapters) != "7,9" {
+		t.Fatalf("a stale record: %v %+v", err, Load(env))
+	}
+	sys.ups = []Adapter{{9, "Wi-Fi 2"}}
+	if err := Run(ctx, opt); err != nil || len(Load(env).Adapters) != 2 {
+		t.Errorf("an adapter still down was dropped from the record: %v %+v", err, Load(env))
 	}
 }
 

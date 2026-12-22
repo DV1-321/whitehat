@@ -1,7 +1,8 @@
 // Command whitehat is a defensive agent for a small environment: it collects a
 // read-only inventory of each host, keeps a local copy of public threat data,
 // and writes a plain-English report of what needs attention, with the
-// evidence for every finding. It never changes a host.
+// evidence for every finding. It changes a host only as far as the charter's
+// rules allow.
 package main
 
 import (
@@ -66,6 +67,62 @@ import (
 
 // Version is set at build time with -ldflags "-X main.Version=...".
 var Version = "0.3.74-dev"
+
+// firstWords is what whitehat says when it is started with no command: the
+// few things a person starts with. The whole list is under "whitehat help".
+const firstWords = `whitehat %s - watches over your computers, and acts only as far as your charter allows
+
+Most people use the page, which has a button for everything:
+  whitehat ui          open the page in your browser
+
+From here, the usual ones:
+  whitehat doctor      is whitehat itself set up and working?
+  whitehat recheck     as administrator: read this computer again and say what is open
+  whitehat fix -list   what is open, and what whitehat can fix
+  whitehat update      is there a newer whitehat, and how did the last update go?
+  whitehat watch -status   is the live watch running, and what did it see?
+
+  whitehat help        every command
+  whitehat <command> -h    the options of one command
+`
+
+// nearCommand returns the command a mistyped word most likely meant, or "".
+func nearCommand(word string) string {
+	word = strings.ToLower(strings.TrimLeft(word, "-/"))
+	best, bestD := "", 3
+	for _, line := range strings.Split(usage, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 || f[0] != "whitehat" || strings.HasPrefix(f[1], "%") {
+			continue
+		}
+		if d := editDistance(word, f[1]); d < bestD || d == bestD && best == "" && strings.HasPrefix(f[1], word) {
+			best, bestD = f[1], d
+		}
+	}
+	return best
+}
+
+// editDistance is the number of letters to change, add or drop to get from
+// a to b.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
 
 const usage = `whitehat %s - a defensive agent that acts only as far as your charter allows
 
@@ -135,7 +192,7 @@ Run "whitehat <command> -h" for the options of a command.
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, usage, Version)
+		fmt.Fprintf(os.Stderr, firstWords, Version)
 		os.Exit(2)
 	}
 	report.Version = Version
@@ -253,8 +310,12 @@ func main() {
 	case "help", "-h", "--help":
 		fmt.Printf(usage, Version)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", os.Args[1])
-		fmt.Fprintf(os.Stderr, usage, Version)
+		// The whole list would push the one line that matters off the screen.
+		fmt.Fprintf(os.Stderr, "whitehat has no command %q.", os.Args[1])
+		if near := nearCommand(os.Args[1]); near != "" {
+			fmt.Fprintf(os.Stderr, " Did you mean: whitehat %s", near)
+		}
+		fmt.Fprint(os.Stderr, "\nFor the page with buttons: whitehat ui\nFor every command: whitehat help\n")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -1956,8 +2017,15 @@ func cmdCharter(args []string) error {
 			fmt.Printf("If you made this change: whitehat charter -env %s -accept\nIf you did not, put the rules back: something else edited the file.\n", *env)
 		}
 	}()
-	fmt.Printf("CHARTER.md is valid: environment %q, %d hosts, %d crown jewels, %d expected listeners\n",
-		c.Environment, len(c.Hosts), len(c.Jewels), len(c.Listeners))
+	count := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprint(n, " ", many)
+	}
+	fmt.Printf("CHARTER.md is valid: environment %q, %s, %s, %s\n", c.Environment, count(len(c.Hosts), "computer", "computers"),
+		count(len(c.Jewels), "thing marked as most important (crown jewels)", "things marked as most important (crown jewels)"),
+		count(len(c.Listeners), "expected open port", "expected open ports"))
 	for _, h := range c.Hosts {
 		fmt.Printf("  %-12s %-8s %-9s %s\n", h.Name, h.OS, h.Criticality, h.Role)
 	}

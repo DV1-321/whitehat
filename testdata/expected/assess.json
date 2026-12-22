@@ -165,7 +165,7 @@
    "Key": "coverage/ghost/missing",
    "Severity": "medium",
    "Host": "ghost",
-   "Title": "ghost has not been inventoried"
+   "Title": "ghost has not been read yet"
   },
   {
    "ID": "F-021",

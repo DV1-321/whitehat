@@ -224,7 +224,7 @@ func digestMarkdown(runs []pastRun, unread []string, period string, days int, no
 	var b strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	w("# %s security report: %s\n\n", strings.ToUpper(period[:1])+period[1:], md(latest.Environment))
-	w("Covers %s to %s. Written %s by whitehat from %s in this period. This report recommends; nothing was changed on any host.\n\n",
+	w("Covers %s to %s. Written %s by whitehat from %s in this period. Writing this report changed nothing on any computer.\n\n",
 		start.UTC().Format(day), now.UTC().Format(day), now.UTC().Format(stamp), plural(len(inPeriod), "assessment", "assessments"))
 
 	w("## Summary\n\n")

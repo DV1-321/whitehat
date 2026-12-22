@@ -744,6 +744,13 @@ func Parse(text string) (*Charter, error) {
 				bad(ln, "unknown rule %q", k)
 				continue
 			}
+			// The last of two rows would win, and a person reads the first:
+			// "none" at the top and "safe" further down must not pass.
+			// The same value twice changes nothing and is let through.
+			if was, twice := c.Rules.Raw[k]; twice && !strings.EqualFold(was, v) {
+				bad(ln, "rule %q is listed twice, with %q and with %q; keep one row", k, was, v)
+				continue
+			}
 			c.Rules.Raw[k] = v
 			switch k {
 			case "auto_actions":
@@ -763,7 +770,7 @@ func Parse(text string) (*Charter, error) {
 				c.Rules.MaxSnapshotAgeDays = n
 			case "epss_threshold":
 				f, err := strconv.ParseFloat(v, 64)
-				if err != nil || f <= 0 || f > 1 {
+				if err != nil || !(f > 0 && f <= 1) { // also refuses NaN
 					bad(ln, "epss_threshold must be a number above 0 and at most 1")
 				}
 				c.Rules.EPSSThreshold = f

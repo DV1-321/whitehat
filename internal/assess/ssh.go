@@ -107,7 +107,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 		}
 		detail := fmt.Sprintf("The SSH server on %s recorded %s accepted and %s refused %s, most recently on %s, and %s by key. "+
 			"So a password is enough to sign in over SSH. Programs on the internet and on infected devices guess passwords all day, lately also for accounts named after AI agents. "+
-			"The agent reads the counts only: not which account, not from where.",
+			"whitehat reads counts only, never which account.",
 			h.Name, plural(accepted, "password sign-in", "password sign-ins"), plural(failed, "password", "passwords"), span, last, plural(byKey, "sign-in", "sign-ins"))
 		if failed >= failedSignInLimit {
 			detail += fmt.Sprintf(" %d refused passwords is more than mistyping explains.", failed)

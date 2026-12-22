@@ -120,7 +120,7 @@ func TestCollectHow(t *testing.T) {
 			how[n.Host] = n.How
 		}
 	}
-	if h := how["pc1"]; !strings.Contains(h, "Check this computer again") || !strings.Contains(h, "whitehat recheck -env home") || strings.Contains(h, "copy the file") {
+	if h := how["pc1"]; !strings.Contains(h, "Check this computer\"") || !strings.Contains(h, "whitehat recheck -env home") || strings.Contains(h, "copy the file") {
 		t.Errorf("this computer: %q", h)
 	}
 	if h := how["pc2"]; !strings.Contains(h, "copy the file") {

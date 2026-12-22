@@ -132,11 +132,16 @@ func TestBadAddress(t *testing.T) {
 
 	// Once per address while the watch runs.
 	w = &Watcher{}
-	if a := w.untried([]netip.Addr{listed}); len(a) != 1 {
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	if a := w.untried([]netip.Addr{listed}, t0); len(a) != 1 {
 		t.Fatal("first")
 	}
-	if a := w.untried([]netip.Addr{listed}); len(a) != 0 {
+	if a := w.untried([]netip.Addr{listed}, t0.Add(time.Minute)); len(a) != 0 {
 		t.Fatal("asked twice")
+	}
+	// Still in touch half an hour on: the block did not hold, so ask again.
+	if a := w.untried([]netip.Addr{listed}, t0.Add(blockAgain)); len(a) != 1 {
+		t.Fatal("not asked again")
 	}
 }
 

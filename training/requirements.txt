@@ -3,7 +3,9 @@
 # Install torch first, in the build that matches your GPU: https://pytorch.org/get-started/locally/
 # The steps were run end to end with torch 2.x, transformers 4.x and peft on
 # a small model on the processor. bitsandbytes is only used on a CUDA GPU.
-torch>=2.3
+# 2.6 is the first torch whose loader does not run code from a weights file
+# (CVE-2025-32434); tune.py also loads safetensors weights only.
+torch>=2.6
 transformers>=4.44,<5
 peft>=0.12
 accelerate>=0.33

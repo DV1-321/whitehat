@@ -3,6 +3,7 @@ package assess
 import (
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"whitehat/internal/charter"
@@ -56,8 +57,14 @@ func TestWindowsEvents(t *testing.T) {
 		setRows(s, "new_services", []map[string]string{
 			{"data": `{"EventData":{"ServiceName":"Good","ImagePath":"C:\\Program Files\\Good\\good.exe"}}`, "last": "2026-11-29T09:00:00Z"},
 			{"data": `{"EventData":{"ServiceName":"Odd","ImagePath":"C:\\Users\\x\\AppData\\Local\\Temp\\odd.exe"}}`, "last": "2026-11-29T09:00:00Z"},
+			// Set up by an installer and taken away again: said, as a small
+			// finding with nothing to disable.
+			{"data": `{"EventData":{"ServiceName":"Helper Installer","ImagePath":"C:\\Users\\x\\AppData\\Local\\Temp\\setup-helper.exe"}}`, "last": "2026-11-29T09:00:00Z"},
+			// The program is under Program Files; only its log is not.
+			{"data": `{"EventData":{"ServiceName":"Logger","ImagePath":"\"C:\\Program Files\\App\\svc.exe\" --log C:\\Windows\\Temp\\x.log"}}`, "last": "2026-11-29T09:00:00Z"},
 			{"data": `not json`},
 		})
+		setRows(s, "services", append(append([]map[string]string{}, s.Rows("services")...), map[string]string{"name": "Odd", "start_type": "AUTO_START"}))
 		setRows(s, "malwarebytes_records", []map[string]string{
 			{"path": `C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\a.json`, "mtime": recent},
 			{"path": `C:\ProgramData\Malwarebytes\MBAMService\RtpDetections\b.json`, "mtime": old},
@@ -65,6 +72,12 @@ func TestWindowsEvents(t *testing.T) {
 			{"path": `C:\ProgramData\Malwarebytes\MBAMService\ScanResults\d.json`, "mtime": recent},
 		})
 	})
+	if f := got["events/winbox/service-path"]; len(f.Fixes) != 1 || f.Fixes[0].Target != "Odd" || strings.Contains(f.Detail, "Logger") || strings.Contains(f.Detail, "Helper Installer") {
+		t.Errorf("the service that is there: %+v", f)
+	}
+	if f := got["events/winbox/service-gone"]; f.Severity != "low" || len(f.Fixes) != 0 || !strings.Contains(f.Detail, "Helper Installer") || strings.Contains(f.Detail, "Odd") {
+		t.Errorf("the service that is gone: %+v", f)
+	}
 	for _, key := range []string{"events/winbox/malware", "events/winbox/protection-off", "events/winbox/log-cleared", "events/winbox/service-path", "events/winbox/malwarebytes"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("missing %s; have %v", key, got)

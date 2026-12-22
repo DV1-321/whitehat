@@ -232,7 +232,7 @@ var actions = []action{
 		args: func(s *Server) []string { return []string{"charter", "-env", s.Env} }},
 	{Action: report.Action{ID: "trim", Label: "Trim logs", Hint: "Remove dated reports, snapshots and alerts older than the charter allows (30 days unless it says otherwise). Anything near a recorded incident is kept. This also runs after every assessment."},
 		args: func(s *Server) []string { return []string{"trim", "-env", s.Env} }},
-	{Action: report.Action{ID: "collect-help", Label: "How to collect", Hint: "Show the commands. Collection is always started by you."},
+	{Action: report.Action{ID: "collect-help", Label: "How to collect", Hint: "How to read a computer other than this one: the commands to run there."},
 		text: func(s *Server) string {
 			return "Collection is started by you: it needs administrator rights on each host, and you decide when it runs.\n" +
 				"For the computer this page runs on, the button \"Check this computer again\" does it and assesses. For every other host:\n\n" +

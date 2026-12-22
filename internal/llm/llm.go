@@ -90,7 +90,7 @@ func Summarize(ctx context.Context, opt Options, res *assess.Result) *Summary {
 		return sum
 	}
 	if opt.Client == nil {
-		opt.Client = &http.Client{Timeout: 10 * time.Minute}
+		opt.Client = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: stay}
 	}
 	data, nonce := dataBlock(res)
 	user := fmt.Sprintf("DATA-%s-BEGIN\n%s\nDATA-%s-END\n\nWrite the summary now.", nonce, data, nonce)
@@ -130,7 +130,7 @@ type Turn = message
 // mean; nothing in it is acted on here.
 func Converse(ctx context.Context, opt Options, turns []Turn) (string, error) {
 	if opt.Client == nil {
-		opt.Client = &http.Client{Timeout: 5 * time.Minute}
+		opt.Client = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: stay}
 	}
 	reply, err := chat(ctx, opt, turns)
 	return cleanReply(reply), err
@@ -146,7 +146,7 @@ func NoChatFormat(ctx context.Context, opt Options) bool {
 		return false
 	}
 	if opt.Client == nil {
-		opt.Client = &http.Client{Timeout: 20 * time.Second}
+		opt.Client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: stay}
 	}
 	body, _ := json.Marshal(map[string]string{"model": opt.Model})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opt.Host, "/")+"/api/show", bytes.NewReader(body))
@@ -219,7 +219,7 @@ func Ungrounded(text, corpus string) []string {
 // saying so each time. The error, when none answers, names every refusal.
 func chat(ctx context.Context, opt Options, msgs []message) (string, error) {
 	if opt.Client == nil {
-		opt.Client = &http.Client{Timeout: 5 * time.Minute}
+		opt.Client = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: stay}
 	}
 	reply, err := chatOne(ctx, opt, msgs)
 	if err == nil || len(opt.Backups) == 0 {
@@ -269,7 +269,7 @@ func chatOne(ctx context.Context, opt Options, msgs []message) (string, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, clip(strings.TrimSpace(string(b)), 300))
 	}
 	var out struct {
 		Message message `json:"message"`
@@ -279,7 +279,7 @@ func chatOne(ctx context.Context, opt Options, msgs []message) (string, error) {
 		return "", err
 	}
 	if out.Error != "" {
-		return "", fmt.Errorf("%s", out.Error)
+		return "", fmt.Errorf("%s", clip(out.Error, 300))
 	}
 	return out.Message.Content, nil
 }
@@ -301,7 +301,7 @@ var pickIDRe = regexp.MustCompile(`[a-z][a-z0-9-]*`)
 // list and do nothing more.
 func Pick(ctx context.Context, opt Options, request string, choices []Choice, max int) ([]string, error) {
 	if opt.Client == nil {
-		opt.Client = &http.Client{Timeout: time.Minute}
+		opt.Client = &http.Client{Timeout: time.Minute, CheckRedirect: stay}
 	}
 	known := map[string]bool{}
 	var list strings.Builder
@@ -705,4 +705,12 @@ func warnIfAway(host string) {
 		plain = ", unencrypted"
 	}
 	fmt.Fprintf(Warn, "whitehat: note: the model at %s is not on this computer. Findings drawn from your inventories are sent there%s.\n", host, plain)
+}
+
+// stay refuses to follow a redirect: what whitehat sends a model is about
+// the owner's computers, and it goes to the address the owner gave and to no
+// other. Text a model server sends back as an error is clipped where it is
+// read, for the same reason a reply is: it ends up in front of the owner.
+func stay(req *http.Request, via []*http.Request) error {
+	return fmt.Errorf("the model's address sent whitehat on to %s, and whitehat does not follow: give the address that answers itself", req.URL.Host)
 }

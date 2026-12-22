@@ -91,10 +91,10 @@ func (r *run) coverage() {
 		if !ok {
 			r.add(Finding{
 				Key: "coverage/" + h.Name + "/missing", Host: h.Name, Category: "coverage", Severity: bump("medium", h.Criticality, "high"),
-				Title:  h.Name + " has not been inventoried",
-				Detail: "There is no snapshot for " + h.Name + " in the inventory folder, so nothing on it was checked.",
+				Title:  h.Name + " has not been read yet",
+				Detail: "whitehat has no inventory of " + h.Name + ", so nothing on it was checked.",
 				Recommendation: map[string]string{
-					"osquery": "Run `whitehat collect -host " + h.Name + "` on " + h.Name + " as administrator/root and copy the file into inventory/.",
+					"osquery": "If " + h.Name + " is the computer whitehat runs on: press \"Check this computer\" on whitehat's page, or run `whitehat recheck` as administrator (root on Linux and macOS). Otherwise run `whitehat collect -host " + h.Name + "` on " + h.Name + " as administrator and copy the file it writes into this environment's inventory folder.",
 					"adb":     "Connect " + h.Name + " by USB cable to the computer that holds this environment, switch USB debugging on, and run `whitehat collect-android -env <this folder> -host " + h.Name + "`.",
 					"k8s":     "Set up the pod that reads the cluster: docs/K8S.md. If it is set up, look at why it wrote nothing: kubectl -n whitehat-collector get jobs.",
 				}[h.Collector],
