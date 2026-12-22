@@ -15,6 +15,11 @@
 // own whitehat could not write it again. So root enters the folder by handle,
 // one part of the path after the other, follows a link only when root made it
 // (folder_unix.go), and gives what it makes to the owner of the folder.
+//
+// On Windows a whitehat with administrator rights does the same for the same
+// reason: any program running as the person can swap a folder on the way for
+// a junction. It enters the folder by handle from the top of the drive and
+// goes through no link at all (folder_windows.go).
 package safefile
 
 import (
