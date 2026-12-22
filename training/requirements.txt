@@ -2,15 +2,18 @@
 #   python -m venv .venv && .venv\Scripts\pip install -r training/requirements.txt
 # Install torch first, in the build that matches your GPU: https://pytorch.org/get-started/locally/
 # The steps were run end to end with torch 2.x, transformers 4.x and peft on
-# a small model on the processor. bitsandbytes is only used on a CUDA GPU.
+# a small model on the processor. The floors below are the current releases,
+# which carry the libraries' security fixes; the steps have not been run again
+# on transformers 5, and tune.py takes the dtype argument under either name.
+# bitsandbytes is only used on a CUDA GPU.
 # 2.6 is the first torch whose loader does not run code from a weights file
 # (CVE-2025-32434); tune.py also loads safetensors weights only.
-torch>=2.6
-transformers>=4.44,<5
-peft>=0.12
-accelerate>=0.33
+torch>=2.16.0
+transformers>=5.27.1,<6
+peft>=0.22.0
+accelerate>=1.16.0
 safetensors
 sentencepiece
 protobuf
 gguf
-bitsandbytes>=0.43; platform_system != "Darwin"
+bitsandbytes>=0.51.0; platform_system != "Darwin"
