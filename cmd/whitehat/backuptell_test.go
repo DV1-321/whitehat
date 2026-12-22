@@ -48,7 +48,7 @@ func TestTellBackupsOncePerStop(t *testing.T) {
 	}
 
 	if s, ok := tellBackupsOf(ctx, env, "hostq", stale("2026-12-08", "10"), open, now); !ok || s.ID != "told" || len(got) != 1 ||
-		!strings.Contains(got[0], "backups stopped") || !strings.Contains(got[0], "10 day(s) old") || strings.Contains(got[0], "hostq") {
+		!strings.Contains(got[0], "backups stopped") || !strings.Contains(got[0], "10 days old") || strings.Contains(got[0], "hostq") {
 		t.Fatalf("first: %+v %v", s, got)
 	}
 	// The same stop, a round later: nothing more.

@@ -43,6 +43,7 @@ import (
 	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/winps"
+	"whitehat/internal/wording"
 )
 
 // Schema identifies the scan file format.
@@ -427,7 +428,7 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	if len(s) > 200 {
-		s = s[:200] + "..."
+		s = wording.Cut(s, 200)
 	}
 	return s
 }

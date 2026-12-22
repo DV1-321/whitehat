@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // The Kubernetes collector runs as a pod inside the cluster it reads. It asks
@@ -297,7 +298,7 @@ func clipK8s(s string) string {
 		return r
 	}, s)
 	if len(s) > k8sMaxCell {
-		s = s[:k8sMaxCell] + "..."
+		s = wording.Cut(s, k8sMaxCell)
 	}
 	return s
 }

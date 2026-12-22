@@ -271,7 +271,7 @@ func Run(ctx context.Context, opt Options) []Item {
 	case st.Level == 0 && st.Version != "" && st.Version != opt.Version:
 		add("warn", "live watch", fmt.Sprintf("running on %s, but it is whitehat %s and this is %s: it was not started again after the upgrade", st.Host, st.Version, opt.Version), "stop and start the task \"whitehat live watch\" in an elevated PowerShell, or run: whitehat tasks -register")
 	case st.Level > 0:
-		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+wording.Arg(opt.Env))
+		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %s of an attack", st.Host, wording.Count(len(st.Signs), "sign", "signs")), "run: whitehat watch -status -env "+wording.Arg(opt.Env))
 	default:
 		add("ok", "live watch", fmt.Sprintf("running on %s, every %d seconds; last check quiet; emergency_isolation: %s", st.Host, st.Interval, st.Isolation), "")
 	}

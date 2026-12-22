@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/investigate"
 	"whitehat/internal/llm"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // asker sends an investigation's turns to a model and asks for JSON.
@@ -69,10 +70,10 @@ func cmdDrill(args []string) error {
 // part failed or could not be tried.
 func drillEnd(r *drill.Result) error {
 	if n := len(r.Failed()); n > 0 {
-		return fmt.Errorf("the drill failed in %d part(s)", n)
+		return fmt.Errorf("the drill failed in %s", wording.Count(n, "part", "parts"))
 	}
 	if u := r.Untried(); len(u) > 0 && !triedOut() {
-		return fmt.Errorf("the drill could not try %d part(s) (%s), so it does not show that they work; the reason is above", len(u), strings.Join(u, ", "))
+		return fmt.Errorf("the drill could not try %s (%s), so it does not show that all of it works; the reason is above", wording.Count(len(u), "part", "parts"), strings.Join(u, ", "))
 	}
 	return nil
 }

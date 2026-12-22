@@ -32,6 +32,7 @@ import (
 	"whitehat/internal/incident"
 	"whitehat/internal/investigate"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 const (
@@ -297,7 +298,7 @@ func (s *Server) Call(name string, raw map[string]any) (string, error) {
 
 func clip(s string, n int) string {
 	if len(s) > n {
-		return s[:n] + "..."
+		return wording.Cut(s, n)
 	}
 	return s
 }

@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 const (
@@ -233,7 +234,7 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 	}
 	switch kind {
 	case Urgent:
-		return "whitehat needs you", fmt.Sprintf("whitehat on %s has %d urgent thing(s) for you that were not there before. Open the overview and read the agent's list.", on, count), true
+		return "whitehat needs you", fmt.Sprintf("whitehat on %s has %s for you that were not there before. Open the overview and read the agent's list.", on, wording.Count(count, "urgent thing", "urgent things")), true
 	case Attack:
 		return "whitehat: signs of an attack", "whitehat on " + on + " saw signs of an attack in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect that computer.", true
 	case Cut:
@@ -245,7 +246,7 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 	case Shared:
 		return "whitehat: sharing switched on", "Sharing of your decisions with the pool was switched on for whitehat on " + on + " after you sealed its charter without it. If that was not you, somebody on that computer can write whitehat's charter; set share_decisions back to off there.", true
 	case Answers:
-		return "whitehat: answers confirmed", fmt.Sprintf("Answers \"I expect this\" about %d finding(s) were confirmed at the keyboard of %s, with administrator rights. Those findings are no longer counted as open. If that was not you, somebody is at that computer.", count, on), true
+		return "whitehat: answers confirmed", fmt.Sprintf("Answers \"I expect this\" about %s were confirmed at the keyboard of %s, with administrator rights. Those findings are no longer counted as open. If that was not you, somebody is at that computer.", wording.Count(count, "finding", "findings"), on), true
 	case Self:
 		return "whitehat: its own files changed", "The program files of whitehat on " + on + " are not the ones of the release it says it is, or its program folder can be changed without administrator rights. Until that is put right, do not rely on what it reports from that computer. Run \"whitehat selfcheck\" there.", true
 	case Repaired:
@@ -259,13 +260,13 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 	case Stuck:
 		return "whitehat: an update went wrong", "whitehat on " + on + " could not finish an update of itself, and could not put the version before it back either. Until you install whitehat there again, do not rely on it on that computer.", true
 	case FixedAlone:
-		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %d problem(s) by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, count), true
+		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %s by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, wording.Count(count, "problem", "problems")), true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	case AlarmTest:
 		return "whitehat: weekly alarm test", "This is the weekly alarm test of whitehat on " + on + ". Nothing needs doing: this message arriving is the test passing.", true
 	case Backups:
-		return "whitehat: backups stopped", fmt.Sprintf("whitehat on %s found that the backups of that computer have stopped: the newest is %d day(s) old. Open the overview: the finding there says how to start them again.", on, count), true
+		return "whitehat: backups stopped", fmt.Sprintf("whitehat on %s found that the backups of that computer have stopped: the newest is %s old. Open the overview: the finding there says how to start them again.", on, wording.Count(count, "day", "days")), true
 	}
 	return "", "", false
 }

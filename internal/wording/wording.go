@@ -7,6 +7,7 @@ package wording
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -82,4 +83,28 @@ func Arg(s string) string {
 		return `"` + strings.ReplaceAll(s, `"`, "") + `"`
 	}
 	return `'` + strings.ReplaceAll(s, `'`, `'\''`) + `'`
+}
+
+// Cut shortens s to at most n bytes and marks the cut with "...". It never
+// cuts in the middle of a character: half a letter is not valid text, and a
+// page or a JSON file that got one shows a broken sign or refuses the line.
+func Cut(s string, n int) string {
+	if n < 0 {
+		n = 0
+	}
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n] + "..."
+}
+
+// Count is n with its noun: "1 answer", "3 answers".
+func Count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
 }

@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/notify"
+	"whitehat/internal/wording"
 )
 
 // consoleLine reads one line from the keyboard of this window itself, not
@@ -79,7 +80,7 @@ func confirmAnswers(dir string, pause bool, fs *flag.FlagSet) (err error) {
 	if err := decide.Confirm(dir, waiting); err != nil {
 		return err
 	}
-	fmt.Printf("Confirmed %d answer(s) about %d finding(s). They count from now on.\n", len(waiting), findings)
+	fmt.Printf("Confirmed %s about %s. From now on that is what whitehat goes by.\n", wording.Count(len(waiting), "answer", "answers"), wording.Count(findings, "finding", "findings"))
 	// A second witness, away from this computer.
 	tellAwayAnchored(context.Background(), dir, notify.Answers, findings, "")
 	return nil

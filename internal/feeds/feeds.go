@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // Meta records the provenance of one stored file.
@@ -486,7 +487,7 @@ func short(err error) string {
 	}
 	s := err.Error()
 	if len(s) > 140 {
-		s = s[:140] + "..."
+		s = wording.Cut(s, 140)
 	}
 	return s
 }

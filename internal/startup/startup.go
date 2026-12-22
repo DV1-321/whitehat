@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // The names of the jobs, the same as those of the tasks on Windows.
@@ -213,7 +214,7 @@ func command(programs ...string) func(ctx context.Context, args ...string) (stri
 		if err != nil {
 			said := strings.Join(strings.Fields(string(out)), " ")
 			if len(said) > 300 {
-				said = said[:300] + "..."
+				said = wording.Cut(said, 300)
 			}
 			return string(out), fmt.Errorf("%s %s: %v: %s", filepath.Base(program), strings.Join(args, " "), err, said)
 		}

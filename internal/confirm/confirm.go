@@ -10,6 +10,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/decide"
 	"whitehat/internal/feeds"
+	"whitehat/internal/wording"
 )
 
 // kinds are whitehat's own words for each kind of finding, by the first part
@@ -123,7 +124,7 @@ func List(waiting []decide.Decision, latest []assess.Finding) (text string, n in
 		b.WriteString("\n")
 	}
 	if more := len(waiting) - len(order); more > 0 {
-		fmt.Fprintf(&b, "\nand %d earlier answer(s) about the same findings.\n", more)
+		fmt.Fprintf(&b, "\nand %s about the same findings.\n", wording.Count(more, "earlier answer", "earlier answers"))
 	}
 	return b.String(), len(order)
 }

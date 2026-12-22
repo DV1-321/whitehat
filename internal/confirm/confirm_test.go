@@ -38,7 +38,7 @@ func TestList(t *testing.T) {
 		" 3. [severity not noted] pc1: Something gone",
 		"whitehat has no words of its own for this kind of finding (\"gone\")",
 		"this finding is not in the newest assessment",
-		"and 1 earlier answer(s) about the same findings.",
+		"and 1 earlier answer about the same findings.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in:\n%s", want, text)

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"whitehat/internal/wording"
 )
 
 // cmdTimeout bounds one command.
@@ -45,7 +47,7 @@ func execRun(ctx context.Context, argv ...string) (string, error) {
 	if err != nil {
 		said := strings.TrimSpace(errOut.String() + "\n" + out.String())
 		if len(said) > 300 {
-			said = said[:300] + "..."
+			said = wording.Cut(said, 300)
 		}
 		if said == "" {
 			said = "it said nothing"

@@ -589,7 +589,7 @@ func lastLine(out string) string {
 func oneLine(s string) string {
 	s = strings.Join(strings.Fields(feeds.Clean(s)), " ")
 	if len(s) > 300 {
-		s = s[:300] + "..."
+		s = wording.Cut(s, 300)
 	}
 	return s
 }

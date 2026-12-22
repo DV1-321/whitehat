@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/llm"
 	"whitehat/internal/pdf"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // Options say where to look for remediation skills and whether to write PDF
@@ -573,7 +574,7 @@ func esc(s string) string {
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > n {
-		return s[:n] + "..."
+		return wording.Cut(s, n)
 	}
 	return s
 }

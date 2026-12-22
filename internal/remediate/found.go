@@ -3,6 +3,8 @@ package remediate
 import (
 	"context"
 	"strings"
+
+	"whitehat/internal/wording"
 )
 
 // Updaters.
@@ -212,7 +214,7 @@ func parseFound(osName, out string) []Found {
 func clip(s string) string {
 	s = oneLine(s)
 	if len(s) > 200 {
-		s = s[:200] + "..."
+		s = wording.Cut(s, 200)
 	}
 	return s
 }

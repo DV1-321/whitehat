@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"whitehat/internal/seal"
+	"whitehat/internal/wording"
 
 	"whitehat/internal/safefile"
 )
@@ -927,7 +928,7 @@ func Parse(text string) (*Charter, error) {
 			// Not a charter with mistakes but a file that was never one.
 			problems = append(problems, "This does not look like a charter yet. A starter for this computer is written by: whitehat init -env <folder>  (an example is in the README under \"The charter\")")
 		}
-		return nil, fmt.Errorf("charter has %d problem(s):\n  %s", len(problems), strings.Join(problems, "\n  "))
+		return nil, fmt.Errorf("charter has %s:\n  %s", wording.Count(len(problems), "problem", "problems"), strings.Join(problems, "\n  "))
 	}
 	return c, nil
 }

@@ -22,6 +22,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+
+	"whitehat/internal/wording"
 )
 
 const (
@@ -345,7 +347,7 @@ func (n nftFirewall) remove(ctx context.Context, names []string) error {
 func clip(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 300 {
-		return s[:300] + "..."
+		return wording.Cut(s, 300)
 	}
 	return s
 }

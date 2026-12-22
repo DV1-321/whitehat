@@ -30,6 +30,7 @@ import (
 	"whitehat/internal/hostname"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/winps"
+	"whitehat/internal/wording"
 )
 
 // Options control one collection run.
@@ -651,7 +652,7 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	if len(s) > 160 {
-		s = s[:160] + "..."
+		s = wording.Cut(s, 160)
 	}
 	return s
 }

@@ -24,7 +24,7 @@ func questionsText(env string) (string, error) {
 		return "whitehat has no questions for you. It asks when a briefing leaves a finding unsettled.\n", nil
 	}
 	var s strings.Builder
-	fmt.Fprintf(&s, "whitehat has %d question(s) for you. The models could not settle these, and only you know the answer.\n", len(qs))
+	fmt.Fprintf(&s, "whitehat has %s for you. The models could not settle this, and only you know the answer.\n", wording.Count(len(qs), "question", "questions"))
 	for i, q := range qs {
 		fmt.Fprintf(&s, "\n%d. [%s] %s: %s\n   %s\n   %s\n   yes: whitehat decisions -env %s -key %s -verdict expected\n   no:  whitehat decisions -env %s -key %s -verdict unexpected\n",
 			i+1, q.Severity, q.Host, q.Title, q.Ask, q.Why, wording.Arg(env), q.Key, wording.Arg(env), q.Key)

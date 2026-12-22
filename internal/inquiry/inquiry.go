@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 const (
@@ -209,7 +210,7 @@ func Sync(env string, in Input, look func(l Line) *Look, now time.Time) (Result,
 			}
 			for j := range lk.Steps {
 				if len(lk.Steps[j].Result) > maxResult {
-					lk.Steps[j].Result = lk.Steps[j].Result[:maxResult] + "..."
+					lk.Steps[j].Result = wording.Cut(lk.Steps[j].Result, maxResult)
 				}
 			}
 			l := &lines[i]

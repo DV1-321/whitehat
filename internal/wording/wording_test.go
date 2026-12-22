@@ -57,3 +57,32 @@ func TestArg(t *testing.T) {
 		}
 	}
 }
+
+func TestCut(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"exactly", 7, "exactly"},
+		{"abcdef", 3, "abc..."},
+		{"aé", 2, "a..."},  // é is two bytes: not half of it
+		{"日本語", 4, "日..."}, // three bytes each
+		{"日本語", 2, "..."},
+		{"x", -1, "..."},
+	} {
+		if got := Cut(c.in, c.n); got != c.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
+		}
+	}
+}
+
+func TestCount(t *testing.T) {
+	if got := Count(1, "answer", "answers"); got != "1 answer" {
+		t.Error(got)
+	}
+	if got := Count(0, "answer", "answers"); got != "0 answers" {
+		t.Error(got)
+	}
+}

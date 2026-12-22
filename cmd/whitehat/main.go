@@ -1279,7 +1279,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 // placed in it. It is used by the scheduled assessment, where nobody is
 // looking at a terminal.
 func popup(hosts int) {
-	messageBox("whitehat: likely compromise", fmt.Sprintf("whitehat found the signs of an intrusion on %d host(s). Run: whitehat ui   and read the warning. If you cannot explain the signs, take that computer off the network.", hosts))
+	messageBox("whitehat: likely compromise", fmt.Sprintf("whitehat found the signs of an intrusion on %s. Run: whitehat ui   and read the warning. If you cannot explain the signs, take that computer off the network.", wording.Count(hosts, "computer", "computers")))
 }
 
 // messageBox shows a Windows message box and does not wait for it. Callers
@@ -1522,7 +1522,10 @@ func cmdUI(ctx context.Context, args []string) error {
 		return both(ln, ln6), nil
 	}
 	server := func() *http.Server {
-		return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+		// A request is read within half a minute and an idle connection is
+		// closed after two: a program that opens connections and sends nothing
+		// cannot hold them for ever. No limit on the answer: a fix can take long.
+		return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	}
 	_, err = page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret}.serve(ctx, both(ln, ln6))
 	return err
@@ -1805,7 +1808,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 			return err
 		}
 		if len(failed) > 0 {
-			return fmt.Errorf("%d decoy file(s) could not be audited; reads of them are not seen", len(failed))
+			return fmt.Errorf("%s could not be audited; reads there are not seen", wording.Count(len(failed), "decoy file", "decoy files"))
 		}
 		fmt.Println("\nReads of these files are now written to the Security log, and every collection and the live watch look for them there.\nMicrosoft Defender, Malwarebytes and Windows' search indexer read files too; their reads are noted and are not an alarm.")
 		return nil

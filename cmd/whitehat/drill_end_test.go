@@ -13,7 +13,7 @@ import (
 func TestDrillEndUntried(t *testing.T) {
 	pc := newPC(t, "0.5.0")
 	untried := &drill.Result{Checks: []drill.Check{{Part: "watch", OK: true}, {Part: "files", Untried: true, Note: "no temporary folder could be made"}}}
-	if err := drillEnd(untried); err == nil || !strings.Contains(err.Error(), "could not try 1 part(s) (files)") {
+	if err := drillEnd(untried); err == nil || !strings.Contains(err.Error(), "could not try 1 part (files)") {
 		t.Errorf("untried: %v", err)
 	}
 	pc.note(updateNote{From: "0.4.0", To: "0.5.0", State: upChecking})

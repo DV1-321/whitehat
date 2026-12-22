@@ -699,7 +699,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 		} else if err := s.elevate([]string{"decisions", "-confirm", "-env", s.Env, "-pause"}); err != nil {
 			res.Output, res.Failed = sentence(err.Error()), true
 		} else {
-			res.Output = fmt.Sprintf(wording.In("Approve the Windows prompt. A window lists the %d answer(s) that wait; type YES there if they are all yours, then reload this page."), n)
+			res.Output = fmt.Sprintf(wording.In("Approve the Windows prompt. A window lists what waits (%s); type YES there if it is all yours, then reload this page."), wording.Count(n, "answer", "answers"))
 		}
 	case a.args == nil:
 		res.Output = a.text(s)

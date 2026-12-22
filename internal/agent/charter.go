@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 
 	"whitehat/internal/charter"
 )
@@ -122,7 +123,7 @@ func plain(s string) string {
 		return -1
 	}, s)
 	if len(s) > 120 {
-		s = s[:120] + "..."
+		s = wording.Cut(s, 120)
 	}
 	if s == "" {
 		return "nothing"

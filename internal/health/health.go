@@ -34,6 +34,7 @@ import (
 	"whitehat/internal/startup"
 	"whitehat/internal/watch"
 	"whitehat/internal/winps"
+	"whitehat/internal/wording"
 )
 
 // Task is one of whitehat's scheduled tasks, as Windows lists it. On Linux
@@ -465,7 +466,7 @@ func (p Problem) Weak() bool { return p.Code == "via-powershell" || p.Code == "b
 func clean(s string, max int) string {
 	s = strings.Join(strings.Fields(feeds.Clean(s)), " ")
 	if len(s) > max {
-		s = s[:max] + "..."
+		s = wording.Cut(s, max)
 	}
 	return s
 }

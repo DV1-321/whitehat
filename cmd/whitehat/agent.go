@@ -603,7 +603,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 		// notifications: urgent and the owner set an address.
 		tellAway(ctx, dir, notify.Urgent, n)
 		if *pop {
-			messageBox("whitehat needs you", fmt.Sprintf("whitehat has %d urgent thing(s) for you that were not there an hour ago. Open the overview (whitehat ui) and read the list of the agent, or run: whitehat agent -show", n))
+			messageBox("whitehat needs you", fmt.Sprintf("whitehat has %s for you that were not there an hour ago. Open the overview (whitehat ui) and read the list of the agent, or run: whitehat agent -show", wording.Count(n, "urgent thing", "urgent things")))
 		}
 	}
 	return nil
@@ -638,7 +638,7 @@ func cmdInquiries(_ context.Context, args []string) error {
 		if !l.Open() {
 			state = "ended " + l.Closed.UTC().Format("2006-01-02") + ": " + inquiry.Outcome(l.Outcome)
 		}
-		fmt.Printf("%s  [%s] %s\n    opened %s, %d look(s), %s\n", l.ID, l.Host, l.Title, l.Opened.UTC().Format("2006-01-02"), len(l.Looks), state)
+		fmt.Printf("%s  [%s] %s\n    opened %s, %s, %s\n", l.ID, l.Host, l.Title, l.Opened.UTC().Format("2006-01-02"), wording.Count(len(l.Looks), "look", "looks"), state)
 	}
 	fmt.Printf("\nOne in full: whitehat inquiries -env %s -show <id>\n", wording.Arg(*env))
 	return nil
