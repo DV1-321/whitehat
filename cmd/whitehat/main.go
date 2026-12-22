@@ -189,6 +189,10 @@ Usage:
   whitehat version
 
 Run "whitehat <command> -h" for the options of a command.
+
+For scripts: a command ends with 0 when it did its work, 1 when it could not,
+2 when it was typed wrongly, and 3 when "doctor" or "tasks" did its work and
+found something that is not well.
 `
 
 func main() {
@@ -318,6 +322,9 @@ func main() {
 		}
 		fmt.Fprint(os.Stderr, "\nFor the page with buttons: whitehat ui\nFor every command: whitehat help\n")
 		os.Exit(2)
+	}
+	if errors.Is(err, errFound) {
+		os.Exit(foundCode)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "whitehat:", err)
@@ -1289,9 +1296,20 @@ func cmdDoctor(ctx context.Context, args []string) error {
 	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md, inventory/ and reports/)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	fs.Parse(args)
-	doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: dataOf(*data, *env), Version: Version, Now: time.Now().UTC()}))
+	if doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: dataOf(*data, *env), Version: Version, Now: time.Now().UTC()})) {
+		return errFound
+	}
 	return nil
 }
+
+// errFound is what a command that only looks returns when it did its work
+// and what it found is not well ("whitehat doctor" with a failed check,
+// "whitehat tasks" with a task that does not do its work). It has said so in
+// its own words already, so nothing more is printed; the program ends with
+// foundCode, which a script can tell from 1 (the command could not run).
+var errFound = errors.New("something was found that is not well")
+
+const foundCode = 3
 
 // untilInterrupted ends with Ctrl+C, except one meant for what a page asked
 // root's rights for in the same terminal (isolate.Asking). On Linux and macOS

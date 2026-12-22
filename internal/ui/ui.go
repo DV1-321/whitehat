@@ -42,6 +42,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -713,6 +714,13 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request, id string) {
 			out = out[:maxOutput] + "\n... (output cut here)"
 		}
 		res.Output = out
+		// A command that only looks ends with code 3 when it worked and
+		// found something that is not well (doctor, tasks). What it printed
+		// says so; the command itself did not fail.
+		var ended *exec.ExitError
+		if errors.As(err, &ended) && ended.ExitCode() == 3 {
+			err = nil
+		}
 		if err != nil {
 			res.Failed = true
 			res.Output += "\n" + err.Error()

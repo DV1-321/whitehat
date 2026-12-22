@@ -137,5 +137,8 @@ func cmdTasks(ctx context.Context, args []string) error {
 		fmt.Println("Until that is put right, part of what whitehat does by itself here does not happen, and it cannot tell you.")
 	}
 	fmt.Println("To fix: " + health.Fix + ".")
+	if silent && !*quiet {
+		return errFound
+	}
 	return nil
 }
