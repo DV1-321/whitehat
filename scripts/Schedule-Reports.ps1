@@ -12,7 +12,9 @@
 # "Start with this computer" on its page, runs it with -AutoRemediate -Watch
 # -Agent for the folder and the computer it finds.
 param(
-  [string]$EnvDir = $(if ($PSScriptRoot) { Join-Path (Split-Path $PSScriptRoot -Parent) 'environments\homelab' }),
+  # Without it: the folder WHITEHAT_ENV names, else "whitehat" in your own
+  # folder, which is where whitehat itself looks.
+  [string]$EnvDir = $(if ($env:WHITEHAT_ENV) { $env:WHITEHAT_ENV } else { Join-Path $HOME 'whitehat' }),
   [string]$Whitehat = '',
   # Also register a task that runs "whitehat remediate -apply -auto" every
   # hour with administrator rights: whitehat acting alone. It acts only while
