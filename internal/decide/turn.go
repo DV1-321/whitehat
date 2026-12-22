@@ -29,6 +29,11 @@ func inTurn(env string, do func() error) error {
 	if err := safefile.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return err
 	}
+	// Every failure is tried again: the mark of another whitehat is in the
+	// way for milliseconds, and on Windows a mark that is being deleted
+	// answers "access is denied" to both the making and the looking until it
+	// is gone. Only a folder that will not take the mark at all, with no mark
+	// in it, ends the wait early.
 	for start := time.Now(); ; time.Sleep(40 * time.Millisecond) {
 		f, err := safefile.Create(p, 0o600)
 		if err == nil {
@@ -37,12 +42,13 @@ func inTurn(env string, do func() error) error {
 			return do()
 		}
 		st, serr := os.Stat(p)
+		waited := time.Since(start)
 		switch {
-		case serr != nil && !os.IsNotExist(serr):
-			return fmt.Errorf("the answers cannot be written now: %w", err)
 		case serr == nil && time.Since(st.ModTime()) > turnStale:
 			os.Remove(p)
-		case time.Since(start) > turnWait:
+		case os.IsNotExist(serr) && waited > 2*time.Second:
+			return fmt.Errorf("the answers cannot be written now: %w", err)
+		case waited > turnWait:
 			return fmt.Errorf("another whitehat has been writing the answers for %s; nothing was changed, try again in a moment", turnWait)
 		}
 	}

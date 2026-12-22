@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"whitehat/internal/fix"
 	"whitehat/internal/progress"
+	"whitehat/internal/remediate"
 )
 
 // "whitehat fix -all" runs each plan once, counts what went away and what is
@@ -90,5 +92,21 @@ func TestAllSummary(t *testing.T) {
 		if o, text := allSummary(c.gone, c.still); o != c.outcome || !strings.Contains(text, c.want) {
 			t.Errorf("%d gone, %d still: %s %q", c.gone, c.still, o, text)
 		}
+	}
+}
+
+// A fix of which no step got anywhere ends with the exit code of "found
+// something that is not well", except when the page started it.
+func TestNotFixedExitCode(t *testing.T) {
+	failed := []remediate.Result{{State: "fail"}, {State: "fail"}}
+	part := []remediate.Result{{State: "fail"}, {State: "fixed"}}
+	if err := notFixed(failed, false); !errors.Is(err, errFound) {
+		t.Errorf("a failed fix ended with %v", err)
+	}
+	if err := notFixed(failed, true); err != nil {
+		t.Errorf("a failed fix for the page ended with %v", err)
+	}
+	if err := notFixed(part, false); err != nil {
+		t.Errorf("a fix that got somewhere ended with %v", err)
 	}
 }

@@ -361,7 +361,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			tr.End(progress.Failed, "This did not work. Nothing was changed that whitehat could confirm; the details say what each step found.")
 		}
 		finish(tr, dir, p, *noCheck, cmdAssess(ctx, []string{"-env", dir, "-data", dataOf(*data, dir)}))
-		return nil
+		return notFixed(results, *prog)
 	}
 	if p.AsYou {
 		// Reading the computer again needs administrator rights, which this
@@ -375,6 +375,17 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		tr.End(progress.Failed, "This did not work on "+p.Host.Name+". Nothing was changed that whitehat could confirm; the details say what each step found.")
 	}
 	after(p)
+	return notFixed(results, *prog)
+}
+
+// notFixed is how a fix of which no step got anywhere ends: with errFound,
+// so that a script sees from the exit code what the lines above said in
+// words. The page reads the progress note instead, and a start for the page
+// ends as it always did.
+func notFixed(results []remediate.Result, forPage bool) error {
+	if failedAll(results) && !forPage {
+		return errFound
+	}
 	return nil
 }
 
