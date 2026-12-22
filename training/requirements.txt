@@ -13,4 +13,4 @@ safetensors
 sentencepiece
 protobuf
 gguf
-bitsandbytes>=0.43; platform_system != "Darwin"
+bitsandbytes>=0.51.0; platform_system != "Darwin"
