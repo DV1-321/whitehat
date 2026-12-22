@@ -97,7 +97,7 @@ func cmdCase(args []string) error {
 		if !c.Open() {
 			state = "closed"
 		}
-		fmt.Printf("%s  %s  %-12s %d of %d steps  opened %s\n", state, c.ID, c.Host, d, t, c.Opened.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Printf("%s  %s  %-12s %d of %d steps  opened %s\n", state, c.ID, c.Host, d, t, c.Opened.Local().Format("2006-01-02 15:04"))
 	}
 	fmt.Printf("\nRead one: whitehat case -env %s -show <name>\n", wording.Arg(*env))
 	return nil

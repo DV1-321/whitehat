@@ -141,6 +141,10 @@ func cmdDecisions(args []string) error {
 		return nil
 	}
 	usable := 0
+	waits := map[string]bool{}
+	for _, w := range decide.Waiting(dir) {
+		waits[w.ID] = true
+	}
 	for _, d := range ds {
 		with := ""
 		for _, o := range d.Opinions {
@@ -151,10 +155,16 @@ func cmdDecisions(args []string) error {
 		if with != "" {
 			usable++
 		}
-		fmt.Printf("%s  %s  %-10s  %s  %s%s\n", d.ID, d.At.Format("2006-01-02"), d.Verdict, d.Host, d.Title, with)
+		fmt.Printf("%s  %s  %-10s  %s  %s%s\n", d.ID, d.At.Local().Format("2006-01-02"), d.Verdict, d.Host, d.Title, with)
 		if d.Note != "" {
 			fmt.Printf("    %q\n", d.Note)
 		}
+		if waits[d.ID] {
+			fmt.Println("    waits for your confirmation: until then it sets no finding aside")
+		}
+	}
+	if len(waits) > 0 {
+		fmt.Printf("\n%s for your confirmation. To confirm: whitehat decisions -confirm (or \"Confirm my answers\" on whitehat's page).\n", wording.Count(len(waits), "answer waits", "answers wait"))
 	}
 	fmt.Printf("\n%d decisions, %d with a model's lookups (those can become training examples: -export <file>).\n", len(ds), usable)
 	// The tuning kit refuses below this many examples (training/tune.py).

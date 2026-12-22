@@ -790,7 +790,7 @@ func cmdTrim(args []string) error {
 	}
 	fmt.Printf("%s (the charter keeps %d days)\n", tr.Summary(*dry), c.Rules.LogRetentionDays)
 	for _, inc := range tr.Incidents {
-		fmt.Println("  recorded incident:", inc.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Println("  recorded incident:", inc.Local().Format("2006-01-02 15:04"))
 	}
 	for _, p := range tr.Problems {
 		fmt.Fprintln(os.Stderr, "log trimming:", p)
@@ -2050,7 +2050,7 @@ func cmdCharter(args []string) error {
 			}
 			fmt.Println("whitehat has recorded the rules as they are now as the ones you mean.")
 		case ok && len(changes) > 0:
-			fmt.Printf("\nSince %s, when whitehat last noted the rules:\n", seen.At.UTC().Format("2006-01-02 15:04 UTC"))
+			fmt.Printf("\nSince %s, when whitehat last noted the rules:\n", seen.At.Local().Format("2006-01-02 15:04"))
 			for _, ch := range changes {
 				fmt.Println("  -", ch)
 			}

@@ -179,10 +179,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			}
 			fmt.Printf("%s\n  %s (%s, %s)\n", f.Key, f.Title, f.Host, f.Severity)
 			if d, ok := expected[f.Key]; ok {
-				fmt.Printf("  you said you expect this (%s): not counted as open\n", d.At.UTC().Format("2006-01-02"))
+				fmt.Printf("  you said you expect this (%s): not counted as open\n", d.At.Local().Format("2006-01-02"))
 			}
 			if at, ok := fixed[f.Key]; ok {
-				fmt.Printf("  fixed by whitehat %s: not counted as open; the next collection from %s confirms it\n", at.UTC().Format("2006-01-02 15:04 UTC"), f.Host)
+				fmt.Printf("  fixed by whitehat %s: not counted as open; the next collection from %s confirms it\n", at.Local().Format("2006-01-02 15:04"), f.Host)
 				continue
 			}
 			if report.Waiting(dir, f, now) != "" {

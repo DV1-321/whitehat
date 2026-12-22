@@ -342,7 +342,7 @@ func cmdPool(args []string) error {
 		}
 		for n, k := range trusted {
 			if b := kept[n]; b != nil {
-				fmt.Printf("  %s (key %s...): %d decisions, shared %s\n", n, k[:12], len(b.Decisions), b.At.Format("2006-01-02"))
+				fmt.Printf("  %s (key %s...): %d decisions, shared %s\n", n, k[:12], len(b.Decisions), b.At.Local().Format("2006-01-02"))
 			} else {
 				fmt.Printf("  %s (key %s...): nothing received yet\n", n, k[:12])
 			}

@@ -1165,7 +1165,7 @@ func waitFor(ctx context.Context, limit time.Duration, done func() bool) bool {
 // updateText is how the last update went, for a person; "" when there was
 // none.
 func updateText(n updateNote) string {
-	at, why := n.At.UTC().Format("2006-01-02 15:04 UTC"), strings.TrimSuffix(n.Why, ".")
+	at, why := n.At.Local().Format("2006-01-02 15:04"), strings.TrimSuffix(n.Why, ".")
 	switch n.State {
 	case upInstalling, upChecking, upUndoing:
 		return fmt.Sprintf("An update from %s to %s began at %s and has not ended yet.", n.From, n.To, at)
@@ -1187,7 +1187,7 @@ func (t failedTry) text() string {
 	if t.To == "" || collect.CompareDotted(t.To, Version) <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("The update to %s at %s was not installed: %s.", t.To, t.At.UTC().Format("2006-01-02 15:04 UTC"), strings.TrimSuffix(t.Why, "."))
+	return fmt.Sprintf("The update to %s at %s was not installed: %s.", t.To, t.At.Local().Format("2006-01-02 15:04"), strings.TrimSuffix(t.Why, "."))
 }
 
 // updateTrouble is what the owner should hear of the last update: a version
@@ -1214,7 +1214,7 @@ func updateTrouble(n updateNote, now time.Time) string {
 		say = append(say, n.Try.text())
 	}
 	if !n.NoList.IsZero() && !lately(n.NoList) {
-		say = append(say, fmt.Sprintf("Since %s whitehat could not find out whether a newer release of it is published: %s.", n.NoList.UTC().Format("2006-01-02"), strings.TrimSuffix(n.NoListWhy, ".")))
+		say = append(say, fmt.Sprintf("Since %s whitehat could not find out whether a newer release of it is published: %s.", n.NoList.Local().Format("2006-01-02"), strings.TrimSuffix(n.NoListWhy, ".")))
 	}
 	return strings.Join(say, " ")
 }

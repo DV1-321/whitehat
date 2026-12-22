@@ -133,7 +133,7 @@ func cmdNotify(ctx context.Context, args []string) error {
 		if !l.OK {
 			how = "failed: " + l.Note
 		}
-		fmt.Printf("The last message (%s, %s) %s.\n", l.Kind, l.At.UTC().Format("2006-01-02 15:04 UTC"), how)
+		fmt.Printf("The last message (%s, %s) %s.\n", l.Kind, l.At.Local().Format("2006-01-02 15:04"), how)
 	}
 	_, text, _ := notify.Message(notify.Urgent, 2, t.Label)
 	fmt.Printf("A message holds fixed words, a count and that name, and nothing else. For example:\n  %s\n", text)

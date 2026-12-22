@@ -636,9 +636,9 @@ func cmdInquiries(_ context.Context, args []string) error {
 	for _, l := range lines {
 		state := "followed"
 		if !l.Open() {
-			state = "ended " + l.Closed.UTC().Format("2006-01-02") + ": " + inquiry.Outcome(l.Outcome)
+			state = "ended " + l.Closed.Local().Format("2006-01-02") + ": " + inquiry.Outcome(l.Outcome)
 		}
-		fmt.Printf("%s  [%s] %s\n    opened %s, %s, %s\n", l.ID, l.Host, l.Title, l.Opened.UTC().Format("2006-01-02"), wording.Count(len(l.Looks), "look", "looks"), state)
+		fmt.Printf("%s  [%s] %s\n    opened %s, %s, %s\n", l.ID, l.Host, l.Title, l.Opened.Local().Format("2006-01-02"), wording.Count(len(l.Looks), "look", "looks"), state)
 	}
 	fmt.Printf("\nOne in full: whitehat inquiries -env %s -show <id>\n", wording.Arg(*env))
 	return nil

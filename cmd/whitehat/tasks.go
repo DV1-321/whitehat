@@ -100,10 +100,14 @@ func cmdTasks(ctx context.Context, args []string) error {
 				last = "has not run since power-on"
 			}
 			switch {
+			case t.Last != "" && strings.EqualFold(t.State, "running"):
+				// What Windows calls the last result of a task that runs
+				// is of a start it turned away, not of this run.
+				last = "started " + taskWhen(t.Last)
 			case t.Last != "":
-				last = "last run " + t.Last + ", result " + fmt.Sprint(t.Result)
+				last = "last run " + taskWhen(t.Last) + ", " + taskEnded(t.Result)
 			case t.Runs > 0:
-				last = fmt.Sprintf("ran %d times since power-on, last result %d", t.Runs, t.Result)
+				last = fmt.Sprintf("ran %d times since power-on, the last time %s", t.Runs, taskEnded(t.Result))
 			}
 			exe := t.Exe()
 			if exe == "" {
@@ -141,4 +145,26 @@ func cmdTasks(ctx context.Context, args []string) error {
 		return errFound
 	}
 	return nil
+}
+
+// taskWhen is a task's last run in this computer's own time: the system
+// reports it in UTC, which nobody reads at a glance.
+func taskWhen(stamp string) string {
+	t, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return stamp
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+// taskEnded says in words how a task's last run ended. Windows answers
+// 267009 for a task that is running now.
+func taskEnded(result int64) string {
+	switch result {
+	case 0:
+		return "it ended well"
+	case 267009:
+		return "it is running now"
+	}
+	return fmt.Sprintf("it ended with an error (result %d)", result)
 }

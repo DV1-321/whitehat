@@ -237,7 +237,7 @@ func cmdRules(ctx context.Context, args []string) error {
 		for _, r := range rules.Load(dir) {
 			if r.ID == *show {
 				shown(r, "", false)
-				fmt.Printf("\nYou approved this check on %s.\n", r.Approved.UTC().Format("2006-01-02"))
+				fmt.Printf("\nYou approved this check on %s.\n", r.Approved.Local().Format("2006-01-02"))
 				return nil
 			}
 		}
