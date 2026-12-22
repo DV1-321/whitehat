@@ -129,7 +129,10 @@ type Server struct {
 	autoNote string     // what the last assessment the page started by itself did
 
 	busy sync.Mutex
-	open atomic.Int64 // requests being answered
+	// begin is held from the look whether a fix runs to the note that one
+	// has begun, so that two presses at once cannot both begin one.
+	begin sync.Mutex
+	open  atomic.Int64 // requests being answered
 	// updateAsked is when "Update now" was pressed, in Unix seconds.
 	updateAsked atomic.Int64
 

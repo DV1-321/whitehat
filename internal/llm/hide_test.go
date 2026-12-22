@@ -154,3 +154,38 @@ func TestHideAddressAfterVersionWord(t *testing.T) {
 		}
 	}
 }
+
+// A number that stands as an address in one place is not sent as a version
+// in another, whichever comes first and whichever message it is in.
+func TestHideAddressKnownFromElsewhere(t *testing.T) {
+	msgs := []message{
+		{"user", "latest: 203.0.113.9 was seen again"},
+		{"user", "the router answered from 203.0.113.9 twice"},
+		{"user", "installed version 4.8.9.0 of the driver"},
+	}
+	h := newHider(Private{}, msgs)
+	for _, m := range msgs[:2] {
+		if got := h.hide(m.Content); strings.Contains(got, "203.0.113.9") {
+			t.Errorf("hide(%q) = %q: the address is still there", m.Content, got)
+		}
+	}
+	if got := h.hide(msgs[2].Content); got != msgs[2].Content {
+		t.Errorf("a version that stands nowhere as an address was changed: %q", got)
+	}
+}
+
+// A name of two letters is hidden; a word of two letters is not a name.
+func TestHideShortNames(t *testing.T) {
+	s := `The account jo signed in to it from the PC; C:\Users\jo\file and /home/me/x`
+	h := newHider(Private{Hosts: []string{"pc"}, Users: []string{"jo", "me"}}, []message{{"user", s}})
+	got := h.hide(s)
+	if strings.Contains(got, "jo") {
+		t.Errorf("the account of two letters is still there: %q", got)
+	}
+	if !strings.Contains(got, "to it from the PC") || !strings.Contains(got, "/home/me/x") {
+		t.Errorf("ordinary words were hidden: %q", got)
+	}
+	if back := h.show(got); back != s {
+		t.Errorf("show did not give the text back:\n%q\n%q", back, s)
+	}
+}

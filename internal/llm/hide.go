@@ -38,8 +38,11 @@ type Private struct {
 // built-in accounts such as root or Administrator, which point at no one.
 // A four-part version number written after a word such as "version" or
 // "installed" is kept; one that is not may be taken for an address and
-// hidden, which costs the model a version and nothing more.
+// hidden, which costs the model a version and nothing more. The same number
+// is hidden after such a word too once it stands anywhere without one: what
+// is an address in one place is not sent as a version in another.
 type hider struct {
+	addrs map[string]bool   // IPv4-shaped text that stands somewhere as an address
 	words []hidden          // names to hide, longest first
 	stand map[string]string // real text, lower case -> stand-in
 	back  map[string]string // stand-in -> real text
@@ -94,7 +97,7 @@ func newHider(p Private, msgs []message) *hider {
 			s = strings.SplitN(s, ".", 2)[0]
 		}
 		k := strings.ToLower(s)
-		if len(s) < 3 || seen[k] || builtIn[k] || net.ParseIP(s) != nil {
+		if len(s) < 2 || len(s) == 2 && shortWord[k] || seen[k] || builtIn[k] || net.ParseIP(s) != nil {
 			return
 		}
 		seen[k] = true
@@ -131,7 +134,26 @@ func newHider(p Private, msgs []message) *hider {
 		add(m[1], "user")
 	}
 	sort.SliceStable(h.words, func(i, j int) bool { return len(h.words[i].text) > len(h.words[j].text) })
+	// Which numbers stand as addresses, anywhere in what is sent.
+	h.addrs = map[string]bool{}
+	replaceBounded(text, ip4Re, `0-9A-Za-z.`, nil, func(m string) (string, bool) {
+		if ip := net.ParseIP(m); ip != nil && addressKind(ip) != "" {
+			h.addrs[m] = true
+		}
+		return m, false
+	})
 	return h
+}
+
+// shortWord are words of two letters that a name of two letters is not
+// hidden as: an account called "me" or a computer called "pc" names no one,
+// and hiding every such word would leave the model a text it cannot read.
+// Any other name of two letters ("al", "jo") is hidden.
+var shortWord = map[string]bool{
+	"am": true, "an": true, "as": true, "at": true, "be": true, "by": true, "do": true, "go": true, "he": true,
+	"id": true, "if": true, "in": true, "ip": true, "is": true, "it": true, "me": true, "my": true, "no": true,
+	"of": true, "ok": true, "on": true, "or": true, "os": true, "pc": true, "so": true, "to": true, "up": true,
+	"us": true, "we": true,
 }
 
 // standIn returns the stand-in for orig, making one of the given kind the
@@ -157,8 +179,8 @@ func (h *hider) standIn(orig, kind string) string {
 // hide returns s with every private name and address replaced.
 func (h *hider) hide(s string) string {
 	s = sidRe.ReplaceAllStringFunc(s, func(m string) string { return h.standIn(m, "sid") })
-	s = replaceBounded(s, macRe, `0-9A-Za-z:-`, func(m string) (string, bool) { return h.standIn(m, "mac-address"), true })
-	s = replaceBounded(s, ip6Re, `0-9A-Za-z:.`, func(m string) (string, bool) {
+	s = replaceBounded(s, macRe, `0-9A-Za-z:-`, nil, func(m string) (string, bool) { return h.standIn(m, "mac-address"), true })
+	s = replaceBounded(s, ip6Re, `0-9A-Za-z:.`, nil, func(m string) (string, bool) {
 		ip := net.ParseIP(m)
 		if ip == nil || ip.To4() != nil || hexDigits(m) < 3 {
 			return m, false
@@ -173,7 +195,7 @@ func (h *hider) hide(s string) string {
 	for _, w := range h.words {
 		s = replaceWord(s, w.text, func() string { return h.standIn(w.text, w.kind) })
 	}
-	return replaceBounded(s, privDomRe, `0-9A-Za-z.-`, func(m string) (string, bool) {
+	return replaceBounded(s, privDomRe, `0-9A-Za-z.-`, nil, func(m string) (string, bool) {
 		low := strings.ToLower(m)
 		if strings.HasSuffix(low, ".docker.internal") {
 			return m, false
@@ -253,7 +275,7 @@ func addressKind(ip net.IP) string {
 // replaceIPv4 hides IPv4 addresses, leaving version numbers that follow a
 // word such as "version" and anything that is part of a longer dotted run.
 func replaceIPv4(s string, h *hider) string {
-	return replaceBounded(s, ip4Re, `0-9A-Za-z.`, func(m string) (string, bool) {
+	return replaceBounded(s, ip4Re, `0-9A-Za-z.`, h.addrs, func(m string) (string, bool) {
 		ip := net.ParseIP(m)
 		if ip == nil {
 			return m, false
@@ -270,8 +292,9 @@ func replaceIPv4(s string, h *hider) string {
 // byte before and the byte after are not in the class edge (a regexp
 // character class body). A dot after the match counts only when more of the
 // same run follows it, so an address that ends a sentence is still found.
-// An IPv4-shaped match after a word such as "version" is a version and kept.
-func replaceBounded(s string, re *regexp.Regexp, edge string, f func(string) (string, bool)) string {
+// An IPv4-shaped match after a word such as "version" is a version and kept,
+// unless it is in addrs: there it stands somewhere else as an address.
+func replaceBounded(s string, re *regexp.Regexp, edge string, addrs map[string]bool, f func(string) (string, bool)) string {
 	edgeRe := regexp.MustCompile(`[` + edge + `]`)
 	in := func(k int) bool { return k >= 0 && k < len(s) && edgeRe.MatchString(s[k:k+1]) }
 	var b strings.Builder
@@ -284,7 +307,7 @@ func replaceBounded(s string, re *regexp.Regexp, edge string, f func(string) (st
 		if in(j) && !(s[j] == '.' && !in(j+1)) {
 			continue
 		}
-		if re == ip4Re && versionRe.MatchString(s[max(0, i-24):i]) && !inside(s[i:j]) {
+		if re == ip4Re && versionRe.MatchString(s[max(0, i-24):i]) && !inside(s[i:j]) && !addrs[s[i:j]] {
 			continue
 		}
 		rep, ok := f(s[i:j])

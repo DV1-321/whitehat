@@ -70,6 +70,11 @@ func runAtFor(p *fix.Plan) runAt {
 // here when it runs as the person or reaches another host over SSH. title
 // and key name the finding.
 func (s *Server) start(at runAt, host, title, key string, minutes int, args []string, res *report.ActionResult) {
+	// Two presses a moment apart (a double click, the same page in two tabs)
+	// must not both find that nothing runs: the look and the note that a fix
+	// has begun are one step.
+	s.begin.Lock()
+	defer s.begin.Unlock()
 	if why, busy := s.fixRunning(); busy {
 		res.Output, res.Failed = why, true
 		return
@@ -146,6 +151,8 @@ func (s *Server) fixAll(res *report.ActionResult) {
 		}
 		return
 	}
+	s.begin.Lock() // see start
+	defer s.begin.Unlock()
 	if why, busy := s.fixRunning(); busy {
 		res.Output, res.Failed = why, true
 		return
