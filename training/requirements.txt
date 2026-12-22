@@ -7,7 +7,7 @@
 # (CVE-2025-32434); tune.py also loads safetensors weights only.
 torch>=2.6
 transformers>=4.44,<5
-peft>=0.12
+peft>=0.22.0
 accelerate>=0.33
 safetensors
 sentencepiece
