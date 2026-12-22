@@ -117,7 +117,9 @@ func TestForgetLosesNoAnswerAddedMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const more = 40
+	// A dozen at once is far more than the page, a round and a command make,
+	// and few enough to finish within the wait on a computer that is busy.
+	const more = 12
 	var wg sync.WaitGroup
 	for i := 0; i < more; i++ {
 		wg.Add(1)

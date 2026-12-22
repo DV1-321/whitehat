@@ -17,7 +17,8 @@ func TestFileIsReadAgainOnlyWhenItChanged(t *testing.T) {
 		return s
 	}
 	os.WriteFile(p, []byte("one"), 0o600)
-	if get() != "one" || get() != "one" || reads != 1 {
+	first, second := get(), get()
+	if first != "one" || second != "one" || reads != 1 {
 		t.Fatalf("read %d times", reads)
 	}
 	os.WriteFile(p, []byte("longer"), 0o600)

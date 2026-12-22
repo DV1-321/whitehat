@@ -88,13 +88,11 @@ jobs:
   test-macos:
     name: tests (macOS)
     runs-on: macos-latest
+    # Mac runners are few, so this job may wait a while for one. Every commit
+    # is tested all the same: a newer push must not end the Mac jobs of the
+    # one before, which makes that run read as failed though nothing in it
+    # failed.
     timeout-minutes: 30
-    # Mac runners are few, and a queue of them holds up every later check.
-    # The newest push of a branch takes the place of an older one that still
-    # waits or runs; Linux and Windows still test every commit.
-    concurrency:
-      group: macos-tests-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,12 +112,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # As above: every commit has its own, on the Mac too.
     timeout-minutes: 30
-    # On the Mac, as above: the newest push of a branch takes the place of an
-    # older one. On Linux every commit has its own.
-    concurrency:
-      group: trial-${{ matrix.os }}-${{ matrix.os == 'macos-latest' && github.ref || github.sha }}
-      cancel-in-progress: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

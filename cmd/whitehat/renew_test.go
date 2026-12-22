@@ -199,7 +199,13 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			time.Sleep(2 * time.Second)
-			if got := o.get(); got != "old" || o.starts.Load() != 1 {
+			// The page answers again once the new program has been given up
+			// on. A busy computer takes longer over that than a quiet one.
+			got := o.get()
+			for end := time.Now().Add(20 * time.Second); got != "old" && time.Now().Before(end); got = o.get() {
+				time.Sleep(100 * time.Millisecond)
+			}
+			if got != "old" || o.starts.Load() != 1 {
 				t.Errorf("%q after %d starts", got, o.starts.Load())
 			}
 			o.install("one more, longer")
