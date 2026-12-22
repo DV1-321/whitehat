@@ -331,7 +331,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <tr class="tech"><td>Environment folder</td><td>{{.Env}}</td></tr>
 <tr class="tech"><td>Threat data folder</td><td>{{.Data}}</td></tr>
 <tr class="tech"><td>Model</td><td>{{if .Model}}{{if .ModelWhere}}{{.ModelWhere}}{{else}}{{.Model}}{{end}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{if .CloudOff}}. Asking it is off: it would read findings drawn from your inventories, so your charter's cloud_models rule must name {{.CloudOff}} first. Names and addresses are swapped for stand-ins before anything is sent{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
-<tr class="tech"><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the four rows this page writes are share_decisions, notifications, auto_actions_also and self_update, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
+<tr class="tech"><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it. This page writes a row only when you press its switch above: share_decisions, notifications, self_update, auto_actions_also, and the rows of "What whitehat does alone" (auto_actions and the tick boxes under it). Each change is noted in charter-changes.log.</td></tr>
 </table></div>
 </section>
 </main>

@@ -1042,7 +1042,10 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		return fmt.Errorf("acting alone is only for a host of the charter, and this computer is not one of its hosts")
 	case *auto && *undo != "":
 		return fmt.Errorf("-undo is for a person; run it without -auto")
-	case changing && mode == "none":
+	// Taking a change back is the owner's to do under every setting: "only
+	// report" stops whitehat from changing things, not a person from
+	// putting this computer back as it was.
+	case *apply && mode == "none":
 		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask: open whitehat's Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save. Or run: whitehat alone -rules auto_actions=approve")
 	case changing && !collect.Elevated() && !*user:
 		return needsAdmin("changing settings needs administrator rights (the updaters of your own folder, scoop and npm, run without them: -user)", fs, map[string]string{"env": wholePath(*env), "data": wholePath(dataOf(*data, *env))})

@@ -1034,8 +1034,8 @@ Only the installed copy is updated: the one in Program Files, or in
 
 - **Who writes that row.** You, or whitehat when you say yes to the question
   of the install, press "Keep whitehat up to date by itself" under Settings,
-  or run `whitehat update -auto yes` (`no`, `follow`). It is one of the four
-  rows whitehat may write. Nothing a model, a finding or a schedule says gets
+  or run `whitehat update -auto yes` (`no`, `follow`). It is one of the few
+  rows whitehat may write, each only when you press its switch. Nothing a model, a finding or a schedule says gets
   there, and on a sealed charter it takes the passphrase of the seal.
 - **On Linux and macOS** there is no setup program. whitehat takes its own
   program out of the signed package of the release, compares it with the

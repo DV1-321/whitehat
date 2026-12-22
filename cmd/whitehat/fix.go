@@ -290,8 +290,8 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in " + shellOf(p.Host.OS) + " on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
 		return nil
 	}
-	if p.Blocked != "" {
-		return fmt.Errorf("%s", p.Blocked)
+	if why := refusal(p, *undo); why != "" {
+		return fmt.Errorf("%s", why)
 	}
 	if *commands {
 		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in " + shellOf(p.Host.OS) + " on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
@@ -506,4 +506,14 @@ func undoEnd(lines []string) error {
 		return errFound
 	}
 	return nil
+}
+
+// refusal is why a fix, or its undo, is not run, or "" when it is. An undo
+// on this computer is the owner's under every setting: "only report" stops
+// whitehat from changing things, not a person from taking a change back.
+func refusal(p *fix.Plan, undo bool) string {
+	if undo && p.Local && p.Charter != nil && p.Charter.Rules.AutoActions == "none" {
+		return ""
+	}
+	return p.Blocked
 }

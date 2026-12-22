@@ -5,7 +5,7 @@ metadata:
   namespace: whitehat
 spec:
   schedule: "17 4 * * *"
-  timeZone: "America/Denver"
+  timeZone: "Etc/UTC"               # as in cronjob-assess.yaml
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3

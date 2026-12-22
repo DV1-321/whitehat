@@ -5,7 +5,7 @@ metadata:
   namespace: whitehat
 spec:
   schedule: "47 4 * * *"            # 30 minutes after the feeds job
-  timeZone: "America/Denver"
+  timeZone: "Etc/UTC"               # yours, for a run in your night: e.g. "Europe/Berlin"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
@@ -34,10 +34,12 @@ spec:
             - name: assess
               image: ghcr.io/dv1-321/whitehat:0.3.74
               imagePullPolicy: IfNotPresent
-              # Leave -model empty to skip the model summary. If Ollama is not
-              # reachable the report still gets the deterministic summary.
+              # -model is empty: the report gets the summary whitehat writes by
+              # itself. For a model's summary as well, put the name of a model
+              # your Ollama has between the quotes (ollama list shows them). If
+              # Ollama cannot be reached the report is written all the same.
               args: ["assess", "-env", "/env", "-data", "/data", "-skills", "/skills",
-                     "-model", "go-base:14b", "-ollama", "http://host.docker.internal:11434"]
+                     "-model", "", "-ollama", "http://host.docker.internal:11434"]
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

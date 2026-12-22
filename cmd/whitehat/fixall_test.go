@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"whitehat/internal/charter"
 	"whitehat/internal/fix"
 	"whitehat/internal/progress"
 	"whitehat/internal/remediate"
@@ -134,5 +135,28 @@ func TestEndsThatDidNotWork(t *testing.T) {
 	}
 	if err := undoEnd(nil); err != nil {
 		t.Errorf("nothing to undo: %v", err)
+	}
+}
+
+// Under "only report" a fix is refused, and taking one back on this
+// computer is not: the owner could not undo what was done before.
+func TestUndoUnderOnlyReport(t *testing.T) {
+	none := &charter.Charter{}
+	none.Rules.AutoActions = "none"
+	p := &fix.Plan{Local: true, Charter: none, Blocked: "only reports"}
+	if refusal(p, false) == "" {
+		t.Error("a fix ran under only report")
+	}
+	if why := refusal(p, true); why != "" {
+		t.Errorf("an undo on this computer was refused: %s", why)
+	}
+	p.Local = false
+	if refusal(p, true) == "" {
+		t.Error("an undo on another computer went ahead under only report")
+	}
+	asked := &charter.Charter{}
+	asked.Rules.AutoActions = "approve"
+	if why := refusal(&fix.Plan{Local: true, Charter: asked, Blocked: "another reason"}, true); why == "" {
+		t.Error("an undo passed a refusal that is not about only report")
 	}
 }
