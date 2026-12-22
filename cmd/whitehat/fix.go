@@ -101,7 +101,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	elevated := func(p *fix.Plan) error {
 		if p.AsYou {
 			if collect.Elevated() && !p.RunsAnywhere() {
-				return fmt.Errorf("this fix runs only as you, without administrator rights: start it from a window that is not elevated, or press Fix this on whitehat's page")
+				return fmt.Errorf("this fix runs only as you, without administrator rights: start it from an ordinary window, not one opened as administrator, or press Fix this on whitehat's page")
 			}
 			return nil
 		}

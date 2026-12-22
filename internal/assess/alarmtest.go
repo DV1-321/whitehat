@@ -47,7 +47,7 @@ func (r *run) alarmTest(h charter.Host, s *snapshot.Snapshot) {
 				Title:  "The weekly alarm test has not run on " + h.Name + " since " + rec.At.UTC().Format("2006-01-02"),
 				Detail: fmt.Sprintf("The charter asks for an alarm test every week, and the last one on %s was %d days before this inventory. whitehat's hourly task runs it; that task may not be running there, or it is not allowed to act there.", h.Name, int(age.Hours()/24)),
 				Recommendation: "On " + h.Name + ", press \"Start with this computer\" on whitehat's page (Windows asks once), or run: whitehat tasks -register. " +
-					"To run the test now, run from an elevated window: whitehat alarmtest",
+					"To run the test now, run from a window opened as administrator: whitehat alarmtest",
 				Evidence:  []string{ev, "charter:rules"},
 				Substance: []string{"the weekly alarm test has not run"},
 			})
@@ -158,7 +158,7 @@ func alarmFinding(h charter.Host, s *snapshot.Snapshot, p alarmtest.Part, when s
 func removeAccount(platform, a string) string {
 	switch platform {
 	case "windows":
-		return "in an elevated PowerShell, Remove-LocalUser -Name " + a
+		return "in a PowerShell window opened as administrator, Remove-LocalUser -Name " + a
 	case "darwin":
 		return "sudo dscl . -delete /Users/" + a
 	}

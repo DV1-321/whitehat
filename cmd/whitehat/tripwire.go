@@ -157,7 +157,7 @@ func cmdContain(ctx context.Context, args []string) error {
 			return err
 		}
 		if !c.Rules.ContainAllowed() {
-			return errors.New("the charter does not allow it. Add the row \"| containment | allowed |\" to the Rules table in CHARTER.md")
+			return errors.New("the charter does not allow it. To let whitehat block an address when you ask, run: whitehat alone -rules containment=allowed")
 		}
 		if err := sealGate(*env); err != nil {
 			return err

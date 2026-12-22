@@ -994,7 +994,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		lg := filepath.Join(logDir, remediate.LogName)
 		if _, err := os.Lstat(lg); err == nil {
 			if err := admindir.Trusted(lg); err != nil {
-				return fmt.Errorf("%v. Look at it, and delete it from an elevated prompt if you want whitehat to start a new one; nothing was changed", err)
+				return fmt.Errorf("%v. Look at it, and delete it from a window opened as administrator if you want whitehat to start a new one; nothing was changed", err)
 			}
 		}
 	}
@@ -1033,9 +1033,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	case *user && *undo != "":
 		// -user lets a run go without administrator rights only for the
 		// updaters of the person's own folder; an undo is none of those.
-		return fmt.Errorf("-undo cannot be used with -user, which runs only the updaters of your own folder; nothing was done. Undo from an elevated prompt, without -user")
+		return fmt.Errorf("-undo cannot be used with -user, which runs only the updaters of your own folder; nothing was done. Undo from a window opened as administrator, without -user")
 	case *user && collect.Elevated():
-		return fmt.Errorf("-user runs the updaters of your own folder as you, never with administrator rights, and this was started with them; nothing was done. Start it from a window that is not elevated (the task %q does)", remediate.UserTaskName)
+		return fmt.Errorf("-user runs the updaters of your own folder as you, never with administrator rights, and this was started with them; nothing was done. Start it from an ordinary window, not one opened as administrator (the task %q does)", remediate.UserTaskName)
 	case *auto && mode != "safe":
 		return fmt.Errorf("acting alone is off: the charter must say auto_actions: safe (it says %q)", mode)
 	case *auto && local == "":
@@ -1920,7 +1920,7 @@ func trustDecoyList(list string, in *bufio.Reader) error {
 	fmt.Print("If these are the decoys you set up, type TRUST: whitehat writes exactly these again, where only administrators can change them, and goes on: ")
 	line, _ := in.ReadString('\n')
 	if strings.TrimSpace(line) != "TRUST" {
-		return fmt.Errorf("not confirmed; the decoy list was left as it is. If it is not yours, delete %s from an elevated prompt", list)
+		return fmt.Errorf("not confirmed; the decoy list was left as it is. If it is not yours, delete %s from a window opened as administrator", list)
 	}
 	// What the person was shown is what is written: the file is not read
 	// again, because until now a program running as them could change it.

@@ -230,7 +230,7 @@ func (r *run) decoyEvents(h charter.Host, s *snapshot.Snapshot) {
 	if files > 0 {
 		why := readable("decoy_reads")
 		if why == "" && audited == 0 {
-			why = "not read: Windows was never asked to log reads of the decoy files on this host (whitehat decoy audit, from an elevated prompt there)"
+			why = "not read: Windows was never asked to log reads of the decoy files on this host (whitehat decoy audit, from a window opened as administrator there)"
 		}
 		by, scans, limit := gather("decoy_reads", DecoyReadLine, func(row map[string]string) bool { return KnownScanner(row["program"]) })
 		substance, detail, total, last := lines(by)

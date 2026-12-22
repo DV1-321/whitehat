@@ -139,7 +139,7 @@ func RunAndroid(ctx context.Context, opt AndroidOptions) (*snapshot.Snapshot, er
 		return nil, err
 	}
 	var warnings []string
-	// adb needs no administrator rights. Started from an elevated window, a
+	// adb needs no administrator rights. Started from a window opened as administrator, a
 	// copy an ordinary user can replace would run with those rights.
 	if isElevated() {
 		if problem := unsafeBinary(bin, runtime.GOOS); problem != "" {

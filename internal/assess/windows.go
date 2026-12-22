@@ -449,8 +449,8 @@ func (r *run) windowsEncryption(h charter.Host, s *snapshot.Snapshot) {
 		target := strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(j.Target), `\`))
 		ev := []string{"charter:crown-jewels"}
 		if !s.Has("bitlocker") {
-			r.check(h.Name, "encryption: "+j.ID, "skip", "BitLocker state was not collected (needs an elevated prompt)")
-			r.cover("BitLocker state on " + h.Name + " was not collected; run the collector from an elevated (administrator) prompt.")
+			r.check(h.Name, "encryption: "+j.ID, "skip", "BitLocker state was not collected (needs administrator rights)")
+			r.cover("BitLocker state on " + h.Name + " was not collected; run the collector from a window opened as administrator.")
 			continue
 		}
 		ev = append(ev, r.snapEv(s, "bitlocker"))

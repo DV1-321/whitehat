@@ -62,7 +62,7 @@ func TestBlockAddressFix(t *testing.T) {
 
 	// Without containment in the charter: not allowed, and it says how.
 	env := environment(t, "| auto_actions | approve |\n", all...)
-	if p, _ := For(env, "badaddr/here/11.2.3.4", "here"); !strings.Contains(p.Blocked, "| containment | allowed |") {
+	if p, _ := For(env, "badaddr/here/11.2.3.4", "here"); !strings.Contains(p.Blocked, "whitehat alone -rules containment=allowed") {
 		t.Errorf("no containment: %q", p.Blocked)
 	}
 

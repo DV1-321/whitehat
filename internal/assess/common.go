@@ -216,7 +216,7 @@ func (r *run) collectorPrivileges(h charter.Host, s *snapshot.Snapshot) {
 			Key: "collector/" + h.Name + "/privileges", Host: h.Name, Category: "collector", Severity: bump("medium", h.Criticality, "high"),
 			Title:          "The inventory of " + h.Name + " is incomplete: the collector ran without administrator rights",
 			Detail:         "Without administrator (Windows) or root (Linux) rights, osquery cannot see which program is behind each open port, BitLocker state, or root-only key folders. Checks that passed on " + h.Name + " may have passed only because the data was missing.",
-			Recommendation: "Collect again from an elevated PowerShell (Windows) or as root (Linux).",
+			Recommendation: "Collect again from a PowerShell window opened as administrator (Windows) or as root (Linux).",
 			Evidence:       []string{r.snapEv(s, "osquery_info")},
 		})
 		return

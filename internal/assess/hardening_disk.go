@@ -87,7 +87,7 @@ func (r *run) windowsSystemDrive(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	if row == nil {
-		r.check(h.Name, name, "skip", "not checked: BitLocker reported nothing about "+drive+", the drive Windows runs from; check in an elevated PowerShell with: manage-bde -status "+drive)
+		r.check(h.Name, name, "skip", "not checked: BitLocker reported nothing about "+drive+", the drive Windows runs from; check in a PowerShell window opened as administrator with: manage-bde -status "+drive)
 		return
 	}
 	protection, conversion, percent := row["protection_status"], row["conversion_status"], row["percentage_encrypted"]
@@ -105,7 +105,7 @@ func (r *run) windowsSystemDrive(h charter.Host, s *snapshot.Snapshot) {
 			Title: "BitLocker is suspended on " + drive + ", the drive " + h.Name + " runs from",
 			Detail: drive + " on " + h.Name + " is encrypted (" + percent + "%), but BitLocker's protection is suspended. While it is, the key lies on the disk unprotected, so whoever has the disk can read it as if it were not encrypted. " +
 				"Windows suspends protection for some updates and firmware changes and normally resumes it at the next restart; a suspension that stays was set by hand or was left behind." + serverNote(h),
-			Recommendation: "On " + h.Name + ", in an elevated PowerShell: `manage-bde -status " + drive + "` shows the state, and `manage-bde -protectors -enable " + drive + "` or `Resume-BitLocker -MountPoint " + drive + "` resumes protection. Nothing is encrypted anew; it takes a moment.",
+			Recommendation: "On " + h.Name + ", in a PowerShell window opened as administrator: `manage-bde -status " + drive + "` shows the state, and `manage-bde -protectors -enable " + drive + "` or `Resume-BitLocker -MountPoint " + drive + "` resumes protection. Nothing is encrypted anew; it takes a moment.",
 			Evidence:       ev,
 			Facts:          facts,
 			Substance:      []string{"BitLocker suspended on the system drive of " + h.Name},

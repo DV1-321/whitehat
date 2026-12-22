@@ -663,7 +663,7 @@ func NewAccount(ctx context.Context, list, name string, now time.Time, sys Syste
 	// It exists and is not as a decoy must be (enabled, or in a group), or it
 	// could not be looked at. The record stays, so that "decoy remove" and the
 	// owner know about it.
-	return fmt.Errorf("the account %s exists but is not disabled and in no group (enabled: %v, groups: %d; %v; %v). It stays recorded. Look at it in Computer Management (lusrmgr.msc), or delete it from an elevated prompt with: net user %s /delete", name, enabled, groups, cerr, serr, name)
+	return fmt.Errorf("the account %s exists but is not disabled and in no group (enabled: %v, groups: %d; %v; %v). It stays recorded. Look at it in Computer Management (lusrmgr.msc), or delete it from a window opened as administrator with: net user %s /delete", name, enabled, groups, cerr, serr, name)
 }
 
 // Audit makes Windows log reads of the recorded decoy files: it notes whether
@@ -797,7 +797,7 @@ func Remove(ctx context.Context, list string, sys System) (removed, left []strin
 		return removed, left, err
 	}
 	if len(failed) > 0 {
-		return removed, left, fmt.Errorf("not everything could be undone, and what could not stays in the list (run this from an elevated prompt): %s", strings.Join(failed, "; "))
+		return removed, left, fmt.Errorf("not everything could be undone, and what could not stays in the list (run this from a window opened as administrator): %s", strings.Join(failed, "; "))
 	}
 	return removed, left, nil
 }

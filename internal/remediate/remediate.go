@@ -96,7 +96,7 @@ type Control struct {
 	// running as that account can change. whitehat runs it only as that
 	// account, without administrator rights: by the task "whitehat updates
 	// as you" (UserTaskName, "remediate -user"), or when a person starts it
-	// from a window that is not elevated. Its commands refuse administrator
+	// from an ordinary window, not one opened as administrator. Its commands refuse administrator
 	// rights themselves, and a run with them (the hourly task, an elevated
 	// prompt) leaves it out (Options.User).
 	You bool
@@ -360,7 +360,7 @@ var Controls = []Control{
 		Check: chocoAt + `if (-not $c) { 'skip:Chocolatey is not installed on this computer' } elseif ($cw.Count) { 'skip:' + $cwSaid } else { ` + chocoRows +
 			`if ($pk.Count) { 'bad:' + $pk.Count + $(if ($pk.Count -eq 1) { ' package has' } else { ' packages have' }) + ' a newer version: ' + ((@($pk) | Select-Object -First 3) -join '; ') } else { 'ok' } }`,
 		Fix: chocoAt + isAdmin + `if (-not $c) { 'stuck:Chocolatey is not installed on this computer' } elseif ($cw.Count) { 'stuck:' + $cwSaid } ` +
-			`elseif (-not $adm) { 'stuck:Chocolatey installs only with administrator rights; the scheduled task has them, or start this from an elevated prompt' } ` +
+			`elseif (-not $adm) { 'stuck:Chocolatey installs only with administrator rights; the scheduled task has them, or start this from a window opened as administrator' } ` +
 			`else { $keep = @(); if ($env:SSH_CONNECTION) { $keep = @(@('openssh', 'tailscale') | Where-Object { Test-Path -LiteralPath (Join-Path $cr ('lib\' + $_)) }) }; ` +
 			`$ex = @(); if ($keep.Count) { $ex = @('--except=' + ($keep -join ',')) }; ` +
 			`& $c upgrade all -y --no-progress --limit-output @ex 2>&1 | Out-Null; $global:LASTEXITCODE = 0; ` +

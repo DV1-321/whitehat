@@ -95,7 +95,7 @@ var Natives = []Native{
 		First:   "its fix changes what this computer may reach, so whitehat shows it first: press Fix this on the finding",
 		Allowed: func(env string, c *charter.Charter) string {
 			if !c.Rules.ContainAllowed() {
-				return "The charter does not let whitehat block an address. To allow it when you ask, add this row to the Rules table of CHARTER.md (only you edit the charter):\n    | containment | allowed |"
+				return "The charter does not let whitehat block an address. To allow it when you ask, run:\n    whitehat alone -rules containment=allowed"
 			}
 			return sealProblem(env)
 		},

@@ -169,7 +169,7 @@ func Confirm(env string, shown []Decision) error {
 	}
 	if _, err := os.Lstat(path); err == nil {
 		if why := ownProblem(path); why != "" {
-			return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not add to it. Look at it, and delete it from an elevated prompt if you want whitehat to start a new one", path, why)
+			return fmt.Errorf("%s could be changed without administrator rights (%s), so whitehat does not add to it. Look at it, and delete it from a window opened as administrator if you want whitehat to start a new one", path, why)
 		}
 	}
 	var buf bytes.Buffer

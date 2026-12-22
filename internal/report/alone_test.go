@@ -132,7 +132,7 @@ func TestAloneOtherHosts(t *testing.T) {
 	p := page()
 	for _, want := range []string{"What whitehat did by itself", "On this computer whitehat changes nothing by itself", "Other computers.",
 		"<b>there</b>: As of its inventory of 2026-12-03 07:00 UTC: last look 2026-12-03 06:00 UTC, 5 checked; 1 put right.",
-		"2026-12-03 06:00 UTC · there", "was: &lt;i&gt;off&lt;/i&gt;", "on there, from an elevated prompt", "-env &lt;its folder&gt; -undo uac-on", `class="card alone"`,
+		"2026-12-03 06:00 UTC · there", "was: &lt;i&gt;off&lt;/i&gt;", "on there, from a window opened as administrator", "-env &lt;its folder&gt; -undo uac-on", `class="card alone"`,
 		// An updater the owner ticked there is shown as an update, not as a protection.
 		`The programs Chocolatey installed are up to date</b>: <span class="pill good">updated</span>`, "whitehat takes no update out again"} {
 		if !strings.Contains(p, want) {

@@ -53,7 +53,7 @@ func Inventory(host, answer string) ([]byte, error) {
 		switch what, ok := strings.CutPrefix(strings.TrimSpace(l), marker); {
 		case !ok:
 		case what == "not-elevated":
-			return nil, fmt.Errorf("the SSH sign-in on %s has no administrator rights there. Without them several checks cannot look, and a finding could seem gone when it is not. Collect on %s itself from an elevated prompt", host, host)
+			return nil, fmt.Errorf("the SSH sign-in on %s has no administrator rights there. Without them several checks cannot look, and a finding could seem gone when it is not. Collect on %s itself from a window opened as administrator", host, host)
 		case what == "not-installed":
 			return nil, fmt.Errorf("whitehat is not installed on %s (no whitehat.exe in its Program Files\\whitehat folder)", host)
 		case what == "bad-name":

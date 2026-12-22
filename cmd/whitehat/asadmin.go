@@ -21,7 +21,7 @@ type adminNeeded struct {
 
 func (e *adminNeeded) Error() string {
 	if thisOS == "windows" {
-		return e.why + "; run this from an elevated prompt"
+		return e.why + "; run this from a window opened as administrator"
 	}
 	return e.why + "; run this with sudo"
 }
@@ -93,7 +93,7 @@ func withAdmin(err error) error {
 	case e == nil:
 		return nil
 	case thisOS == "windows":
-		return fmt.Errorf("%s, and whitehat could not ask for them here (%v). Start it from an elevated prompt", need.why, e)
+		return fmt.Errorf("%s, and whitehat could not ask for them here (%v). Start it from a window opened as administrator", need.why, e)
 	default:
 		return e
 	}

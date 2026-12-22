@@ -216,7 +216,7 @@ func (r *run) sshProbe(h charter.Host, s *snapshot.Snapshot) {
 	file := "/etc/ssh/sshd_config and the files in /etc/ssh/sshd_config.d (the first value sshd reads wins, and those files are read first)"
 	restart := "restart the SSH service (`sudo systemctl restart ssh`, or `sshd` on some systems)"
 	if s.Platform == "windows" {
-		file, restart = `C:\ProgramData\ssh\sshd_config`, "restart the service (`Restart-Service sshd` in an elevated PowerShell)"
+		file, restart = `C:\ProgramData\ssh\sshd_config`, "restart the service (`Restart-Service sshd` in a PowerShell window opened as administrator)"
 	}
 	rec := "First make sure you can sign in to " + h.Name + " with a key, from every device you use, and keep one session open while you change anything. Then, in " + file +
 		", set `PasswordAuthentication no` and `KbdInteractiveAuthentication no`, and " + restart + ". Sign in once more from a second window before closing the first, then run `whitehat scan -ssh` again to see what the server offers now."

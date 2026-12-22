@@ -400,7 +400,7 @@ func Needs(s State, model bool) []Need {
 		}
 		fix := startAll + ". Then: whitehat doctor"
 		if wording.OS == "windows" {
-			fix = startAll + ". Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1, from an elevated PowerShell (in the zip of the release). Then: whitehat doctor"
+			fix = startAll + ". Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1, from a PowerShell window opened as administrator (in the zip of the release). Then: whitehat doctor"
 		}
 		if n.Weak {
 			where, how := "this computer", fix
@@ -458,7 +458,7 @@ func Needs(s State, model bool) []Need {
 			"The finding that names it is under Findings on the overview, with the update to install.")
 	}
 	if s.Update != "" {
-		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from an elevated PowerShell: whitehat update -env "+wording.Arg(env))
+		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from a PowerShell window opened as administrator: whitehat update -env "+wording.Arg(env))
 	}
 	if len(s.DrillFailed) > 0 {
 		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not do its part: "+strings.Join(s.DrillFailed, ", ")+
@@ -467,7 +467,7 @@ func Needs(s State, model bool) []Need {
 	}
 	if s.WatchStopped {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
-			startAll+". Only now, in an elevated PowerShell: whitehat watch -env "+wording.Arg(env))
+			startAll+". Only now, in a PowerShell window opened as administrator: whitehat watch -env "+wording.Arg(env))
 	}
 	// A stretch in which the computer was switched off or restarted properly
 	// is not said: nothing is wrong, and nothing is the owner's to do.
@@ -496,9 +496,9 @@ func Needs(s State, model bool) []Need {
 			}
 		}
 		cause := "The computer was asleep or off, or the watch was held up."
-		how := "If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from an elevated PowerShell there."
+		how := "If that computer should always be on, switch its sleep off: powercfg /change standby-timeout-ac 0, from a PowerShell window opened as administrator there."
 		if wording.OS != "windows" {
-			how = "If that computer should always be on, switch its sleep off there. Linux: sudo systemctl mask sleep.target suspend.target   Mac: sudo pmset -c sleep 0   Windows, from an elevated PowerShell: powercfg /change standby-timeout-ac 0"
+			how = "If that computer should always be on, switch its sleep off there. Linux: sudo systemctl mask sleep.target suspend.target   Mac: sudo pmset -c sleep 0   Windows, from a PowerShell window opened as administrator: powercfg /change standby-timeout-ac 0"
 		}
 		switch {
 		case kind == "crash":
@@ -669,7 +669,7 @@ func Needs(s State, model bool) []Need {
 		case "failed":
 			add(2, "alone-failed", a.Host, "On "+a.Host+asOf+", whitehat tried to switch a protection back on by itself and it did not take: "+strings.Join(a.Titles, "; ")+
 				". That protection is still off there.",
-				"On "+a.Host+", from an elevated prompt: whitehat remediate -apply   and read what it answers.")
+				"On "+a.Host+", from a window opened as administrator: whitehat remediate -apply   and read what it answers.")
 		case "update-failed":
 			add(6, "alone-update", a.Host, "On "+a.Host+asOf+", an update whitehat started by itself did not finish: "+strings.Join(a.Titles, "; ")+
 				". It tries again by itself at its next turn. Nothing was taken out; what did not install is simply not there yet.",
@@ -677,7 +677,7 @@ func Needs(s State, model bool) []Need {
 		case "update-down":
 			add(2, "alone-down", a.Host, "On "+a.Host+asOf+", an update whitehat installed by itself restarted a program that has not started again since: "+strings.Join(a.Titles, "; ")+
 				". What runs on it is stopped until it does: the containers of Docker Desktop, or the computer's Tailscale connection.",
-				"On "+a.Host+": start the program again (Docker Desktop from the Start menu; Tailscale from an elevated prompt: Start-Service Tailscale). \"What whitehat did by itself\" on the overview says which it was.")
+				"On "+a.Host+": start the program again (Docker Desktop from the Start menu; Tailscale from a window opened as administrator: Start-Service Tailscale). \"What whitehat did by itself\" on the overview says which it was.")
 		case "silent":
 			add(9, "alone-host", a.Host, "The charter on "+a.Host+" lets whitehat switch protections back on by itself there, but"+asOf+" no run is recorded in the day before. The scheduled task on that computer may have stopped or was never registered.",
 				"On "+a.Host+": "+startAll)

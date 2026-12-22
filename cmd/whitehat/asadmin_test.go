@@ -45,7 +45,7 @@ func TestCommandAsksForAdministratorRights(t *testing.T) {
 
 	thisOS = "windows"
 	need := needsAdmin("changing this computer needs administrator rights", trialFlags(t, "fix", "-env", ".", "-key", "a b", "-undo", "more"), whole)
-	if got := need.Error(); !strings.HasSuffix(got, "run this from an elevated prompt") {
+	if got := need.Error(); !strings.HasSuffix(got, "run this from a window opened as administrator") {
 		t.Errorf("said %q", got)
 	}
 	if err := withAdmin(need); err != nil {

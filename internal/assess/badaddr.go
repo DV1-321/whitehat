@@ -222,7 +222,7 @@ func (r *run) badFinding(h charter.Host, s *snapshot.Snapshot, c *contact, span 
 	var fixes []Fix
 	if s.Platform == "windows" && c.hit.Address.Is4() {
 		fixes = []Fix{{"block-address", a}}
-		rec += "press Fix this (the charter must say containment: allowed), or run from an elevated window: " + block + "."
+		rec += "press Fix this (first allow it once: whitehat alone -rules containment=allowed), or run from a window opened as administrator: " + block + "."
 	} else if c.hit.Address.Is4() {
 		rec += "run: " + block + " (the charter must say containment: allowed)."
 	} else {

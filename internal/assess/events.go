@@ -385,7 +385,7 @@ func (r *run) windowsEvents(h charter.Host, s *snapshot.Snapshot) {
 		notes = append(notes, "the System log was read "+w)
 	}
 	if len(short) > 0 {
-		notes = append(notes, "a log that forgets this soon can be made larger, from an elevated prompt on "+h.Name+": wevtutil sl \""+short[0]+"\" /ms:104857600")
+		notes = append(notes, "a log that forgets this soon can be made larger, from a window opened as administrator on "+h.Name+": wevtutil sl \""+short[0]+"\" /ms:104857600")
 	}
 	if len(bad) > 0 {
 		r.check(h.Name, "logs and scan records", "fail", strings.Join(bad, ", ")+"; also: "+strings.Join(notes, "; "))

@@ -126,7 +126,7 @@ func (r *run) sshAccess(h charter.Host, s *snapshot.Snapshot) {
 		if !keyFile {
 			rec = "No key file for administrators exists on " + h.Name + " yet, so set up sign-in by key first (docs.microsoft.com, \"OpenSSH key management\"); otherwise the next step locks you out. Keep one session open while you change anything. "
 		}
-		rec += "Then, in C:\\ProgramData\\ssh\\sshd_config, set `PasswordAuthentication no` and restart the service (`Restart-Service sshd` in an elevated PowerShell). Sign in once more from a second window before closing the first."
+		rec += "Then, in C:\\ProgramData\\ssh\\sshd_config, set `PasswordAuthentication no` and restart the service (`Restart-Service sshd` in a PowerShell window opened as administrator). Sign in once more from a second window before closing the first."
 		ev := []string{r.snapEv(s, "ssh_signins"), r.snapEv(s, "listening_ports"), r.ruleEv("ssh-no-passwords",
 			"An SSH server should take keys, not passwords: a password can be guessed, a key cannot",
 			"https://man.openbsd.org/sshd_config#PasswordAuthentication")}

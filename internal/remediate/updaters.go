@@ -81,7 +81,7 @@ const scoopRows = `$cf = Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG
 // youSaid is why an updater of the account's own folder was not run: the
 // command had administrator rights (see Control.You). It is a PowerShell
 // string.
-const youSaid = `'whitehat runs this only as you, without administrator rights: it lives in your own folder, which any program running as you can change. The task "whitehat updates as you" runs it, or start it from a window that is not elevated'`
+const youSaid = `'whitehat runs this only as you, without administrator rights: it lives in your own folder, which any program running as you can change. The task "whitehat updates as you" runs it, or start it from an ordinary window, not one opened as administrator'`
 
 // npmAt sets $n to npm (npm.cmd) as the account's own path finds it, or
 // $null. The account's path may decide: npm runs as that account only, never

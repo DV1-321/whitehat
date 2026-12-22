@@ -242,9 +242,9 @@ var actions = []action{
 		text: func(s *Server) string {
 			return "Collection is started by you: it needs administrator rights on each host, and you decide when it runs.\n" +
 				"For the computer this page runs on, the button \"Check this computer again\" does it and assesses. For every other host:\n\n" +
-				"On each host, in an elevated prompt (root on Linux):\n    whitehat collect\n\n" +
+				"On each host, in a window opened as administrator (root on Linux):\n    whitehat collect\n\n" +
 				"Copy the file it writes to:\n    " + filepath.Join(s.Env, "inventory") + "\n\n" +
-				"If this environment has a collection script (one that collects from all your hosts in one go), run that instead from an elevated PowerShell.\n\n" +
+				"If this environment has a collection script (one that collects from all your hosts in one go), run that instead from a PowerShell window opened as administrator.\n\n" +
 				"Then press \"Re-assess now\"."
 		}},
 	{Action: report.Action{ID: "recheck", Label: "Check this computer again", Hint: "After you fixed something here: read this computer again and assess, so the findings show how it stands now. Read-only; Windows asks for administrator approval; takes a few minutes."}},

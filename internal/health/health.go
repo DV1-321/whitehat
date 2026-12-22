@@ -481,7 +481,7 @@ func fixFor(goos string) string {
 	return fixWindows
 }
 
-const fixWindows = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run \"whitehat tasks -register\": that registers every task again for the installed whitehat, with the folder and the model the tasks name now. Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1 (in the zip of the release), from an elevated PowerShell, with the switches you used before"
+const fixWindows = "press \"Start with this computer\" on whitehat's page (Windows asks once), or run \"whitehat tasks -register\": that registers every task again for the installed whitehat, with the folder and the model the tasks name now. Only a daily collection has a script of its own: scripts\\Schedule-Collect.ps1 (in the zip of the release), from a PowerShell window opened as administrator, with the switches you used before"
 
 // Installed is where the setup program puts whitehat on Windows: under
 // Program Files as the computer's registry names it, never as the account's

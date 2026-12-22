@@ -81,7 +81,7 @@ func (r *run) windowsAutoUpdates(h charter.Host, s *snapshot.Snapshot) {
 		Title:  "A policy switches automatic updates off on " + h.Name,
 		Detail: detail,
 		Recommendation: "If you did not set this, find what did: a tuning or \"privacy\" tool, or a Group Policy (gpedit.msc, Computer Configuration, Administrative Templates, Windows Components, Windows Update, \"Configure Automatic Updates\"). Set that policy to Not Configured, " +
-			"or remove the two values in an elevated PowerShell: `Remove-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU' -Name NoAutoUpdate, AUOptions -ErrorAction SilentlyContinue`. If you update this computer by hand on purpose, say you expect this.",
+			"or remove the two values in a PowerShell window opened as administrator: `Remove-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU' -Name NoAutoUpdate, AUOptions -ErrorAction SilentlyContinue`. If you update this computer by hand on purpose, say you expect this.",
 		Evidence:  []string{r.snapEv(s, "windows_update_policy")},
 		Substance: []string{"a policy switches automatic updates off on " + h.Name},
 	})

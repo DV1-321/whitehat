@@ -50,7 +50,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err
 	switch o.Part {
 	case "admin":
 		if !elev {
-			return 0, fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+			return 0, fmt.Errorf("changing this computer needs administrator rights; run this from a window opened as administrator")
 		}
 		plans = b.Admin()
 	case "here", "":
@@ -59,7 +59,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err
 			case p.Local && !p.AsYou && o.Part == "here":
 				// The page ran these before, in the elevated part.
 			case p.AsYou && elev:
-				later = append(later, p.Host.Name+": "+p.Finding.Title+" (runs only as you: start whitehat fix -all once more from a window that is not elevated)")
+				later = append(later, p.Host.Name+": "+p.Finding.Title+" (runs only as you: start whitehat fix -all once more from an ordinary window, not one opened as administrator)")
 			case p.Local && !p.AsYou && !elev:
 				admin++
 				later = append(later, p.Host.Name+": "+p.Finding.Title+" (needs administrator rights)")

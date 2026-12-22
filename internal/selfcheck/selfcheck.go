@@ -209,7 +209,7 @@ func (r Result) Bad() bool { return r.Differs() || r.Folder != "" || r.Unsigned 
 // repairHow and installer name the command and the installer of this system.
 func repairHow() string {
 	if runtime.GOOS == "windows" {
-		return "whitehat selfcheck -repair (from an elevated prompt)"
+		return "whitehat selfcheck -repair (from a window opened as administrator)"
 	}
 	return "sudo /opt/whitehat/whitehat selfcheck -repair"
 }

@@ -80,7 +80,7 @@ func recheckAsAdmin(dir, data, other string, paused bool) (again bool, err error
 	again, err = asAdmin(args)
 	if err != nil && thisOS == "windows" {
 		// What sudo started has said itself why it did not go through.
-		err = fmt.Errorf("reading this computer again needs administrator rights (root on Linux), and whitehat could not ask for them here: %v. Run it from an elevated prompt, or press \"Check this computer\" on whitehat's page", err)
+		err = fmt.Errorf("reading this computer again needs administrator rights (root on Linux), and whitehat could not ask for them here: %v. Run it from a window opened as administrator, or press \"Check this computer\" on whitehat's page", err)
 	}
 	return again, err
 }
@@ -214,7 +214,7 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 			return fmt.Errorf("%q is not this computer's name in the charter (%s) and not another host whitehat knows here", other, host)
 		}
 		if !collect.Elevated() {
-			return fmt.Errorf("reading this computer again needs administrator rights (root on Linux): without them several checks cannot look, and a finding could seem gone when it is not. Run this from an elevated prompt")
+			return fmt.Errorf("reading this computer again needs administrator rights (root on Linux): without them several checks cannot look, and a finding could seem gone when it is not. Run this from a window opened as administrator")
 		}
 	}
 	before := hostFindings(dir, host)

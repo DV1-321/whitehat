@@ -59,7 +59,7 @@ func kept(kind, version string) string { return kind + "-" + version + keptEnd()
 // on this system.
 func asAdminHint(command string) string {
 	if thisOS == "windows" {
-		return "from an elevated prompt: whitehat " + command
+		return "from a window opened as administrator: whitehat " + command
 	}
 	exe := installPath()
 	if exe == "" {

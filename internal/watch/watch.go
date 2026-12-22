@@ -1141,7 +1141,7 @@ func PrintStatus(w io.Writer, env string, now time.Time) {
 		fmt.Fprintf(w, "  %s  %s  %s\n      %s\n      -> %s\n", a.At.UTC().Format(stamp), a.Host, levelName(a.Level), strings.Join(parts, "; "), a.Action)
 	}
 	if !ok || !st.Running(now) {
-		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in an elevated prompt:\n    whitehat watch -env %s -host <its name in the charter>\n", wording.Arg(env))
+		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in a window opened as administrator:\n    whitehat watch -env %s -host <its name in the charter>\n", wording.Arg(env))
 	}
 }
 
