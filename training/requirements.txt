@@ -5,7 +5,7 @@
 # a small model on the processor. bitsandbytes is only used on a CUDA GPU.
 # 2.6 is the first torch whose loader does not run code from a weights file
 # (CVE-2025-32434); tune.py also loads safetensors weights only.
-torch>=2.6
+torch>=2.16.0
 transformers>=4.44,<5
 peft>=0.12
 accelerate>=0.33
