@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"runtime"
@@ -13,7 +14,6 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/notify"
-	"whitehat/internal/wording"
 )
 
 // consoleLine reads one line from the keyboard of this window itself, not
@@ -42,7 +42,7 @@ func consoleLine() (string, error) {
 // them. Until then such an answer sets no finding aside. There is no flag
 // that skips the question: a program running as the owner can start this
 // command, and Windows' own prompt does not say which answers it is about.
-func confirmAnswers(dir string, pause bool) (err error) {
+func confirmAnswers(dir string, pause bool, fs *flag.FlagSet) (err error) {
 	if pause {
 		defer func() {
 			if err != nil {
@@ -59,7 +59,11 @@ func confirmAnswers(dir string, pause bool) (err error) {
 		return nil
 	}
 	if !collect.Elevated() {
-		return fmt.Errorf("%d answer(s) wait for your confirmation, and confirming needs administrator rights. Run this from an elevated prompt:\n    whitehat decisions -confirm -env %s\nor press \"Confirm my answers\" on the page", len(waiting), wording.Arg(dir))
+		n := "1 answer waits"
+		if len(waiting) != 1 {
+			n = fmt.Sprintf("%d answers wait", len(waiting))
+		}
+		return needsAdmin(n+" for your confirmation, and confirming needs administrator rights (\"Confirm my answers\" on whitehat's page asks for them too)", fs, map[string]string{"env": dir})
 	}
 	list, findings := confirmList(dir, waiting)
 	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\nThe titles come from your environment folder, which any program running as you can change; the line \"about ...\" under each is whitehat's own.\n\n")

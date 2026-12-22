@@ -60,7 +60,7 @@ func cmdDecisions(args []string) error {
 	}
 	switch {
 	case *confirm:
-		return confirmAnswers(dir, *pause)
+		return confirmAnswers(dir, *pause, fs)
 	case *questions:
 		text, err := questionsText(dir)
 		fmt.Print(text)

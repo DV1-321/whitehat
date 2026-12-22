@@ -94,6 +94,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		}
 		return nil
 	}
+	// lacks is the answer when only administrator rights are missing.
+	lacks := func() error {
+		return needsAdmin("changing this computer needs administrator rights", fs, map[string]string{"env": dir, "data": wholePath(dataOf(*data, dir))})
+	}
 	elevated := func(p *fix.Plan) error {
 		if p.AsYou {
 			if collect.Elevated() && !p.RunsAnywhere() {
@@ -102,7 +106,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return nil
 		}
 		if p.Local && !collect.Elevated() {
-			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+			return lacks()
 		}
 		if p.Local {
 			fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, dir))
@@ -146,7 +150,17 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if *key != "" || *proposal != "" || *undo || *list || *propose {
 			return fmt.Errorf("-all goes by itself: it takes no -key, -proposal, -undo, -list or -propose")
 		}
-		return fixAll(ctx, dir, dataOf(*data, dir), allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
+		left, err := fixAll(ctx, dir, dataOf(*data, dir), allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
+		if err != nil || left == 0 {
+			return err
+		}
+		// What needs administrator rights goes on in a start that has them.
+		// Where nobody can approve one, the list above has said what is left.
+		rest := needsAdmin(leftWords(left), fs, map[string]string{"env": dir, "data": wholePath(dataOf(*data, dir)), "part": "admin"})
+		if e := withAdmin(rest); e != rest {
+			return e
+		}
+		return nil
 
 	case *list:
 		findings, err := fix.Latest(dir)
@@ -196,7 +210,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		if pr.Host == local && !collect.Elevated() {
-			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+			return lacks()
 		}
 		if err := pr.UndoChoice(ctx, dir, local, opt); err != nil {
 			return fmt.Errorf("not undone: %v", err)

@@ -86,7 +86,7 @@ func cmdRestoreTest(ctx context.Context, args []string) error {
 		return errors.New("the restore test reads back from File History (Windows) or Time Machine (macOS); on this system there is nothing it can read back")
 	}
 	if !collect.Elevated() {
-		return errors.New("the restore test reads every account's backup and leaves a file for each, so it needs administrator rights; run it from an elevated prompt")
+		return needsAdmin("the restore test reads every account's backup and leaves a file for each, so it needs administrator rights", fs, nil)
 	}
 	r, err := runRestoreTest(ctx)
 	if err != nil {

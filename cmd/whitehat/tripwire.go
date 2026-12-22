@@ -9,7 +9,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -138,14 +137,10 @@ func cmdContain(ctx context.Context, args []string) error {
 		}
 	}
 	needAdmin := func() error {
-		switch {
-		case collect.Elevated():
+		if collect.Elevated() {
 			return nil
-		case runtime.GOOS == "windows":
-			return errors.New("this needs administrator rights; run it from an elevated prompt")
-		default:
-			return errors.New("this needs root; run it with sudo")
 		}
+		return needsAdmin("changing this computer's firewall needs administrator rights", fs, map[string]string{"env": wholePath(*env)})
 	}
 	switch {
 	case *status:

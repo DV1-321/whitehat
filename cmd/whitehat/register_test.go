@@ -268,13 +268,21 @@ func TestCrontab(t *testing.T) {
 // itself and hands the folders on by their whole paths; with them, started
 // by the page (-pause), or for another host, it starts nothing.
 func TestRecheckAsksForAdministratorRights(t *testing.T) {
-	oOS, oEl, oS, oE := thisOS, elevated, elevateSelf, selfExe
-	defer func() { thisOS, elevated, elevateSelf, selfExe = oOS, oEl, oS, oE }()
+	oOS, oEl, oS, oE, oT := thisOS, elevated, elevateSelf, selfExe, atTerminal
+	defer func() { thisOS, elevated, elevateSelf, selfExe, atTerminal = oOS, oEl, oS, oE, oT }()
 	var asked []string
 	thisOS, elevated = "windows", func() bool { return false }
 	selfExe = func() (string, error) { return "whitehat.exe", nil }
 	elevateSelf = func(exe string, args []string) error { asked = args; return nil }
 	env, data := t.TempDir(), t.TempDir()
+
+	// Started by a task or another program, nobody is at the keyboard to
+	// see a prompt: nothing is asked.
+	atTerminal = func() bool { return false }
+	if again, err := recheckAsAdmin(env, data, "", false); again || err != nil || asked != nil {
+		t.Fatalf("without a keyboard: again=%v err=%v asked=%q", again, err, asked)
+	}
+	atTerminal = func() bool { return true }
 
 	again, err := recheckAsAdmin(env, data, "", false)
 	if !again || err != nil || !slices.Equal(asked, []string{"recheck", "-env", env, "-pause", "-data", data}) {

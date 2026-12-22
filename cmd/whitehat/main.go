@@ -206,6 +206,11 @@ func main() {
 	remediate.Elevated = collect.Elevated
 	decide.OwnDir, decide.Elevated = admindir.Dir, collect.Elevated
 	ctx := untilInterrupted()
+	// A start in a window of its own keeps that window until Enter.
+	window := len(os.Args) > 2 && os.Args[1] == inWindow
+	if window {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
 	var err error
 	switch os.Args[1] {
 	case "collect":
@@ -323,17 +328,24 @@ func main() {
 		fmt.Fprint(os.Stderr, "\nFor the page with buttons: whitehat ui\nFor every command: whitehat help\n")
 		os.Exit(2)
 	}
-	if errors.Is(err, errFound) {
-		os.Exit(foundCode)
-	}
-	if err != nil {
+	err = withAdmin(err)
+	code := 0
+	switch {
+	case errors.Is(err, errFound):
+		code = foundCode
+	case err != nil:
 		fmt.Fprintln(os.Stderr, "whitehat:", err)
 		if hint := olderHint(err); hint != "" {
 			fmt.Fprintln(os.Stderr, hint)
 		}
 		failedAloud(os.Args[1:], err)
-		os.Exit(1)
+		code = 1
 	}
+	if window {
+		fmt.Print("\nPress Enter to close this window.")
+		consoleLine()
+	}
+	os.Exit(code)
 }
 
 // olderHint adds what an error about the charter usually means when this
@@ -865,7 +877,7 @@ func cmdIsolate(ctx context.Context, args []string) (err error) {
 		}
 	}
 	if !*dry && !collect.Elevated() {
-		return fmt.Errorf("this needs administrator rights; run it from an elevated prompt")
+		return needsAdmin("cutting this computer off the network, and reconnecting it, needs administrator rights", fs, map[string]string{"env": wholePath(*env)})
 	}
 	if !*undo && !*dry && !*yes {
 		fmt.Print("This disables the network adapters of THIS computer, including remote access to it.\nType ISOLATE to go ahead: ")
@@ -1027,7 +1039,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	case changing && mode == "none":
 		return fmt.Errorf("the charter says auto_actions: none, so whitehat only reports. To let it fix things when you ask: open whitehat's Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save. Or run: whitehat alone -rules auto_actions=approve")
 	case changing && !collect.Elevated() && !*user:
-		return fmt.Errorf("changing settings needs administrator rights; run this from an elevated prompt (the updaters of your own folder, scoop and npm, run without them: -user)")
+		return needsAdmin("changing settings needs administrator rights (the updaters of your own folder, scoop and npm, run without them: -user)", fs, map[string]string{"env": wholePath(*env), "data": wholePath(dataOf(*data, *env))})
 	case changing && !*yes && !*auto:
 		fmt.Print("This changes security settings on THIS computer (see: whitehat remediate -list).\nType APPLY to go ahead: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')

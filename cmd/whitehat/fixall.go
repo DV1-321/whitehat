@@ -38,11 +38,11 @@ type allOptions struct {
 // starts both in turn (-part admin with -more, then -part here); from a
 // terminal, -all does what the window it runs in can and says what is left
 // for the other kind.
-func fixAll(ctx context.Context, dir, data string, o allOptions) error {
+func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err error) {
 	now := time.Now().UTC()
 	b, err := report.FixAll(dir, now)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	elev := collect.Elevated()
 	var plans []*fix.Plan
@@ -50,7 +50,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) error {
 	switch o.Part {
 	case "admin":
 		if !elev {
-			return fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
+			return 0, fmt.Errorf("changing this computer needs administrator rights; run this from an elevated prompt")
 		}
 		plans = b.Admin()
 	case "here", "":
@@ -61,13 +61,14 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) error {
 			case p.AsYou && elev:
 				later = append(later, p.Host.Name+": "+p.Finding.Title+" (runs only as you: start whitehat fix -all once more from a window that is not elevated)")
 			case p.Local && !p.AsYou && !elev:
-				later = append(later, p.Host.Name+": "+p.Finding.Title+" (needs administrator rights: start whitehat fix -all once more from an elevated prompt)")
+				admin++
+				later = append(later, p.Host.Name+": "+p.Finding.Title+" (needs administrator rights)")
 			default:
 				plans = append(plans, p)
 			}
 		}
 	default:
-		return fmt.Errorf("-part %q: it is admin or here", o.Part)
+		return 0, fmt.Errorf("-part %q: it is admin or here", o.Part)
 	}
 	var tr *progress.Tracker
 	if o.Prog {
@@ -84,7 +85,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) error {
 		fmt.Print("Each is what \"whitehat fix -key\" does for that finding; every change is written to " + remediate.LogWords + ".\nType APPLY to go ahead: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "APPLY" {
-			return fmt.Errorf("not confirmed; nothing was changed")
+			return 0, fmt.Errorf("not confirmed; nothing was changed")
 		}
 	}
 
@@ -198,7 +199,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) error {
 	default:
 		tr.End(outcome, summary)
 	}
-	return nil
+	return admin, nil
 }
 
 // allRun is nil: each plan runs on this computer or over SSH, as it says. A

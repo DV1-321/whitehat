@@ -99,7 +99,7 @@ func cmdAlarmTest(ctx context.Context, args []string) error {
 		return errors.New("alarmtest needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
 	if !collect.Elevated() {
-		return errors.New("the alarm test adds and removes an account, so it needs administrator rights; run it from an elevated prompt")
+		return needsAdmin("the alarm test adds and removes an account, so it needs administrator rights", fs, map[string]string{"env": wholePath(*env)})
 	}
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {

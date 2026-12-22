@@ -40,10 +40,10 @@ func TestFixAll(t *testing.T) {
 	}
 	defer func() { allRun = nil }()
 
-	if err := fixAll(context.Background(), env, "", allOptions{Part: "nowhere", Yes: true}); err == nil {
+	if _, err := fixAll(context.Background(), env, "", allOptions{Part: "nowhere", Yes: true}); err == nil {
 		t.Error("an unknown part was accepted")
 	}
-	if err := fixAll(context.Background(), env, "", allOptions{Yes: true, NoCheck: true, Prog: true}); err != nil {
+	if _, err := fixAll(context.Background(), env, "", allOptions{Yes: true, NoCheck: true, Prog: true}); err != nil {
 		t.Fatal(err)
 	}
 	if set["Odd A"] != 1 {
@@ -66,7 +66,7 @@ func TestFixAll(t *testing.T) {
 	// With another part to follow, the note stays open and keeps the count.
 	progress.Clear(env)
 	state["Odd A"] = `bad:start type Auto, runs C:\Temp\a.exe`
-	if err := fixAll(context.Background(), env, "", allOptions{Part: "here", Yes: true, NoCheck: true, Prog: true, More: true}); err != nil {
+	if _, err := fixAll(context.Background(), env, "", allOptions{Part: "here", Yes: true, NoCheck: true, Prog: true, More: true}); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := progress.Load(env); !n.Ended.IsZero() || n.Gone+n.Still == 0 {

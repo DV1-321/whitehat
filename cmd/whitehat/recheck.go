@@ -68,15 +68,18 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 // another account. again reports that it did so. Where nobody can be asked
 // (no desktop, as over SSH), the start fails and says what to do instead.
 func recheckAsAdmin(dir, data, other string, paused bool) (again bool, err error) {
-	if other != "" || paused || elevated() {
-		return false, nil // another host is read as you; -pause is the new start itself
+	if other != "" || paused || elevated() || !atTerminal() {
+		// Another host is read as you; -pause is the new start itself; and
+		// where no person is at the keyboard, nobody would see the prompt.
+		return false, nil
 	}
 	args := []string{"recheck", "-env", dir, "-pause"}
 	if abs, err := filepath.Abs(data); err == nil && data != "" {
 		args = append(args, "-data", abs)
 	}
 	again, err = asAdmin(args)
-	if err != nil {
+	if err != nil && thisOS == "windows" {
+		// What sudo started has said itself why it did not go through.
 		err = fmt.Errorf("reading this computer again needs administrator rights (root on Linux), and whitehat could not ask for them here: %v. Run it from an elevated prompt, or press \"Check this computer\" on whitehat's page", err)
 	}
 	return again, err
