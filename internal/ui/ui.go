@@ -96,6 +96,8 @@ type Server struct {
 	Elevate   func(args []string) error // start this program elevated; nil: the real thing
 	Stop      func()
 	Now       func() time.Time
+	// Zone is the time the page's times are said in; nil: this computer's.
+	Zone *time.Location
 	// Suggest asks a local model which buttons fit a typed request; nil: the
 	// search box matches by words only. Model is its name, for the page.
 	Suggest func(ctx context.Context, request string, choices []llm.Choice) ([]string, error)
@@ -483,10 +485,13 @@ func (s *Server) Handler() http.Handler {
 		case r.Method == http.MethodGet && r.URL.Path == "/":
 			s.page(w, nil, nil)
 		case r.Method == http.MethodGet && r.URL.Path == "/history":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if err := report.WriteHistory(w, report.History(s.Env, s.now())); err != nil {
+			var b bytes.Buffer
+			if err := report.WriteHistory(&b, report.History(s.Env, s.now())); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
 			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(report.LocalTimes(b.Bytes(), s.Zone))
 		case r.Method == http.MethodGet && fileRe.MatchString(strings.TrimPrefix(r.URL.Path, "/")):
 			s.file(w, strings.TrimPrefix(r.URL.Path, "/"))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/run/"):
@@ -579,7 +584,7 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	if res == nil && search == nil && live.Reload == 0 && w.Header().Get("Refresh") == "" { // see also gate
 		w.Header().Set("Refresh", strconv.Itoa(idleReload)+";url=/")
 	}
-	w.Write(b)
+	w.Write(report.LocalTimes(b, s.Zone))
 }
 
 // file serves one report from the environment's reports folder. The name has

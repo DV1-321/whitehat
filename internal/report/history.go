@@ -222,6 +222,7 @@ td.n,th.n{text-align:right;white-space:nowrap}
 <p class="muted">New and resolved compare each assessment with the one before it. Each row is what that assessment found: a finding fixed since, or one you said you expect, is still in its counts.</p>
 {{end}}
 {{if .Unread}}<p class="muted">Not used, because they could not be read: {{range $i, $f := .Unread}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
+<p class="muted"><span id="times"></span></p>
 </main>
 </body>
 </html>

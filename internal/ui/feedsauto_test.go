@@ -76,7 +76,7 @@ func TestAutoFeeds(t *testing.T) {
 	clock := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	var runs [][]string
 	out, fail := "  kev   unchanged\n", error(nil)
-	s := &Server{Env: t.TempDir(), Data: t.TempDir(), Token: "tok", Host: host,
+	s := &Server{Env: t.TempDir(), Data: t.TempDir(), Token: "tok", Host: host, Zone: time.FixedZone("test", -8*3600),
 		Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return clock },
 		Run: func(_ context.Context, args []string) (string, error) {
 			mu.Lock()
@@ -113,7 +113,7 @@ func TestAutoFeeds(t *testing.T) {
 	if count() != 1 {
 		t.Fatal("an update ran before the interval had passed")
 	}
-	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "Last check 2026-12-02 12:00 UTC: nothing new.") {
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "Last check 2026-12-02 04:00: nothing new.") {
 		t.Error("the page does not report the first update")
 	}
 	set(time.Minute, "  kev   updated (1.2 MB, sha256 abc)\n", nil)

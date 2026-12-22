@@ -147,7 +147,8 @@ func cmdView(ctx context.Context, args []string) error {
 			return nil, err
 		}
 		if !ok {
-			return report.DashboardHTML(envAbs, now, nil)
+			b, err := report.DashboardHTML(envAbs, now, nil)
+			return report.LocalTimes(b, nil), err
 		}
 		r := &report.Remote{Token: token}
 		if local, ok := fixes(); ok {
@@ -158,7 +159,8 @@ func cmdView(ctx context.Context, args []string) error {
 				return fixToken(secret, f)
 			}
 		}
-		return report.DashboardRemote(envAbs, now, r)
+		b, err := report.DashboardRemote(envAbs, now, r)
+		return report.LocalTimes(b, nil), err
 	}}
 	// A fix started from this page is the same command the Fix this of the
 	// page on the computer starts. It is found here, from the token, among the
