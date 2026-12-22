@@ -243,7 +243,10 @@ var Kinds = []Kind{
 			`elseif ("$($t[0].State)" -eq 'Disabled') { 'ok' } ` +
 			`else { $x = (@($t[0].Actions | ForEach-Object { "$($_.Execute) $($_.WorkingDirectory)" }) -join '; '); ` +
 			`if ($x -notmatch ` + loose + `) { 'skip:it does not run from a temporary or per-user folder (' + $x + '), so whitehat leaves it alone' } else { 'bad:enabled, runs ' + $x } }`,
-		Fix: findTask + `if ($t.Count -ne 1) { throw 'the task is not as the check saw it' }; $t[0] | Disable-ScheduledTask | Out-Null`,
+		// The fix looks again, as the one for a service does: between the
+		// check and this, the task may have been given another program.
+		Fix: findTask + `$x = if ($t.Count -eq 1) { (@($t[0].Actions | ForEach-Object { "$($_.Execute) $($_.WorkingDirectory)" }) -join '; ') } else { '' }; ` +
+			`if ($t.Count -ne 1 -or $x -notmatch ` + loose + `) { throw 'the task is not as the check saw it' }; $t[0] | Disable-ScheduledTask | Out-Null`,
 		Undo: func(string) string {
 			return findTask + `if ($t.Count -ne 1) { throw 'there is no scheduled task of that name' }; $t[0] | Enable-ScheduledTask | Out-Null`
 		},
@@ -258,8 +261,17 @@ var Kinds = []Kind{
 		Check: findStartup + `if (-not $cmd) { 'skip:there is no startup entry of that name on this computer' } elseif ($off -and $dated) { 'ok' } ` +
 			`elseif ($cmd -notmatch ` + loose + `) { 'skip:it does not run from a temporary or per-user folder (' + $cmd + '), so whitehat leaves it alone' } ` +
 			`elseif ($off) { 'bad:marked as disabled without the time Task Manager writes with it, so the inventory still reads it as enabled' } else { 'bad:enabled, runs ' + $cmd }`,
-		Fix:  findStartup + `if (-not $cmd -or $cmd -notmatch ` + loose + `) { throw 'the startup entry is not as the check saw it' }; ` + markOff,
-		Undo: func(string) string { return findStartup + markOn },
+		// An entry that was off already (marked without the time) is only
+		// marked again. Undo must not switch that one on: it was not on
+		// before whitehat came.
+		Fix: findStartup + `if (-not $cmd -or $cmd -notmatch ` + loose + `) { throw 'the startup entry is not as the check saw it' }; ` +
+			`'was:' + $(if ($off) { 'off' } else { 'on' }); ` + markOff,
+		Undo: func(was string) string {
+			if was == "off" {
+				return `throw 'this startup entry was switched off before whitehat marked it, so there is nothing to switch back on. To switch it on yourself: Task Manager, Startup apps'`
+			}
+			return findStartup + `if (-not $cmd) { throw 'there is no startup entry of that name any more' }; ` + markOn
+		},
 	},
 	{
 		// Not about a named thing: the only target is "default", the words

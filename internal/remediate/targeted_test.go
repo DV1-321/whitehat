@@ -343,3 +343,30 @@ func TestLiveChecks(t *testing.T) {
 		t.Fail()
 	}
 }
+
+// Undo of a startup entry switches on only what whitehat switched off.
+func TestStartupUndoLeavesWhatWasOffAlready(t *testing.T) {
+	k, ok := KindByID("startup-disable")
+	if !ok {
+		t.Fatal("no startup-disable")
+	}
+	if !strings.Contains(k.Fix, `'was:' + $(if ($off) { 'off' } else { 'on' })`) {
+		t.Error("the fix does not say how the entry was before")
+	}
+	if got := k.Undo("off"); !strings.HasPrefix(got, "throw ") || strings.Contains(got, "Set-ItemProperty") {
+		t.Errorf("undo of an entry that was off already would change it: %s", got)
+	}
+	for _, was := range []string{"on", ""} { // "": a fix an older whitehat made
+		if got := k.Undo(was); !strings.Contains(got, "Set-ItemProperty") || !strings.Contains(got, "if (-not $cmd) { throw") {
+			t.Errorf("undo (was %q) = %s", was, got)
+		}
+	}
+}
+
+// The task fix looks again at what the task runs before it disables it.
+func TestTaskFixLooksAgain(t *testing.T) {
+	k, _ := KindByID("task-disable")
+	if !strings.Contains(k.Fix, "$x -notmatch "+loose) {
+		t.Errorf("the fix disables without looking again: %s", k.Fix)
+	}
+}
