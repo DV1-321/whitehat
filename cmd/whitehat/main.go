@@ -1010,6 +1010,12 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 		// So does the weekly sample restore: it reads back from the backup
 		// and leaves one small file, and changes no setting.
 		restoreTestDue(ctx, target, now)
+		// A block or a closed port is the owner's standing change. Where the
+		// firewall forgot it at a restart it goes back, whatever the charter
+		// lets whitehat begin by itself.
+		if target != "" {
+			putBack(ctx, target, now)
+		}
 		// Whether whitehat also looks after this computer is another question.
 		// A no there is no failure of this run: the task is registered for
 		// every charter, so that whitehat can look after itself.

@@ -523,6 +523,9 @@ func Block(ctx context.Context, env string, addr netip.Addr, opt Options, now ti
 			i = len(rec.Blocks) - 1
 		}
 		rec.Blocks[i].Confirmed = true
+		if err := keepBlock(addr, rec.Blocks[i].Until); err != nil {
+			notes = append(notes, keptNote(err))
+		}
 		return finish(true, save(env, rec, now))
 	}
 
@@ -591,6 +594,9 @@ func Block(ctx context.Context, env string, addr netip.Addr, opt Options, now ti
 		return fail("the firewall does not show the rules", errors.New("the command reported no error, but the rules are missing, disabled or different"))
 	}
 	rec.Blocks[i].Confirmed, rec.Blocks[i].Note = true, ""
+	if err := keepBlock(addr, rec.Blocks[i].Until); err != nil {
+		notes = append(notes, keptNote(err))
+	}
 	return finish(false, save(env, rec, now))
 }
 
@@ -643,6 +649,14 @@ func Adopt(ctx context.Context, env string, sys System, now time.Time) (State, e
 	rec = adopt(rec, index(facts), now, "found in the firewall; taken into the record")
 	st := report(rec, facts)
 	st.Refused = refused
+	for _, e := range st.Blocks {
+		if e.Confirmed {
+			if err := keepBlock(e.addr(), e.Until); err != nil {
+				st.Notes = append(st.Notes, keptNote(err))
+				break
+			}
+		}
+	}
 	return st, save(env, rec, now)
 }
 
@@ -760,10 +774,15 @@ func remove(ctx context.Context, env string, rec record, sys System, now time.Ti
 		}
 	}
 	rec.Blocks = kept
+	// A block that is off must not come back after a restart.
+	keptErr := forgetBlocks(gone)
 	if err := save(env, rec, now); err != nil {
 		return report(rec, facts), gone, err
 	}
 	st := report(rec, facts)
+	if keptErr != nil {
+		st.Notes = append(st.Notes, fmt.Sprintf("the block is off, but whitehat's list of what to put back after a restart could not be changed (%v); it may come back when this computer restarts", keptErr))
+	}
 	if len(left) > 0 {
 		if rmErr == nil {
 			rmErr = errors.New("the command reported no error")

@@ -159,6 +159,29 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 	return fixed, failed
 }
 
+// putBack makes again the address blocks and the closed ports that this
+// computer's firewall lost at a restart (Linux and macOS; Windows keeps its
+// rules): see contain.Restore. It runs in the hourly task, which also starts
+// three minutes after the computer does.
+func putBack(ctx context.Context, env string, now time.Time) {
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil || !collect.Elevated() {
+		return
+	}
+	done, err := contain.Restore(ctx, env, contain.Options{Never: neverBlock(c)}, now)
+	for _, a := range done.Blocks {
+		fmt.Printf("The block on %s was lost when this computer restarted; it is back.\n", a)
+		evidence(env, "contain", map[string]string{"action": "put back after a restart", "address": a.String()}, []string{filepath.Join(env, contain.FileName)})
+	}
+	for _, p := range done.Ports {
+		fmt.Printf("Port %d was open again after this computer restarted; it is closed to other computers again.\n", p)
+		evidence(env, "ports", map[string]string{"action": "closed again after a restart", "port": strconv.Itoa(p), "rule": contain.PortRuleName(p)}, nil)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: putting back what the firewall lost at a restart:", plainError(err))
+	}
+}
+
 // stillUnused says whether the live watch's record still shows no connection
 // to the port from another computer for 30 days.
 func stillUnused(l *portuse.Ledger, port int, now time.Time) bool {

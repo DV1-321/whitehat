@@ -99,7 +99,13 @@ func ClosePort(ctx context.Context, port int) (already bool, err error) {
 	if err := checkPort(port); err != nil {
 		return false, err
 	}
-	return closePort(ctx, port)
+	already, err = closePort(ctx, port)
+	if err == nil {
+		// Noted for after a restart (kept.go). The port is closed either way,
+		// so a list that could not be written does not make this a failure.
+		keepPort(port)
+	}
+	return already, err
 }
 
 // OpenPort removes whitehat's rule for port. No error when it is not there.
@@ -107,7 +113,13 @@ func OpenPort(ctx context.Context, port int) error {
 	if err := checkPort(port); err != nil {
 		return err
 	}
-	return openPort(ctx, port)
+	if err := openPort(ctx, port); err != nil {
+		return err
+	}
+	if err := forgetPort(port); err != nil {
+		return fmt.Errorf("port %d is open again, but whitehat's list of what to close again after a restart could not be changed, so it may be closed again when this computer restarts: %w", port, err)
+	}
+	return nil
 }
 
 // ClosedPorts lists, sorted, the ports whose whitehat rule is in place now:
