@@ -67,7 +67,7 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X main.Version=...".
-var Version = "0.3.74-dev"
+var Version = "0.3.75-dev"
 
 // firstWords is what whitehat says when it is started with no command: the
 // few things a person starts with. The whole list is under "whitehat help".

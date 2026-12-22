@@ -32,7 +32,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: assess
-              image: ghcr.io/dv1-321/whitehat:0.3.74
+              image: ghcr.io/dv1-321/whitehat:0.3.75
               imagePullPolicy: IfNotPresent
               # -model is empty: the report gets the summary whitehat writes by
               # itself. For a model's summary as well, put the name of a model
