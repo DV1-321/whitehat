@@ -549,7 +549,7 @@ func (s *Server) dev(r *http.Request) bool {
 
 // setView keeps the choice for a year and shows the overview again.
 func (s *Server) setView(w http.ResponseWriter, r *http.Request, view string) {
-	c := &http.Cookie{Name: s.cookie(viewCookie), Value: "dev", Path: s.pre() + "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 365 * 24 * 60 * 60}
+	c := &http.Cookie{Name: s.cookie(viewCookie), Value: "dev", Path: s.pre() + "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: 365 * 24 * 60 * 60}
 	switch view {
 	case "dev":
 	case "simple":
