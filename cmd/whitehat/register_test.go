@@ -263,3 +263,39 @@ func TestCrontab(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// "whitehat recheck" typed without administrator rights asks for them by
+// itself and hands the folders on by their whole paths; with them, started
+// by the page (-pause), or for another host, it starts nothing.
+func TestRecheckAsksForAdministratorRights(t *testing.T) {
+	oOS, oEl, oS, oE := thisOS, elevated, elevateSelf, selfExe
+	defer func() { thisOS, elevated, elevateSelf, selfExe = oOS, oEl, oS, oE }()
+	var asked []string
+	thisOS, elevated = "windows", func() bool { return false }
+	selfExe = func() (string, error) { return "whitehat.exe", nil }
+	elevateSelf = func(exe string, args []string) error { asked = args; return nil }
+	env, data := t.TempDir(), t.TempDir()
+
+	again, err := recheckAsAdmin(env, data, "", false)
+	if !again || err != nil || !slices.Equal(asked, []string{"recheck", "-env", env, "-pause", "-data", data}) {
+		t.Fatalf("again=%v err=%v asked=%q", again, err, asked)
+	}
+	for name, c := range map[string]struct {
+		other  string
+		paused bool
+	}{"another host": {"server1", false}, "started by the page": {"", true}} {
+		asked = nil
+		if again, err := recheckAsAdmin(env, data, c.other, c.paused); again || err != nil || asked != nil {
+			t.Errorf("%s: again=%v err=%v asked=%q", name, again, err, asked)
+		}
+	}
+	elevated = func() bool { return true }
+	if again, _ := recheckAsAdmin(env, data, "", false); again {
+		t.Error("asked again with administrator rights")
+	}
+	elevated = func() bool { return false }
+	elevateSelf = func(string, []string) error { return errors.New("no desktop") }
+	if again, err := recheckAsAdmin(env, data, "", false); !again || err == nil || !strings.Contains(err.Error(), "Check this computer") {
+		t.Errorf("a failed start: again=%v err=%v", again, err)
+	}
+}

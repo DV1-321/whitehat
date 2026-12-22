@@ -54,7 +54,32 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	return recheckNow(ctx, dir, dataOf(*data, dir), "you asked", strings.ToLower(strings.TrimSpace(*other)), nil)
+	where := dataOf(*data, dir)
+	if again, err := recheckAsAdmin(dir, where, *other, *pause); again {
+		return err
+	}
+	return recheckNow(ctx, dir, where, "you asked", strings.ToLower(strings.TrimSpace(*other)), nil)
+}
+
+// recheckAsAdmin starts "whitehat recheck" of this computer again with
+// administrator rights when a person typed it without them: Windows asks, or
+// sudo does, as for "whitehat tasks -register". The folders are handed on by
+// their whole paths, because the new start is somewhere else and may be
+// another account. again reports that it did so. Where nobody can be asked
+// (no desktop, as over SSH), the start fails and says what to do instead.
+func recheckAsAdmin(dir, data, other string, paused bool) (again bool, err error) {
+	if other != "" || paused || elevated() {
+		return false, nil // another host is read as you; -pause is the new start itself
+	}
+	args := []string{"recheck", "-env", dir, "-pause"}
+	if abs, err := filepath.Abs(data); err == nil && data != "" {
+		args = append(args, "-data", abs)
+	}
+	again, err = asAdmin(args)
+	if err != nil {
+		err = fmt.Errorf("reading this computer again needs administrator rights (root on Linux), and whitehat could not ask for them here: %v. Run it from an elevated prompt, or press \"Check this computer\" on whitehat's page", err)
+	}
+	return again, err
 }
 
 // recheckHost names the charter host this computer is, if whitehat can
