@@ -1,0 +1,49 @@
+package decide
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"whitehat/internal/safefile"
+)
+
+// turnFile marks that one whitehat is writing the file of answers. The page,
+// a round and a command can each write it, as separate programs: taking an
+// answer back reads the file and writes it anew, and an answer another of
+// them added in between would be lost without this.
+const turnFile = "decisions.lock"
+
+// A write takes milliseconds. A mark older than turnStale was left by a
+// program that was stopped in the middle; turnWait is how long to wait for a
+// mark that is not.
+const (
+	turnStale = 10 * time.Second
+	turnWait  = 15 * time.Second
+)
+
+// inTurn runs do while no other whitehat writes the answers of env.
+func inTurn(env string, do func() error) error {
+	p := filepath.Join(env, Dir, turnFile)
+	if err := safefile.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		return err
+	}
+	for start := time.Now(); ; time.Sleep(40 * time.Millisecond) {
+		f, err := safefile.Create(p, 0o600)
+		if err == nil {
+			f.Close()
+			defer os.Remove(p)
+			return do()
+		}
+		st, serr := os.Stat(p)
+		switch {
+		case serr != nil && !os.IsNotExist(serr):
+			return fmt.Errorf("the answers cannot be written now: %w", err)
+		case serr == nil && time.Since(st.ModTime()) > turnStale:
+			os.Remove(p)
+		case time.Since(start) > turnWait:
+			return fmt.Errorf("another whitehat has been writing the answers for %s; nothing was changed, try again in a moment", turnWait)
+		}
+	}
+}

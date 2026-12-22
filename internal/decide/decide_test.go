@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -105,5 +106,37 @@ func TestDecisions(t *testing.T) {
 	ds, _ = Load(env)
 	if len(ds) != 2 || Latest(ds, base.Key).ID != a.ID {
 		t.Errorf("after forgetting: %+v", ds)
+	}
+}
+
+// The page, a round and a command write the answers as separate programs.
+// Taking one answer back while others are added must lose none of them.
+func TestForgetLosesNoAnswerAddedMeanwhile(t *testing.T) {
+	env := t.TempDir()
+	first, err := Add(env, Decision{Key: "k/first", Host: "h", Verdict: "unexpected"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const more = 40
+	var wg sync.WaitGroup
+	for i := 0; i < more; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := Add(env, Decision{Key: fmt.Sprintf("k/%d", i), Host: "h", Verdict: "unexpected"}, now); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	if was, err := Forget(env, first.ID); err != nil || !was {
+		t.Fatalf("Forget: %v %v", was, err)
+	}
+	wg.Wait()
+	ds, err := Load(env)
+	if err != nil || len(ds) != more {
+		t.Fatalf("%d answers left, want %d (%v)", len(ds), more, err)
+	}
+	if _, err := os.Stat(filepath.Join(env, Dir, turnFile)); !os.IsNotExist(err) {
+		t.Errorf("the mark was left behind: %v", err)
 	}
 }

@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -535,10 +536,38 @@ type Trip struct {
 	Prev    string    `json:"previous"`       // SHA-256 of the line before, so a removed line shows
 }
 
+// tripMax is the most of the record whitehat reads. It grows by one line each
+// time the seal breaks or is whole again, so a real one stays far below this;
+// a file of gigabytes put there in its name must not be read into memory.
+const tripMax = 8 << 20
+
+// errTripsTooLarge is the answer for a record over tripMax.
+var errTripsTooLarge = errors.New("the record of broken seals (" + TripLog + ") is larger than 8 MB, which whitehat does not read; look at it, and move it away if it is not whitehat's own")
+
+// readTrips reads the record. A record that is not there is empty.
+func readTrips(env string) ([]byte, error) {
+	f, err := os.Open(filepath.Join(env, agentDir, TripLog))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, tripMax+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > tripMax {
+		return nil, errTripsTooLarge
+	}
+	return b, nil
+}
+
 // Trips reads the record.
 func Trips(env string) []Trip {
-	b, err := os.ReadFile(filepath.Join(env, agentDir, TripLog))
-	if err != nil || len(b) > 8<<20 {
+	b, err := readTrips(env)
+	if err != nil {
 		return nil
 	}
 	var out []Trip
@@ -560,7 +589,10 @@ func Record(env string, st Status, user string, now time.Time) (isNew bool, err 
 		return false, nil
 	}
 	p := filepath.Join(env, agentDir, TripLog)
-	raw, _ := os.ReadFile(p)
+	raw, err := readTrips(env)
+	if err != nil {
+		return false, err // adding to a record that was not read would break its chain
+	}
 	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 	var last Trip
 	prev := ""
@@ -608,8 +640,11 @@ func Record(env string, st Status, user string, now time.Time) (isNew bool, err 
 // ChainProblem checks that no line of the record was removed or changed: each
 // line names the hash of the one before it. Empty: the record is whole.
 func ChainProblem(env string) string {
-	raw, err := os.ReadFile(filepath.Join(env, agentDir, TripLog))
-	if err != nil {
+	raw, err := readTrips(env)
+	if errors.Is(err, errTripsTooLarge) {
+		return err.Error()
+	}
+	if err != nil || raw == nil { // no record yet; an emptied one is not whole
 		return ""
 	}
 	prev := ""

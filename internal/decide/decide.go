@@ -183,15 +183,17 @@ func Add(env string, d Decision, now time.Time) (*Decision, error) {
 		}
 		d.Pending = true
 	}
-	f, err := safefile.Append(path, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return &d, f.Close()
+	return &d, inTurn(env, func() error {
+		f, err := safefile.Append(path, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(append(line, '\n')); err != nil {
+			f.Close()
+			return err
+		}
+		return f.Close()
+	})
 }
 
 // Latest returns the newest decision about the finding with that key, or nil.
@@ -310,10 +312,22 @@ func (d Decision) legacyLines() (has func(string) bool, ok bool) {
 }
 
 // Forget removes the decision with that ID. It reports whether there was one.
-func Forget(env, id string) (bool, error) {
+func Forget(env, id string) (was bool, err error) {
 	if !idRe.MatchString(id) {
 		return false, fmt.Errorf("%q is not a decision's ID", id)
 	}
+	if _, serr := os.Stat(filepath.Join(env, Dir)); serr != nil {
+		return forgetNow(env, id) // nothing was ever answered here: no folder to make for it
+	}
+	err = inTurn(env, func() error {
+		was, err = forgetNow(env, id)
+		return err
+	})
+	return was, err
+}
+
+// forgetNow is Forget, by the one whitehat whose turn it is.
+func forgetNow(env, id string) (bool, error) {
 	inLedger := false
 	for _, d := range confirmed(env) {
 		if d.ID == id {

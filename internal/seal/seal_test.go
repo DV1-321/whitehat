@@ -174,3 +174,31 @@ func TestMakeForAnotherCharter(t *testing.T) {
 		t.Fatalf("the shown charter was not sealed: %+v %v", st, err)
 	}
 }
+
+// A file of any size can be put in the record's place. whitehat reads no more
+// than tripMax of it, says so, and does not add to what it did not read.
+func TestTripRecordTooLarge(t *testing.T) {
+	env := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(env, agentDir), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if got := ChainProblem(env); got != "" {
+		t.Fatalf("no record yet: %q", got)
+	}
+	p := filepath.Join(env, agentDir, TripLog)
+	if err := os.WriteFile(p, make([]byte, tripMax+1), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if got := Trips(env); got != nil {
+		t.Errorf("Trips read %d lines of a record over the limit", len(got))
+	}
+	if got := ChainProblem(env); !strings.Contains(got, "larger than 8 MB") {
+		t.Errorf("ChainProblem = %q", got)
+	}
+	if _, err := Record(env, Status{Sealed: true, Broken: []string{"a row"}}, "me", time.Now()); err == nil {
+		t.Error("Record added to a record it did not read")
+	}
+	if st, err := os.Stat(p); err != nil || st.Size() != tripMax+1 {
+		t.Errorf("the record was changed: %v %v", st, err)
+	}
+}
