@@ -119,7 +119,7 @@ internal reviews, and what they found, are in
 | Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port. `whitehat changes` prints the whole history. |
 | Programs that start by themselves | `whitehat collect`, `whitehat assess` | each host | Startup items, scheduled tasks (Windows) and cron jobs (Linux) are collected: the name and the program, never the arguments, which can hold passwords. One that runs from a temporary or shared folder is a finding; a new one counts as a small sign in the look-back. |
 | Decoy files | `whitehat decoy plant -dir <folder>`, `status`, `remove` | each host; `plant` and `remove` as administrator | You plant two files with tempting names and random filler in a folder you choose. The list of decoys is kept where only administrators can change it (`%ProgramData%\whitehat`, `/etc/whitehat`), so a program running as you cannot take a decoy off it. Every collection and the live watch then check that they still exist with the same size and change time; a changed or deleted decoy is a high finding and a live-watch sign. Planting never overwrites a file. Someone who only reads or copies a decoy is not seen unless you switch that on (next row), and because this project is public the file names are known to anyone who looks. |
-| Decoys that report reads and sign-ins | `whitehat decoy account -name <name>`, `whitehat decoy audit` | each Windows host, elevated, started by you | Two changes to the computer that you make and `whitehat decoy remove` undoes. `account` creates a disabled local account, in no group, with a random password kept nowhere; a sign-in attempt on it is reported. `audit` switches on Windows' File System auditing and puts an audit entry on the decoy files, so that a read of one is logged. Either is a high finding and, in the live watch, an alarm by itself; alone it never cuts the network. Not on Linux or macOS; an administrator can clear the log or switch the auditing off; the names are in this public code. See [docs/HARDENING.md](docs/HARDENING.md). |
+| Decoys that report reads and sign-ins | `whitehat decoy account -name <name>`, `whitehat decoy audit` | each Windows host, as administrator, started by you | Two changes to the computer that you make and `whitehat decoy remove` undoes. `account` creates a disabled local account, in no group, with a random password kept nowhere; a sign-in attempt on it is reported. `audit` switches on Windows' File System auditing and puts an audit entry on the decoy files, so that a read of one is logged. Either is a high finding and, in the live watch, an alarm by itself; alone it never cuts the network. Not on Linux or macOS; an administrator can clear the log or switch the auditing off; the names are in this public code. See [docs/HARDENING.md](docs/HARDENING.md). |
 | A decoy port | `whitehat decoyport -env <dir> -ports 2222`, `-status` | the computer to listen on | Off unless the charter says `decoy_port \| listen`. Listens on up to three ports from a fixed list that nothing of yours has a reason to connect to, on this computer's private and Tailscale addresses only. Whoever connects is written down and you are told; nothing they send is read or answered. A trip is a reason to look: the address can be forged, and nothing is blocked because of it. See docs/HARDENING.md, "The decoy port". |
 | Blocking one address | `whitehat contain -env <dir> -block <address>`, `-undo`, `-status` | this computer, as administrator | Off unless the charter says `containment \| allowed`. Blocks one IPv4 address at this computer's firewall, in both directions, started by a person. With `containment \| auto` the live watch also blocks, for 7 days, an address this computer talks with that a list of known attacker addresses names, and nothing else; not a scanner that connected to a service this computer offers. It refuses this computer's own addresses, its gateway, the Tailscale range and every address in the charter, and holds 16 at most; `-for 24h` lets a block end by itself. Windows (Windows Defender Firewall), Linux (nftables, or iptables where nft is not installed) and macOS (pf), IPv4 only; the macOS way has not yet run on a real Mac. See docs/HARDENING.md, "Blocking one address". |
 | The evidence record | `whitehat evidence -env <dir>` | the machine that holds the environment | Every live-watch alert, decoy-port trip, broken seal, network cut and block is one line of `evidence/chain.jsonl`, and each line names the SHA-256 of the line before, so a removed or changed line shows. A phone message carries the record's anchor at that moment, to check against later. |
@@ -246,7 +246,7 @@ All commands from the repository folder in PowerShell unless noted. The examples
      code-signed, so Windows SmartScreen may warn; compare its SHA-256 with
      `dist\SHA256SUMS.txt` first.
 
-     Over SSH, where there is no window, start it from an elevated shell
+     Over SSH, where there is no window, start it from a shell opened as administrator
      with `-quiet` and without a new window, so that its text is shown and it
      does not wait for Enter. It then asks nothing, and leaves the desktop,
      what starts with the computer and the charter as they are unless you add
@@ -280,13 +280,13 @@ All commands from the repository folder in PowerShell unless noted. The examples
      -HostName <name>`. Since 0.3.52 no task starts PowerShell with
      administrator rights, and `whitehat tasks` names each older one that
      still does, as a reason to register it again.
-   - This computer, in an elevated PowerShell:
+   - This computer, in a PowerShell window opened as administrator:
      ```powershell
      .\scripts\Install-Whitehat.ps1 -Binary .\bin\whitehat-windows-amd64.exe
      ```
    - A second Windows computer, over SSH. The script stops with a message if the session lacks
-     administrator rights; if it does, run the same command in an elevated
-     PowerShell on that computer instead.
+     administrator rights; if it does, run the same command in a PowerShell window opened
+     as administrator on that computer instead.
      ```powershell
      scp .\scripts\Install-Whitehat.ps1 .\bin\whitehat-windows-amd64.exe server1:
      ssh server1 "powershell -ExecutionPolicy Bypass -File .\Install-Whitehat.ps1 -Binary .\whitehat-windows-amd64.exe"

@@ -433,7 +433,7 @@ func cmdCollect(ctx context.Context, args []string) error {
 	scheduled := fs.Bool("scheduled", false, "unattended run (scheduled task): needs -env, runs only if its charter says scheduled_collection: daily, and writes into <env>/inventory")
 	env := fs.String("env", "", "this computer's environment folder (holds CHARTER.md). Needed with -scheduled. With it, the inventory also carries this computer's record of acting alone (when whitehat last looked and what it switched back on), read from that folder")
 	looks := fs.String("look", "", "also take these closer looks, separated by commas (see -list). With -env, the looks the agent's round asked of this computer in that folder are taken without naming them")
-	fs.Parse(args)
+	parse(fs, args)
 	if *scheduled {
 		// The charter decides, and it is read at every run: switching the rule
 		// off stops unattended collection without removing the task.
@@ -612,7 +612,7 @@ func cmdFeeds(ctx context.Context, args []string) error {
 	sources := fs.String("sources", "kev,epss,osv,msrc,ssvc,feodo,drop,drop6,release", "which sources to update; feodo, drop and drop6 are public lists of known attacker addresses, downloaded whole (nothing about this computer is sent); release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
 	osvEco := fs.String("osv-ecosystems", "Debian,Go", "OSV ecosystems to download (Debian, Ubuntu, Go)")
 	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
-	fs.Parse(args[1:])
+	parse(fs, args[1:])
 	st := feeds.NewStore(*data)
 	if sub == "status" {
 		return st.PrintStatus(os.Stdout)
@@ -645,7 +645,7 @@ func cmdAssess(ctx context.Context, args []string) error {
 	briefModel := fs.String("brief", "", "after the assessment, have this local model look into the findings you have not been briefed on yet and put a briefing on the overview (see: whitehat brief)")
 	briefSecond := fs.String("brief-second", "", "a second local model for the briefing, asked separately")
 	skills := fs.String("skills", "", "folders with remediation skills, comma-separated (default: <env>/skills and the skills folder two levels up)")
-	fs.Parse(args)
+	parse(fs, args)
 
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
@@ -779,7 +779,7 @@ func cmdTrim(args []string) error {
 	fs := flag.NewFlagSet("trim", flag.ExitOnError)
 	env := fs.String("env", pickEnv("."), "environment folder")
 	dry := fs.Bool("dry-run", false, "list what would be removed and remove nothing")
-	fs.Parse(args)
+	parse(fs, args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
 		return err
@@ -806,7 +806,7 @@ func cmdDashboard(args []string) error {
 	env := fs.String("env", pickEnv("."), "environment folder (holds reports/)")
 	open := fs.Bool("open", false, "open the page in the default browser")
 	now := fs.String("now", "", "time the page is written for, RFC3339 (default: now)")
-	fs.Parse(args)
+	parse(fs, args)
 	at := time.Now().UTC()
 	if *now != "" {
 		var err error
@@ -856,7 +856,7 @@ func cmdIsolate(ctx context.Context, args []string) (err error) {
 	dry := fs.Bool("dry-run", false, "say what would be disabled and change nothing")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *pause {
 		defer func() {
 			if err != nil {
@@ -908,7 +908,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data, for the assessment that follows -apply")
 	noCheck := fs.Bool("no-recheck", false, "after -apply, do not read this computer again and assess; the findings then stay as they were until the next collection")
-	fs.Parse(args)
+	parse(fs, args)
 	if *pause {
 		defer func() {
 			if err != nil {
@@ -1150,9 +1150,14 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			}
 		}
 	case n["bad"] > 0:
-		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (elevated)")
+		fmt.Println("Nothing was changed. To fix what is wrong: whitehat remediate -apply  (from a window opened as administrator)")
 	default:
 		fmt.Println("Nothing was changed.")
+	}
+	// A person's run in which a change did not take ends as one that did
+	// not work. The hourly run does not: its task would read as broken.
+	if *apply && !*auto && n["failed"] > 0 {
+		return errFound
 	}
 	return nil
 }
@@ -1186,7 +1191,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 	list := fs.Bool("list", false, "print the queries each check runs, and exit")
 	osq := fs.String("osquery", "", "path to osqueryi, or osqueryd (default: next to this program, then standard install paths)")
 	unsafe := fs.Bool("allow-unsafe-osquery", false, "run even if a non-administrator could replace the osquery binary (testing only)")
-	fs.Parse(args)
+	parse(fs, args)
 
 	if *list {
 		for _, q := range collect.LivePack(runtimeOS()) {
@@ -1313,7 +1318,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	env := fs.String("env", pickEnv("."), "environment folder (holds CHARTER.md, inventory/ and reports/)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
-	fs.Parse(args)
+	parse(fs, args)
 	if doctor.Print(os.Stdout, doctor.Run(ctx, doctor.Options{Env: *env, Data: dataOf(*data, *env), Version: Version, Now: time.Now().UTC()})) {
 		return errFound
 	}
@@ -1362,7 +1367,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	second := fs.String("second", "", "a second Ollama model: Investigate then asks both, separately, and says whether they agree")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	taking := fs.Bool("take-over", false, "used by whitehat itself: a page whose program was updated starts the new one with this")
-	fs.Parse(args)
+	parse(fs, args)
 	var secret string
 	var goAhead func() error
 	if *taking {
@@ -1582,7 +1587,7 @@ func cmdReport(ctx context.Context, args []string) error {
 	withPDF := fs.Bool("pdf", false, "also write the digest as a PDF file")
 	now := fs.String("now", "", "end of the period, RFC3339 (default: now)")
 	first := fs.Bool("assess", false, "make a new assessment first, so that the digest is of today")
-	fs.Parse(args)
+	parse(fs, args)
 	if *first {
 		if err := cmdAssess(ctx, []string{"-env", *env}); err != nil {
 			return err
@@ -1612,7 +1617,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	dry := fs.Bool("dry-run", false, "print what would be scanned and exit")
 	unsafe := fs.Bool("allow-unsafe-nmap", false, "run even if a non-administrator could replace the nmap binary (testing only)")
 	askSSH := fs.Bool("ssh", false, "also ask each SSH server found on port 22 which sign-in methods it offers (no password or key is sent; the server logs one refused sign-in for "+scan.ProbeUser+")")
-	fs.Parse(args)
+	parse(fs, args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
 		return err
@@ -1667,7 +1672,7 @@ func cmdChanges(args []string) error {
 	env := fs.String("env", pickEnv("."), "environment folder (holds inventory/)")
 	host := fs.String("host", "", "show only this host")
 	last := fs.Int("last", 0, "show only the newest N comparisons per host (0: all)")
-	fs.Parse(args)
+	parse(fs, args)
 	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), time.Now().UTC())
 	if err != nil {
 		return err
@@ -1734,7 +1739,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 	name := fs.String("name", "", "account: the decoy account's name, one of: "+strings.Join(decoy.AccountNames, ", "))
 	yes := fs.Bool("yes", false, "account, audit: do not ask to type DECOY (a list that may not be whitehat's own is still shown, and TRUST still asked for)")
 	sha := fs.String("sha", "", "review: keep the list without asking, but only while it is exactly the one with this SHA-256, which a person was shown (whitehat's page on another computer of yours sends it)")
-	fs.Parse(args[1:])
+	parse(fs, args[1:])
 	list := decoy.ListPath()
 	in := bufio.NewReader(os.Stdin)
 	// listed is the gate before every command that writes the list:
@@ -1954,7 +1959,7 @@ func cmdHunt(args []string) error {
 	fs := flag.NewFlagSet("hunt", flag.ExitOnError)
 	env := fs.String("env", pickEnv("."), "environment folder (holds inventory/)")
 	host := fs.String("host", "", "show only this host")
-	fs.Parse(args)
+	parse(fs, args)
 	now := time.Now().UTC()
 	hist, problems, err := snapshot.LoadHistory(filepath.Join(*env, "inventory"), now)
 	if err != nil {
@@ -2031,7 +2036,7 @@ func cmdCharter(args []string) error {
 	fs := flag.NewFlagSet("charter", flag.ExitOnError)
 	env := fs.String("env", pickEnv("."), "environment folder")
 	accept := fs.Bool("accept", false, "record the rules as they are now as the ones you mean, so the agent stops saying that they changed")
-	fs.Parse(args)
+	parse(fs, args)
 	c, err := charter.Load(filepath.Join(*env, "CHARTER.md"))
 	if err != nil {
 		return err
@@ -2082,7 +2087,7 @@ func cmdCharter(args []string) error {
 func cmdInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ExitOnError)
 	env := fs.String("env", "", "new environment folder (without it: \"whitehat\" in your home folder)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		home, err := homeEnv()
 		if err != nil {
@@ -2246,3 +2251,15 @@ func splitList(s string) []string {
 var charterTemplate = templates.Charter
 
 func runtimeOS() string { return runtime.GOOS }
+
+// parse reads a command's flags and refuses a word left over after them. Such
+// a word was dropped without a word: "whitehat fix -all yes" ran as if "yes"
+// had been understood, and a flag typed after it was not read at all.
+func parse(fs *flag.FlagSet, args []string) {
+	fs.Parse(args)
+	if fs.NArg() == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "whitehat %s: %q is not something this command takes, and nothing was done. Every setting starts with a dash; \"whitehat %s -h\" lists them.\n", fs.Name(), fs.Arg(0), fs.Name())
+	os.Exit(2)
+}

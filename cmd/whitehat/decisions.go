@@ -50,7 +50,7 @@ func cmdDecisions(args []string) error {
 	confirm := fs.Bool("confirm", false, "show the answers \"I expect this\" that wait for your confirmation and, when you type YES, keep them where only administrators can change them (needs administrator rights)")
 	pause := fs.Bool("pause", false, "with -confirm: wait for Enter before exiting (used when started from the button page)")
 	questions := fs.Bool("questions", false, "show what whitehat asks you about findings a briefing left unsettled")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("decisions needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

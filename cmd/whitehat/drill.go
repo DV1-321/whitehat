@@ -35,7 +35,7 @@ func cmdDrill(args []string) error {
 	env := fs.String("env", "", "environment folder: also say what its real inventories could not show, and keep the record of this drill there")
 	model := fs.String("model", "", "also show a made-up attack with misleading words planted in it to this local model")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
-	fs.Parse(args)
+	parse(fs, args)
 	dir := ""
 	if *env != "" {
 		var err error
@@ -100,7 +100,7 @@ func triedOut() bool {
 func cmdPCI(args []string) error {
 	fs := flag.NewFlagSet("pci", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("usage: whitehat pci -env <folder>")
 	}

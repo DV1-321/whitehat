@@ -25,7 +25,7 @@ func cmdNotify(ctx context.Context, args []string) error {
 	off := fs.Bool("off", false, "forget the address; nothing is sent after that")
 	setup := fs.Bool("setup", false, "do it all in one step: make an address nobody can guess, switch the charter's rule on (the one row notifications | urgent) and say what to do on the phone")
 	server := fs.String("server", "", "with -setup: your own ntfy server, like https://ntfy.example (without it: "+notify.DefaultServer+")")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("notify needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

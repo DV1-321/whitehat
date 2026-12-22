@@ -24,7 +24,7 @@ func cmdCase(args []string) error {
 	open := fs.String("open", "", "open a case yourself for this host of the charter")
 	note := fs.String("note", "", "one line in your own words: why you open it, what you did, or how it ended")
 	fs.Bool("list", false, "list the cases (the default)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("case needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

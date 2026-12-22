@@ -29,7 +29,7 @@ func cmdSeal(args []string) error {
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	status := fs.Bool("status", false, "say whether the charter is sealed and whether the seal holds; asks for nothing")
 	remove := fs.Bool("remove", false, "take the seal off (needs the passphrase)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("seal needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

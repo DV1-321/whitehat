@@ -228,7 +228,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 	noReach := fs.Bool("no-reach", false, "in this round, reach no other host and start none of whitehat's own tasks, whatever the charter allows")
 	news := fs.Bool("news", false, "only ask CISA and Microsoft whether their lists of weaknesses used in attacks changed, and run a round when they did; nothing is written when they did not")
 	every := fs.Duration("every", 0, "with -news: keep running and ask again this often (5m; not below 1m). Without it, -news asks once")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("agent needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
@@ -615,7 +615,7 @@ func cmdInquiries(_ context.Context, args []string) error {
 	fs := flag.NewFlagSet("inquiries", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	show := fs.String("show", "", "print one line of inquiry in full, by its id")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("inquiries needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

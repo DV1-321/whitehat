@@ -25,7 +25,7 @@ func cmdCollectK8s(ctx context.Context, args []string) error {
 	out := fs.String("o", "", "output file instead of -inbox (- for stdout)")
 	timeout := fs.Duration("timeout", 60*time.Second, "time limit for each request")
 	list := fs.Bool("list", false, "print every request this collector can make and exit")
-	fs.Parse(args)
+	parse(fs, args)
 
 	if *list {
 		fmt.Println("Each line is one GET request to the API of the cluster the pod runs in. Nothing else can be asked.")

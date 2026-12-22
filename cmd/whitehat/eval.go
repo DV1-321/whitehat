@@ -24,7 +24,7 @@ func cmdEval(ctx context.Context, args []string) error {
 	max := fs.Int("max", 100, "score on at most this many decisions, the newest")
 	part := fs.String("part", "all", "score on all examples, or only on test: the findings \"decisions -export -part train\" left out")
 	each := fs.Duration("timeout", 3*time.Minute, "time limit for one answer")
-	fs.Parse(args)
+	parse(fs, args)
 	names := splitList(*models)
 	if *env == "" || len(names) == 0 {
 		return fmt.Errorf("eval needs -env and -models name[,name]")

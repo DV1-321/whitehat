@@ -329,7 +329,7 @@ firewall rules, or respond to an intrusion in progress. Those stay
 recommendations, and the emergency stop below is the only response action.
 
 Without an environment folder (`-env`) there is no charter to consult. Then
-only a person at an elevated prompt who types APPLY can change anything;
+only a person at a window opened as administrator who types APPLY can change anything;
 acting alone always needs a charter that says `safe`.
 
 ## Acting alone (`auto_actions | safe`): the one thing whitehat changes unasked
@@ -359,7 +359,7 @@ the computer.
   as you without administrator rights; your Save of a tick for one of them
   under Settings, or `whitehat alone`, registers it for your account, and so
   does `scripts\Schedule-Reports.ps1 -EnvDir <folder> -UserUpdates`, run on
-  its own from a PowerShell that is not elevated.
+  its own from an ordinary PowerShell window, not one opened as administrator.
 - **Your word comes first.** If the newest assessment has a finding about this
   computer that offers one of these protections as its fix, and you answered
   "I expect this" on the evidence it still rests on, whitehat leaves that
@@ -639,18 +639,18 @@ whitehat runs these two only as you, without administrator rights:
 
 - **Their own task.** "whitehat updates as you" runs
   `whitehat remediate -apply -auto -user` once an hour while you are signed in,
-  as you, never elevated, and it runs these two and nothing else. Saving a
+  as you, never as administrator, and it runs these two and nothing else. Saving a
   tick for either under Updates in Settings, or `whitehat alone -allow ...`,
   registers it for your account when it is not there yet, or makes it again
   when it starts another whitehat or names another environment folder. A task
   you disabled in Task Scheduler, or one of another account, is left as it is
   and named on the page. `scripts\Schedule-Reports.ps1 -EnvDir <folder>
-  -UserUpdates`, run on its own from a PowerShell that is not elevated, makes
+  -UserUpdates`, run on its own from an ordinary PowerShell window, not one opened as administrator, makes
   this one task and nothing else. The hourly task with administrator rights
   leaves them out.
 - **They refuse administrator rights.** Each fix asks first whether it has
   them, and when it does, it runs nothing and says so. "Fix this" on the page
-  runs elevated, so it does not update these; the task does.
+  runs as administrator, so it does not update these; the task does.
 - **scoop's check runs no scoop code.** It reads scoop's own files and
   compares the version each program has with the one in its bucket's
   manifest, the way `scoop status -l` does. Lists older than a day count as
@@ -826,9 +826,9 @@ away and which are still there, with why. It adds no permission: each fix
 is the one `-key` would run for that finding, under the same three rules
 below. A fix that takes a second press, the decoy list and a finding with
 no built-in fix are left alone and listed. On the page, what changes this
-computer runs behind one Windows prompt; from a terminal, an elevated
-window does that part and the other hosts, and a window that is not
-elevated does the fixes that run as you.
+computer runs behind one Windows prompt; from a terminal, a window opened as
+administrator does that part and the other hosts, and an ordinary
+window does the fixes that run as you.
 
 | Charter rule | Default | What it allows |
 |---|---|---|
@@ -957,8 +957,8 @@ controls whitehat on this computer, as you, can then change those hosts.
   reach without typing one, with your account's rights there.
 - That `ssh` is Windows' own, from `System32\OpenSSH` (or `Program Files\OpenSSH`),
   never one found through the path: Git's `ssh`, for example, is not used.
-- With administrator rights (an elevated `whitehat fix` or
-  `whitehat recheck -host`), `ssh` reads no configuration file
+- With administrator rights (`whitehat fix` or
+  `whitehat recheck -host` run as administrator), `ssh` reads no configuration file
   (`-F none`), and the variables that name a program for it to run
   (`SSH_ASKPASS`, `SSH_SK_HELPER`, `SSH_SK_PROVIDER`) are taken out: any
   program running as you can write `~/.ssh/config` and your environment,
@@ -1505,12 +1505,12 @@ opens files to look for passwords. Two further decoys catch that, on Windows:
   names, or found the name in a decoy file.
 - **Read auditing on the decoy files**: Windows logs who opens them.
 
-Both change the computer, so both are commands you start yourself, from an
-elevated prompt, and confirm by typing a word. Nothing in whitehat runs them
+Both change the computer, so both are commands you start yourself, from a window
+opened as administrator, and confirm by typing a word. Nothing in whitehat runs them
 for you. Run them in this order, so that the decoy files name the account:
 
 ```powershell
-# In an elevated PowerShell, on the computer to protect.
+# In a PowerShell window opened as administrator, on the computer to protect.
 whitehat decoy account -name svc_backup
 whitehat decoy plant -dir "$env:USERPROFILE\Documents"
 whitehat decoy audit
@@ -1532,13 +1532,13 @@ What changes on the computer:
 
 Every change is written to `%ProgramData%\whitehat\decoys.json` before it is
 made. Only administrators can change that folder and the list in it, so
-`decoy plant`, `account`, `audit` and `remove` all need an elevated prompt;
+`decoy plant`, `account`, `audit` and `remove` all need a window opened as administrator;
 `decoy status` does not. A program running as you therefore cannot add one
 of your files to the list for `decoy remove` to delete, or take a decoy off
 it. Beside the list, `decoys.json.sha256` notes what whitehat last wrote
 there. Earlier versions of whitehat left the list where your own account
 could change it, and a list they wrote, even with administrator rights, has
-no such note: the first elevated decoy command after the upgrade, or
+no such note: the first decoy command run as administrator after the upgrade, or
 `whitehat decoy review`, shows what the list records and goes on only when
 you type `TRUST`. It then writes exactly what you were shown, never the file
 read again. Until then every collection still checks the decoys, and the
@@ -1937,8 +1937,8 @@ again.
 files back. With `| live_drill | weekly |` in the charter, whitehat's hourly
 task, once a week, leaves one small text file, `whitehat restore test.txt`,
 where the backup copies from, and the next week reads it back from the backup
-and compares it with what it wrote (`whitehat restoretest` runs it now, from an
-elevated prompt; `-status` says how the last one went).
+and compares it with what it wrote (`whitehat restoretest` runs it now, from a window
+opened as administrator; `-status` says how the last one went).
 
 - Windows, File History: for each account that has File History set up, the
   file goes in that account's Contacts folder. File History copies that folder
@@ -2001,8 +2001,8 @@ folder access is Microsoft Defender's and is not checked.
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
-the firewall of the computer it runs on, in both directions. It runs from an
-elevated prompt on Windows and as root (`sudo`) on Linux and macOS, and only
+the firewall of the computer it runs on, in both directions. It runs from a window
+opened as administrator on Windows and as root (`sudo`) on Linux and macOS, and only
 while the charter says `containment | allowed` or `auto`. A person starts it.
 With `auto` the live watch also blocks by itself an address a list of known
 attacker addresses names (see "Known attacker addresses"); no other address
@@ -2083,7 +2083,7 @@ the firewall, and takes the block off again.
 With `live_drill | weekly` in the charter, whitehat's hourly task with
 administrator rights tests once a week that the three links an attack needs
 to set off still work, on the computer it runs on. `whitehat alarmtest -env
-<folder>` (elevated) runs it at once; `-status` says how the last one went.
+<folder>` (as administrator) runs it at once; `-status` says how the last one went.
 
 - **The antivirus.** whitehat leaves the antivirus test file (a harmless file
   nearly every antivirus is built to catch, by agreement among their makers)

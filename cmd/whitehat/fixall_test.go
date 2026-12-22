@@ -110,3 +110,29 @@ func TestNotFixedExitCode(t *testing.T) {
 		t.Errorf("a fix that got somewhere ended with %v", err)
 	}
 }
+
+// A run that fixed nothing and left something must not end as a success,
+// and neither must an undo of which no step went back.
+func TestEndsThatDidNotWork(t *testing.T) {
+	if err := allEnd(0, 2, allOptions{}); !errors.Is(err, errFound) {
+		t.Errorf("nothing fixed, two left: %v", err)
+	}
+	if err := allEnd(1, 2, allOptions{}); err != nil {
+		t.Errorf("one fixed: %v", err)
+	}
+	if err := allEnd(0, 0, allOptions{}); err != nil {
+		t.Errorf("nothing to fix: %v", err)
+	}
+	if err := allEnd(0, 2, allOptions{Prog: true}); err != nil {
+		t.Errorf("for the page: %v", err)
+	}
+	if err := undoEnd([]string{"[not undone] a: no"}); !errors.Is(err, errFound) {
+		t.Errorf("no step went back: %v", err)
+	}
+	if err := undoEnd([]string{"[undone] a", "[not undone] b: no"}); err != nil {
+		t.Errorf("one step went back: %v", err)
+	}
+	if err := undoEnd(nil); err != nil {
+		t.Errorf("nothing to undo: %v", err)
+	}
+}

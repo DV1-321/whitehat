@@ -97,7 +97,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	second := fs.String("second", "", "a second local model that looks into the same finding separately, for a second opinion")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
 	list := fs.Bool("list", false, "list the lookups an investigation may make, and exit")
-	fs.Parse(args)
+	parse(fs, args)
 	if *list {
 		for _, l := range investigate.Lookups {
 			arg := ""

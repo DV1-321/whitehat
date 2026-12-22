@@ -72,7 +72,7 @@ func runRestoreTest(ctx context.Context) (restoretest.Record, error) {
 func cmdRestoreTest(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("restoretest", flag.ExitOnError)
 	status := fs.Bool("status", false, "say how the last restore test went, and change nothing")
-	fs.Parse(args)
+	parse(fs, args)
 	if *status {
 		r, ok := restoretest.Last(admindir.Dir())
 		if !ok {

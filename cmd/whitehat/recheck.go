@@ -36,7 +36,7 @@ func cmdRecheck(ctx context.Context, args []string) (err error) {
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
 	other := fs.String("host", "", "read another Windows host of the charter again instead of this computer, over your own SSH access to it (the ssh column of the charter); read-only, and the whitehat installed there does the reading")
-	fs.Parse(args)
+	parse(fs, args)
 	if *pause {
 		defer func() {
 			if err != nil {

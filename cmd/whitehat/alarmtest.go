@@ -85,7 +85,7 @@ func cmdAlarmTest(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("alarmtest", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (holds CHARTER.md)")
 	status := fs.Bool("status", false, "say how the last alarm test went, and change nothing")
-	fs.Parse(args)
+	parse(fs, args)
 	if *status {
 		r, ok := alarmtest.Last(admindir.Dir())
 		if !ok {

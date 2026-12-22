@@ -69,7 +69,7 @@ func cmdView(ctx context.Context, args []string) error {
 	fresh := fs.Bool("new-link", false, "make a new link; the old one stops working")
 	off := fs.Bool("off", false, "end the link and serve nothing")
 	taking := fs.Bool("take-over", false, "used by whitehat itself: a page whose program was updated starts the new one with this")
-	fs.Parse(args)
+	parse(fs, args)
 	goAhead := func() error { return nil }
 	if *taking {
 		useOwnWindow()

@@ -37,7 +37,7 @@ the private link: treat a photo of it like the link.
 ### Windows Firewall
 
 Windows blocks incoming connections unless a rule allows them, and whitehat
-adds no rule itself. From an elevated PowerShell, once:
+adds no rule itself. From a PowerShell window opened as administrator, once:
 
 ```powershell
 New-NetFirewallRule -DisplayName 'whitehat view' -Direction Inbound -Action Allow `

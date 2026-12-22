@@ -146,7 +146,7 @@ func cmdRules(ctx context.Context, args []string) error {
 	add := fs.String("add", "", "store a check you wrote yourself (a JSON file) as a draft; you still approve it with -approve")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the local model that drafts")
 	ollama := fs.String("ollama", envOr("OLLAMA_HOST_URL", "http://127.0.0.1:11434"), whereHelp)
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("rules needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

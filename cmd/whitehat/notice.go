@@ -32,7 +32,7 @@ func cmdNotice(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("notice", flag.ExitOnError)
 	env := fs.String("env", "", "environment folder (without it: your own, else the one whitehat looks after when it is yours)")
 	after := fs.Duration("after", 0, "wait this long first: right after sign-in the desktop may not show notices yet")
-	fs.Parse(args)
+	parse(fs, args)
 	dir := *env
 	if dir == "" {
 		dir = noticeEnv(ctx)

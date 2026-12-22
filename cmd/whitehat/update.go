@@ -1228,7 +1228,7 @@ func cmdUpdate(ctx context.Context, args []string) (err error) {
 	undo := fs.Bool("undo", false, "put the version from before the last update back (needs administrator rights)")
 	auto := fs.String("auto", "", "yes, no or follow: whether whitehat installs its own newer releases by itself. It writes the one row self_update of your charter, and asks for the passphrase when the charter is sealed")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *pause {
 		defer func() {
 			if err != nil {

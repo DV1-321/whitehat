@@ -37,7 +37,7 @@ func cmdAlone(args []string) error {
 	deny := fs.String("deny", "", "names to take away, separated by commas; \"updates\" takes those away, \"all\" every one")
 	recommended := fs.String("recommended", "", "yes or no: let whitehat take care of the safe things by itself on this computer, or stop it (rows "+strings.Join(charter.Recommended, ", ")+")")
 	rules := fs.String("rules", "", "rows to set, as row=value separated by commas, for example live_drill=weekly,containment=auto (the rows: "+ownRuleNames()+")")
-	fs.Parse(args)
+	parse(fs, args)
 	own := *recommended != "" || *rules != ""
 	if named := false; own {
 		// What goes by these rows is the hourly task, so without -env the

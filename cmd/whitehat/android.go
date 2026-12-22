@@ -30,7 +30,7 @@ func cmdCollectAndroid(ctx context.Context, args []string) error {
 	wait := fs.Duration("wait", 2*time.Minute, "how long to wait for the phone and for your approval on its screen")
 	unsafe := fs.Bool("allow-unsafe-adb", false, "run as administrator even if a non-administrator could replace adb (testing only)")
 	list := fs.Bool("list", false, "print every command this collector can run and exit")
-	fs.Parse(args)
+	parse(fs, args)
 
 	if *list {
 		fmt.Println("Each line runs as \"adb -s <device> shell <command>\". Nothing else can run.")

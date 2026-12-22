@@ -91,7 +91,7 @@ func cmdPool(args []string) error {
 	repo := fs.String("repo", "", "the shared folder, a clone of the group's private git repository (remembered after join)")
 	url := fs.String("url", "", "join: the address of the group's private git repository; whitehat has git fetch it into the environment folder")
 	withGit := fs.Bool("git", false, "sync: also have git fetch the others' files before, and send yours after")
-	fs.Parse(args[1:])
+	parse(fs, args[1:])
 	if *env == "" {
 		return fmt.Errorf("pool %s needs -env", sub)
 	}

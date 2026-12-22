@@ -44,7 +44,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	all := fs.Bool("all", false, "fix every open finding whose built-in fix can start without a further question, one after the other, then read each host again and say what is left")
 	part := fs.String("part", "", "with -all: admin (only what needs administrator rights on this computer) or here (only what runs as you, or on other hosts over SSH); used by the button page")
 	more := fs.Bool("more", false, "with -all -progress: another part follows, so the page's note is left open (used by the button page)")
-	fs.Parse(args)
+	parse(fs, args)
 	// tr is the progress note, once the fix is known; nil without -progress.
 	// noteDir is where the page's note is, once known.
 	var tr *progress.Tracker
@@ -340,10 +340,13 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	if *undo {
-		for _, l := range p.Undo(ctx, opt) {
+		// An undo of which no step went back ends as one that did not
+		// work, so that a script sees what the lines say in words.
+		lines := p.Undo(ctx, opt)
+		for _, l := range lines {
 			fmt.Println(l)
 		}
-		return nil
+		return undoEnd(lines)
 	}
 	if err := confirm(p.Describe()); err != nil {
 		return err
@@ -489,4 +492,18 @@ func shellOf(os string) string {
 		return "Windows PowerShell"
 	}
 	return "the shell (sh)"
+}
+
+// undoEnd is how an undo ends, from the lines it printed: as one that did
+// not work when it had steps and none of them went back.
+func undoEnd(lines []string) error {
+	for _, l := range lines {
+		if strings.HasPrefix(l, "[undone]") {
+			return nil
+		}
+	}
+	if len(lines) > 0 {
+		return errFound
+	}
+	return nil
 }

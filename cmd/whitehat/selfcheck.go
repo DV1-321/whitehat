@@ -404,7 +404,7 @@ func cmdSelfcheck(ctx context.Context, args []string) (err error) {
 	env := fs.String("env", pickEnv(""), "environment folder (optional: the result is noted there for the page)")
 	repair := fs.Bool("repair", false, "when a program file differs from the published one: fetch this release again, check it against the list its owner signed, and put it in place (needs administrator rights)")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *pause {
 		defer func() {
 			if err != nil {

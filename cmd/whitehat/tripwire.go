@@ -58,7 +58,7 @@ func cmdEvidence(args []string) error {
 	fs := flag.NewFlagSet("evidence", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	anchor := fs.String("anchor", "", "the 16 characters after \"Evidence anchor:\" in a message whitehat sent you: say whether the record still holds the entry it names")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return errors.New("evidence needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
@@ -116,7 +116,7 @@ func cmdContain(ctx context.Context, args []string) error {
 	adopt := fs.Bool("adopt", false, "take block rules of whitehat's that the record lost back into the record, so that -undo can remove them")
 	status := fs.Bool("status", false, "say what is blocked, by the record and by the firewall; changes nothing")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return errors.New("contain needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}
@@ -247,7 +247,7 @@ func cmdDecoyPort(ctx context.Context, args []string) error {
 	ports := fs.String("ports", "", "the ports to listen on, at most 3, separated by commas, from: "+portWords(decoyport.Ports()))
 	pop := fs.Bool("popup", false, "show a Windows message box when somebody connects")
 	status := fs.Bool("status", false, "say whether a decoy port is running here and list its recent trips, then exit")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return errors.New("decoyport needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

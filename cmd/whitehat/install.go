@@ -77,7 +77,7 @@ func cmdInstall(ctx context.Context, args []string) error {
 	skip := fs.Bool("skip-osquery", false, "do not download osquery (whitehat cannot read this computer without it)")
 	remove := fs.Bool("remove", false, "take whitehat off this computer again; your environment folder stays")
 	asker := fs.String("for", "", "used by whitehat itself: the account that asked for this")
-	fs.Parse(args)
+	parse(fs, args)
 	said := setup.Switches{Startup: *starts, Updates: *updates, Alone: *alone}
 	for name, v := range map[string]string{"startup": said.Startup, "updates": said.Updates, "alone": said.Alone} {
 		if _, _, err := setup.Given(name, v); err != nil {

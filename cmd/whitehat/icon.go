@@ -29,7 +29,7 @@ func cmdIcon(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("icon", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	model := fs.String("model", envOr("WHITEHAT_MODEL", ""), "the model the page uses when the icon opens it (empty: none)")
-	fs.Parse(args)
+	parse(fs, args)
 	if !tray.Here {
 		return errors.New("the icon by the clock is for Windows; on Linux and macOS whitehat says how things stand in a notice when you sign in (whitehat notice)")
 	}

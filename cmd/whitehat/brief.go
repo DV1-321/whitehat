@@ -64,7 +64,7 @@ func cmdBrief(ctx context.Context, args []string) error {
 	max := fs.Int("max", brief.Max, fmt.Sprintf("how many findings to look into this time (at most %d); the rest wait for the next briefing", brief.MaxLimit))
 	limit := fs.Duration("timeout", 10*time.Minute, "time limit for the whole briefing")
 	show := fs.Bool("show", false, "print the newest briefing again and exit; asks no model")
-	fs.Parse(args)
+	parse(fs, args)
 	if *env == "" {
 		return fmt.Errorf("brief needs -env <folder>: no environment was found. To make yours: whitehat init")
 	}

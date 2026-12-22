@@ -19,7 +19,7 @@ func cmdMCP(ctx context.Context, args []string) error {
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder)")
 	data := fs.String("data", defaultData(), "folder with downloaded threat data (env WHITEHAT_DATA)")
 	list := fs.Bool("list", false, "print every tool a client can call and exit")
-	fs.Parse(args)
+	parse(fs, args)
 	if *list {
 		fmt.Println("Every tool reads. None changes a file, a host or a rule.")
 		fmt.Println()

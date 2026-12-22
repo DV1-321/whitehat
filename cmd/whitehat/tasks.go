@@ -43,7 +43,7 @@ func cmdTasks(ctx context.Context, args []string) error {
 	model := fs.String("model", "", "with -register: the local model for the agent's round (without it: the one the tasks name now, if any)")
 	asker := fs.String("for", "", "used by whitehat itself: the account that asked for this")
 	pause := fs.Bool("pause", false, "wait for Enter before exiting (used when started from the button page)")
-	fs.Parse(args)
+	parse(fs, args)
 	if *register || *remove {
 		if *register && *remove {
 			return errors.New("-register or -remove, not both")

@@ -199,7 +199,18 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err
 	default:
 		tr.End(outcome, summary)
 	}
-	return admin, nil
+	// A run that made nothing go away and left something ends as one that
+	// did not work. The page reads the note instead, as for one fix.
+	return admin, allEnd(g, s, o)
+}
+
+// allEnd is how a run of every fix ends, from how many problems went away
+// and how many are still there.
+func allEnd(gone, still int, o allOptions) error {
+	if gone == 0 && still > 0 && !o.Prog && !o.More {
+		return errFound
+	}
+	return nil
 }
 
 // allRun is nil: each plan runs on this computer or over SSH, as it says. A
