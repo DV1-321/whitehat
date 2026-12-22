@@ -194,6 +194,16 @@ func runInstall(skipOsquery bool, in *bufio.Reader, said setup.Switches, asker s
 	}
 	fmt.Println("  Installed apps    entry added (Tenkai whitehat)")
 
+	// "whitehat" as a command in any terminal, as on Linux and macOS: every
+	// message of the program says "run: whitehat ...".
+	command := "& '" + exe + "'"
+	if _, err := machinePath(func(p string) (string, bool) { return setup.PathWith(p, dest) }); err != nil {
+		fmt.Printf("  Terminal          the command \"whitehat\" NOT set up (%v); use the full path below\n", err)
+	} else {
+		command = "whitehat"
+		fmt.Println("  Terminal          \"whitehat\" is a command in every new terminal window")
+	}
+
 	// An older run of the PowerShell installer from a 32-bit shell left a copy
 	// here. The folder comes from Windows, never from the environment: this
 	// removes a folder, with administrator rights.
@@ -246,13 +256,13 @@ The first time, it makes your environment folder ("whitehat" in your own
 folder) with a CHARTER.md already filled in for this computer. You do not
 need to make a folder or a file yourself.
 
-Or from an ordinary PowerShell:
-  & '%[1]s' doctor      check the setup
-  & '%[1]s' ui          open the button page
+Or from a terminal window you open after this (PowerShell):
+  %[1]s doctor      check the setup
+  %[1]s ui          open the button page
 A folder of your own choice is optional, on any drive: add -env <folder> to
 "init" once, then to every other command.
 To remove: Settings > Apps > Installed apps > Tenkai whitehat.
-`, exe)
+`, command)
 	if want.Taskbar {
 		fmt.Print(`
 To keep whitehat on the taskbar:
@@ -643,6 +653,11 @@ func runUninstall() error {
 	}
 	sys("reg.exe", "delete", uninstallKey, "/f", "/reg:64")
 	fmt.Println("  removed the Installed apps entry")
+	if gone, err := machinePath(func(p string) (string, bool) { return setup.PathWithout(p, dest) }); err != nil {
+		fmt.Printf("  could not take %s out of the computer's search path: %v\n", dest, err)
+	} else if gone {
+		fmt.Println("  removed the \"whitehat\" command from the computer's search path")
+	}
 
 	// This program may be the copy inside the folder, and a running program
 	// cannot delete itself; a short-lived cmd.exe removes the folder afterwards.
