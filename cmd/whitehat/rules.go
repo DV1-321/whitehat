@@ -17,6 +17,7 @@ import (
 	"whitehat/internal/llm"
 	"whitehat/internal/rules"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 var ruleNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,39}$`)
@@ -160,7 +161,7 @@ func cmdRules(ctx context.Context, args []string) error {
 			fmt.Println(feeds.Clean(l)) // rows of an inventory are in it
 		}
 		if isDraft {
-			fmt.Printf("\nThis is a draft: it checks nothing. If it says what you want, approve exactly this text with:\n  whitehat rules -env %s -approve %s -sha %s\nTo drop it: whitehat rules -env %s -remove %s\n", *env, r.ID, sum, *env, r.ID)
+			fmt.Printf("\nThis is a draft: it checks nothing. If it says what you want, approve exactly this text with:\n  whitehat rules -env %s -approve %s -sha %s\nTo drop it: whitehat rules -env %s -remove %s\n", wording.Arg(*env), r.ID, sum, wording.Arg(*env), r.ID)
 		}
 	}
 	switch {
@@ -219,7 +220,7 @@ func cmdRules(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Approved: %s is a check now. It runs with every assessment from the next one on, and only ever adds a finding.\nTo take it out again: whitehat rules -env %s -remove %s\n", r.ID, *env, r.ID)
+		fmt.Printf("Approved: %s is a check now. It runs with every assessment from the next one on, and only ever adds a finding.\nTo take it out again: whitehat rules -env %s -remove %s\n", r.ID, wording.Arg(*env), r.ID)
 		return nil
 	case *remove != "":
 		what, err := rules.Remove(dir, *remove)
@@ -257,7 +258,7 @@ func cmdRules(ctx context.Context, args []string) error {
 	if len(drafts) > 0 {
 		fmt.Println("Drafts waiting for you (they check nothing):")
 		for _, r := range drafts {
-			fmt.Printf("  %-28s %s  (by %s)\n      read it: whitehat rules -env %s -show %s\n", r.ID, feeds.Clean(r.Title), feeds.Clean(r.Author), *env, r.ID)
+			fmt.Printf("  %-28s %s  (by %s)\n      read it: whitehat rules -env %s -show %s\n", r.ID, feeds.Clean(r.Title), feeds.Clean(r.Author), wording.Arg(*env), r.ID)
 		}
 	}
 	return nil

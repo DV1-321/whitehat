@@ -14,6 +14,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/pool"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // builtinAccounts are account names every computer has. They are not private,
@@ -129,7 +130,7 @@ func cmdPool(args []string) error {
 				continue
 			}
 			// The code is not printed here: it has to come from the person.
-			fmt.Printf("  %s is in the shared folder and not trusted by you. Ask them for their code, then:\n    whitehat pool trust -env %s -name %s -code <the code they tell you>\n", o.Name, *env, o.Name)
+			fmt.Printf("  %s is in the shared folder and not trusted by you. Ask them for their code, then:\n    whitehat pool trust -env %s -name %s -code <the code they tell you>\n", o.Name, wording.Arg(*env), o.Name)
 		}
 	}
 	table := func(b *pool.Bundle, kept []pool.Kept) {
@@ -145,7 +146,7 @@ func cmdPool(args []string) error {
 			fmt.Printf("  stays here %-34s %s\n", k.Kind, k.Why)
 		}
 		fmt.Println("No host, account, address, folder, note or inventory row is in it. Read the titles: a name whitehat does not know would still be there.")
-		fmt.Printf("To keep one back: whitehat pool hold -env %s -kind <kind>\n", *env)
+		fmt.Printf("To keep one back: whitehat pool hold -env %s -kind <kind>\n", wording.Arg(*env))
 	}
 	build := func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
 		return poolBundle(dir, c, id, now)
@@ -294,7 +295,7 @@ func cmdPool(args []string) error {
 	case "preview":
 		id, err := pool.LoadIdentity(dir)
 		if err != nil {
-			return fmt.Errorf("this environment is not a member yet; run: whitehat pool init -env %s -name <your name>", *env)
+			return fmt.Errorf("this environment is not a member yet; run: whitehat pool init -env %s -name <your name>", wording.Arg(*env))
 		}
 		b, kept, err := build(id)
 		if err != nil {
@@ -318,7 +319,7 @@ func cmdPool(args []string) error {
 		}
 		id, err := pool.LoadIdentity(dir)
 		if err != nil {
-			return fmt.Errorf("this environment is not a member yet; run: whitehat pool join -env %s -repo <the shared folder> -name <your name>", *env)
+			return fmt.Errorf("this environment is not a member yet; run: whitehat pool join -env %s -repo <the shared folder> -name <your name>", wording.Arg(*env))
 		}
 		if *withGit {
 			return gitSync(id, shared)

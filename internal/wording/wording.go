@@ -50,3 +50,36 @@ func In(text string) string {
 	}
 	return unix.Replace(text)
 }
+
+// plainArg is text that a shell takes as one word, and unchanged, without
+// quotes.
+func plainArg(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune(`_-.:/\~+@%=,`, r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// Arg is s as it has to be typed in a command for the shell to take it as
+// one word: unchanged when it is plain, in quotes otherwise. The commands
+// whitehat prints name the environment folder, and a folder such as
+// C:\Users\Jo Smith\whitehat typed without quotes is read as two words.
+func Arg(s string) string {
+	if plainArg(s) {
+		return s
+	}
+	if OS == "windows" {
+		// PowerShell and cmd.exe both take double quotes; neither lets a
+		// path hold one.
+		return `"` + strings.ReplaceAll(s, `"`, "") + `"`
+	}
+	return `'` + strings.ReplaceAll(s, `'`, `'\''`) + `'`
+}

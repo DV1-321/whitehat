@@ -8,6 +8,7 @@ import (
 
 	"whitehat/internal/incident"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // cmdCase is "whitehat case": the case files of an environment (see
@@ -59,7 +60,7 @@ func cmdCase(args []string) error {
 		if next, ok := c.Next(); ok {
 			fmt.Println("Next: " + c.Words(next.Text, *env))
 		} else {
-			fmt.Printf("Every step is marked. Close it: whitehat case -env %s -close %s -note \"how it ended\"\n", *env, c.ID)
+			fmt.Printf("Every step is marked. Close it: whitehat case -env %s -close %s -note \"how it ended\"\n", wording.Arg(*env), c.ID)
 		}
 		return nil
 	case *closeID != "":
@@ -87,7 +88,7 @@ func cmdCase(args []string) error {
 	cases := incident.Load(dir)
 	if len(cases) == 0 {
 		fmt.Printf("There are no cases in %s.\nwhitehat opens one when a host shows two or more signs of an attack, or was in contact with a botnet's command server (whitehat agent). You can open one yourself: whitehat case -env %s -open <host>\n",
-			filepath.Join(*env, incident.Dir), *env)
+			filepath.Join(*env, incident.Dir), wording.Arg(*env))
 		return nil
 	}
 	for _, c := range cases {
@@ -98,6 +99,6 @@ func cmdCase(args []string) error {
 		}
 		fmt.Printf("%s  %s  %-12s %d of %d steps  opened %s\n", state, c.ID, c.Host, d, t, c.Opened.UTC().Format("2006-01-02 15:04 UTC"))
 	}
-	fmt.Printf("\nRead one: whitehat case -env %s -show <name>\n", *env)
+	fmt.Printf("\nRead one: whitehat case -env %s -show <name>\n", wording.Arg(*env))
 	return nil
 }

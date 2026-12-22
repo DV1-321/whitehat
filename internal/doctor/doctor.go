@@ -24,6 +24,7 @@ import (
 	"whitehat/internal/scan"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/watch"
+	"whitehat/internal/wording"
 )
 
 // Limits after which doctor calls something old.
@@ -80,20 +81,20 @@ func Run(ctx context.Context, opt Options) []Item {
 	minOsq := collect.DefaultMinOsquery
 	c, err := charter.Load(filepath.Join(opt.Env, "CHARTER.md"))
 	if err != nil {
-		add("fail", "charter", err.Error(), "edit CHARTER.md, then run: whitehat charter -env "+opt.Env)
+		add("fail", "charter", err.Error(), "edit CHARTER.md, then run: whitehat charter -env "+wording.Arg(opt.Env))
 	} else {
 		add("ok", "charter", fmt.Sprintf("valid: %d hosts, auto_actions: %s, emergency isolation: %s, secret contents: never read", len(c.Hosts), c.Rules.AutoActions, c.Rules.EmergencyIsolation), "")
 		switch {
 		case c.Seal.Tripped():
-			add("fail", "seal", "broken: "+c.Seal.Why()+". The changed charter is ignored", "if the change was yours: whitehat seal -env "+opt.Env)
+			add("fail", "seal", "broken: "+c.Seal.Why()+". The changed charter is ignored", "if the change was yours: whitehat seal -env "+wording.Arg(opt.Env))
 		case c.Seal.Sealed && !c.Seal.Pinned:
-			add("warn", "seal", "sealed, but the key's name is not kept beside the program, so the seal could be deleted unnoticed", "run once as an administrator: whitehat seal -env "+opt.Env)
+			add("warn", "seal", "sealed, but the key's name is not kept beside the program, so the seal could be deleted unnoticed", "run once as an administrator: whitehat seal -env "+wording.Arg(opt.Env))
 		case c.Seal.Sealed && c.Seal.PinProblem != "":
 			add("warn", "seal", "sealed, but the key's name beside the program is not safe from a person without administrator rights: "+c.Seal.PinProblem, "install whitehat where only administrators can write")
 		case c.Seal.Sealed:
 			add("ok", "seal", "the charter is the one sealed "+c.Seal.Made.Local().Format("2006-01-02 15:04"), "")
 		default:
-			add("warn", "seal", "the charter is not sealed: whoever can write it can change what whitehat may do", "whitehat seal -env "+opt.Env)
+			add("warn", "seal", "the charter is not sealed: whoever can write it can change what whitehat may do", "whitehat seal -env "+wording.Arg(opt.Env))
 		}
 		if c.Rules.MinOsquery != "" {
 			minOsq = c.Rules.MinOsquery
@@ -188,7 +189,7 @@ func Run(ctx context.Context, opt Options) []Item {
 			if s == nil {
 				fix := "run \"whitehat collect\" on " + h.Name + " and copy the file to " + filepath.Join(opt.Env, "inventory")
 				if h.Collector == "adb" {
-					fix = "connect " + h.Name + " by USB cable and run: whitehat collect-android -env " + opt.Env + " -host " + h.Name
+					fix = "connect " + h.Name + " by USB cable and run: whitehat collect-android -env " + wording.Arg(opt.Env) + " -host " + h.Name
 				}
 				if h.Collector == "k8s" {
 					fix = "set up the pod that reads the cluster (docs/K8S.md), or see why it wrote nothing: kubectl -n whitehat-collector get jobs"
@@ -246,11 +247,11 @@ func Run(ctx context.Context, opt Options) []Item {
 	files, _ := filepath.Glob(filepath.Join(opt.Env, "reports", "*-findings.json"))
 	sort.Strings(files)
 	if len(files) == 0 {
-		add("warn", "assessment", "none yet", "run: whitehat assess -env "+opt.Env)
+		add("warn", "assessment", "none yet", "run: whitehat assess -env "+wording.Arg(opt.Env))
 	} else {
 		stamp := strings.TrimSuffix(filepath.Base(files[len(files)-1]), "-findings.json")
 		if at, err := time.Parse("2006-01-02T1504Z", stamp); err == nil && days(opt.Now, at) >= InventoryDays {
-			add("warn", "assessment", fmt.Sprintf("the newest is %d days old", days(opt.Now, at)), "run: whitehat assess -env "+opt.Env)
+			add("warn", "assessment", fmt.Sprintf("the newest is %d days old", days(opt.Now, at)), "run: whitehat assess -env "+wording.Arg(opt.Env))
 		} else {
 			add("ok", "assessment", fmt.Sprintf("%d saved, newest %s", len(files), stamp), "")
 		}
@@ -266,11 +267,11 @@ func Run(ctx context.Context, opt Options) []Item {
 	case !st.Running(opt.Now):
 		add("warn", "live watch", fmt.Sprintf("stopped: the last check on %s was at %s", st.Host, st.At.UTC().Format("2006-01-02 15:04 UTC")), "start it again, "+startWatch+"; if you did not stop it, find out what did")
 	case st.Error != "":
-		add("warn", "live watch", fmt.Sprintf("running on %s, but its last check failed: %s", st.Host, st.Error), "run: whitehat watch -once -dry-run -env "+opt.Env+" -host "+st.Host)
+		add("warn", "live watch", fmt.Sprintf("running on %s, but its last check failed: %s", st.Host, st.Error), "run: whitehat watch -once -dry-run -env "+wording.Arg(opt.Env)+" -host "+st.Host)
 	case st.Level == 0 && st.Version != "" && st.Version != opt.Version:
 		add("warn", "live watch", fmt.Sprintf("running on %s, but it is whitehat %s and this is %s: it was not started again after the upgrade", st.Host, st.Version, opt.Version), "stop and start the task \"whitehat live watch\" in an elevated PowerShell, or run: whitehat tasks -register")
 	case st.Level > 0:
-		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+opt.Env)
+		add("fail", "live watch", fmt.Sprintf("running on %s and seeing %d sign(s) of an attack", st.Host, len(st.Signs)), "run: whitehat watch -status -env "+wording.Arg(opt.Env))
 	default:
 		add("ok", "live watch", fmt.Sprintf("running on %s, every %d seconds; last check quiet; emergency_isolation: %s", st.Host, st.Interval, st.Isolation), "")
 	}
@@ -322,17 +323,17 @@ func Run(ctx context.Context, opt Options) []Item {
 		return false
 	}
 	if r, ok := agent.Last(opt.Env); ok && opt.Now.Sub(r.At) > health.RoundQuiet {
-		add("warn", "agent round", "the last round was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat agent -env "+opt.Env+"   and read what it answers; then: whitehat tasks")
+		add("warn", "agent round", "the last round was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat agent -env "+wording.Arg(opt.Env)+"   and read what it answers; then: whitehat tasks")
 	} else if ok {
 		add("ok", "agent round", "last round "+r.At.UTC().Format("2006-01-02 15:04 UTC"), "")
 	} else if has(health.RoundTask) {
-		add("warn", "agent round", "a task for it is registered, but no round is recorded in this folder", "run: whitehat agent -env "+opt.Env+"   and read what it answers")
+		add("warn", "agent round", "a task for it is registered, but no round is recorded in this folder", "run: whitehat agent -env "+wording.Arg(opt.Env)+"   and read what it answers")
 	}
 	if c != nil && c.Rules.AutoActions == "safe" {
 		if r, ok := remediate.LastRun(opt.Env); !ok {
 			add("warn", "acting alone", "the charter allows it (auto_actions: safe), but no run is recorded", "press \"Start with this computer\" on whitehat's page, or run: whitehat tasks -register")
 		} else if opt.Now.Sub(r.At) > health.RoundQuiet {
-			add("warn", "acting alone", "the charter allows it, but the last run was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat tasks   and, elevated: whitehat remediate -apply -auto -env "+opt.Env)
+			add("warn", "acting alone", "the charter allows it, but the last run was at "+r.At.UTC().Format("2006-01-02 15:04 UTC")+", more than a day ago", "run: whitehat tasks   and, elevated: whitehat remediate -apply -auto -env "+wording.Arg(opt.Env))
 		} else {
 			add("ok", "acting alone", "last run "+r.At.UTC().Format("2006-01-02 15:04 UTC"), "")
 		}

@@ -418,7 +418,7 @@ func (s *Server) decidePress(rest, note string, res *report.ActionResult) bool {
 			res.Output += fmt.Sprintf("%d more of its questions wait for you.\n", left)
 		}
 	}
-	res.Output += "To take it back: whitehat decisions -env " + s.Env + " -forget " + d.ID
+	res.Output += "To take it back: whitehat decisions -env " + wording.Arg(s.Env) + " -forget " + d.ID
 	if d.Pending {
 		res.Confirm = &confirmAnswers
 	}

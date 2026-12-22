@@ -11,6 +11,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/investigate"
 	"whitehat/internal/llm"
+	"whitehat/internal/wording"
 )
 
 // investigateOne lets the local model look into one finding (see
@@ -62,7 +63,7 @@ func investigateOne(ctx context.Context, env, key, local string, opt, second llm
 			fmt.Fprintf(&b, "\nRecorded in %s\n\n", filepath.Join(investigate.Dir, filepath.Base(file)))
 		}
 	}
-	b.WriteString("To have whitehat remember your own answer, press \"I expect this\" or \"I do not expect this\" on the finding, or: whitehat decisions -env " + env + " -key " + key + " -verdict expected\n")
+	b.WriteString("To have whitehat remember your own answer, press \"I expect this\" or \"I do not expect this\" on the finding, or: whitehat decisions -env " + wording.Arg(env) + " -key " + key + " -verdict expected\n")
 	if len(reps) == 2 && !investigate.SameFix(reps[0], reps[1]) {
 		if reps[0].Fix != nil || reps[1].Fix != nil {
 			b.WriteString("\nNo fix is offered: the two models did not name the same built-in fix.\n")
@@ -71,7 +72,7 @@ func investigateOne(ctx context.Context, env, key, local string, opt, second llm
 	}
 	switch {
 	case len(p.Steps) > 0 && p.Blocked == "":
-		b.WriteString("\nwhitehat has a built-in fix for this finding: \"Fix this\" on the page, or whitehat fix -env " + env + " -key " + key + "\n")
+		b.WriteString("\nwhitehat has a built-in fix for this finding: \"Fix this\" on the page, or whitehat fix -env " + wording.Arg(env) + " -key " + key + "\n")
 	case rep.Fix != nil:
 		pr, _, err := fix.Choose(env, key, local, opt.Model, rep.Fix.Kind, rep.Fix.Target, rep.Why, now)
 		if err != nil {
@@ -112,7 +113,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	case *env == "":
 		return fmt.Errorf("investigate needs -env <folder>: no environment was found. To make yours: whitehat init")
 	case *key == "":
-		return fmt.Errorf("say which finding with -key (whitehat fix -env %s -list shows the keys)", *env)
+		return fmt.Errorf("say which finding with -key (whitehat fix -env %s -list shows the keys)", wording.Arg(*env))
 	case *model == "":
 		return fmt.Errorf("investigate needs -model (or WHITEHAT_MODEL): the local model that does the looking")
 	}
@@ -130,7 +131,7 @@ func cmdInvestigate(ctx context.Context, args []string) error {
 	}
 	fmt.Print(text)
 	if pr != nil {
-		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", *env, pr.ID, pr.SHA256)
+		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", wording.Arg(*env), pr.ID, pr.SHA256)
 	}
 	return nil
 }

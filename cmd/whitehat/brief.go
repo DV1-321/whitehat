@@ -12,6 +12,7 @@ import (
 	"whitehat/internal/investigate"
 	"whitehat/internal/llm"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // briefNow writes a briefing about the newest assessment (see internal/brief)
@@ -48,7 +49,7 @@ func briefNow(ctx context.Context, env string, opt, second llm.Options, max int,
 	}
 	text := b.Text() + "\nRecorded in " + filepath.Join(brief.Dir, filepath.Base(file)) + "\n"
 	if qs, _, err := report.Questions(env, now(), 0); err == nil && len(qs) > 0 {
-		text += fmt.Sprintf("whitehat has %d question(s) for you about findings the models could not settle: whitehat decisions -env %s -questions\n", len(qs), env)
+		text += fmt.Sprintf("whitehat has %d question(s) for you about findings the models could not settle: whitehat decisions -env %s -questions\n", len(qs), wording.Arg(env))
 	}
 	return text, nil
 }

@@ -62,6 +62,7 @@ import (
 	"whitehat/internal/ui"
 	"whitehat/internal/watch"
 	"whitehat/internal/winps"
+	"whitehat/internal/wording"
 	"whitehat/templates"
 )
 
@@ -1361,7 +1362,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	}
 	if blankCharter(envAbs) {
 		if named {
-			return fmt.Errorf("there is no charter in %s. To start an environment there: whitehat init -env %s", envAbs, envAbs)
+			return fmt.Errorf("there is no charter in %s. To start an environment there: whitehat init -env %s", wording.Arg(envAbs), wording.Arg(envAbs))
 		}
 		host, err := writeStarter(envAbs)
 		if err != nil {
@@ -1369,7 +1370,7 @@ func cmdUI(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "whitehat ui: this is the first start, so your environment folder was made: %s\n", envAbs)
 		if host != "" {
-			fmt.Fprintf(os.Stderr, "  Its CHARTER.md lists this computer as %q. Next, as administrator: whitehat collect -host %s -env %s\n", host, host, envAbs)
+			fmt.Fprintf(os.Stderr, "  Its CHARTER.md lists this computer as %q. Next, as administrator: whitehat collect -host %s -env %s\n", host, host, wording.Arg(envAbs))
 		}
 	}
 	dataAbs, err := filepath.Abs(*data)
@@ -2014,7 +2015,7 @@ func cmdCharter(args []string) error {
 			for _, ch := range changes {
 				fmt.Println("  -", ch)
 			}
-			fmt.Printf("If you made this change: whitehat charter -env %s -accept\nIf you did not, put the rules back: something else edited the file.\n", *env)
+			fmt.Printf("If you made this change: whitehat charter -env %s -accept\nIf you did not, put the rules back: something else edited the file.\n", wording.Arg(*env))
 		}
 	}()
 	count := func(n int, one, many string) string {
@@ -2054,7 +2055,7 @@ func cmdInit(args []string) error {
 	// A charter that is there is the owner's and is left alone. An empty file
 	// is nobody's yet: it is what somebody makes by hand before finding init.
 	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")) != "" {
-		return fmt.Errorf("%s already exists and is not empty; it was left as it is. Check it: whitehat charter -env %s", p, *env)
+		return fmt.Errorf("%s already exists and is not empty; it was left as it is. Check it: whitehat charter -env %s", p, wording.Arg(*env))
 	}
 	host, err := writeStarter(*env)
 	if err != nil {
@@ -2063,11 +2064,11 @@ func cmdInit(args []string) error {
 	fmt.Println("created", p)
 	inv := filepath.Join(*env, "inventory")
 	if host == "" {
-		fmt.Printf("It holds an example host, server1. Replace it with your own hosts.\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n", *env, inv)
+		fmt.Printf("It holds an example host, server1. Replace it with your own hosts.\nNext:\n  1. Edit it, then check it: whitehat charter -env %s\n  2. Run \"whitehat collect\" on each host and copy the files to %s\n", wording.Arg(*env), inv)
 	} else {
-		fmt.Printf("It already lists this computer as %q, so it works as it is. Add a row for each other host when you want one.\nNext:\n  1. Check it: whitehat charter -env %s\n  2. As administrator (or root), collect this computer:\n       whitehat collect -host %s -env %s\n", host, *env, host, *env)
+		fmt.Printf("It already lists this computer as %q, so it works as it is. Add a row for each other host when you want one.\nNext:\n  1. Check it: whitehat charter -env %s\n  2. As administrator (or root), collect this computer:\n       whitehat collect -host %s -env %s\n", host, wording.Arg(*env), host, wording.Arg(*env))
 	}
-	fmt.Printf("  3. Download the threat data: whitehat feeds update\n  4. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n", *env)
+	fmt.Printf("  3. Download the threat data: whitehat feeds update\n  4. Run: whitehat assess -env %s -pdf\n     The first report is the initial assessment: the baseline later reports compare against.\n", wording.Arg(*env))
 	return nil
 }
 

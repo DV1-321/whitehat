@@ -13,6 +13,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // cmdCollectAndroid reads a phone over adb. A person starts it, with the phone
@@ -96,7 +97,7 @@ func cmdCollectAndroid(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "\nNow switch USB debugging off on the phone: Settings > Developer options > USB debugging.")
 	if *env != "" {
-		fmt.Fprintf(os.Stderr, "Then: whitehat assess -env %s\n", *env)
+		fmt.Fprintf(os.Stderr, "Then: whitehat assess -env %s\n", wording.Arg(*env))
 	}
 	return nil
 }

@@ -21,6 +21,7 @@ import (
 	"whitehat/internal/startup"
 	"whitehat/internal/watch"
 	"whitehat/internal/winps"
+	"whitehat/internal/wording"
 	"whitehat/scripts"
 )
 
@@ -267,7 +268,7 @@ func tasksEnv(named, had string, who account) (string, error) {
 			if env == had && named == "" {
 				continue // the folder the tasks were made for is gone
 			}
-			return "", fmt.Errorf("there is no charter in %s. To start an environment there: whitehat init -env %s", env, env)
+			return "", fmt.Errorf("there is no charter in %s. To start an environment there: whitehat init -env %s", wording.Arg(env), wording.Arg(env))
 		}
 		return env, nil
 	}

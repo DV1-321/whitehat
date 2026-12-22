@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/progress"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // cmdFix applies what one finding offers: its built-in fixes, or the built-in
@@ -178,7 +179,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			case p.DecoyList && p.Blocked == "":
 				fmt.Println("  can do: show the decoy list, and keep it if you set those decoys up")
 			case p.NoFix:
-				fmt.Println("  no built-in fix; by hand, or: whitehat fix -env " + *env + " -propose -key " + f.Key)
+				fmt.Println("  no built-in fix; by hand, or: whitehat fix -env " + wording.Arg(*env) + " -propose -key " + f.Key)
 			case p.Blocked != "":
 				fmt.Println("  not possible now: " + strings.SplitN(p.Blocked, "\n", 2)[0])
 			default:
@@ -226,7 +227,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		if remediate.Undoable(pr.Kind, pr.Target) {
-			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\n", *env, pr.ID)
+			fmt.Printf("\nTo undo it: whitehat fix -env %s -undo -proposal %s\n", wording.Arg(*env), pr.ID)
 		}
 		after(p)
 		return nil
@@ -247,7 +248,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			return err
 		}
 		fmt.Print(pr.Describe(p))
-		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", *env, pr.ID, pr.SHA256)
+		fmt.Printf("\nTo apply exactly this fix: whitehat fix -env %s -proposal %s -sha %s\n", wording.Arg(*env), pr.ID, pr.SHA256)
 		return nil
 	}
 

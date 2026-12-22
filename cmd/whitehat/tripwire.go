@@ -21,6 +21,7 @@ import (
 	"whitehat/internal/locker"
 	"whitehat/internal/notify"
 	"whitehat/internal/watch"
+	"whitehat/internal/wording"
 )
 
 // evidence writes one entry into the evidence record of dir (internal/locker)
@@ -196,7 +197,7 @@ func cmdContain(ctx context.Context, args []string) error {
 		if st.Already {
 			fmt.Printf("%s was blocked already.\n", addr)
 		} else {
-			fmt.Printf("%s is blocked. To take it off: whitehat contain -env %s -undo %s\n", addr, *env, addr)
+			fmt.Printf("%s is blocked. To take it off: whitehat contain -env %s -undo %s\n", addr, wording.Arg(*env), addr)
 		}
 		return nil
 	case *undo != "" || *undoAll:

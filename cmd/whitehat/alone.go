@@ -15,6 +15,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/health"
 	"whitehat/internal/remediate"
+	"whitehat/internal/wording"
 )
 
 // cmdAlone is "whitehat alone": the owner says, by name, what whitehat may do
@@ -79,7 +80,7 @@ func cmdAlone(args []string) error {
 	}
 	for _, n := range names(*allow, true) {
 		if !charter.AlsoAllowed[n] {
-			return fmt.Errorf("%q is not a name that can be added. \"whitehat alone -env %s\" lists them", n, dir)
+			return fmt.Errorf("%q is not a name that can be added. \"whitehat alone -env %s\" lists them", n, wording.Arg(dir))
 		}
 		on[n] = true
 	}
@@ -89,7 +90,7 @@ func cmdAlone(args []string) error {
 			continue
 		}
 		if !charter.AlsoAllowed[n] {
-			return fmt.Errorf("%q is not a name on the list. \"whitehat alone -env %s\" lists them", n, dir)
+			return fmt.Errorf("%q is not a name on the list. \"whitehat alone -env %s\" lists them", n, wording.Arg(dir))
 		}
 		delete(on, n)
 	}
@@ -243,7 +244,7 @@ func setOwn(dir string, c *charter.Charter, recommended, rules string) error {
 		want[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(v))
 	}
 	if c.Seal.Tripped() {
-		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
+		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), wording.Arg(dir))
 	}
 	path := filepath.Join(dir, "CHARTER.md")
 	fmt.Println("Your charter: " + path)
@@ -327,11 +328,11 @@ func printAlone(dir string, c *charter.Charter) {
 	}
 	if c.Seal.Tripped() {
 		fmt.Println("SEAL BROKEN: " + c.Seal.Why() + ".")
-		fmt.Println("What is listed here is what whitehat keeps to until you seal again, not what the changed charter says. Nothing can be changed here before that: whitehat seal -env " + dir)
+		fmt.Println("What is listed here is what whitehat keeps to until you seal again, not what the changed charter says. Nothing can be changed here before that: whitehat seal -env " + wording.Arg(dir))
 	}
 	printOwn(c)
 	if c.Rules.AutoActions != "safe" {
-		fmt.Println("whitehat does nothing alone, and a name below can be added only when auto_actions says safe: whitehat alone -env " + dir + " -rules auto_actions=safe")
+		fmt.Println("whitehat does nothing alone, and a name below can be added only when auto_actions says safe: whitehat alone -env " + wording.Arg(dir) + " -rules auto_actions=safe")
 	}
 	fmt.Println("What whitehat may do alone beyond its safe list:")
 	for _, a := range charter.AlsoList {
@@ -342,7 +343,7 @@ func printAlone(dir string, c *charter.Charter) {
 		fmt.Printf("  %s  %-20s %s\n", mark, a.ID, a.What)
 	}
 	printFound()
-	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" adds every updater of this system at once, or takes every updater away)\n", dir)
+	fmt.Printf("To change it: whitehat alone -env %s -allow <name> or -deny <name> (\"updates\" adds every updater of this system at once, or takes every updater away)\n", wording.Arg(dir))
 }
 
 // printFound says which package managers and updaters this computer has. It

@@ -32,6 +32,7 @@ import (
 	"time"
 	"unicode"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // Dir is the folder of the environment that keeps the cases.
@@ -482,7 +483,7 @@ func (c *Case) Text(root, env string) string {
 		if c.Note != "" {
 			b.WriteString("\nYour note: " + c.Note + "\n")
 		}
-		fmt.Fprintf(&b, "\nMark a step you did:  whitehat case -env %s -done %s -step <name>\nClose the case:       whitehat case -env %s -close %s -note \"how it ended\"\n", env, c.ID, env, c.ID)
+		fmt.Fprintf(&b, "\nMark a step you did:  whitehat case -env %s -done %s -step <name>\nClose the case:       whitehat case -env %s -close %s -note \"how it ended\"\n", wording.Arg(env), c.ID, wording.Arg(env), c.ID)
 	}
 	return b.String()
 }

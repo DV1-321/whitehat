@@ -11,6 +11,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/investigate"
 	"whitehat/internal/report"
+	"whitehat/internal/wording"
 )
 
 // questionsText is what whitehat asks the owner now, for a terminal.
@@ -26,7 +27,7 @@ func questionsText(env string) (string, error) {
 	fmt.Fprintf(&s, "whitehat has %d question(s) for you. The models could not settle these, and only you know the answer.\n", len(qs))
 	for i, q := range qs {
 		fmt.Fprintf(&s, "\n%d. [%s] %s: %s\n   %s\n   %s\n   yes: whitehat decisions -env %s -key %s -verdict expected\n   no:  whitehat decisions -env %s -key %s -verdict unexpected\n",
-			i+1, q.Severity, q.Host, q.Title, q.Ask, q.Why, env, q.Key, env, q.Key)
+			i+1, q.Severity, q.Host, q.Title, q.Ask, q.Why, wording.Arg(env), q.Key, wording.Arg(env), q.Key)
 	}
 	s.WriteString("\nAdd -note \"why\" to either. An answer is remembered as your decision. A yes also takes the finding out of the open ones and out of the score, for as long as it stays about the same things.\n")
 	return s.String(), nil
@@ -86,7 +87,7 @@ func cmdDecisions(args []string) error {
 			return err
 		}
 		fmt.Printf("Remembered: you always expect %q on %s. %s\n", d.Title, d.Host, report.Effect(dir, d.Key, time.Now().UTC()))
-		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", *env, d.ID)
+		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", wording.Arg(*env), d.ID)
 		return nil
 	case *key != "" || *verdict != "":
 		if *key == "" || *verdict == "" {
@@ -108,7 +109,7 @@ func cmdDecisions(args []string) error {
 		if len(d.Opinions) == 0 {
 			fmt.Println("No investigation of this finding is on record, so this decision cannot serve as a training example. Investigate first if you want that.")
 		}
-		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", *env, d.ID)
+		fmt.Printf("To take it back: whitehat decisions -env %s -forget %s\n", wording.Arg(*env), d.ID)
 		return nil
 	}
 	ds, err := decide.Load(dir)

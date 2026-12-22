@@ -24,6 +24,7 @@ import (
 	"whitehat/internal/report"
 	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // cmdRecheck reads this computer again (or, with -host, another Windows host
@@ -325,7 +326,7 @@ func recheckAfter(ctx context.Context, dir, data string, tr *progress.Tracker) e
 	err := recheckNow(ctx, dir, data, "after a fix", "", tr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read this computer again by itself:", err)
-		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+"  (elevated)")
+		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+wording.Arg(dir)+"  (elevated)")
 	}
 	return err
 }
@@ -336,7 +337,7 @@ func recheckOtherAfter(ctx context.Context, dir, data, host string, tr *progress
 	err := recheckNow(ctx, dir, data, "after a fix", host, tr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read "+host+" again by itself:", err)
-		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+dir+" -host "+host)
+		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+wording.Arg(dir)+" -host "+host)
 	}
 	return err
 }

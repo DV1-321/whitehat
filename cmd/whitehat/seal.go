@@ -17,6 +17,7 @@ import (
 	"whitehat/internal/hidden"
 	"whitehat/internal/notify"
 	"whitehat/internal/seal"
+	"whitehat/internal/wording"
 )
 
 // cmdSeal is "whitehat seal": the owner signs the charter with a passphrase.
@@ -117,7 +118,7 @@ func whoRuns() string {
 func printSeal(dir string, st seal.Status) {
 	switch {
 	case !st.Sealed:
-		fmt.Println("Not sealed: the charter is trusted as it is, whoever changes it. To seal it: whitehat seal -env " + dir)
+		fmt.Println("Not sealed: the charter is trusted as it is, whoever changes it. To seal it: whitehat seal -env " + wording.Arg(dir))
 		return
 	case st.Tripped():
 		fmt.Println("SEAL BROKEN: " + st.Why() + ".")
@@ -126,7 +127,7 @@ func printSeal(dir string, st seal.Status) {
 		} else {
 			fmt.Println("The sealed copy is gone too, so whitehat changes nothing: it does not act alone, fix, cut the network or reach another host. It keeps watching and reporting.")
 		}
-		fmt.Println("If the change was yours, seal again: whitehat seal -env " + dir)
+		fmt.Println("If the change was yours, seal again: whitehat seal -env " + wording.Arg(dir))
 		fmt.Println("If it was not, somebody who can write this folder tried to change what whitehat may do. The record is " + filepath.Join(dir, "agent", seal.TripLog))
 	default:
 		fmt.Printf("Sealed %s with key %s. The charter is the one that was sealed.\n", st.Made.Local().Format("2006-01-02 15:04"), st.KeyID)
@@ -164,7 +165,7 @@ func sealWatch(ctx context.Context, dir string, pop bool) seal.Status {
 		shareWatch(ctx, dir, st)
 		return st
 	}
-	fmt.Fprintln(os.Stderr, "whitehat: THE SEAL IS BROKEN ("+st.Why()+"). The changed charter is ignored until the owner seals again: whitehat seal -env "+dir)
+	fmt.Fprintln(os.Stderr, "whitehat: THE SEAL IS BROKEN ("+st.Why()+"). The changed charter is ignored until the owner seals again: whitehat seal -env "+wording.Arg(dir))
 	if !isNew {
 		return st
 	}
@@ -267,7 +268,7 @@ func sealGate(dir string) error {
 		if _, ok := seal.SealedCharter(dir); ok {
 			return nil // the sealed charter rules, and the caller has loaded that one
 		}
-		return fmt.Errorf("the seal on the charter is broken (%s), so whitehat changes nothing. If the change was yours, seal again: whitehat seal -env %s", st.Why(), dir)
+		return fmt.Errorf("the seal on the charter is broken (%s), so whitehat changes nothing. If the change was yours, seal again: whitehat seal -env %s", st.Why(), wording.Arg(dir))
 	}
 	return nil
 }

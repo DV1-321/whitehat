@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"whitehat/internal/feeds"
+	"whitehat/internal/wording"
 )
 
 // Control is one protection whitehat knows how to check and restore.
@@ -920,7 +921,7 @@ func FolderWarning(ctx context.Context, run Runner, env string) string {
 		if r := check(ctx, run, c, env); r.State == "bad" {
 			return "WARNING: other people can change " + env + " (" + r.Detail + ").\n" +
 				"This run uses administrator rights and trusts the charter and findings in that folder.\n" +
-				"To fix it: whitehat remediate -env " + env + " -apply -only env-acl\n"
+				"To fix it: whitehat remediate -env " + wording.Arg(env) + " -apply -only env-acl\n"
 		}
 	}
 	return ""

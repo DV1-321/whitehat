@@ -13,6 +13,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/pdf"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // Periods are the digests whitehat can write, and how many days each covers.
@@ -91,7 +92,7 @@ func WriteDigest(env, period string, now time.Time, withPDF bool) ([]string, err
 	}
 	runs, unread := loadRuns(env, now)
 	if len(runs) == 0 {
-		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), wording.Arg(env))
 	}
 	settle(env, &runs[len(runs)-1])
 	decided, _ := decide.Load(env)

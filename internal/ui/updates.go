@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // The section "Updates" of the Settings page.
@@ -329,7 +330,7 @@ func (s *Server) alonePress(r *http.Request, res *result) error {
 		// sealed: the page says that, not "Saved".
 		res.Msg = "Nothing changed: the boxes were already as you left them."
 		if before.Seal.Tripped() {
-			res.Msg += " The seal on the charter is broken (" + before.Seal.Why() + "), so whitehat does none of these alone until you seal it again: whitehat seal -env " + s.Env
+			res.Msg += " The seal on the charter is broken (" + before.Seal.Why() + "), so whitehat does none of these alone until you seal it again: whitehat seal -env " + wording.Arg(s.Env)
 			return nil
 		}
 		if withTask && youTicked(before) {

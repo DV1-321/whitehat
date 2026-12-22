@@ -13,6 +13,7 @@ import (
 	"whitehat/internal/decide"
 	"whitehat/internal/fix"
 	"whitehat/internal/notify"
+	"whitehat/internal/wording"
 )
 
 // consoleLine reads one line from the keyboard of this window itself, not
@@ -58,7 +59,7 @@ func confirmAnswers(dir string, pause bool) (err error) {
 		return nil
 	}
 	if !collect.Elevated() {
-		return fmt.Errorf("%d answer(s) wait for your confirmation, and confirming needs administrator rights. Run this from an elevated prompt:\n    whitehat decisions -confirm -env %s\nor press \"Confirm my answers\" on the page", len(waiting), dir)
+		return fmt.Errorf("%d answer(s) wait for your confirmation, and confirming needs administrator rights. Run this from an elevated prompt:\n    whitehat decisions -confirm -env %s\nor press \"Confirm my answers\" on the page", len(waiting), wording.Arg(dir))
 	}
 	list, findings := confirmList(dir, waiting)
 	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\nThe titles come from your environment folder, which any program running as you can change; the line \"about ...\" under each is whitehat's own.\n\n")

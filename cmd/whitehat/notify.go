@@ -10,6 +10,7 @@ import (
 	"whitehat/internal/agent"
 	"whitehat/internal/charter"
 	"whitehat/internal/notify"
+	"whitehat/internal/wording"
 )
 
 // cmdNotify is "whitehat notify": where whitehat sends a short message when
@@ -47,7 +48,7 @@ func cmdNotify(ctx context.Context, args []string) error {
 		allowedBefore := c.Rules.Notifications == "urgent"
 		t, had := notify.Load(dir)
 		if had && *server != "" {
-			return fmt.Errorf("an address is already set. Forget it first (whitehat notify -env %s -off) to make a new one on another server", dir)
+			return fmt.Errorf("an address is already set. Forget it first (whitehat notify -env %s -off) to make a new one on another server", wording.Arg(dir))
 		}
 		if !had {
 			if t.URL, err = notify.NewAddress(*server); err != nil {
@@ -79,7 +80,7 @@ func cmdNotify(ctx context.Context, args []string) error {
 		}
 		fmt.Print(phoneSteps(t.URL))
 		if !*test {
-			fmt.Printf("Then send a test:\n  whitehat notify -env %s -test\n", dir)
+			fmt.Printf("Then send a test:\n  whitehat notify -env %s -test\n", wording.Arg(dir))
 			return nil
 		}
 	}

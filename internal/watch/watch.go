@@ -68,6 +68,7 @@ import (
 	"whitehat/internal/feeds"
 	"whitehat/internal/safefile"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 const (
@@ -1140,7 +1141,7 @@ func PrintStatus(w io.Writer, env string, now time.Time) {
 		fmt.Fprintf(w, "  %s  %s  %s\n      %s\n      -> %s\n", a.At.UTC().Format(stamp), a.Host, levelName(a.Level), strings.Join(parts, "; "), a.Action)
 	}
 	if !ok || !st.Running(now) {
-		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in an elevated prompt:\n    whitehat watch -env %s -host <its name in the charter>\n", env)
+		fmt.Fprintf(w, "\nTo start it, on the computer to watch, in an elevated prompt:\n    whitehat watch -env %s -host <its name in the charter>\n", wording.Arg(env))
 	}
 }
 

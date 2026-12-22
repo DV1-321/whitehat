@@ -30,6 +30,7 @@ import (
 	"whitehat/internal/hostname"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // keyRe is what a finding's key looks like. A key is the only thing about a
@@ -80,7 +81,7 @@ func Latest(env string) ([]assess.Finding, error) {
 func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, error) {
 	files, _ := filepath.Glob(filepath.Join(env, "reports", "*-findings.json"))
 	if len(files) == 0 {
-		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), wording.Arg(env))
 	}
 	// The newest is the one the report shows as the newest (report.loadRuns):
 	// by the time written inside, leaving out a file that cannot be read and
@@ -117,7 +118,7 @@ func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, 
 		if bad != nil {
 			return nil, bad
 		}
-		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), wording.Arg(env))
 	}
 	return newest.Findings, nil
 }

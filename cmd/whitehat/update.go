@@ -26,6 +26,7 @@ import (
 	"whitehat/internal/selfcheck"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/watch"
+	"whitehat/internal/wording"
 )
 
 // whitehat installs its own newer releases, and takes one back that does not
@@ -444,7 +445,7 @@ func setAuto(ctx context.Context, dir, answer string, now time.Time) error {
 		return err
 	}
 	if c.Seal.Tripped() {
-		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), dir)
+		return fmt.Errorf("the seal on the charter is broken (%s), so nothing was changed. If the change to the charter was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), wording.Arg(dir))
 	}
 	fmt.Println("Your charter: " + path)
 	// A no is written down even where it changes nothing, so the setup

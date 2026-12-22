@@ -30,3 +30,30 @@ func TestIn(t *testing.T) {
 		}
 	}
 }
+
+func TestArg(t *testing.T) {
+	old := OS
+	defer func() { OS = old }()
+	OS = "windows"
+	for in, want := range map[string]string{
+		`C:\Users\jo\whitehat`:       `C:\Users\jo\whitehat`,
+		`C:\Users\Jo Smith\whitehat`: `"C:\Users\Jo Smith\whitehat"`,
+		`C:\a&b`:                     `"C:\a&b"`,
+		``:                           `""`,
+	} {
+		if got := Arg(in); got != want {
+			t.Errorf("windows Arg(%q) = %s, want %s", in, got, want)
+		}
+	}
+	OS = "linux"
+	for in, want := range map[string]string{
+		`/home/jo/whitehat`:  `/home/jo/whitehat`,
+		`/home/jo smith/env`: `'/home/jo smith/env'`,
+		`/home/jo's/env`:     `'/home/jo'\''s/env'`,
+		`/tmp/$(id)`:         `'/tmp/$(id)'`,
+	} {
+		if got := Arg(in); got != want {
+			t.Errorf("linux Arg(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

@@ -26,6 +26,7 @@ import (
 	"whitehat/internal/router"
 	"whitehat/internal/rules"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // reportState is report.AgentState; a name of its own so that the pass of
@@ -639,6 +640,6 @@ func cmdInquiries(_ context.Context, args []string) error {
 		}
 		fmt.Printf("%s  [%s] %s\n    opened %s, %d look(s), %s\n", l.ID, l.Host, l.Title, l.Opened.UTC().Format("2006-01-02"), len(l.Looks), state)
 	}
-	fmt.Printf("\nOne in full: whitehat inquiries -env %s -show <id>\n", *env)
+	fmt.Printf("\nOne in full: whitehat inquiries -env %s -show <id>\n", wording.Arg(*env))
 	return nil
 }

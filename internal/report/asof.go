@@ -9,6 +9,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
+	"whitehat/internal/wording"
 )
 
 // asOfAfter is how old a host's newest inventory may be before the overview
@@ -42,9 +43,9 @@ func hostsAsOf(env string, now time.Time) map[string]asOf {
 		how, again := "Collect from "+h.Name+" as you usually do and assess again.", ""
 		switch {
 		case h.Name == local && h.Collector == "osquery":
-			how, again = "To read it again now, from an elevated prompt: whitehat recheck -env "+dir, "recheck"
+			how, again = "To read it again now, from an elevated prompt: whitehat recheck -env "+wording.Arg(dir), "recheck"
 		case h.Collector == "osquery" && h.OS == "windows" && remediate.ValidDest(h.SSH):
-			how, again = "To read it again now, over your SSH access to it: whitehat recheck -env "+dir+" -host "+h.Name, "reread/"+h.Name
+			how, again = "To read it again now, over your SSH access to it: whitehat recheck -env "+wording.Arg(dir)+" -host "+h.Name, "reread/"+h.Name
 		}
 		out[hostLabel(h.Name)] = asOf{Ago: ago, Again: again, Text: fmt.Sprintf("whitehat last read %s on %s, %s. The findings here are how it stood then; what was fixed or updated on %s since is not known here yet. %s",
 			h.Name, s.CollectedAt.UTC().Format("2006-01-02 15:04 UTC"), ago, h.Name, how)}

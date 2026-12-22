@@ -9,6 +9,7 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/charter"
+	"whitehat/internal/wording"
 )
 
 // The first part of the section "What whitehat does alone" of the Settings
@@ -61,7 +62,7 @@ func (s *Server) ownPress(r *http.Request, recommended bool, res *result) error 
 		return err
 	}
 	if c.Seal.Tripped() {
-		return fmt.Errorf("the seal on your charter is broken (%s), so nothing was changed. If the change was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), s.Env)
+		return fmt.Errorf("the seal on your charter is broken (%s), so nothing was changed. If the change was yours, seal it again first: whitehat seal -env %s", c.Seal.Why(), wording.Arg(s.Env))
 	}
 	ticked := map[string]bool{}
 	for _, k := range r.PostForm["rule"] {

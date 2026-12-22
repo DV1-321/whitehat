@@ -383,16 +383,16 @@ func Needs(s State, model bool) []Need {
 		} else {
 			text += " Every step is marked. Close it with a note that says how it ended."
 		}
-		add(0, "case", c.Host, text, "whitehat case -env "+env+" -show "+c.ID)
+		add(0, "case", c.Host, text, "whitehat case -env "+wording.Arg(env)+" -show "+c.ID)
 	}
 	if !s.Isolated.IsZero() {
 		add(0, "isolated", "", "This computer has been cut off the network since "+s.Isolated.UTC().Format(stamp)+". Programs that were running on it are still running.",
-			"When it is safe, from an elevated prompt: whitehat isolate -env "+env+" -undo")
+			"When it is safe, from an elevated prompt: whitehat isolate -env "+wording.Arg(env)+" -undo")
 	}
 	if len(s.Charter) > 0 {
 		add(1, "charter", "", "CHARTER.md is not as whitehat knew it on "+s.CharterSince.UTC().Format(stamp)+": "+strings.Join(s.Charter, "; ")+
 			". The charter binds whitehat as it is written now. If you made this change, say so. If you did not, something else changed your rules: put them back.",
-			"Read it with: whitehat charter -env "+env+"   then accept it with: whitehat charter -env "+env+" -accept")
+			"Read it with: whitehat charter -env "+wording.Arg(env)+"   then accept it with: whitehat charter -env "+wording.Arg(env)+" -accept")
 	}
 	for _, n := range s.Self {
 		if len(n.Lines) == 0 {
@@ -428,7 +428,7 @@ func Needs(s State, model bool) []Need {
 		}
 		add(3, "watch-warn", w.Host, "The live watch on "+w.Host+" warned "+plural(w.Count, "time", "times")+" in the last day: "+strings.Join(w.Signs, "; ")+
 			". One sign alone often has an innocent cause. Two different ones within half an hour are treated as an attack.",
-			"whitehat watch -env "+env+" -status")
+			"whitehat watch -env "+wording.Arg(env)+" -status")
 	}
 	for _, e := range s.Exposed {
 		var ports []string
@@ -449,7 +449,7 @@ func Needs(s State, model bool) []Need {
 		it := map[bool]string{true: "that port is", false: "those ports are"}[len(ports) == 1]
 		add(6, "exposed", e.Host, "Since "+first.UTC().Format(stamp)+", addresses on lists of known attacker addresses have reached "+e.Host+" from the internet, in the last day "+strings.Join(ports, ", ")+
 			". So "+it+" open to the internet. A computer that offers something on the internet is reached like this every day, so the live watch counts it as no sign and blocks nothing for it. If you did not mean to offer it to the internet, close it: stop the program behind it, or take the port forward off your router. If you meant it, nothing more is needed: this leaves the list 7 days after it was first seen.",
-			"whitehat watch -env "+env+" -status")
+			"whitehat watch -env "+wording.Arg(env)+" -status")
 	}
 	for _, e := range s.Exploited {
 		add(2, "exploited", e.Host, plural(len(e.CVEs), "weakness", "weaknesses")+" on "+e.Host+" "+map[bool]string{true: "is", false: "are"}[len(e.CVEs) == 1]+
@@ -458,16 +458,16 @@ func Needs(s State, model bool) []Need {
 			"The finding that names it is under Findings on the overview, with the update to install.")
 	}
 	if s.Update != "" {
-		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from an elevated PowerShell: whitehat update -env "+env)
+		add(3, "update", "", s.Update, "To see where it stands, or to try it yourself from an elevated PowerShell: whitehat update -env "+wording.Arg(env))
 	}
 	if len(s.DrillFailed) > 0 {
 		add(3, "drill", "", "The drill of "+s.DrillAt.UTC().Format(stamp)+" failed: given a made-up attack, this did not do its part: "+strings.Join(s.DrillFailed, ", ")+
 			". Until a drill passes, do not rely on whitehat to warn you.",
-			"whitehat drill -env "+env)
+			"whitehat drill -env "+wording.Arg(env))
 	}
 	if s.WatchStopped {
 		add(9, "watch", s.WatchHost, "The live watch on "+s.WatchHost+" has stopped: its last check was "+s.WatchLast.UTC().Format(stamp)+". Until it runs again, nothing looks at that computer between collections.",
-			startAll+". Only now, in an elevated PowerShell: whitehat watch -env "+env)
+			startAll+". Only now, in an elevated PowerShell: whitehat watch -env "+wording.Arg(env))
 	}
 	// A stretch in which the computer was switched off or restarted properly
 	// is not said: nothing is wrong, and nothing is the owner's to do.
@@ -506,7 +506,7 @@ func Needs(s State, model bool) []Need {
 			how = "If it happens again, Windows' Reliability Monitor on that computer shows what failed: perfmon /rel"
 		case kind == "awake":
 			cause = "Windows' own log shows the computer on and awake the whole time, so the watch itself was held up."
-			how = "whitehat watch -env " + env + " -status   and: whitehat doctor -env " + env
+			how = "whitehat watch -env " + wording.Arg(env) + " -status   and: whitehat doctor -env " + wording.Arg(env)
 		case kind == "sleep" && s.SleepOff:
 			cause = "Windows' own log shows that the computer was asleep. It is already set never to sleep by itself on mains power, so it was put to sleep: by the power button, the lid or the Start menu, or because it ran on battery."
 			how = "If that was you, nothing needs changing."
@@ -541,12 +541,12 @@ func Needs(s State, model bool) []Need {
 		if q.Kind == "suspicious" {
 			add(4, "inquiry", q.Host, "whitehat kept looking into "+titleOn(q.Title, q.Host)+" since "+q.Opened.UTC().Format(stamp)+", over "+plural(q.Looks, "look", "looks")+
 				", and the model now finds it suspicious. That is a model's opinion and no proof; the finding and its score are as they were. Only you know whether you did this.",
-				"Read what it looked up: whitehat inquiries -env "+env+" -show "+q.ID+"   then answer the question about it on the overview.")
+				"Read what it looked up: whitehat inquiries -env "+wording.Arg(env)+" -show "+q.ID+"   then answer the question about it on the overview.")
 		}
 	}
 	if s.Questions > 0 {
 		add(4, "question", "", "whitehat has "+plural(s.Questions, "question", "questions")+" for you about findings the models could not settle. Only you know the answer.",
-			"\"Questions for you\" on the overview, or: whitehat decisions -env "+env+" -questions")
+			"\"Questions for you\" on the overview, or: whitehat decisions -env "+wording.Arg(env)+" -questions")
 	}
 	stale := map[string]bool{}
 	for _, h := range s.Hosts {
@@ -557,13 +557,13 @@ func Needs(s State, model bool) []Need {
 		if h.Local {
 			// The computer whitehat runs on files its own inventory: nothing
 			// to copy.
-			how = wording.In("On whitehat's page, press \"Check this computer\" on the Dashboard or on this finding (Windows asks for administrator approval), or from an elevated prompt: whitehat recheck -env " + env)
+			how = wording.In("On whitehat's page, press \"Check this computer\" on the Dashboard or on this finding (Windows asks for administrator approval), or from an elevated prompt: whitehat recheck -env " + wording.Arg(env))
 		}
 		if h.Reads {
-			how = "whitehat reads " + h.Name + " again by itself over your SSH access, and tries every 6 hours while that fails. See that " + h.Name + " is on and that ssh to the address in the charter's ssh column works without a password. To read it now: whitehat recheck -env " + env + " -host " + h.Name
+			how = "whitehat reads " + h.Name + " again by itself over your SSH access, and tries every 6 hours while that fails. See that " + h.Name + " is on and that ssh to the address in the charter's ssh column works without a password. To read it now: whitehat recheck -env " + wording.Arg(env) + " -host " + h.Name
 		}
 		if h.Collector == "adb" {
-			how = "Switch on USB debugging on the phone, connect it by cable, and run: whitehat collect-android -env " + env + " -host " + h.Name
+			how = "Switch on USB debugging on the phone, connect it by cable, and run: whitehat collect-android -env " + wording.Arg(env) + " -host " + h.Name
 		}
 		if h.Collector == "k8s" {
 			how = "The pod inside the cluster writes it once a day (docs/K8S.md). See why it did not: kubectl -n whitehat-collector get jobs"
@@ -623,7 +623,7 @@ func Needs(s State, model bool) []Need {
 	if s.Fixable > 0 && !s.FixesAlone {
 		add(6, "fix", "", plural(s.Fixable, "open finding", "open findings")+" of medium severity or worse "+map[bool]string{true: "has", false: "have"}[s.Fixable == 1]+
 			" a built-in, reversible fix that has not been applied. whitehat applies one only when you ask.",
-			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+env+" -all   (-list shows what it would do)")
+			"\"Fix all\" above the findings on the overview, \"Fix this\" on one finding, or: whitehat fix -env "+wording.Arg(env)+" -all   (-list shows what it would do)")
 	}
 	hosts := make([]string, 0, len(waiting))
 	for h := range waiting {
@@ -639,7 +639,7 @@ func Needs(s State, model bool) []Need {
 	}
 	if s.Drafts > 0 {
 		add(8, "draft", "", "A model has drafted "+plural(s.Drafts, "check", "checks")+" for you to read. A draft checks nothing until you approve it.",
-			"whitehat rules -env "+env+" -list")
+			"whitehat rules -env "+wording.Arg(env)+" -list")
 	}
 	for _, h := range s.Habits {
 		add(8, "habit", "", "Something that happens regularly changed. "+h, "If you changed it, nothing more is needed: it leaves this list in 7 days. If not, find out what on that host does it.")
@@ -686,14 +686,14 @@ func Needs(s State, model bool) []Need {
 	switch {
 	case s.NotifyOn && !s.NotifySet:
 		add(9, "notify", "", "The charter lets whitehat send you a message when it needs you urgently, but no address is set, so none is sent.",
-			"whitehat notify -env "+env+" -to https://<your address>   then: whitehat notify -env "+env+" -test")
+			"whitehat notify -env "+wording.Arg(env)+" -to https://<your address>   then: whitehat notify -env "+wording.Arg(env)+" -test")
 	case s.NotifyOn && !s.NotifyFailed.IsZero():
 		add(9, "notify", "", "The last message whitehat tried to send you, on "+s.NotifyFailed.UTC().Format(stamp)+", did not go through. Until one does, you only see what it needs when you look.",
-			"whitehat notify -env "+env+" -test")
+			"whitehat notify -env "+wording.Arg(env)+" -test")
 	}
 	if !model && s.Due > 0 {
 		add(10, "model", "", plural(s.Due, "open finding has", "open findings have")+" not been looked into, because this round had no local model.",
-			"Run the round with -model <name>, or: whitehat brief -env "+env+" -model <name>")
+			"Run the round with -model <name>, or: whitehat brief -env "+wording.Arg(env)+" -model <name>")
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rank < out[j].Rank })
 	return out

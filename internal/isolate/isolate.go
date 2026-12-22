@@ -32,6 +32,7 @@ import (
 
 	"whitehat/internal/admindir"
 	"whitehat/internal/safefile"
+	"whitehat/internal/wording"
 )
 
 // FileName is the record, kept in whitehat's administrators-only folder.
@@ -225,7 +226,7 @@ func Run(ctx context.Context, opt Options) error {
 		return fmt.Errorf("could not disable the adapters: %w. Pull the network cable or switch Wi-Fi off by hand", err)
 	}
 	say("Done. This computer is off the network. Anything already running on it is still running.")
-	say("To reconnect: whitehat isolate -undo -env %s   (or the Reconnect button)", opt.Env)
+	say("To reconnect: whitehat isolate -undo -env %s   (or the Reconnect button)", wording.Arg(opt.Env))
 	return nil
 }
 

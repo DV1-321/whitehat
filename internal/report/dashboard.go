@@ -311,7 +311,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 		v = dashView{Environment: filepath.Base(abs), Written: now.UTC().Format("2006-01-02 15:04 UTC"), Class: "note",
 			Headline: "No assessment yet", Subline: "whitehat has not read a computer yet. Under Tools, This computer, press \"Check this computer again\"; \"Run doctor\" there shows what else is missing."}
 	default:
-		return nil, fmt.Errorf("%w in %s; run: whitehat assess -env %s", ErrNoAssessment, filepath.Join(env, "reports"), env)
+		return nil, fmt.Errorf("%w in %s; run: whitehat assess -env %s", ErrNoAssessment, filepath.Join(env, "reports"), wording.Arg(env))
 	}
 	v.Alone = aloneView(env, now)
 	v.Agent = agentView(env, now)
@@ -350,7 +350,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 func Open(env string, now time.Time) (open []assess.Finding, isNew map[string]bool, at time.Time, err error) {
 	runs, _ := loadRuns(env, now)
 	if len(runs) == 0 {
-		return nil, nil, at, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), env)
+		return nil, nil, at, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), wording.Arg(env))
 	}
 	latest := &runs[len(runs)-1]
 	settle(env, latest)
