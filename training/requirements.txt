@@ -6,7 +6,7 @@
 # 2.6 is the first torch whose loader does not run code from a weights file
 # (CVE-2025-32434); tune.py also loads safetensors weights only.
 torch>=2.6
-transformers>=4.44,<5
+transformers>=5.27.1,<6
 peft>=0.12
 accelerate>=0.33
 safetensors
