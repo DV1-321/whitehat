@@ -56,9 +56,11 @@ who want to know how it works; this part is all you need.
    nobody uses. Each can be switched off later under **Settings**.
 4. Double-click the green shield, **Tenkai Security**. The first time, whitehat
    sets itself up for this computer and asks how you want to sign in to its
-   page. Then press **Check this computer again**: Windows asks once for
-   administrator approval, and a few minutes later the page shows what it found,
-   each problem with a **Fix this** button.
+   page. Then press **Check this computer**: Windows asks once for
+   administrator approval, and a few minutes later the page shows what it found.
+   Press a problem to open it; where whitehat can fix it, it has a **Fix this**
+   button. The page keeps to plain words. **Developer mode**, at the bottom of
+   its side bar, also shows the technical detail: commands, evidence and logs.
 
 **Mac or Linux**
 

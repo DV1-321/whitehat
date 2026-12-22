@@ -63,7 +63,7 @@ func TestCompromise(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<details class="alert" open>`, "Likely compromise", "an event log was cleared", "Warning signs", "b: a service was installed"} {
+	for _, want := range []string{`<div class="card alert">`, "Likely compromise", "an event log was cleared", "Warning signs", "b: a service was installed"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("page lacks %q", want)
 		}

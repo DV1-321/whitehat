@@ -63,7 +63,7 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 	if !strings.Contains(page, "Nothing newer to install yet.") {
 		t.Error("the page does not say nothing newer is there to install")
 	}
-	if n := strings.Count(page, "<button>Fix this</button>"); n != 2 {
+	if n := strings.Count(page, `<button class="main">Fix this</button>`); n != 2 {
 		t.Errorf("the page offers Fix this %d times, want 2", n)
 	}
 	if !strings.Contains(page, `/run/fix/built/h1/modules`) {
@@ -79,16 +79,16 @@ func TestWaitingInPlaceOfFixThis(t *testing.T) {
 		t.Error("the waiting finding still counts among those to plan")
 	}
 	// What to do answers with the wait; the steps for when a fixed version is
-	// out, which name Fix this, are folded away. Other findings keep theirs.
+	// out, which name Fix this, show only in developer mode. Other findings keep theirs.
 	wait := strings.Index(page, "<p class=\"text\"><b>Nothing newer to install yet.</b>")
-	later := strings.Index(page, `<details class="later"><summary class="muted">Once a fixed version is out</summary><p class="text">Update the old versions with Fix this.</p></details>`)
+	later := strings.Index(page, `<div class="tech"><p class="muted"><b>Once a fixed version is out</b></p><p class="text">Update the old versions with Fix this.</p></div>`)
 	if wait < 0 || later < wait {
 		t.Error("What to do of the waiting finding does not lead with the wait, or its steps are not folded after it")
 	}
-	if n := strings.Count(page, `<details class="later">`); n != 1 {
+	if n := strings.Count(page, `<b>Once a fixed version is out</b>`); n != 1 {
 		t.Errorf("%d findings fold their steps away, want 1", n)
 	}
-	if !strings.Contains(page, `<p><b>What to do</b></p><p class="text">Update the programs around them.</p>`) {
+	if !strings.Contains(page, `<p class="text">Update the programs around them.</p>`) {
 		t.Error("the libraries finding lost its steps")
 	}
 }

@@ -54,6 +54,7 @@ type keyed struct {
 	code  int
 	wrote bool
 	page  *bytes.Buffer // a page being held back until it is complete
+	dev   bool          // this browser asked for developer mode (see viewCookie)
 }
 
 func (k *keyed) WriteHeader(code int) {

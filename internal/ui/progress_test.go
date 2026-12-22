@@ -65,7 +65,7 @@ func TestProgressLocalFix(t *testing.T) {
 		t.Fatalf("start: %d %v", code, elevated)
 	}
 	_, page, _ := do(t, s, "GET", "/", nil)
-	for _, want := range []string{"Fixing a problem on " + name, "Step 1 of 3: Waiting for you.", "Your turn: " + said("Click Yes on the Windows prompt", "Type your password in the window whitehat was opened from"), `http-equiv="refresh" content="3;url=/"`} {
+	for _, want := range []string{"Fixing a problem on " + name, "Step 1 of 3: Waiting for you.", "Your turn: " + said("Click Yes on the Windows prompt", "Type your password in the window whitehat was opened from"), `http-equiv="refresh" content="3"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("waiting: page lacks %q", want)
 		}
@@ -83,7 +83,7 @@ func TestProgressLocalFix(t *testing.T) {
 	tr.At(progress.Fix, "Fixing on "+name+".")
 	tr.Item(0, 2, "Disable the service Odd Service")
 	_, page, _ = do(t, s, "GET", "/", nil)
-	if !strings.Contains(page, "Step 2 of 3: Fixing.</b> Disable the service Odd Service (1 of 2)") || strings.Contains(page, "Your turn") || !strings.Contains(page, `content="5;url=/"`) {
+	if !strings.Contains(page, "Step 2 of 3: Fixing.</b> Disable the service Odd Service (1 of 2)") || strings.Contains(page, "Your turn") || !strings.Contains(page, `content="5"`) {
 		t.Errorf("fixing: the page does not follow the steps")
 	}
 	tr.At(progress.Check, "Reading "+name+" again.")

@@ -56,7 +56,7 @@ func TestRecheckButton(t *testing.T) {
 	// While the check runs the overview says so and loads again by itself; a
 	// second press starts no second check.
 	recheck.Save(env, recheck.Status{Started: now.Add(-time.Minute), Host: self})
-	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "is reading "+self+" again") || !strings.Contains(page, `content="15;url=/"`) {
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "is reading "+self+" again") || !strings.Contains(page, `content="15"`) {
 		t.Error("a running check is not shown, or the page does not reload")
 	}
 	if do(t, s, "POST", "/run/recheck", nil); len(elevated) != 1 {

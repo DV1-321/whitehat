@@ -47,7 +47,7 @@ func TestPageWaitsForTheUpdate(t *testing.T) {
 		}
 		return nil
 	}
-	const reload = `http-equiv="refresh" content="15;url=/`
+	const reload = `http-equiv="refresh" content="15`
 	do(t, s, "POST", "/run/update-now", nil)
 	_, page, hdr := do(t, s, "GET", "/", nil)
 	if strings.Contains(page, `http-equiv="refresh"`) || hdr.Get("Refresh") != "1800;url=/" {

@@ -473,7 +473,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		r.URL.Path = rest
-		k := &keyed{ResponseWriter: w, pre: s.pre()}
+		k := &keyed{ResponseWriter: w, pre: s.pre(), dev: s.dev(r)}
 		defer k.done()
 		w = k
 		// Nothing is changed by a request that did not come from this page.
@@ -503,6 +503,12 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			s.run(w, r, strings.TrimPrefix(r.URL.Path, "/run/"))
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/view/"):
+			if r.Header.Get("Origin") != "http://"+s.Host {
+				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
+				return
+			}
+			s.setView(w, r, strings.TrimPrefix(r.URL.Path, "/view/"))
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/feeds-every/"):
 			if r.Header.Get("Origin") != "http://"+s.Host {
 				http.Error(w, "this request did not come from the whitehat page", http.StatusForbidden)
@@ -528,6 +534,32 @@ func (s *Server) Handler() http.Handler {
 
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
+// viewCookie keeps the owner's choice between the plain page and developer
+// mode, which also shows the technical detail. It only changes what the page
+// shows: every button is on both, and nothing is allowed or refused by it.
+const viewCookie = "whitehat_view"
+
+// dev reports whether this browser asked for developer mode.
+func (s *Server) dev(r *http.Request) bool {
+	c, err := r.Cookie(s.cookie(viewCookie))
+	return err == nil && c.Value == "dev"
+}
+
+// setView keeps the choice for a year and shows the overview again.
+func (s *Server) setView(w http.ResponseWriter, r *http.Request, view string) {
+	c := &http.Cookie{Name: s.cookie(viewCookie), Value: "dev", Path: s.pre() + "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 365 * 24 * 60 * 60}
+	switch view {
+	case "dev":
+	case "simple":
+		c.Value, c.MaxAge = "", -1
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	http.SetCookie(w, c)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 func (s *Server) now() time.Time {
 	if s.Now != nil {
 		return s.Now()
@@ -544,6 +576,9 @@ func canUpdate(exe string) bool {
 
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
+	if k, ok := w.(*keyed); ok {
+		live.Dev = k.dev
+	}
 	live.Update, live.UpdateURL, _ = feeds.NewStore(s.Data).NewerRelease(report.Version)
 	live.CanUpdate = live.Update != "" && canUpdate(s.Exe)
 	live.Self, live.SelfFix = s.selfView(), health.Fix

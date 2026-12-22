@@ -2,6 +2,8 @@ package report
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -132,6 +134,9 @@ type Live struct {
 	// (whitehat update -apply, which checks its owner's signature).
 	Update, UpdateURL string
 	CanUpdate         bool
+	// Dev is the owner's choice of view: true shows the technical detail as
+	// well (developer mode), false the plain page.
+	Dev bool
 }
 
 // ActionGroup is one collapsible set of buttons on the Tools page.
@@ -913,4 +918,11 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	return v
 }
 
-var dashboardTmpl = template.Must(template.New("dashboard").Parse(wording.In(dashboardPage)))
+var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncMap{"ref": drawerRef}).Parse(wording.In(dashboardPage)))
+
+// drawerRef names the drawer of one finding in the page: a short name made
+// from its key, which may hold any character a host or an account name does.
+func drawerRef(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return "d" + hex.EncodeToString(sum[:6])
+}

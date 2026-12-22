@@ -33,6 +33,14 @@ a{color:var(--note)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
 .tabs a,.btn{display:inline-block;padding:6px 16px;border-radius:99px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:.9rem}
 .tabs a:hover,.tabs a:focus-visible{background:var(--raise)}
+/* Settings shows one section at a time, picked with the row of links above: :target, no script. Without :has() all of them show, one below the other. */
+@supports selector(:has(a)){
+.tab{display:none}
+.tab:target,.tab:has(:target),main:not(:has(.tab:target,.tab :target)) .tab:first-of-type{display:block}
+main:has(#sharing:target,#sharing :target) .tabs a[href="#sharing"],main:has(#messages:target,#messages :target) .tabs a[href="#messages"],main:has(#updates:target,#updates :target) .tabs a[href="#updates"],main:has(#alone:target,#alone :target) .tabs a[href="#alone"],main:has(#phone:target,#phone :target) .tabs a[href="#phone"],main:has(#signin:target,#signin :target) .tabs a[href="#signin"],main:has(#feeds:target,#feeds :target) .tabs a[href="#feeds"],main:has(#about:target,#about :target) .tabs a[href="#about"],main:not(:has(.tab:target,.tab :target)) .tabs a:first-child{background:var(--raise);border-color:var(--note)}
+}
+.tab{scroll-margin-top:9999px}
+.tab>h2:first-child{margin-top:22px}
 form{margin:10px 0 0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 form.col{flex-direction:column;align-items:flex-start}
 label{font-weight:600}
@@ -137,51 +145,54 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <p class="muted">{{len .Decisions}} decisions in general form, the whitehat version ({{.Whitehat}}) and the operating system ({{.OS}}). No host, account, address, folder, note or inventory row. Read the titles: a name whitehat does not know would still be there.</p>
 {{if .Decisions}}<table><tr><th>Your answer</th><th>Kind</th><th>Title, names taken out</th></tr>
 {{range .Decisions}}<tr><td>{{.Verdict}}</td><td>{{.Kind}}</td><td>{{.Title}}</td></tr>{{end}}</table>{{end}}
-<form method="post" action="/settings/share/on"><input type="hidden" name="confirm" value="yes"><button>Yes, share this</button> <a class="btn" href="/settings#sharing">Not now</a></form>
+<form method="post" action="/settings/share/on#sharing"><input type="hidden" name="confirm" value="yes"><button>Yes, share this</button> <a class="btn" href="/settings#sharing">Not now</a></form>
 <p class="muted">This writes one row of your CHARTER.md, share_decisions, and nothing else in it.</p></div>{{end}}
 
-<h2 id="sharing">Sharing</h2>
+<section class="tab" id="sharing">
+<h2>Sharing</h2>
 <div class="card">
 <p>Learn from people you trust, without showing each other your networks. Each of you shares only your answers about <i>kinds</i> of findings ("I expect this", "I do not expect this"), with names taken out. Their answers show as counts next to your findings. They decide nothing here.</p>
 {{with .Share}}{{if not .Joined}}
 <p class="muted">To join a group you need git installed and access to the group's private repository. Nothing is shared by connecting; the switch comes after.</p>
 {{if .NoGit}}<p class="pkmsg">git was not found on this computer. Install it, then reload this page.</p>{{end}}
-<form class="col" method="post" action="/settings/share/join">
+<form class="col" method="post" action="/settings/share/join#sharing">
 <label for="sn">Your name in the group</label><input id="sn" type="text" name="name" maxlength="32" required pattern="[a-z0-9][a-z0-9-]*" autocomplete="off" placeholder="lowercase letters, digits, dashes">
 <label for="su">The group's repository</label><input id="su" type="text" name="url" maxlength="300" required autocomplete="off" placeholder="https://host/group/pool.git" style="min-width:min(100%,420px)">
 <button>Connect</button></form>
 {{else}}
 <p>You are <b>{{.Name}}</b>. Sharing is {{if .On}}<span class="on">on</span>{{else}}<span class="off">off</span>{{end}}.</p>
-<form method="post" action="/settings/share/set"><label class="check"><input type="checkbox" name="on" value="yes"{{if .On}} checked{{end}}> Share my decisions, in general form, with the people I trust</label> <button>Save</button></form>
+<form method="post" action="/settings/share/set#sharing"><label class="check"><input type="checkbox" name="on" value="yes"{{if .On}} checked{{end}}> Share my decisions, in general form, with the people I trust</label> <button>Save</button></form>
 <p class="muted">Switching it on first shows you exactly what would be shared.{{if .On}} While this page runs it shares once a day; <b>Share now</b> does it at once.{{end}}</p>
-{{if .On}}<form method="post" action="/settings/share/sync"><button>Share now</button>{{if .Last}} <span class="muted">{{.Last}}</span>{{end}}</form>{{end}}
+{{if .On}}<form method="post" action="/settings/share/sync#sharing"><button>Share now</button>{{if .Last}} <span class="muted">{{.Last}}</span>{{end}}</form>{{end}}
 </div>
 <div class="card"><h3>Your code</h3>
 <p class="code">{{.Code}}</p>
 <p class="muted">Tell it to the others yourself, in a call or a message they know is yours. It lets them check that a key in the repository is really yours.</p></div>
 <div class="card"><h3>Whom you believe</h3>
 {{if .Trusted}}<table><tr><th>Member</th><th>What you have from them</th><th></th></tr>
-{{range .Trusted}}<tr><td>{{.Name}}</td><td>{{.Info}}</td><td><form method="post" action="/settings/share/forget"><input type="hidden" name="name" value="{{.Name}}"><button class="quiet small">Forget</button></form></td></tr>{{end}}</table>
+{{range .Trusted}}<tr><td>{{.Name}}</td><td>{{.Info}}</td><td><form method="post" action="/settings/share/forget#sharing"><input type="hidden" name="name" value="{{.Name}}"><button class="quiet small">Forget</button></form></td></tr>{{end}}</table>
 {{else}}<p class="muted">Nobody yet. A member's answers count only after you entered their code.</p>{{end}}
-{{range .Offers}}<form method="post" action="/settings/share/trust"><span><b>{{.}}</b> is in the group. Ask them for their code:</span><input type="hidden" name="name" value="{{.}}"><input type="text" name="code" maxlength="40" required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" aria-label="The code {{.}} told you"><button>Trust</button></form>{{end}}
+{{range .Offers}}<form method="post" action="/settings/share/trust#sharing"><span><b>{{.}}</b> is in the group. Ask them for their code:</span><input type="hidden" name="name" value="{{.}}"><input type="text" name="code" maxlength="40" required autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" aria-label="The code {{.}} told you"><button>Trust</button></form>{{end}}
 <p class="muted">whitehat never shows another member's code, so it has to be asked for.</p></div>
 <div class="card"><h3>What you share{{if not .On}} if you switch it on{{end}}</h3>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{end}}
 {{if .Decisions}}<table><tr><th>Your answer</th><th>Kind</th><th>Title, names taken out</th><th></th></tr>
-{{range .Decisions}}<tr><td>{{.Verdict}}</td><td>{{.Kind}}</td><td>{{.Title}}</td><td><form method="post" action="/settings/share/hold"><input type="hidden" name="kind" value="{{.Kind}}"><button class="quiet small">Keep back</button></form></td></tr>{{end}}</table>
+{{range .Decisions}}<tr><td>{{.Verdict}}</td><td>{{.Kind}}</td><td>{{.Title}}</td><td><form method="post" action="/settings/share/hold#sharing"><input type="hidden" name="kind" value="{{.Kind}}"><button class="quiet small">Keep back</button></form></td></tr>{{end}}</table>
 {{else}}<p class="muted">No decisions to share yet. Answer a question on the overview first.</p>{{end}}
 {{if .Kept}}<h3 style="margin-top:14px">Stays here</h3><table>
-{{range .Kept}}<tr><td>{{.Kind}}</td><td>{{.Why}}</td><td>{{if .Held}}<form method="post" action="/settings/share/hold"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="release" value="yes"><button class="quiet small">Share again</button></form>{{end}}</td></tr>{{end}}</table>{{end}}
+{{range .Kept}}<tr><td>{{.Kind}}</td><td>{{.Why}}</td><td>{{if .Held}}<form method="post" action="/settings/share/hold#sharing"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="release" value="yes"><button class="quiet small">Share again</button></form>{{end}}</td></tr>{{end}}</table>{{end}}
 <p class="muted">A name whitehat does not know would stay in a title. Keep back what you do not want read.</p>
 {{end}}{{end}}</div>
+</section>
 
-<h2 id="messages">Messages to your phone</h2>
+<section class="tab" id="messages">
+<h2>Messages to your phone</h2>
 <div class="card">{{with .Notify}}
 <p>One short message when whitehat needs you urgently and you are not at this computer. Messages are {{if .On}}<span class="on">on</span>{{else}}<span class="off">off</span>{{end}}.</p>
 <p class="muted">A message holds fixed words, a count and a name you choose for this computer. No host name, user, address, finding or word of a model is in it. It goes through an ntfy server to the free ntfy app on your phone. Whoever runs that server learns that a whitehat exists at your network's address, when it called, and those words.</p>
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{end}}
 {{if not .Set}}
-<form class="col" method="post" action="/settings/notify/setup">
+<form class="col" method="post" action="/settings/notify/setup#messages">
 <label for="nl">A name for this computer in the messages (optional)</label><input id="nl" type="text" name="label" maxlength="31" pattern="[a-z0-9][a-z0-9._-]*" autocomplete="off" placeholder="desk">
 <label for="ns">Your own ntfy server (optional; without it the public ntfy.sh)</label><input id="ns" type="text" name="server" maxlength="300" autocomplete="off" placeholder="https://ntfy.example" style="min-width:min(100%,420px)">
 <button>Make an address for my phone</button></form>
@@ -197,13 +208,15 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <li>{{if .On}}Press <b>Send a test</b> below.{{else}}Come back here and switch messages on. A test is sent at once.{{end}}</li></ol>
 {{else}}<p>Subscribe to this address in the app of the service:</p><p class="code">{{.Address}}</p>{{end}}
 <p class="muted">Treat the topic like a password: anyone who knows it can read and send on it.{{if .Label}} Messages call this computer "{{.Label}}".{{else}} Messages call this computer "a computer".{{end}}</p>
-{{if .On}}<form method="post"><button formaction="/settings/notify/test">Send a test</button> <button class="quiet" formaction="/settings/notify/off">Switch messages off</button> <button class="quiet" formaction="/settings/notify/forget">Forget the address</button></form>
-{{else}}<form method="post"><button formaction="/settings/notify/on">Switch messages on and send a test</button> <button class="quiet" formaction="/settings/notify/forget">Forget the address</button></form>
+{{if .On}}<form method="post"><button formaction="/settings/notify/test#messages">Send a test</button> <button class="quiet" formaction="/settings/notify/off#messages">Switch messages off</button> <button class="quiet" formaction="/settings/notify/forget#messages">Forget the address</button></form>
+{{else}}<form method="post"><button formaction="/settings/notify/on#messages">Switch messages on and send a test</button> <button class="quiet" formaction="/settings/notify/forget#messages">Forget the address</button></form>
 <p class="muted">Switching on or off writes one row of your CHARTER.md, notifications, and nothing else in it.</p>{{end}}
 {{if .Last}}<p class="muted">{{.Last}}</p>{{end}}
 {{end}}{{end}}</div>
+</section>
 
-<h2 id="updates">Updates</h2>
+<section class="tab" id="updates">
+<h2>Updates</h2>
 <div class="card">{{with .Updates}}{{with .Itself}}
 <h3>whitehat itself</h3>
 <p>whitehat keeping itself up to date is <span class="{{if .On}}on">on{{else}}off">off{{end}}</span>. {{if .On}}When a newer release is published, whitehat installs it by itself within some hours{{if .Follow}}, once another computer of your charter has run it for two hours without trouble{{end}}.{{else}}Switch it on and whitehat installs its own newer releases by itself.{{end}} It installs only a release its owner signed, tries it out, and goes back to the version before if it does not work here.</p>
@@ -211,7 +224,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 {{if .Cannot}}<p class="pkmsg">For now whitehat cannot do this here: {{.Cannot}}.</p>{{else if and .On .NoTask}}<p class="pkmsg">It does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so this cannot be changed here. If the change was yours, seal the charter again first: <code>whitehat seal -env {{$.Env}}</code></p>{{else}}
 <form class="col" method="post">{{if .Sealed}}<label for="its">Passphrase of the seal</label><input id="its" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
-{{if or (not .On) .Nobody}}<button formaction="/settings/itself/on">Keep whitehat up to date by itself</button>{{end}}{{if .On}} <button class="quiet" formaction="/settings/itself/off">Switch this off</button>{{end}}</form>{{end}}
+{{if or (not .On) .Nobody}}<button formaction="/settings/itself/on#updates">Keep whitehat up to date by itself</button>{{end}}{{if .On}} <button class="quiet" formaction="/settings/itself/off#updates">Switch this off</button>{{end}}</form>{{end}}
 <p class="muted">This writes one row of your CHARTER.md, self_update, and nothing else in it. The command <code>whitehat update -auto yes</code> does the same.</p>
 <h3>The other programs</h3>{{end}}
 {{if .None}}<p>whitehat does not install updates on this system yet. A Mac does it by itself: System Settings, General, Software Update, Automatic Updates.</p>{{else}}<p>These are the package managers and updaters whitehat found on this computer. Tick the ones whitehat may run by itself to install updates, or tick <b>Manage all updates</b>. Untick to take it back. Nothing here is ticked until you tick it.</p>{{end}}
@@ -219,7 +232,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 {{if not .None}}{{if .Missed}}<p class="pkmsg">whitehat could not look for them on this computer: {{.Missed}}</p>{{else if not .Looked}}<p class="muted">This page does not look for them; the boxes still work.</p>{{end}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
 {{if not .Safe}}<p class="pkmsg">whitehat does not act by itself on this computer yet (your charter says <code>auto_actions: {{.Auto}}</code>), so a tick here cannot be saved. Choose "Also act by itself" under <a href="#alone">What whitehat does alone</a> and press Save there first.</p>{{end}}
-<form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="updates">
+<form class="col" method="post" action="/settings/alone/set#updates"><input type="hidden" name="part" value="updates">
 <label class="check"><input type="checkbox" name="all" value="yes"{{if .All}} checked{{end}}> <b>Manage all updates</b> <span class="muted">(every updater below)</span></label>
 {{if .All}}<p class="muted">To choose one by one, untick <b>Manage all updates</b> and press Save; then tick the ones you want and Save again.</p>{{end}}
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}{{if $.Updates.All}} disabled{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
@@ -238,34 +251,38 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <table><tr><th>Installed by</th><th>Apps</th><th>To keep them updated</th></tr>{{range .Stores}}<tr><td>{{.Name}}</td><td>{{.Apps}}</td><td>{{.How}}</td></tr>{{end}}</table>{{end}}
 <p class="muted">On an iPhone, which whitehat cannot read: Settings, App Store, App Updates; and Settings, General, Software Update, Automatic Updates.</p>
 {{end}}{{end}}</div>
+</section>
 
-<h2 id="alone">What whitehat does alone</h2>
+<section class="tab" id="alone">
+<h2>What whitehat does alone</h2>
 <div class="card">{{with .Alone}}
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
 {{with .Own}}<h3>How much whitehat does on this computer</h3>
-<form class="col" method="post" action="/settings/own/set">
+<form class="col" method="post" action="/settings/own/set#alone">
 <label class="check"><input type="radio" name="acts" value="none"{{if eq .Acts "none"}} checked{{end}}> <span><b>Only report.</b> Fix this does nothing.</span></label>
 <label class="check"><input type="radio" name="acts" value="approve"{{if eq .Acts "approve"}} checked{{end}}> <span><b>Fix what I press Fix this on</b>, and nothing by itself.</span></label>
 <label class="check"><input type="radio" name="acts" value="safe"{{if eq .Acts "safe"}} checked{{end}}> <span><b>Also act by itself:</b> {{.ActsWhat}}.</span></label>
 <p>And, whichever you chose above, whitehat may by itself:</p>
 {{range .Items}}<label class="check"><input type="checkbox" name="rule" value="{{.Key}}"{{if .On}} checked{{end}}> <span>{{.What}}.{{if .NeedsSafe}} <span class="muted">Needs "Also act by itself".</span>{{end}}</span> <span class="muted">({{.Key}})</span></label>
 {{end}}{{if $.Alone.Sealed}}<label for="owns">Passphrase of the seal</label><input id="owns" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
-<div><button>Save</button>{{if not .Recommended}} <button class="quiet" formaction="/settings/own/recommended">Take care of the safe things</button>{{end}}</div></form>
+<div><button>Save</button>{{if not .Recommended}} <button class="quiet" formaction="/settings/own/recommended#alone">Take care of the safe things</button>{{end}}</div></form>
 {{if and .NoTask (eq .Acts "safe")}}<p class="pkmsg">whitehat does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
 <p class="muted"><b>Take care of the safe things</b> chooses "Also act by itself" and ticks every box above but the last, and saves: what the setup program offers. Save writes only the rows of your CHARTER.md that you changed here, and nothing else in it. Choosing less than "Also act by itself" also unticks the last box and the ones below. Each computer has its own copy of the charter, so choose on each one. The command <code>whitehat alone -env &lt;folder&gt; -recommended yes</code> does the same as that button.</p>
 <h3>More it may switch back on by itself</h3>{{end}}
 <p>Tick the protections whitehat may switch back on by itself on this computer, without asking you first. Untick to take it back. Nothing here is ticked until you tick it. The updaters are under <a href="#updates">Updates</a>.</p>
 {{if not .Sealed}}<div class="steps"><b>Do it in this order.</b><ol><li>Make your selections: tick the boxes below and under <a href="#updates">Updates</a>, and press Save under each. Set the switches for sharing and phone messages above too, if you want them.</li><li>Then seal the charter, so that nobody can change what you chose without your passphrase. In a terminal opened as administrator:<br><code>whitehat seal -env {{.Env}}</code><br>It asks you for a new passphrase of 12 characters or more, twice.</li><li>From then on, Save here asks for that passphrase.</li></ol><p class="muted">Sealing is optional, and you can seal first and tick later: each later change then needs the passphrase.</p></div>{{end}}
 {{if not .Safe}}<p class="pkmsg">whitehat does not act by itself on this computer yet (your charter says <code>auto_actions: {{.Auto}}</code>), so a tick here cannot be saved. Choose "Also act by itself" above and press Save first.</p>{{end}}
-<form class="col" method="post" action="/settings/alone/set"><input type="hidden" name="part" value="other">
+<form class="col" method="post" action="/settings/alone/set#alone"><input type="hidden" name="part" value="other">
 {{range .Items}}<label class="check"><input type="checkbox" name="also" value="{{.ID}}"{{if .On}} checked{{end}}> {{.What}} <span class="muted">({{.ID}})</span></label>
 {{end}}{{if .Sealed}}<label for="als">Passphrase of the seal</label><input id="als" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
 <button>Save</button></form>
 <p class="muted">Saving writes one row of your CHARTER.md, auto_actions_also, and nothing else in it; the ticks under Updates stay as they are. Only the names whitehat lists can be in it.{{if .Sealed}} Your charter is sealed: the passphrase shows it is you, seals the charter again with the change in it, and is kept nowhere.{{end}} Each computer has its own copy of the charter, so tick on each one. The command <code>whitehat alone -env &lt;folder&gt;</code> does the same.</p>
 {{end}}{{end}}</div>
+</section>
 
-<h2 id="phone">The overview on your phone</h2>
+<section class="tab" id="phone">
+<h2>The overview on your phone</h2>
 <div class="card">{{with .Phone}}
 <p>Read the overview on your phone, without buttons, over your Tailscale network. The phone view is {{if .Running}}<span class="on">running</span>{{else}}<span class="off">not running</span>{{end}}.</p>
 <div class="qrs"><figure>{{.AppQR}}<figcaption><b>1. Get Tailscale.</b> The app in Google Play; on an iPhone, "Tailscale" in the App Store. Sign in with the account this computer uses.</figcaption></figure>
@@ -274,8 +291,10 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 {{else if .Allowed}}<p class="muted">Start it in a terminal and leave it running, then reload this page for the code of its link: <code>whitehat view -env &lt;folder&gt;</code></p>
 {{else}}<p class="muted">Your charter does not allow the phone view. To allow it, add the row <code>| remote_view | tailnet |</code> to its Rules table, then start <code>whitehat view -env &lt;folder&gt;</code> and reload this page for the code of its link. See docs/VIEW.md.</p>{{end}}
 {{end}}</div>
+</section>
 
-<h2 id="signin">Sign-in</h2>
+<section class="tab" id="signin">
+<h2>Sign-in</h2>
 <div class="card">
 {{if .Required}}<p>This page asks who you are when it opens. <span class="on">On</span></p>
 <form method="post" action="/signout"><button class="quiet">Sign out</button></form>
@@ -283,21 +302,25 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <p class="muted">Sign-in keeps someone else at this keyboard out of the page. It does not lock the files in the environment folder.</p></div>
 <div class="card"><h3>Passkeys</h3>
 <p class="muted">Windows Hello (PIN, fingerprint or face), Touch ID, or a USB security key. whitehat keeps only a public key.</p>
-{{if .Passkeys}}<table>{{range .Passkeys}}<tr><td>{{.Name}}</td><td class="muted">added {{.Added}}</td><td><form method="post" action="/settings/passkey/remove"><input type="hidden" name="n" value="{{.N}}"><button class="quiet small">Remove</button></form></td></tr>{{end}}</table>{{end}}
+{{if .Passkeys}}<table>{{range .Passkeys}}<tr><td>{{.Name}}</td><td class="muted">added {{.Added}}</td><td><form method="post" action="/settings/passkey/remove#signin"><input type="hidden" name="n" value="{{.N}}"><button class="quiet small">Remove</button></form></td></tr>{{end}}</table>{{end}}
 ` + addPasskeyForm + `</div>
 <div class="card"><h3>Passphrase</h3>
 <p class="muted">{{if .HasPass}}A passphrase is set.{{else}}No passphrase is set.{{end}} After five wrong tries the page makes you wait, longer each time.</p>
 ` + passphraseForm + `
-{{if .HasPass}}<form method="post" action="/settings/passphrase/remove"><button class="quiet">Remove the passphrase</button></form>{{end}}</div>
+{{if .HasPass}}<form method="post" action="/settings/passphrase/remove#signin"><button class="quiet">Remove the passphrase</button></form>{{end}}</div>
 {{if .Required}}<div class="card"><h3>Switch sign-in off</h3>
-<form method="post" action="/settings/signin/off"><label class="check"><input type="checkbox" name="sure" value="yes" required> Remove my passphrase and passkeys from whitehat</label> <button class="quiet">Switch sign-in off</button></form></div>{{end}}
+<form method="post" action="/settings/signin/off#signin"><label class="check"><input type="checkbox" name="sure" value="yes" required> Remove my passphrase and passkeys from whitehat</label> <button class="quiet">Switch sign-in off</button></form></div>{{end}}
+</section>
 
-<h2 id="feeds">Threat data</h2>
+<section class="tab" id="feeds">
+<h2>Threat data</h2>
 <div class="card">{{with .Feeds}}<p>Updated by itself every <b>{{.Every}}</b> while this page runs.{{if .Last}} <span class="muted">{{.Last}}</span>{{end}}</p>
-<form method="post">Update every: {{range .Choices}}<button class="small" formaction="/settings/feeds/{{.Minutes}}"{{if .Current}} disabled{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
+<form method="post">Update every: {{range .Choices}}<button class="small" formaction="/settings/feeds/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button>{{end}}</form>{{end}}
 <p class="muted">Publisher addresses only. Nothing about your computers is sent.</p></div>
+</section>
 
-<h2 id="about">About</h2>
+<section class="tab" id="about">
+<h2>About</h2>
 <div class="card"><table>
 <tr><td>Version</td><td>{{.Version}}</td></tr>
 <tr><td>Environment folder</td><td>{{.Env}}</td></tr>
@@ -305,6 +328,7 @@ var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageH
 <tr><td>Model</td><td>{{if .Model}}{{if .ModelWhere}}{{.ModelWhere}}{{else}}{{.Model}}{{end}}{{if .Second}}, second opinion from {{.Second}}{{end}}{{if .CloudOff}}. Asking it is off: it would read findings drawn from your inventories, so your charter's cloud_models rule must name {{.CloudOff}} first. Names and addresses are swapped for stand-ins before anything is sent{{end}}{{else}}none; start the page with -model &lt;name&gt; to use one{{end}}</td></tr>
 <tr><td>Rules</td><td>CHARTER.md in the environment folder. Only you edit it; the four rows this page writes are share_decisions, notifications, auto_actions_also and self_update, when you press those switches above. Each change is noted in charter-changes.log.</td></tr>
 </table></div>
+</section>
 </main>
 ` + pageFoot)))
 

@@ -81,6 +81,8 @@ var wording = map[string]string{
 	"containers":                      "Did you start these containers on HOST with these rights on purpose?",
 	"network":                         "Do you know every one of these devices on the network of HOST as yours?",
 	"pattern":                         "Can you explain every one of these signs on HOST as something you did?",
+	"programs":                        "Do you keep these older program versions on HOST on purpose?",
+	"built":                           "Do you keep these programs on HOST as they are on purpose?",
 	"":                                "Is this how you mean HOST to be?",
 }
 

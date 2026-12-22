@@ -138,7 +138,7 @@ func (s *Server) passkeyView(st *auth.State, title, msg string) passkeyView {
 	user := sha256.Sum256([]byte("whitehat owner " + s.Env))
 	return passkeyView{Title: title, Msg: msg, Challenge: s.challenge(), RP: auth.RPID(s.origin()),
 		User: base64.RawURLEncoding.EncodeToString(user[:16]), IDs: strings.Join(ids, " "), HasPass: st.HasPassphrase(),
-		AddAction: "/settings/passkey/add", PassAction: "/settings/passphrase"}
+		AddAction: "/settings/passkey/add#signin", PassAction: "/settings/passphrase#signin"}
 }
 
 func (s *Server) render(w http.ResponseWriter, t *template.Template, v any) {
