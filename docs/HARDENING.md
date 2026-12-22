@@ -1319,8 +1319,11 @@ section.
 - It acts on the computer it runs on, with that person's administrator rights.
   whitehat still holds no credentials for any host, so it cannot isolate
   another machine; run it on that machine.
-- It disables the physical network adapters that are up, writes which ones to
-  `isolation.json` in the environment folder before it does so, and `-undo`
+- It disables the physical network adapters that are switched on (also one
+  with no cable or no wireless network at that moment, so that plugging a cable
+  in does not reconnect the computer), writes which ones to
+  `isolation.json` in whitehat's own folder, which only administrators can
+  change, before it does so, and `-undo`
   enables exactly those. The commands are fixed; only adapter index numbers are
   placed in them.
 - From the button page it takes two presses, and the command is started

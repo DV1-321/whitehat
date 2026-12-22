@@ -7,7 +7,7 @@
 //   - the charter must say emergency_isolation: allowed (the default is off);
 //   - it acts only on the computer it runs on, with that person's
 //     administrator rights; whitehat still holds no credentials for any host;
-//   - it disables the physical network adapters that are up, records which,
+//   - it disables the physical network adapters that are switched on (also one with no cable or no wireless network just then), records which,
 //     and "isolate -undo" enables exactly those again;
 //   - the commands are fixed; the only values placed in them are adapter
 //     index numbers.
@@ -111,7 +111,7 @@ func save(env string, s State) error {
 	return safefile.Write(filepath.Join(dir, FileName), append(b, '\n'), 0o640)
 }
 
-// Adapter is one network adapter that is up.
+// Adapter is one network adapter that is switched on.
 type Adapter struct {
 	Index int
 	Name  string
@@ -182,7 +182,7 @@ func Run(ctx context.Context, opt Options) error {
 		say("The record says this computer was cut off at %s, but its network is on again. Cutting it off again.", st.At.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	if len(ups) == 0 {
-		return fmt.Errorf("no physical network adapter is up; there is nothing to disable")
+		return fmt.Errorf("no physical network adapter is switched on; there is nothing to disable")
 	}
 	sort.Slice(ups, func(i, j int) bool { return ups[i].Index < ups[j].Index })
 	host, _ := os.Hostname()

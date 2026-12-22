@@ -35,8 +35,13 @@ func ps(ctx context.Context, command string) (string, error) {
 	return string(out), nil
 }
 
+// Up lists the physical adapters that carry traffic or could at any moment:
+// those that are connected, and those that are switched on with nothing
+// connected. A cable plugged in later, or a wireless network that comes back
+// in range, would otherwise put a computer that was cut off back on the
+// network.
 func (local) Up(ctx context.Context) ([]Adapter, error) {
-	out, err := ps(ctx, `Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { "$($_.ifIndex)|$($_.Name)" }`)
+	out, err := ps(ctx, `Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -or $_.Status -eq 'Disconnected' } | ForEach-Object { "$($_.ifIndex)|$($_.Name)" }`)
 	if err != nil {
 		return nil, err
 	}
