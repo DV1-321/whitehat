@@ -300,8 +300,12 @@ the action path is a closed list, not a capability.
   catalogue command deletes, uninstalls, stops, downloads or creates accounts
   or firewall rules. `whitehat remediate -list` prints all of them.
 - **Only switches protections back on.** A wrong setting is put right; a right
-  one is left alone. whitehat will not undo a fix that would switch a
-  protection off (firewall, antivirus); it can undo the others.
+  one is left alone. whitehat will not undo a fix that would switch the
+  antivirus off. It can undo the others, and the two firewall fixes only for
+  the network types (Domain, Private, Public) its log says they changed.
+- **Another firewall product.** Where Windows Security lists another
+  firewall product as switched on, `firewall-on` and `firewall-inbound`
+  change nothing and say so: that product looks after the firewall.
 - **This computer only.** `remediate` uses the rights of whoever started it
   and reaches no other host. (Fixing a finding on another host is a separate
   rule, and so is acting alone on one; see the next sections.)
@@ -377,9 +381,12 @@ the computer.
   program you installed, or an intruder. whitehat keeps switching it on; the
   question of who is yours.
 - **Undoing.** `whitehat remediate -env <dir> -undo uac-on` (or `uac-prompt`)
-  puts User Account Control back as it was. whitehat does not switch a
-  firewall or antivirus off; do that in Windows Security if you meant it, and
-  answer "I expect this" on the finding.
+  puts User Account Control back as it was. `-undo firewall-on` and
+  `-undo firewall-inbound` put Windows Firewall back as the log says it was,
+  for the network types that fix changed and no others; when the log does
+  not say which, nothing is changed. whitehat does not switch an antivirus
+  off; do that in Windows Security if you meant it. Answer "I expect this"
+  on the finding, or it is switched on again within the hour.
 - **Stopping.** Choose **Fix what I press Fix this on** under Settings, or set
   the rule back to `auto_actions | approve` yourself. The task then
   refuses to act at its next run. `whitehat tasks -remove` removes the task,
@@ -2037,6 +2044,19 @@ What it does on each system:
   only if something else keeps it on. Turning pf off by hand
   (`pfctl -d`) is reported by `-status`, and the next `-block` turns it on
   again.
+
+**After a restart.** Windows keeps its firewall rules. On Linux and macOS the
+rules above are gone when the computer starts again, so whitehat keeps a list
+of its own blocks and closed ports in `/var/lib/whitehat/firewall-kept.json`,
+which only root can change. The hourly task (it also runs three minutes after
+start-up) puts them back from that list: each address is checked again as at
+`-block`, a block whose time is up is dropped, and each rule is read back
+from the firewall. It never goes by the record in the environment folder,
+which a person can change. Until that task has run, up to a few minutes after
+start-up, the blocks are not in force. It does this under every setting of
+"What whitehat does alone", because a block or a closed port is a change you
+made or allowed already. Only where whitehat's tasks were removed does
+nothing put them back; `-status` then says the firewall no longer has them.
 
 On Linux and macOS the programs (`nft`, `iptables`, `pfctl`) are run from
 fixed paths, never through a shell, and only when root owns them and nobody

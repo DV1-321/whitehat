@@ -449,9 +449,9 @@ func TestDescribeInWords(t *testing.T) {
 		t.Errorf("commands:\n%s", c)
 	}
 
-	// Protections switched on are not undone either, and it says so.
+	// The firewall can be put back as it was, and it says how.
 	p, _ = For(env, "firewall/here/off", "here")
-	if d := p.Describe(); !strings.Contains(d, "A protection it switches on stays on") || strings.Contains(d, "-undo") {
+	if d := p.Describe(); !strings.Contains(d, "only for the network types it was off for before") || !strings.Contains(d, "-undo -key firewall/here/off") {
 		t.Errorf("firewall:\n%s", d)
 	}
 	// A targeted fix can be, and says how; its target is passed apart from

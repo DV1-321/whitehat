@@ -42,6 +42,9 @@ type Control struct {
 	Check string // prints ok, bad:<detail> or skip:<reason>; changes nothing
 	Fix   string
 	Undo  string // empty: whitehat will not switch this protection off again
+	// UndoWas: Undo is given, as WHITEHAT_TARGET, what the check said before
+	// the fix (the log keeps it), so that it puts back only what was so.
+	UndoWas bool
 	// Does says in words what the fix does, for the person who agrees to it.
 	// Empty: the title says it (see DoesText). The command itself is shown
 	// only when asked for (whitehat fix -commands).
@@ -200,23 +203,46 @@ const wingetRows = `else { $pk = @(); $in = $false; $wo = @(& $w upgrade --sourc
 	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; ` +
 	`if (-not $in -and $wx) { throw ('winget could not list the updates (it ended with ' + $wx + '); is this computer online? Nothing was changed') }; `
 
+// otherFirewall sets $o to the firewalls of other makers that Windows'
+// Security Center lists as switched on. Such a program switches Windows
+// Firewall off on purpose and does that work itself; switching Windows
+// Firewall back on under it has two firewalls judge the same connections,
+// and the program switches it off again within the hour. Windows Server
+// keeps no such list, and then $o is empty. The name is the program's own
+// text, so only letters, digits and a few signs of it are kept.
+const otherFirewall = `$o = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct -ErrorAction SilentlyContinue | Where-Object { [int]$_.productState -band 0x1000 } | ForEach-Object { ("$($_.displayName)" -replace '[^\w .()+-]', '').Trim() } | Where-Object { $_ } | ForEach-Object { if ($_.Length -gt 60) { $_.Substring(0, 60) } else { $_ } }); `
+
+// fwProfiles sets $p to the network types a firewall undo is for: the ones
+// the check named before the fix, which reach it in WHITEHAT_TARGET, and
+// only the three names Windows has.
+const fwProfiles = `$p = @(($env:WHITEHAT_TARGET -replace '^[^:]*: ', '' -replace '^(off for|allowed by default on) ', '') -split ', ' | ForEach-Object { $_.Trim() } | Where-Object { @('Domain', 'Private', 'Public') -contains $_ }); ` +
+	`if (-not $p.Count) { throw 'the log does not say which network types this was for, so nothing was changed' }; `
+
 // Controls is the whole catalogue (see Supported and Control.OS).
 var Controls = []Control{
 	{
 		ID: "firewall-on", Title: "Windows Firewall is on for every network type",
-		Why:   "With the firewall off, every listening service is reachable from the network it is connected to.",
-		Ref:   "CIS Controls v8 4.5 (host firewall on end-user devices)",
-		Check: `$off = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object Name); if ($off) { 'bad:off for ' + ($off -join ', ') } else { 'ok' }`,
-		Fix:   `Set-NetFirewallProfile -All -Enabled True`,
-		Safe:  true,
+		Why: "With the firewall off, every listening service is reachable from the network it is connected to.",
+		Ref: "CIS Controls v8 4.5 (host firewall on end-user devices)",
+		Check: otherFirewall + `$off = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object Name); ` +
+			`if (-not $off) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } else { 'bad:off for ' + ($off -join ', ') }`,
+		Fix:     `Set-NetFirewallProfile -All -Enabled True`,
+		Undo:    fwProfiles + `Set-NetFirewallProfile -Name $p -Enabled False`,
+		UndoWas: true,
+		Does:    "It switches Windows Firewall on for every network type (home, work and public). Undo switches it off again, only for the network types it was off for before.",
+		Safe:    true,
 	},
 	{
 		ID: "firewall-inbound", Title: "Incoming connections are blocked unless a rule allows them",
-		Why:   "With 'allow' as the default, the firewall is on in name only.",
-		Ref:   "CIS Controls v8 4.5 (default-deny host firewall)",
-		Check: `$a = @(Get-NetFirewallProfile | Where-Object { "$($_.DefaultInboundAction)" -eq 'Allow' } | ForEach-Object Name); if ($a) { 'bad:allowed by default on ' + ($a -join ', ') } else { 'ok' }`,
-		Fix:   `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
-		Safe:  true,
+		Why: "With 'allow' as the default, the firewall is on in name only.",
+		Ref: "CIS Controls v8 4.5 (default-deny host firewall)",
+		Check: otherFirewall + `$a = @(Get-NetFirewallProfile | Where-Object { "$($_.DefaultInboundAction)" -eq 'Allow' } | ForEach-Object Name); ` +
+			`if (-not $a) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } else { 'bad:allowed by default on ' + ($a -join ', ') }`,
+		Fix:     `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
+		Undo:    fwProfiles + `Set-NetFirewallProfile -Name $p -DefaultInboundAction Allow`,
+		UndoWas: true,
+		Does:    "It has Windows Firewall turn away incoming connections that no rule allows, for every network type. Programs you allowed keep working. Undo puts back \"allow by default\", only for the network types that had it before.",
+		Safe:    true,
 	},
 	{
 		ID: "defender-realtime", Title: "Microsoft Defender real-time protection is on",
@@ -794,7 +820,13 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		if !lastFixed(opt.LogDir, id, opt.Where) {
 			return fmt.Errorf("%s does not show that whitehat fixed %s, so there is nothing of its own to undo", LogWords, id)
 		}
-		_, err := run(ctx, c.Undo, opt.Target)
+		target := opt.Target
+		if c.UndoWas {
+			if target = lastWas(opt.LogDir, id, opt.Where); target == "" {
+				return fmt.Errorf("%s does not say how %s was before whitehat fixed it, so whitehat cannot put that back; nothing was changed", LogWords, id)
+			}
+		}
+		_, err := run(ctx, c.Undo, target)
 		outcome := "undone"
 		if err != nil {
 			outcome = "undo failed"
@@ -803,6 +835,29 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		return err
 	}
 	return fmt.Errorf("unknown control %q", id)
+}
+
+// lastWas is what the check said before whitehat's last fix of the control,
+// as the log keeps it ("was: off for Public; ..."), or "".
+func lastWas(dir, id, where string) string {
+	b, err := readLog(dir, elevated())
+	if err != nil {
+		return ""
+	}
+	was := ""
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) != nil || e.ID != id || e.Target != "" || e.Where != where {
+			continue
+		}
+		was = ""
+		if e.Action == "fix" && e.Outcome == "fixed" {
+			if v, ok := strings.CutPrefix(e.Detail, "was: "); ok {
+				was, _, _ = strings.Cut(v, ";")
+			}
+		}
+	}
+	return strings.TrimSpace(was)
 }
 
 // LogName is the record of every change, one JSON object per line.

@@ -62,7 +62,7 @@ func TestAloneOnThePage(t *testing.T) {
 	p = page()
 	for _, want := range []string{"Last look: 2026-12-02 12:00 UTC on here, 5 checked; 1 put right, 1 left as you said you expect it, 1 could not be checked or fixed.",
 		"again within a day", "Something keeps switching this off", "not fixed", "tamper protection", "was: off for &lt;b&gt;Public&lt;/b&gt;",
-		"whitehat remediate -env &lt;this folder&gt; -undo uac-on", "whitehat will not switch this off again", `class="card alone"`} {
+		"whitehat remediate -env &lt;this folder&gt; -undo uac-on", "whitehat remediate -env &lt;this folder&gt; -undo firewall-on", `class="card alone"`} {
 		if !strings.Contains(p, want) {
 			t.Errorf("page lacks %q", want)
 		}

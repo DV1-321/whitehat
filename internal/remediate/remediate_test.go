@@ -105,7 +105,7 @@ func TestRemediate(t *testing.T) {
 	if err := Undo(ctx, m.run, "smb1-off", opt); err == nil {
 		t.Error("a second undo has nothing to undo")
 	}
-	for _, id := range []string{"firewall-on", "uac-prompt", "nonsense"} {
+	for _, id := range []string{"defender-realtime", "uac-prompt", "nonsense"} {
 		if err := Undo(ctx, m.run, id, opt); err == nil {
 			t.Errorf("undo %s should be refused", id)
 		}
