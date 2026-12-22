@@ -371,3 +371,36 @@ func TestOwnTaskStartsSomethingElse(t *testing.T) {
 		t.Errorf("%+v", ps)
 	}
 }
+
+// A task of whitehat's given a second thing to start is said, is no longer
+// whitehat's own (so the look-back counts it and no round starts it), and a
+// task with one action is left alone.
+func TestMoreActions(t *testing.T) {
+	const want, env = `C:\Program Files\whitehat\whitehat.exe`, `C:\env`
+	good := Task{Name: WatchTask, State: "Ready", Program: want, Arguments: `watch -popup -env "C:\env"`, User: "owner", Level: "Highest", Actions: 1}
+	there := func(string) bool { return true }
+	if ps := Judge([]Task{good}, want, nil, there); len(ps) != 0 || !good.Own(want, env) {
+		t.Fatalf("one action: %+v own=%v", ps, good.Own(want, env))
+	}
+	old := good
+	old.Actions = 0 // a list that does not say
+	if ps := Judge([]Task{old}, want, nil, there); len(ps) != 0 || !old.Own(want, env) {
+		t.Fatalf("no count: %+v", ps)
+	}
+	bad := good
+	bad.Actions = 2
+	ps := Judge([]Task{bad}, want, nil, there)
+	if len(ps) != 1 || ps[0].Code != "more-actions" || ps[0].Weak() || !strings.Contains(ps[0].Text(), "starts whitehat and then 1 more program") {
+		t.Fatalf("two actions: %+v", ps)
+	}
+	if bad.Own(want, env) {
+		t.Error("a task with two actions is still whitehat's own")
+	}
+	if why := Startable(bad, want, env, ps); why == "" {
+		t.Error("a round may start a task with two actions")
+	}
+	tasks, err := parseTasks(`[{"name":"whitehat live watch","state":"Ready","program":"x","arguments":"","actions":3}]`)
+	if err != nil || len(tasks) != 1 || tasks[0].Actions != 3 {
+		t.Errorf("parse: %+v %v", tasks, err)
+	}
+}

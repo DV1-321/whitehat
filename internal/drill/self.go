@@ -209,6 +209,7 @@ func tasks(p *part) {
 		{"unreadable", "it did not see a task turned into something else that runs with administrator rights", func(t *health.Task) {
 			t.Program, t.Arguments = "powershell.exe", "-File C:\\Users\\Public\\x.ps1"
 		}},
+		{"more-actions", "it did not see a task given a second program to start after whitehat", func(t *health.Task) { t.Actions = 2 }},
 	} {
 		t := good
 		c.change(&t)

@@ -53,6 +53,10 @@ type Task struct {
 	// Windows only: this computer has a battery, and the task does not start
 	// while it runs on it (Windows' default for a new task).
 	Battery bool `json:"battery"`
+	// Windows only: how many things the task starts, one after the other.
+	// Program and Arguments are the first; whitehat's own tasks have one. 0
+	// when the list does not say.
+	Actions int `json:"actions"`
 
 	// Linux and macOS only.
 	Ended string `json:"-"` // how the last run ended when that was not with a code of its own
@@ -122,7 +126,7 @@ const readTasks = `$bat = [bool]@(Get-CimInstance Win32_Battery -ErrorAction Sil
 	`$i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; $a = @($_.Actions)[0]; ` +
 	`[pscustomobject]@{ name = "$($_.TaskName)"; state = "$($_.State)"; program = "$($a.Execute)"; arguments = "$($a.Arguments)"; user = "$($_.Principal.UserId)"; level = "$($_.Principal.RunLevel)"; ` +
 	`logon = "$($_.Principal.LogonType)"; boot = [bool]@($_.Triggers | ForEach-Object { "$($_.CimClass.CimClassName)" } | Where-Object { $_ -eq 'MSFT_TaskBootTrigger' }).Count; ` +
-	`battery = ($bat -and [bool]$_.Settings.DisallowStartIfOnBatteries); ` +
+	`battery = ($bat -and [bool]$_.Settings.DisallowStartIfOnBatteries); actions = @($_.Actions).Count; ` +
 	`result = if ($i) { [int64]$i.LastTaskResult } else { 0 }; ` +
 	`last = if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } else { '' } } }); ` +
 	`if ($t.Count -eq 0) { '[]' } else { ConvertTo-Json -Compress -InputObject $t }`
@@ -284,7 +288,7 @@ var trailingSlashes = regexp.MustCompile(`(\\+)$`)
 // leaves these tasks out of its signs; any other command, however close,
 // is not whitehat's own.
 func (t Task) Own(want, env string) bool {
-	if want == "" || env == "" {
+	if want == "" || env == "" || t.Actions > 1 {
 		return false
 	}
 	if strings.HasPrefix(want, "/") {
@@ -386,7 +390,8 @@ type Problem struct {
 	// missing (the program it names is not there), unsafe (a person without
 	// administrator rights could replace the program), disabled, failed,
 	// unreadable (runs with administrator rights and starts no whitehat this
-	// can read), foreign (the same without administrator rights);
+	// can read), foreign (the same without administrator rights),
+	// more-actions (it starts whitehat and then something else);
 	// weak, the task still runs: via-powershell, battery (not on battery).
 	Code   string
 	Detail string
@@ -413,6 +418,8 @@ func (p Problem) Text() string {
 		return task + " runs with administrator rights and starts something whitehat cannot read as one of its own (" + d + "); register it again with the scripts of the release, or remove it if you did not make it"
 	case "foreign":
 		return task + " starts no whitehat program (" + d + "), so what it should do here does not happen; register it again with the scripts of the release, or remove it if you did not make it"
+	case "more-actions":
+		return task + " was changed: " + d + ". Open Task Scheduler and look at the task's Actions; register the task again to put it back, or remove it if you did not make it"
 	case "failed":
 		return task + " ended with an error: " + d
 	}
@@ -586,6 +593,13 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 			// a problem it does not know as the task's name and its detail.
 			out = append(out, Problem{t.Name, "via-powershell", "it still runs, but starts with administrator rights through PowerShell; register it again"})
 		}
+		if t.Actions > 1 {
+			// Whitehat's scripts give a task one thing to start. A second
+			// one runs with the task's rights under whitehat's name; the
+			// detail says so by itself, for an older whitehat on another
+			// computer that does not know the code.
+			out = append(out, Problem{t.Name, "more-actions", "it starts whitehat and then " + things(t.Actions-1) + " that whitehat's own scripts never add"})
+		}
 		if t.Battery {
 			// The detail, too, is for an older whitehat (see above).
 			out = append(out, Problem{t.Name, "battery", "it still runs, but not while this computer runs on battery; register it again"})
@@ -602,6 +616,13 @@ func Judge(tasks []Task, want string, unsafe func(string) string, exists func(st
 		}
 	}
 	return out
+}
+
+func things(n int) string {
+	if n == 1 {
+		return "1 more program"
+	}
+	return strconv.Itoa(n) + " more programs"
 }
 
 // ownName reports whether name is that of a task whitehat itself registers.

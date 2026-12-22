@@ -343,12 +343,13 @@ func markedOwn(snap *snapshot.Snapshot, name string) bool {
 // health.Problem's). A run that ended with an error, and a task that runs
 // but should be registered again, are left to "whitehat tasks".
 var jobTrouble = map[string]string{
-	"other-copy": "now starts another copy of whitehat than the installed one",
-	"missing":    "now starts a program that is not there",
-	"unsafe":     "now starts whitehat from a place that is not safe",
-	"unreadable": "now runs with administrator rights and starts something that is not whitehat's",
-	"foreign":    "now starts no whitehat program",
-	"disabled":   "was switched off",
+	"other-copy":   "now starts another copy of whitehat than the installed one",
+	"missing":      "now starts a program that is not there",
+	"unsafe":       "now starts whitehat from a place that is not safe",
+	"unreadable":   "now runs with administrator rights and starts something that is not whitehat's",
+	"foreign":      "now starts no whitehat program",
+	"disabled":     "was switched off",
+	"more-actions": "now starts something else after whitehat",
 }
 
 // ownJobsChanged lists whitehat's own jobs that this snapshot says are
