@@ -33,7 +33,11 @@ func inTurn(env string, do func() error) error {
 	// way for milliseconds, and on Windows a mark that is being deleted
 	// answers "access is denied" to both the making and the looking until it
 	// is gone. Only a folder that will not take the mark at all, with no mark
-	// in it, ends the wait early.
+	// in it, ends the wait early. One look that finds no mark proves nothing:
+	// with many writers the mark of one is often gone between the making
+	// that failed and the look. So the wait ends early only when no mark was
+	// there for a second of tries on end.
+	missing := 0
 	for start := time.Now(); ; time.Sleep(40 * time.Millisecond) {
 		f, err := safefile.Create(p, 0o600)
 		if err == nil {
@@ -43,10 +47,15 @@ func inTurn(env string, do func() error) error {
 		}
 		st, serr := os.Stat(p)
 		waited := time.Since(start)
+		if os.IsNotExist(serr) && !os.IsExist(err) {
+			missing++
+		} else {
+			missing = 0
+		}
 		switch {
 		case serr == nil && time.Since(st.ModTime()) > turnStale:
 			os.Remove(p)
-		case os.IsNotExist(serr) && waited > 2*time.Second:
+		case missing >= 25 && waited > 2*time.Second:
 			return fmt.Errorf("the answers cannot be written now: %w", err)
 		case waited > turnWait:
 			return fmt.Errorf("another whitehat has been writing the answers for %s; nothing was changed, try again in a moment", turnWait)
