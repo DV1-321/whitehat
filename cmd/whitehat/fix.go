@@ -287,14 +287,14 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if p.Blocked != "" {
 			fmt.Println("whitehat would not run these now: " + p.Blocked + "\n")
 		}
-		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in Windows PowerShell on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
+		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in " + shellOf(p.Host.OS) + " on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
 		return nil
 	}
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
 	}
 	if *commands {
-		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in Windows PowerShell on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
+		fmt.Print("The exact commands of the fix for: " + p.Finding.Title + "\nThey run in " + shellOf(p.Host.OS) + " on " + p.Where() + ". Nothing was run now.\n\n" + p.Commands())
 		return nil
 	}
 	if p.DecoyList {
@@ -481,4 +481,12 @@ func plainError(err error) string {
 		s += "."
 	}
 	return s
+}
+
+// shellOf names what runs a fix's commands on a system.
+func shellOf(os string) string {
+	if os == "windows" || os == "" {
+		return "Windows PowerShell"
+	}
+	return "the shell (sh)"
 }

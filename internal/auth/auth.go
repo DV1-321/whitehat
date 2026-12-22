@@ -51,7 +51,7 @@ const (
 	File = "signin.json"
 
 	iterations  = 600_000
-	minPass     = 6
+	minPass     = 8 // for a new one; a shorter one set before still signs in
 	maxPass     = 256
 	maxPasskeys = 10
 	freeTries   = 5

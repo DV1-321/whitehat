@@ -91,8 +91,8 @@ const addPasskeyForm = `<form class="col" method="post" action="{{.AddAction}}" 
 <button>Add a passkey</button><span class="pkmsg" role="status"></span></form>`
 
 const passphraseForm = `<form class="col" method="post" action="{{.PassAction}}">
-<input type="password" name="new" minlength="6" maxlength="256" required autocomplete="new-password" placeholder="Passphrase or PIN, 6 characters or more" aria-label="New passphrase">
-<input type="password" name="again" minlength="6" maxlength="256" required autocomplete="new-password" placeholder="The same again" aria-label="The same passphrase again">
+<input type="password" name="new" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Passphrase, 8 characters or more" aria-label="New passphrase">
+<input type="password" name="again" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="The same again" aria-label="The same passphrase again">
 <button>{{if .HasPass}}Change the passphrase{{else}}Set a passphrase{{end}}</button></form>`
 
 var welcomeTmpl = template.Must(template.New("welcome").Parse(pageHead + `<main class="narrow">

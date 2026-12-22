@@ -7,7 +7,7 @@ who you are. The first time it opens, it asks which you want:
 - **A passkey.** The browser's WebAuthn: Windows Hello (PIN, fingerprint,
   face), Touch ID, or a USB security key that checks a PIN or a fingerprint.
   whitehat keeps a public key and nothing secret.
-- **A passphrase.** Six characters or more, kept as a salted hash
+- **A passphrase.** Eight characters or more, kept as a salted hash
   (PBKDF2-HMAC-SHA256, 600,000 rounds). After five wrong tries the page makes
   you wait, longer each time, and a restart does not reset that.
 - **No sign-in.** The page opens as it did before.

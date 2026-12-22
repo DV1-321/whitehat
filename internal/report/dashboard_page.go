@@ -380,7 +380,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Coverage}}<details open><summary>{{len .Coverage}} things were not checked</summary><div class="body"><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul></div></details>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
 {{if .Unread}}<p class="muted">Earlier assessments that could not be read: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
 <p>{{if .Report}}The evidence for every finding is in the <a href="{{.Report}}">full report</a>{{if .PDF}} (<a href="{{.PDF}}">PDF</a>){{end}}.{{else}}The evidence for every finding is in the full report in this folder.{{end}}</p>
-<p class="muted">whitehat recommends; nothing was changed on any host. This page runs no script and loads nothing from the network. <span id="times"></span></p>
+<p class="muted">Looking at this page changes nothing: a change is made only when you press a button, or by what your charter lets whitehat do by itself. This page runs no script and loads nothing from the network. <span id="times"></span></p>
 </div>
 </section>
 </main>
