@@ -6,6 +6,8 @@
 # results with it, though nothing in the code had failed. Here a missing
 # runner shows as what it is: a Mac run that did not start.
 #
+# One job does both, so a push waits for one Mac runner and not for two.
+#
 # Each action is pinned to the commit of a release, as in ci.yml.
 name: checks (macOS)
 
@@ -29,10 +31,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test-macos:
-    name: tests (macOS)
+  # The tests, then the real launchd, sudo and osquery: whitehat is installed,
+  # starts with the computer, is replaced by a newer version and is taken away
+  # again.
+  mac:
+    name: tests and a real install (macOS)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,22 +47,9 @@ jobs:
           go-version: stable
       - name: Test
         run: go test ./...
-
-  # The real launchd, sudo and osquery: whitehat is installed, starts with the
-  # computer, is replaced by a newer version and is taken away again.
-  trial:
-    name: a real install (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: stable
       # They do more, or something else, with root's rights.
       - name: The tests as root
+        if: ${{ !cancelled() }}
         run: sudo env "PATH=$PATH" "GOCACHE=$RUNNER_TEMP/root-cache" "GOFLAGS=-buildvcs=false" "$(command -v go)" test ./internal/safefile ./internal/admindir ./internal/startup ./internal/isolate ./internal/health ./cmd/whitehat
       - name: Install, run, replace, remove
         if: ${{ !cancelled() }}
