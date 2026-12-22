@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -111,5 +112,21 @@ func TestLeftWords(t *testing.T) {
 	}
 	if got := leftWords(3); got != "3 more fixes on this computer need administrator rights" {
 		t.Error(got)
+	}
+}
+
+// A command of two words, as "decoy plant" is, starts again as two words.
+func TestTwoWordCommandStartsAgainAsTwoWords(t *testing.T) {
+	fs := flag.NewFlagSet("decoy plant", flag.ContinueOnError)
+	dir := fs.String("dir", "", "")
+	if err := fs.Parse([]string{"-dir", "here"}); err != nil {
+		t.Fatal(err)
+	}
+	var need *adminNeeded
+	if !errors.As(needsAdmin("why", fs, map[string]string{"dir": wholePath(*dir)}), &need) {
+		t.Fatal("not an adminNeeded")
+	}
+	if len(need.args) != 3 || need.args[0] != "decoy" || need.args[1] != "plant" || !filepath.IsAbs(strings.TrimPrefix(need.args[2], "-dir=")) {
+		t.Fatalf("args = %q", need.args)
 	}
 }

@@ -460,7 +460,7 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 		return nil, fmt.Errorf("%s", p.Blocked)
 	}
 	if p.DecoyList {
-		return nil, fmt.Errorf("the decoy list is kept by looking it over, not by a command: press Fix this on the finding, or run whitehat decoy review from an elevated prompt")
+		return nil, fmt.Errorf("the decoy list is kept by looking it over, not by a command: press Fix this on the finding, or run: whitehat decoy review")
 	}
 	run := p.runner(opt)
 	var out []remediate.Result

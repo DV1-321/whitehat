@@ -43,7 +43,7 @@ func hostsAsOf(env string, now time.Time) map[string]asOf {
 		how, again := "Collect from "+h.Name+" as you usually do and assess again.", ""
 		switch {
 		case h.Name == local && h.Collector == "osquery":
-			how, again = "To read it again now, from an elevated prompt: whitehat recheck -env "+wording.Arg(dir), "recheck"
+			how, again = "To read it again now: whitehat recheck -env "+wording.Arg(dir), "recheck"
 		case h.Collector == "osquery" && h.OS == "windows" && remediate.ValidDest(h.SSH):
 			how, again = "To read it again now, over your SSH access to it: whitehat recheck -env "+wording.Arg(dir)+" -host "+h.Name, "reread/"+h.Name
 		}

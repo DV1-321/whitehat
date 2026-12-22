@@ -387,7 +387,7 @@ func Needs(s State, model bool) []Need {
 	}
 	if !s.Isolated.IsZero() {
 		add(0, "isolated", "", "This computer has been cut off the network since "+s.Isolated.UTC().Format(stamp)+". Programs that were running on it are still running.",
-			"When it is safe, from an elevated prompt: whitehat isolate -env "+wording.Arg(env)+" -undo")
+			"When it is safe: whitehat isolate -env "+wording.Arg(env)+" -undo")
 	}
 	if len(s.Charter) > 0 {
 		add(1, "charter", "", "CHARTER.md is not as whitehat knew it on "+s.CharterSince.UTC().Format(stamp)+": "+strings.Join(s.Charter, "; ")+
@@ -557,7 +557,7 @@ func Needs(s State, model bool) []Need {
 		if h.Local {
 			// The computer whitehat runs on files its own inventory: nothing
 			// to copy.
-			how = wording.In("On whitehat's page, press \"Check this computer\" on the Dashboard or on this finding (Windows asks for administrator approval), or from an elevated prompt: whitehat recheck -env " + wording.Arg(env))
+			how = wording.In("On whitehat's page, press \"Check this computer\" on the Dashboard or on this finding (Windows asks for administrator approval), or run: whitehat recheck -env " + wording.Arg(env))
 		}
 		if h.Reads {
 			how = "whitehat reads " + h.Name + " again by itself over your SSH access, and tries every 6 hours while that fails. See that " + h.Name + " is on and that ssh to the address in the charter's ssh column works without a password. To read it now: whitehat recheck -env " + wording.Arg(env) + " -host " + h.Name

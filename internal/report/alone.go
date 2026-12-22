@@ -104,7 +104,7 @@ func aloneView(env string, now time.Time) *dashAlone {
 			case a.Key != "":
 				d.Undo = "whitehat fix -env <this folder> -undo -key " + a.Key
 			default:
-				d.Keep = "To put it back as it was: whitehat fix -env <this folder> -undo -key <its finding's key>, from an elevated prompt."
+				d.Keep = "To put it back as it was: whitehat fix -env <this folder> -undo -key <its finding's key>."
 			}
 		}
 		v.Acts = append(v.Acts, d)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // adminNeeded is what a command answers when all it lacks is administrator
@@ -37,7 +38,7 @@ var unattended = []string{"yes", "auto", "progress", "pause", "quiet"}
 // of the home folder would mean the same there.
 func needsAdmin(why string, fs *flag.FlagSet, whole map[string]string) error {
 	e := &adminNeeded{why: why}
-	args, set, alone := []string{fs.Name()}, map[string]bool{}, false
+	args, set, alone := strings.Fields(fs.Name()), map[string]bool{}, false
 	fs.Visit(func(f *flag.Flag) {
 		v := f.Value.String()
 		if slices.Contains(unattended, f.Name) && v == "true" {

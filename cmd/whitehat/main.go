@@ -1266,7 +1266,7 @@ func cmdWatch(ctx context.Context, args []string) error {
 	if *pop {
 		opt.Notify = func(isolated bool) {
 			if isolated {
-				messageBox("whitehat: network cut", "whitehat saw two or more signs of an attack on this computer and cut it off the network. Programs already running are still running. Read watch-alerts.jsonl in the environment folder. To reconnect when it is safe, run from an elevated prompt: whitehat isolate -undo")
+				messageBox("whitehat: network cut", "whitehat saw two or more signs of an attack on this computer and cut it off the network. Programs already running are still running. Read watch-alerts.jsonl in the environment folder. To reconnect when it is safe, run: whitehat isolate -undo   (it asks for administrator rights itself)")
 			} else {
 				messageBox("whitehat: signs of an attack", "whitehat saw signs of an attack on this computer in the last 30 minutes: two or more different signs, or a decoy that was tripped. It did NOT cut the network. If you cannot explain them, disconnect this computer now. Details: whitehat watch -status")
 			}
@@ -1734,7 +1734,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 	// else could have written is shown to the person first.
 	listed := func() error {
 		if !collect.Elevated() {
-			return fmt.Errorf("decoy %s needs administrator rights: the list of decoys is kept where only administrators can change it, so that a program running as you cannot add a file to it for \"decoy remove\" to delete, or take a decoy off it. Run it from an elevated prompt; nothing was changed", args[0])
+			return needsAdmin("decoy "+args[0]+" needs administrator rights (the list of decoys is kept where only administrators can change it, so that a program running as you cannot add a file to it for \"decoy remove\" to delete, or take a decoy off it); nothing was changed", fs, map[string]string{"dir": wholePath(*dir)})
 		}
 		return trustDecoyList(list, in)
 	}
@@ -1775,7 +1775,7 @@ func cmdDecoy(ctx context.Context, args []string) error {
 			return err
 		}
 		if len(added) > 0 {
-			fmt.Printf("\nRecorded in %s. Leave these files alone: every collection and the live watch now check that they are unchanged.\nThey hold random filler, no real passwords. A changed or deleted decoy is reported.\nSomeone who only reads one is seen only on Windows, and only after you run, from an elevated prompt: whitehat decoy audit\n", list)
+			fmt.Printf("\nRecorded in %s. Leave these files alone: every collection and the live watch now check that they are unchanged.\nThey hold random filler, no real passwords. A changed or deleted decoy is reported.\nSomeone who only reads one is seen only on Windows, and only after you run: whitehat decoy audit\n", list)
 		}
 		return nil
 	case "account":
@@ -1833,14 +1833,14 @@ func cmdDecoy(ctx context.Context, args []string) error {
 		return nil
 	case "status":
 		if why := decoy.Untrusted(list); why != "" {
-			fmt.Printf("The decoy list may not be the one whitehat wrote: %s.\nUntil you look it over, from an elevated prompt with: whitehat decoy review, what follows rests on it.\n\n", why)
+			fmt.Printf("The decoy list may not be the one whitehat wrote: %s.\nUntil you look it over, with: whitehat decoy review, what follows rests on it.\n\n", why)
 		}
 		rows, err := decoy.Check(list)
 		if err != nil {
 			return err
 		}
 		if rows == nil {
-			fmt.Println("No decoys are planted on this computer. Plant some, from an elevated prompt, with: whitehat decoy plant -dir <folder>")
+			fmt.Println("No decoys are planted on this computer. Plant some with: whitehat decoy plant -dir <folder>")
 			return nil
 		}
 		for _, r := range rows {

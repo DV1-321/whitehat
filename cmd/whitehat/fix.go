@@ -150,6 +150,9 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if *key != "" || *proposal != "" || *undo || *list || *propose {
 			return fmt.Errorf("-all goes by itself: it takes no -key, -proposal, -undo, -list or -propose")
 		}
+		if *part == "admin" && !collect.Elevated() {
+			return lacks()
+		}
 		left, err := fixAll(ctx, dir, dataOf(*data, dir), allOptions{Part: *part, Yes: *yes, NoCheck: *noCheck, Prog: *prog, More: *more})
 		if err != nil || left == 0 {
 			return err
