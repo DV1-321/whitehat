@@ -143,13 +143,13 @@ const FutureTolerance = 24 * time.Hour
 // A snapshot dated after now (plus FutureTolerance) is refused: its timestamp
 // is self-reported, and a file dated far ahead would otherwise look fresh and
 // stay "newest" forever.
+//
+// A program that stays up (the page, the live watch) asks this many times
+// over, and a folder holds a month of inventories. So what each file says of
+// itself is remembered for as long as its size and time stay the same, and
+// only a file that is new or changed is read again (latest.go).
 func LoadLatest(dir string, now time.Time) (map[string]*Snapshot, []string, error) {
-	hist, problems, err := LoadHistory(dir, now)
-	if err != nil {
-		return nil, nil, err
-	}
-	latest, _ := Newest(hist)
-	return latest, problems, nil
+	return loadLatest(dir, now)
 }
 
 // Elevated reports whether the collector had administrator or root rights

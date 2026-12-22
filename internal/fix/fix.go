@@ -17,7 +17,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -28,6 +27,7 @@ import (
 	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/hostname"
+	"whitehat/internal/lastread"
 	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/wording"
@@ -97,11 +97,11 @@ func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, 
 	var newest *past
 	var bad error
 	for _, f := range files {
-		var run past
-		b, err := os.ReadFile(f)
-		if err == nil {
-			err = json.Unmarshal(b, &run)
-		}
+		run, err := lastread.File(f, func(b []byte) (past, error) {
+			var run past
+			err := json.Unmarshal(b, &run)
+			return run, err
+		})
 		if err != nil {
 			bad = fmt.Errorf("%s: %v", f, err)
 			continue
@@ -120,7 +120,8 @@ func newestWith(env string, has func([]assess.Finding) bool) ([]assess.Finding, 
 		}
 		return nil, fmt.Errorf("no assessment found in %s; run: whitehat assess -env %s", filepath.Join(env, "reports"), wording.Arg(env))
 	}
-	return newest.Findings, nil
+	// What was remembered is shared; the caller's list is its own.
+	return append([]assess.Finding(nil), newest.Findings...), nil
 }
 
 // LocalHost names the charter host that is this computer, or "". It goes by

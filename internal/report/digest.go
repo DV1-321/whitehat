@@ -3,7 +3,6 @@ package report
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/decide"
+	"whitehat/internal/lastread"
 	"whitehat/internal/pdf"
 	"whitehat/internal/safefile"
 	"whitehat/internal/wording"
@@ -47,11 +47,19 @@ type pastRun struct {
 func loadRuns(env string, now time.Time) (runs []pastRun, unread []string) {
 	files, _ := filepath.Glob(filepath.Join(env, "reports", "*-findings.json"))
 	for _, f := range files {
-		b, err := os.ReadFile(f)
-		var r pastRun
-		if err == nil {
-			err = json.Unmarshal(b, &r)
-		}
+		r, err := lastread.File(f, func(b []byte) (pastRun, error) {
+			var r pastRun
+			err := json.Unmarshal(b, &r)
+			return r, err
+		})
+		// What was remembered is shared; this run's lists are its own, since
+		// they are sorted and marked further on.
+		r.Findings = append([]assess.Finding(nil), r.Findings...)
+		r.Checks = append([]assess.Check(nil), r.Checks...)
+		r.Coverage = append([]string(nil), r.Coverage...)
+		r.Asks = append([]assess.Ask(nil), r.Asks...)
+		r.Habits = append([]assess.Habit(nil), r.Habits...)
+		r.HabitHosts = append([]string(nil), r.HabitHosts...)
 		if err != nil || r.At.IsZero() {
 			unread = append(unread, filepath.Base(f))
 			continue
