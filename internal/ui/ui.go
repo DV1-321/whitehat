@@ -234,9 +234,9 @@ var actions = []action{
 		args: func(s *Server) []string { return []string{"hunt", "-env", s.Env} }},
 	{Action: report.Action{ID: "decoy-status", Label: "Decoy files", Hint: "Are the decoy files planted on this computer still as they were? A changed or deleted decoy means something went through that folder. Changes nothing."},
 		args: func(s *Server) []string { return []string{"decoy", "status"} }},
-	{Action: report.Action{ID: "charter", Label: "Check charter", Hint: "Validate CHARTER.md and list its hosts."},
+	{Action: report.Action{ID: "charter", Label: "Check charter", Hint: "Read your rules file (CHARTER.md), say whether anything in it is wrong, and list your computers. Changes nothing."},
 		args: func(s *Server) []string { return []string{"charter", "-env", s.Env} }},
-	{Action: report.Action{ID: "trim", Label: "Trim logs", Hint: "Remove dated reports, snapshots and alerts older than the charter allows (30 days unless it says otherwise). Anything near a recorded incident is kept. This also runs after every assessment."},
+	{Action: report.Action{ID: "trim", Label: "Trim logs", Hint: "Remove dated reports, snapshots and alerts older than 30 days (or the number of days your rules file sets). Anything near a recorded incident is kept. This also runs after every assessment."},
 		args: func(s *Server) []string { return []string{"trim", "-env", s.Env} }},
 	{Action: report.Action{ID: "collect-help", Label: "How to collect", Hint: "How to read a computer other than this one: the commands to run there."},
 		text: func(s *Server) string {
@@ -250,7 +250,7 @@ var actions = []action{
 	{Action: report.Action{ID: "recheck", Label: "Check this computer again", Hint: "After you fixed something here: read this computer again and assess, so the findings show how it stands now. Read-only; Windows asks for administrator approval; takes a few minutes."}},
 	{Action: report.Action{ID: "protect-check", Label: "Check protections", Hint: "Check this computer's baseline protections (firewall, antivirus, UAC, SMBv1, Guest, this folder's permissions). Changes nothing."},
 		args: func(s *Server) []string { return []string{"remediate", "-env", s.Env} }},
-	{Action: report.Action{ID: "protect-fix", Label: "Fix protections", Hint: "Switch back on whatever that check found wrong. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: report.Action{ID: "protect-fix", Label: "Fix protections", Hint: "Switch back on whatever that check found wrong. Asks you to confirm first. Where whitehat may only report, pressing it says how to change that."}},
 	{Action: confirmFix, hidden: true},
 	{Action: report.Action{ID: "watch-status", Label: "Live watch status", Hint: "Is the live watch running on this computer, what did its last check see, and its recent alerts."},
 		args: func(s *Server) []string { return []string{"watch", "-status", "-env", s.Env} }},
@@ -260,7 +260,7 @@ var actions = []action{
 	{Action: report.Action{ID: "self-repair", Label: "Self-repair", Hint: "When its own files differ from the published release: fetch that release's setup program, check it against the list its owner signed, and install it again. Windows asks for administrator approval."}},
 	{Action: report.Action{ID: "start-with", Label: "Start with this computer", Hint: "Have whitehat start by itself from the moment this computer is switched on, before anyone signs in, and go on looking after it every hour. Press it again when a task of whitehat is gone or does not work. Windows asks for administrator approval once. What it may do by itself is what your charter says."}},
 	{Action: report.Action{ID: "update-now", Label: "Update now", Hint: "Install the newest release, if there is one and its owner signed it, and try it out. If it does not work here, this version is put back. Windows asks for administrator approval; takes a few minutes."}},
-	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network. Asks you to confirm first. Needs the charter to allow it."}},
+	{Action: report.Action{ID: "emergency", Label: "Emergency stop", Hint: "Cut this computer off the network at once. Asks you to confirm first. It has to be allowed beforehand; pressing it says how."}},
 	{Action: report.Action{ID: "reconnect", Label: "Reconnect", Hint: "Undo an emergency stop: enable the network adapters it disabled."}},
 	{Action: report.Action{ID: "stop", Label: "Stop this page", Hint: "Shut the local server down. The saved overview file stays."}},
 	{Action: confirmStop, hidden: true},
@@ -289,7 +289,7 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 		res.Output, res.Failed = sentence(err.Error()), true
 	case c.Rules.AutoActions == "none":
 		res.Failed = true
-		res.Output = "The charter says auto_actions: none, so whitehat only reports and nothing was changed.\n\n" +
+		res.Output = "whitehat may only report on this computer, so nothing was changed.\n\n" +
 			"\"Check protections\" shows what is wrong and the findings say how to fix each by hand.\n\n" +
 			"To let whitehat fix them when you ask: Settings, \"What whitehat does alone\", choose \"Fix what I press Fix this on\" and press Save."
 	case id == "protect-fix":
@@ -384,7 +384,7 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 		res.Failed = true
 		res.Output = "Emergency stop is switched off for this environment, so nothing was done.\n\n" +
 			"To cut this computer off the network right now, pull the network cable or switch Wi-Fi off.\n\n" +
-			"To enable the button, add this row to the Rules table in CHARTER.md (only you edit the charter):\n    | emergency_isolation | allowed |"
+			"The button works once you allow it. That is a line only you can write, so that nothing else can switch it on: open the file CHARTER.md in whitehat's folder and add this row to its Rules table:\n    | emergency_isolation | allowed |"
 	case manual() != nil:
 		res.Failed = true
 		res.Output = "Nothing was done: " + manual().Error() + ".\n\nPulling the network cable or switching Wi-Fi off does the same."
@@ -489,7 +489,9 @@ func (s *Server) Handler() http.Handler {
 			s.page(w, nil, nil)
 		case r.Method == http.MethodGet && r.URL.Path == "/history":
 			var b bytes.Buffer
-			if err := report.WriteHistory(&b, report.History(s.Env, s.now())); err != nil {
+			hist := report.History(s.Env, s.now())
+			hist.Dev = s.dev(r)
+			if err := report.WriteHistory(&b, hist); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}

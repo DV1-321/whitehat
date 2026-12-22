@@ -188,7 +188,7 @@ func TestUI(t *testing.T) {
 	}
 	// Fix protections follows the charter's auto_actions rule the same way.
 	for _, id := range []string{"protect-fix", "protect-fix-confirm"} {
-		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "auto_actions: none") || len(elevated) != 0 {
+		if _, page, _ := do(t, s, "POST", "/run/"+id, nil); !strings.Contains(page, "may only report on this computer") || len(elevated) != 0 {
 			t.Fatalf("%s under auto_actions none: elevated=%v", id, elevated)
 		}
 	}

@@ -46,6 +46,8 @@ type HistoryView struct {
 	Oldest                  []HistoryOpen
 	Unanswered              []HistoryChange
 	Unread                  []string
+	// Dev shows the technical notes too: the page's developer mode.
+	Dev bool
 }
 
 // maxHistoryRuns bounds the table of assessments; the newest are kept.
@@ -194,10 +196,11 @@ td,th{text-align:left;padding:5px 12px 5px 0;border-top:1px solid var(--line);ve
 th{color:var(--muted);font-weight:600;border-top:0}
 td.n,th.n{text-align:right;white-space:nowrap}
 .critical,.high{color:var(--bad);font-weight:600}.medium{color:var(--warn);font-weight:600}.low,.info{color:var(--muted)}
-.up{color:var(--warn)}.down{color:var(--good)}</style>
+.up{color:var(--warn)}.down{color:var(--good)}
+main:not(.dev) .tech{display:none!important}main.dev .easy{display:none!important}</style>
 </head>
 <body>
-<main>
+<main{{if .Dev}} class="dev"{{end}}>
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>History</h1>
 <p class="muted">whitehat v{{.Version}} · read {{.Written}} · <a href="/">Back to the overview</a></p>
@@ -207,21 +210,21 @@ td.n,th.n{text-align:right;white-space:nowrap}
 <div class="card">{{if .Unanswered}}<table><tr><th>Severity</th><th>Host</th><th>Change</th><th>Last seen in the assessment of</th></tr>
 {{range .Unanswered}}<tr><td class="{{.Severity}}">{{.Severity}}</td><td>{{.Host}}</td><td>{{.Title}}</td><td>{{.Seen}}</td></tr>
 {{end}}</table>
-<p class="muted">To answer one in a terminal: <code>whitehat decisions -env &lt;folder&gt;</code> lists what you have answered; the report of that assessment has the detail.</p>{{else}}<p>None. Every change whitehat still has a record of is either still a finding or was answered.</p>{{end}}</div>
+<p class="muted easy">These are for you to read. If you recognise them all, nothing more is needed. If one is a surprise, treat it as a problem and start with <b>Check this computer</b> on the overview.</p><p class="muted tech">To answer one in a terminal: <code>whitehat decisions -env &lt;folder&gt;</code> lists what you have answered; the report of that assessment has the detail.</p>{{else}}<p>None. Every change whitehat still has a record of is either still a finding or was answered.</p>{{end}}</div>
 
 <h2 id="oldest">Open the longest</h2>
 <div class="card">{{if .Oldest}}<table><tr><th>Severity</th><th>Host</th><th>Finding</th><th>First seen</th><th class="n">Days</th></tr>
 {{range .Oldest}}<tr><td class="{{.Severity}}">{{.Severity}}</td><td>{{if .Host}}{{.Host}}{{else}}(environment){{end}}</td><td>{{.Title}}</td><td>{{.Since}}</td><td class="n">{{.Days}}</td></tr>
 {{end}}</table>{{else}}<p>Nothing is open.</p>{{end}}</div>
-<p class="muted">"First seen" is the oldest assessment whitehat still has that lists the finding. Records are trimmed after the number of days the charter sets, so a finding can be older than this says.</p>
+<p class="muted tech">"First seen" is the oldest assessment whitehat still has that lists the finding. Records are trimmed after the number of days the charter sets, so a finding can be older than this says.</p>
 
 <h2 id="runs">Assessments</h2>
 <div class="card"><table><tr><th>When</th><th class="n">Open</th><th class="n">New</th><th class="n">Resolved</th><th class="n">Critical</th><th class="n">High</th><th class="n">Medium</th><th class="n">Low</th><th class="n">Info</th><th>Report</th></tr>
 {{range .Runs}}<tr><td>{{.At}}</td><td class="n">{{.Open}}</td><td class="n{{if .New}} up{{end}}">{{if .First}}-{{else}}{{.New}}{{end}}</td><td class="n{{if .Resolved}} down{{end}}">{{if .First}}-{{else}}{{.Resolved}}{{end}}</td><td class="n">{{.Critical}}</td><td class="n">{{.High}}</td><td class="n">{{.Medium}}</td><td class="n">{{.Low}}</td><td class="n">{{.Info}}</td><td>{{if .Report}}<a href="/{{.Report}}">open</a>{{end}}</td></tr>
 {{end}}</table></div>
-<p class="muted">New and resolved compare each assessment with the one before it. Each row is what that assessment found: a finding fixed since, or one you said you expect, is still in its counts.</p>
+<p class="muted tech">New and resolved compare each assessment with the one before it. Each row is what that assessment found: a finding fixed since, or one you said you expect, is still in its counts.</p>
 {{end}}
-{{if .Unread}}<p class="muted">Not used, because they could not be read: {{range $i, $f := .Unread}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
+{{if .Unread}}<p class="muted tech">Not used, because they could not be read: {{range $i, $f := .Unread}}{{if $i}}, {{end}}{{$f}}{{end}}.</p>{{end}}
 <p class="muted"><span id="times"></span></p>
 </main>
 </body>

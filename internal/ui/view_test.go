@@ -85,3 +85,39 @@ func TestSettingsSections(t *testing.T) {
 		}
 	}
 }
+
+// Settings and History follow the same choice as the overview: the plain
+// view hides the technical notes, developer mode shows them, and neither
+// takes a button away.
+func TestViewChoiceOnOtherPages(t *testing.T) {
+	env := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(testutil.Root(), "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), raw, 0o640)
+	s := &Server{Env: env, Data: t.TempDir(), Token: "tok", Host: host}
+	noSignin(s)
+	jar := map[string]string{}
+	for _, path := range []string{"/settings", "/history"} {
+		_, page, _ := ask(s, jar, "GET", path, nil)
+		if !strings.Contains(page, "<main>") || !strings.Contains(page, "main:not(.dev) .tech{display:none") {
+			t.Errorf("%s does not start in the plain view", path)
+		}
+	}
+	_, plain, _ := ask(s, jar, "GET", "/settings", nil)
+	ask(s, jar, "POST", "/view/dev", nil)
+	for _, path := range []string{"/settings", "/history"} {
+		if _, page, _ := ask(s, jar, "GET", path, nil); !strings.Contains(page, `<main class="dev">`) {
+			t.Errorf("%s does not follow developer mode", path)
+		}
+	}
+	_, dev, _ := ask(s, jar, "GET", "/settings", nil)
+	if a, b := strings.Count(plain, "<form "), strings.Count(dev, "<form "); a != b || a == 0 {
+		t.Errorf("the views of Settings differ in their buttons: %d and %d forms", a, b)
+	}
+	// The plain view opens on what whitehat does alone, not on group sharing.
+	if !strings.Contains(plain, "#alone{display:block}") {
+		t.Error("Settings does not open on the section most owners need")
+	}
+}

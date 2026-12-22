@@ -296,6 +296,7 @@ type settingsView struct {
 	passkeyView
 	Version, Output  string
 	Failed, Required bool
+	Dev              bool // developer mode: the technical parts show
 	Passkeys         []pkRow
 	Share            *shareView
 	Notify           *notifyView
@@ -405,7 +406,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, st *auth.State
 			return
 		}
 	}
-	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(),
+	v := settingsView{passkeyView: s.passkeyView(st, "Settings", ""), Version: report.Version, Required: st.Required(), Dev: s.dev(r),
 		Share: s.shareView(), Notify: s.notifyView(), Alone: s.aloneView(r.Context()), Updates: s.updatesView(r.Context()), Phone: s.phoneView(), Feeds: s.feedsView(), Env: s.Env, Data: s.Data, Model: s.Model, Second: s.Second, ModelWhere: s.ModelWhere, CloudOff: s.cloudOff()}
 	for i, p := range st.Passkeys {
 		v.Passkeys = append(v.Passkeys, pkRow{i, p.Name, p.Added.Format("2006-01-02")})
