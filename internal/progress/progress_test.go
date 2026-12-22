@@ -23,7 +23,7 @@ func TestTracker(t *testing.T) {
 		t.Errorf("at: %+v", n)
 	}
 	tr.Item(1, 2, "second")
-	if n, _ := Load(env); n.Percent() != 58 { // (1 + 0.75) / 3
+	if n, _ := Load(env); n.Percent() != 25 { // the second of two items has just begun: (1 + 3/2) of 10
 		t.Errorf("percent %d", n.Percent())
 	}
 	tr.End(Part, "still there")
@@ -60,7 +60,7 @@ func TestTracker(t *testing.T) {
 func TestPercentBounds(t *testing.T) {
 	now := time.Now()
 	n := Note{Steps: []string{Approve, Fix, Check}, Started: now, Updated: now}
-	if p := n.Percent(); p != 16 {
+	if p := n.Percent(); p != 5 {
 		t.Errorf("first step: %d", p)
 	}
 	n.Step, n.Part, n.Parts = 2, 9, 10
@@ -69,5 +69,34 @@ func TestPercentBounds(t *testing.T) {
 	}
 	if !n.Running(now) || n.Stopped(now) || !n.Stopped(now.Add(Stale)) {
 		t.Error("running and stopped")
+	}
+}
+
+// The bar moves while a step runs, and never reaches the step's end before
+// the step is over: a check that takes minutes must not look stuck.
+func TestPercentMovesWithTime(t *testing.T) {
+	at := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	n := Note{Steps: []string{Approve, Fix, Check}, Step: 2, Started: at, Updated: at, Since: at}
+	last := n.PercentAt(at)
+	if last != 40 {
+		t.Errorf("the check begins after the approval and the fix: %d", last)
+	}
+	for _, after := range []time.Duration{20 * time.Second, time.Minute, 3 * time.Minute, 10 * time.Minute} {
+		p := n.PercentAt(at.Add(after))
+		if p <= last && last < 95 {
+			t.Errorf("after %s the bar stood still at %d", after, p)
+		}
+		last = p
+	}
+	if p := n.PercentAt(at.Add(5 * time.Hour)); p != 95 {
+		t.Errorf("never full before it ends: %d", p)
+	}
+	// A clock that went back, or a note without the time: no bar that jumps.
+	if p := n.PercentAt(at.Add(-time.Hour)); p != 40 {
+		t.Errorf("before the step began: %d", p)
+	}
+	n.Since = time.Time{}
+	if p := n.PercentAt(at.Add(time.Hour)); p != 70 {
+		t.Errorf("an older note stays in the middle of its step: %d", p)
 	}
 }

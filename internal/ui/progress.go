@@ -309,7 +309,7 @@ func progressReload(n progress.Note) int {
 
 // progressView puts the note in words for the page.
 func progressView(n progress.Note, now time.Time) *report.Progress {
-	v := &report.Progress{Title: n.Title, Percent: n.Percent(), Act: n.Act, Result: n.Result, Log: n.Log}
+	v := &report.Progress{Title: n.Title, Percent: n.PercentAt(now), Act: n.Act, Result: n.Result, Log: n.Log}
 	step := n.Steps[n.Step]
 	switch {
 	case !n.Ended.IsZero():

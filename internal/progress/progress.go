@@ -10,6 +10,7 @@ package progress
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,9 @@ type Note struct {
 	Doing   string    `json:"doing,omitempty"` // what happens now, in one line
 	Act     string    `json:"act,omitempty"`   // what the person has to do now
 	Started time.Time `json:"started"`
+	// Since is when the current step, or the current item of it, began. The
+	// bar moves on from there while the step runs.
+	Since   time.Time `json:"since,omitempty"`
 	Updated time.Time `json:"updated"`
 	Ended   time.Time `json:"ended,omitempty"`
 	Outcome string    `json:"outcome,omitempty"`
@@ -112,21 +116,56 @@ func (n Note) Shows(now time.Time) bool {
 	return n.Ended.IsZero() || now.Sub(n.Ended) < Shown
 }
 
-// Percent is how far the fix has come, for the bar.
-func (n Note) Percent() int {
+// weight is the share of the bar each step gets: about how long it takes
+// next to the others. Reading the computer again is most of a fix.
+var weight = map[string]float64{Approve: 1, Fix: 3, Check: 6}
+
+// usual is about how long one step, or one item of it, takes. Nothing waits
+// for it: it only sets how fast the bar moves while the step runs.
+var usual = map[string]time.Duration{Fix: 40 * time.Second, Check: 2 * time.Minute}
+
+// Percent is how far the fix had come when it was last heard from.
+func (n Note) Percent() int { return n.PercentAt(n.Updated) }
+
+// PercentAt is how far the fix has come at now, for the bar. Within a step
+// the bar keeps moving with the time the step has run, quickly at first and
+// then slower, so that a step that takes minutes does not look stuck; it
+// never reaches the end of the step before the step is over.
+func (n Note) PercentAt(now time.Time) int {
 	if !n.Ended.IsZero() {
 		return 100
 	}
-	steps := len(n.Steps)
-	if steps == 0 {
+	if len(n.Steps) == 0 || n.Step < 0 || n.Step >= len(n.Steps) {
 		return 0
 	}
-	// The middle of the current step, or how far its items have come.
-	within := 0.5
-	if n.Parts > 0 {
-		within = (float64(n.Part) + 0.5) / float64(n.Parts)
+	var total, before, cur float64
+	for i, s := range n.Steps {
+		w := weight[s]
+		if w == 0 {
+			w = 1
+		}
+		total += w
+		switch {
+		case i < n.Step:
+			before += w
+		case i == n.Step:
+			cur = w
+		}
 	}
-	p := int((float64(n.Step) + within) / float64(steps) * 100)
+	// How far the step, or its current item, has come. Waiting for the
+	// person has no usual time: the bar stays in the middle of that step.
+	moved := 0.5
+	if u := usual[n.Steps[n.Step]]; u > 0 && !n.Since.IsZero() {
+		moved = 0
+		if run := now.Sub(n.Since); run > 0 {
+			moved = 1 - math.Exp(-run.Seconds()/u.Seconds())
+		}
+	}
+	within := moved
+	if n.Parts > 0 {
+		within = (float64(n.Part) + moved) / float64(n.Parts)
+	}
+	p := int((before + within*cur) / total * 100)
 	switch {
 	case p < 5:
 		return 5
@@ -153,7 +192,7 @@ func Open(env, title, host, key string, steps []string) *Tracker {
 		return t
 	}
 	now := t.now()
-	t.n = Note{Title: title, Host: host, Key: key, Steps: steps, Started: now, Updated: now}
+	t.n = Note{Title: title, Host: host, Key: key, Steps: steps, Started: now, Updated: now, Since: now}
 	t.save()
 	return t
 }
@@ -176,7 +215,7 @@ func (t *Tracker) At(step, doing string) {
 			t.n.Step = i
 		}
 	}
-	t.n.Doing, t.n.Act, t.n.Part, t.n.Parts = doing, "", 0, 0
+	t.n.Doing, t.n.Act, t.n.Part, t.n.Parts, t.n.Since = doing, "", 0, 0, t.now()
 	t.save()
 }
 
@@ -184,6 +223,9 @@ func (t *Tracker) At(step, doing string) {
 func (t *Tracker) Item(i, of int, doing string) {
 	if t == nil || !t.n.Ended.IsZero() {
 		return
+	}
+	if i != t.n.Part || of != t.n.Parts {
+		t.n.Since = t.now()
 	}
 	t.n.Part, t.n.Parts, t.n.Doing = i, of, doing
 	t.save()
