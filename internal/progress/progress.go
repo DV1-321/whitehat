@@ -61,12 +61,15 @@ type Note struct {
 	Started time.Time `json:"started"`
 	// Since is when the current step, or the current item of it, began. The
 	// bar moves on from there while the step runs.
-	Since   time.Time `json:"since,omitempty"`
-	Updated time.Time `json:"updated"`
-	Ended   time.Time `json:"ended,omitempty"`
-	Outcome string    `json:"outcome,omitempty"`
-	Result  string    `json:"result,omitempty"` // how it ended, in one line
-	Log     string    `json:"log,omitempty"`    // the details, shown only on request
+	Since time.Time `json:"since,omitempty"`
+	// Usual is how long that step or item took on earlier runs for the same
+	// finding, when whitehat has timed one. The bar and the page go by it.
+	Usual   time.Duration `json:"usual,omitempty"`
+	Updated time.Time     `json:"updated"`
+	Ended   time.Time     `json:"ended,omitempty"`
+	Outcome string        `json:"outcome,omitempty"`
+	Result  string        `json:"result,omitempty"` // how it ended, in one line
+	Log     string        `json:"log,omitempty"`    // the details, shown only on request
 	// Gone and Still count the problems of a run that fixes several at once
 	// (whitehat fix -all), which may be carried out by two programs in turn.
 	Gone  int `json:"gone,omitempty"`
@@ -155,11 +158,22 @@ func (n Note) PercentAt(now time.Time) int {
 	// How far the step, or its current item, has come. Waiting for the
 	// person has no usual time: the bar stays in the middle of that step.
 	moved := 0.5
-	if u := usual[n.Steps[n.Step]]; u > 0 && !n.Since.IsZero() {
+	run := now.Sub(n.Since)
+	switch u := usual[n.Steps[n.Step]]; {
+	case n.Since.IsZero() || u == 0:
+	case run <= 0:
 		moved = 0
-		if run := now.Sub(n.Since); run > 0 {
-			moved = 1 - math.Exp(-run.Seconds()/u.Seconds())
+	case n.Usual > 0:
+		// This step was timed here before: the bar moves evenly through
+		// nine tenths of it in that time, and slowly from there when this
+		// run takes longer.
+		if e := n.Usual.Seconds(); run.Seconds() < e {
+			moved = 0.9 * run.Seconds() / e
+		} else {
+			moved = 0.9 + 0.1*(1-math.Exp(-(run.Seconds()-e)/e))
 		}
+	default:
+		moved = 1 - math.Exp(-run.Seconds()/u.Seconds())
 	}
 	within := moved
 	if n.Parts > 0 {
@@ -210,12 +224,14 @@ func (t *Tracker) At(step, doing string) {
 	if t == nil || !t.n.Ended.IsZero() {
 		return
 	}
+	t.took()
 	for i, s := range t.n.Steps {
 		if s == step {
 			t.n.Step = i
 		}
 	}
 	t.n.Doing, t.n.Act, t.n.Part, t.n.Parts, t.n.Since = doing, "", 0, 0, t.now()
+	t.n.Usual = expected(t.env, t.n)
 	t.save()
 }
 
@@ -224,10 +240,19 @@ func (t *Tracker) Item(i, of int, doing string) {
 	if t == nil || !t.n.Ended.IsZero() {
 		return
 	}
-	if i != t.n.Part || of != t.n.Parts {
+	changed := i != t.n.Part || of != t.n.Parts
+	if changed {
+		// Naming the first item of a step that has just begun is no item
+		// that ended.
+		if t.n.Parts > 0 {
+			t.took()
+		}
 		t.n.Since = t.now()
 	}
 	t.n.Part, t.n.Parts, t.n.Doing = i, of, doing
+	if changed {
+		t.n.Usual = expected(t.env, t.n)
+	}
 	t.save()
 }
 
@@ -261,6 +286,10 @@ func (t *Tracker) Tally(gone, still int) (int, int) {
 func (t *Tracker) End(outcome, result string) {
 	if t == nil || !t.n.Ended.IsZero() {
 		return
+	}
+	// Only a step that ran to its end says how long such a step takes.
+	if outcome == Fixed || outcome == Part || outcome == Unchecked {
+		t.took()
 	}
 	t.n.Ended, t.n.Outcome, t.n.Result, t.n.Act = t.now(), outcome, result, ""
 	t.save()

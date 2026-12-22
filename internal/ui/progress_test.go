@@ -353,3 +353,26 @@ func TestPythonLineButton(t *testing.T) {
 		t.Errorf("another host's Python was changed: %v", ran)
 	}
 }
+
+// The page says how long a step has run next to how long it took before.
+func TestStepTime(t *testing.T) {
+	at := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	n := progress.Note{Steps: []string{progress.Approve, progress.Check}, Step: 1, Since: at}
+	if got := stepTime(n, at.Add(30*time.Second)); got != "" {
+		t.Errorf("a step that has just begun and was never timed: %q", got)
+	}
+	if got := stepTime(n, at.Add(5*time.Minute)); !strings.Contains(got, "5 minutes") || !strings.Contains(got, "not timed") {
+		t.Errorf("never timed: %q", got)
+	}
+	n.Usual = 8 * time.Minute
+	if got := stepTime(n, at.Add(5*time.Minute)); !strings.Contains(got, "5 minutes") || !strings.Contains(got, "8 minutes") {
+		t.Errorf("timed before: %q", got)
+	}
+	if got := stepTime(n, at.Add(20*time.Minute)); !strings.Contains(got, "longer than") || !strings.Contains(got, "still working") {
+		t.Errorf("a slow run: %q", got)
+	}
+	n.Step = 0
+	if got := stepTime(n, at.Add(5*time.Minute)); got != "" {
+		t.Errorf("waiting for the person is not timed: %q", got)
+	}
+}

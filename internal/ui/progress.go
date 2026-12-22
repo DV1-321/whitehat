@@ -346,12 +346,35 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 	if n.Parts > 1 && step == progress.Fix {
 		v.Doing = fmt.Sprintf("%s (%d of %d)", n.Doing, n.Part+1, n.Parts)
 	}
-	v.Since = "Started " + ago(now.Sub(n.Started)) + " ago. This page updates by itself."
+	v.Since = "Started " + ago(now.Sub(n.Started)) + " ago. " + stepTime(n, now) + "This page updates by itself."
 	if waitedLong(n, now) {
 		v.Act = wording.In("Still waiting for the Windows prompt. If you closed it or clicked No, nothing was changed: press Close.")
 		v.CanClose = true
 	}
 	return v
+}
+
+// stepTime says how long the step has run and, when whitehat timed it on an
+// earlier run for the same finding, how long it took then: a bar alone does
+// not say whether five minutes is usual.
+func stepTime(n progress.Note, now time.Time) string {
+	if n.Since.IsZero() || n.Steps[n.Step] == progress.Approve {
+		return ""
+	}
+	run := now.Sub(n.Since)
+	if n.Usual <= 0 {
+		if run < 2*time.Minute {
+			return ""
+		}
+		return "This step has run for " + ago(run) + "; whitehat has not timed it here before. "
+	}
+	switch {
+	case run > n.Usual+n.Usual/2 && run > n.Usual+time.Minute:
+		return "This step has run for " + ago(run) + ", longer than the " + ago(n.Usual) + " it took before. It is still working. "
+	case run < time.Minute:
+		return "This step took about " + ago(n.Usual) + " before. "
+	}
+	return "This step has run for " + ago(run) + "; it took about " + ago(n.Usual) + " before. "
 }
 
 func ago(d time.Duration) string {

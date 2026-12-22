@@ -1,6 +1,8 @@
 package progress
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -98,5 +100,55 @@ func TestPercentMovesWithTime(t *testing.T) {
 	n.Since = time.Time{}
 	if p := n.PercentAt(at.Add(time.Hour)); p != 70 {
 		t.Errorf("an older note stays in the middle of its step: %d", p)
+	}
+}
+
+// A step that was timed before sets the bar's pace: half the usual time is
+// about half the step, and a run that takes longer keeps moving slowly.
+func TestBarGoesByEarlierRuns(t *testing.T) {
+	env := t.TempDir()
+	at := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	run := func(check time.Duration) Note {
+		tr := Open(env, "a problem", "host", "kind/host/x", []string{Fix, Check})
+		clock := at
+		tr.now = func() time.Time { return clock }
+		tr.At(Fix, "fixing")
+		clock = clock.Add(30 * time.Second)
+		tr.At(Check, "reading")
+		mid, _ := Load(env)
+		clock = clock.Add(check)
+		tr.End(Fixed, "gone")
+		return mid
+	}
+	if first := run(10 * time.Minute); first.Usual != 0 {
+		t.Fatalf("nothing was timed yet: %s", first.Usual)
+	}
+	n := run(10 * time.Minute)
+	if n.Usual != 10*time.Minute {
+		t.Fatalf("the check took ten minutes before: %s", n.Usual)
+	}
+	// Fix is 3 of 9, Check 6 of 9: half-way through the check is 33 + 0.45*67.
+	if p := n.PercentAt(n.Since.Add(5 * time.Minute)); p < 60 || p > 66 {
+		t.Errorf("half the usual time: %d", p)
+	}
+	if a, b := n.PercentAt(n.Since.Add(10*time.Minute)), n.PercentAt(n.Since.Add(20*time.Minute)); b <= a || b > 95 {
+		t.Errorf("a longer run still moves and never fills: %d then %d", a, b)
+	}
+	// A run that broke off says nothing about how long the step takes.
+	tr := Open(env, "a problem", "host", "kind/host/x", []string{Fix, Check})
+	clock := at
+	tr.now = func() time.Time { return clock }
+	tr.At(Check, "reading")
+	clock = clock.Add(3 * time.Second)
+	tr.End(Failed, "broke off")
+	if got := expected(env, n); got != 10*time.Minute {
+		t.Errorf("after a failed run: %s", got)
+	}
+	// A file that is not whitehat's is not believed.
+	if err := os.WriteFile(filepath.Join(env, TimesName), []byte(`{"kind/host/x|Check|0/0":[-5,999999999]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := expected(env, n); got != 0 {
+		t.Errorf("times out of range: %s", got)
 	}
 }
