@@ -46,6 +46,9 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--note)}
 button{font:inherit;font-weight:600;font-size:.9rem;padding:7px 20px;border-radius:99px;border:1px solid var(--note);background:transparent;color:var(--note);cursor:pointer;white-space:nowrap}
 button:hover,button:focus-visible{background:var(--note);color:var(--side)}
 button:disabled{opacity:.5;cursor:default}
+/* A pressed button says so until the answer comes: some take minutes, and the page runs no script that could. */
+form:not(:invalid) button:focus:not(:focus-visible){cursor:progress;opacity:.8}
+form:not(:invalid) button:focus:not(:focus-visible)::after{content:" \00b7  working\2026";font-weight:400}
 button.quiet{border-color:var(--line);color:var(--muted)}
 button.quiet:hover,button.quiet:focus-visible{background:var(--raise);color:var(--text)}
 button.small{padding:3px 12px;font-size:.82rem}

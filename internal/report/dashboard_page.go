@@ -108,6 +108,9 @@ button.stop:hover,button.stop:focus-visible{background:var(--raise);color:var(--
 button.danger{border-color:var(--bad);background:var(--bad);color:var(--side)}
 button.danger:hover,button.danger:focus-visible{background:transparent;color:var(--bad)}
 button:disabled{cursor:default;background:var(--note);color:var(--side)}
+/* A pressed button says so until the answer comes: some take minutes, and the page runs no script that could. */
+form:not(:invalid) button:focus:not(:focus-visible){cursor:progress;opacity:.8}
+form:not(:invalid) button:focus:not(:focus-visible)::after{content:" \00b7  working\2026";font-weight:400}
 .result{margin-top:14px;border-left:5px solid var(--c)}
 .result h2{margin:0 0 8px}
 .feeds{margin-top:12px;scroll-margin-top:16px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
