@@ -621,6 +621,13 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if live.Reload > 0 || res != nil && res.Reload > 0 {
+		// A browser follows only the first refresh it is given, and a header
+		// comes before the page: the sign-in's half-hour header (see gate)
+		// would leave a running fix's bar standing until a reload by hand.
+		// Once the short reloads stop, the page carries the header again.
+		w.Header().Del("Refresh")
+	}
 	if res == nil && search == nil && live.Reload == 0 && w.Header().Get("Refresh") == "" { // see also gate
 		w.Header().Set("Refresh", strconv.Itoa(idleReload)+";url=/")
 	}

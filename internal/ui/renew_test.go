@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -69,5 +71,26 @@ func TestPageWaitsForTheUpdate(t *testing.T) {
 	next := &Server{Env: s.Env, Data: "D", Token: "tok", Host: host, Now: s.Now}
 	if code, page, _ := do(t, next, "GET", "/", nil); code != 200 || strings.Contains(page, reload) {
 		t.Errorf("the page of the new version: %d", code)
+	}
+}
+
+// With a sign-in the page carries a half-hour Refresh header, and a browser
+// follows only the first refresh it is given: while a fix runs that header
+// must give way to the page's short reload, or the bar stands still.
+func TestSignedInPageFollowsTheFix(t *testing.T) {
+	now := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	s := &Server{Env: t.TempDir(), Data: "D", Token: "tok", Host: host, Now: func() time.Time { return now }}
+	jar := map[string]string{}
+	if code, _, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"correct horse"}}); code != http.StatusSeeOther {
+		t.Fatalf("setting the passphrase: %d", code)
+	}
+	if _, _, hdr := ask(s, jar, "GET", "/", nil); hdr.Get("Refresh") == "" {
+		t.Fatal("a signed-in page at rest has no Refresh header")
+	}
+	if err := progress.Save(s.Env, progress.Note{Title: "x", Host: "pc", Steps: []string{progress.Fix}, Started: now, Updated: now, Doing: "Fixing."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, page, hdr := ask(s, jar, "GET", "/", nil); hdr.Get("Refresh") != "" || !strings.Contains(page, `http-equiv="refresh" content="5"`) {
+		t.Errorf("a running fix: Refresh header %q, short reload in the page %v", hdr.Get("Refresh"), strings.Contains(page, `content="5"`))
 	}
 }
