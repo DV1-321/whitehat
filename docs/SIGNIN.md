@@ -41,8 +41,9 @@ your account's lock screen.
   that name, to the page's own address and to a fresh random value each
   time, so an answer cannot be used twice or by another page.
 - The welcome, sign-in and Settings pages load one small fixed script, which
-  asks the browser for the passkey and nothing else. The overview page still
-  has no script.
+  asks the browser for the passkey and nothing else. The overview page loads
+  another, which keeps the bar of a running fix up to date; its questions do
+  not keep a sign-in alive unless a fix is running.
 - Both cookies are marked `Secure`. Chrome, Edge and Firefox accept that for
   `http://localhost`. Safari may not; it is not tested.
 - `signin.json` in the environment folder holds the hash and the public keys.

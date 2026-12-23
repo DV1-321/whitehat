@@ -115,8 +115,8 @@ func TestUI(t *testing.T) {
 			t.Errorf("no button for %s", a.ID)
 		}
 	}
-	if strings.Contains(page, "<script") {
-		t.Error("the live page has a script")
+	if strings.Count(page, "<script") != 1 || !strings.Contains(page, `<script src="/live.js" data-stamp="`) {
+		t.Error("the live page has a script other than its own")
 	}
 
 	// A button press must come from this page.

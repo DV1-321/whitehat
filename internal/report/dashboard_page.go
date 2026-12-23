@@ -24,10 +24,10 @@ const dashboardPage = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action {{.FormAction}}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';{{if .Live}} script-src 'self'; connect-src 'self';{{end}} base-uri 'none'; form-action {{.FormAction}}">
 <meta name="referrer" content="{{if .Live}}same-origin{{else}}no-referrer{{end}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{{with .Live}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}}">
+{{with .Live}}{{if .Reload}}<noscript><meta http-equiv="refresh" content="{{.Reload}}"></noscript>
 {{else}}{{with .Result}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/#findings">
 {{end}}{{end}}{{end}}{{end}}<title>Tenkai Security Overview</title>
 <style>
@@ -219,11 +219,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <li>Do not sign in to bank, mail or password-manager accounts from it.</li>
 <li>From another device, change the passwords you used on it.</li>
 <li>Leave it switched on<span class="tech"> and follow the incident-response skill</span>; the findings say where to look.</li></ul></div>{{end}}
-{{with .Live}}{{with .Progress}}<div class="card fixing {{.Class}}" role="status"><h2>{{.Head}}</h2><p class="muted">{{.Title}}</p>
-<progress max="100" value="{{.Percent}}">{{.Percent}}%</progress>
-{{if .Line}}<p><b>{{.Line}}</b> {{.Doing}}</p>{{end}}{{if .Act}}<p class="act">Your turn: {{.Act}}</p>{{end}}{{if .Result}}<p>{{.Result}}</p>{{end}}{{if .Since}}<p class="muted">{{.Since}}</p>{{end}}
-{{if .Log}}<details class="tech"><summary>Details</summary><pre>{{.Log}}</pre></details>{{end}}
-{{if .CanClose}}<form method="post" action="/run/progress-close"><button>Close</button></form>{{end}}</div>{{end}}{{end}}
+{{with .Live}}{{with .Progress}}{{template "fixing" .}}{{end}}{{end}}
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
 {{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
@@ -469,10 +465,15 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{if .Coverage}}<p><b>{{len .Coverage}} things were not checked</b></p><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
 {{if .Unread}}<p class="muted">Earlier assessments that could not be read: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
 <p>{{if .Report}}The evidence for every finding is in the <a href="{{.Report}}">full report</a>{{if .PDF}} (<a href="{{.PDF}}">PDF</a>){{end}}.{{else}}The evidence for every finding is in the full report in this folder.{{end}}</p>
-<p class="muted">Looking at this page changes nothing: a change is made only when you press a button, or by what your charter lets whitehat do by itself. This page runs no script and loads nothing from the network. <span id="times"></span></p>
+<p class="muted">Looking at this page changes nothing: a change is made only when you press a button, or by what your charter lets whitehat do by itself. {{if .Live}}This page runs one small script of whitehat's own, which keeps it up to date, and loads nothing from the network.{{else}}This page runs no script and loads nothing from the network.{{end}} <span id="times"></span></p>
 </div>
 </section>
 </main>
-</body>
+{{with .Live}}<script src="/live.js" data-stamp="{{.Stamp}}"{{if .Quiet}} data-quiet="1"{{end}}></script>
+{{end}}</body>
 </html>
-`
+{{define "fixing"}}<div id="fixing" class="card fixing {{.Class}}" role="status"{{if .Running}} data-running="1"{{end}}><h2>{{.Head}}</h2><p class="muted">{{.Title}}</p>
+<progress max="100" value="{{.Percent}}">{{.Percent}}%</progress>
+{{if .Line}}<p><b>{{.Line}}</b> {{.Doing}}</p>{{end}}{{if .Act}}<p class="act">Your turn: {{.Act}}</p>{{end}}{{if .Result}}<p>{{.Result}}</p>{{end}}{{if .Since}}<p class="muted">{{.Since}}</p>{{end}}
+{{if .Log}}<details class="tech"><summary>Details</summary><pre>{{.Log}}</pre></details>{{end}}
+{{if .CanClose}}<form method="post" action="/run/progress-close"><button>Close</button></form>{{end}}</div>{{end}}`

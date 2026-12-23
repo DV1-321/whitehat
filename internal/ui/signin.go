@@ -29,8 +29,8 @@ const (
 	sessionMax    = 12 * time.Hour
 	challengeLife = 5 * time.Minute
 
-	// scriptPolicy is for the pages that load /auth.js. The overview keeps
-	// the stricter policy without any script.
+	// scriptPolicy is for the pages that load /auth.js. The overview has
+	// its own policy and script (live.go); every other page has no script.
 	scriptPolicy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
@@ -38,7 +38,11 @@ type session struct{ seen, start time.Time }
 
 func (s *Server) origin() string { return "http://" + s.Host }
 
-func (s *Server) signedIn(r *http.Request) bool {
+func (s *Server) signedIn(r *http.Request) bool { return s.signedInAs(r, true) }
+
+// signedInAs is signedIn; with touch false the request does not count as the
+// person being there, so a page left open still signs out after half an hour.
+func (s *Server) signedInAs(r *http.Request, touch bool) bool {
 	c, err := r.Cookie(s.cookie(sessionCookie))
 	if err != nil || c.Value == "" {
 		return false
@@ -54,8 +58,10 @@ func (s *Server) signedIn(r *http.Request) bool {
 		delete(s.sessions, c.Value)
 		return false
 	}
-	v.seen = now
-	s.sessions[c.Value] = v
+	if touch {
+		v.seen = now
+		s.sessions[c.Value] = v
+	}
 	return true
 }
 
@@ -186,9 +192,24 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 		w.Write([]byte(authScript))
 		return true
 	}
+	if r.Method == http.MethodGet && path == "/live.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write([]byte(liveScript))
+		return true
+	}
 	st, err := auth.Load(s.Env)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return true
+	}
+	if r.Method == http.MethodGet && path == "/live" {
+		// The page's own question, not the person: it keeps the sign-in alive
+		// only while a fix runs, which is being watched.
+		if !st.Decided() || st.Required() && !s.signedInAs(r, s.fixing()) {
+			http.Error(w, "sign in", http.StatusUnauthorized)
+			return true
+		}
+		s.live(w)
 		return true
 	}
 	if post {
@@ -281,8 +302,8 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if st.Required() {
 		// A page left open goes to the sign-in page by itself once the sign-in
-		// has ended, so what it showed does not stay on the screen. The
-		// overview has no script; browsers follow this header without one.
+		// has ended, so what it showed does not stay on the screen. Browsers
+		// follow this header whether or not the page's script runs.
 		w.Header().Set("Refresh", strconv.Itoa(int(sessionIdle/time.Second)+5)+";url=/")
 	}
 	switch {

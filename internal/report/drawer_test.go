@@ -70,8 +70,9 @@ func TestDrawers(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("%s: page lacks %s", name, want)
 		}
-		if strings.Contains(page, "<script") {
-			t.Errorf("%s: the page must have no script", name)
+		// The file has no script; the live page has one, its own.
+		if n := strings.Count(page, "<script"); name == "file" && n != 0 || name != "file" && (n != 1 || !strings.Contains(page, `<script src="/live.js"`)) {
+			t.Errorf("%s: %d scripts in the page", name, n)
 		}
 	}
 }

@@ -87,9 +87,10 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 	if code, _, _ := ask(s, jar, "POST", "/welcome/passphrase", url.Values{"new": {"correct horse"}, "again": {"correct horse"}}); code != http.StatusSeeOther || jar[s.cookie(sessionCookie)] == "" {
 		t.Fatalf("setting the passphrase: %d", code)
 	}
-	// The browser that set it is signed in; the overview has no script.
+	// The browser that set it is signed in; the overview has one script, its
+	// own, and may load none from anywhere else.
 	code, page, hdr = ask(s, jar, "GET", "/", nil)
-	if code != 200 || !strings.Contains(page, `href="/settings"`) || strings.Contains(hdr.Get("Content-Security-Policy"), "script-src") || strings.Contains(page, "<script") {
+	if code != 200 || !strings.Contains(page, `href="/settings"`) || hdr.Get("Content-Security-Policy") != livePolicy || strings.Count(page, "<script") != 1 || !strings.Contains(page, `<script src="/live.js"`) {
 		t.Fatalf("overview after sign-in: %d", code)
 	}
 	if code, page, _ := ask(s, jar, "GET", "/settings", nil); code != 200 || !strings.Contains(page, "A passphrase is set.") {

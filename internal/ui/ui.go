@@ -615,12 +615,14 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 			live.Reload = recheckReload
 		}
 	}
+	live.Stamp, live.Quiet = s.stamp(), res != nil || search != nil
 	b, err := report.DashboardHTML(s.Env, s.now(), live)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", livePolicy)
 	if live.Reload > 0 || res != nil && res.Reload > 0 {
 		// A browser follows only the first refresh it is given, and a header
 		// comes before the page: the sign-in's half-hour header (see gate)

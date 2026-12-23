@@ -16,8 +16,8 @@ import (
 
 // A fix runs in the background, and the page shows a progress bar for it
 // (internal/progress): which step it is on, when the person has to do
-// something, and how it ended. The page loads again by itself every few
-// seconds while it runs; there is still no script.
+// something, and how it ended. The page's script keeps the bar up to date
+// (live.go); without scripts the page loads again every few seconds.
 //
 // On this computer the fix needs Windows' administrator prompt. The page asks
 // for it in the background, so it can say "click Yes" while the prompt is up,

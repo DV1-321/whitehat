@@ -92,11 +92,18 @@ type Progress struct {
 }
 
 // Live turns the overview into the page "whitehat ui" serves: the same
-// content, plus buttons that post back to the local server. Still no script.
+// content, plus buttons that post back to the local server, and one script
+// of its own (/live.js) that keeps the bar of a running fix moving.
 type Live struct {
 	Actions []Action
 	Result  *ActionResult
 	Notice  string // a standing message, e.g. that this computer is isolated
+	// Stamp names what the page shows that can change behind its back (a fix
+	// starting or ending, a new assessment). The page's script asks for it
+	// again and loads the page anew when it differs. Quiet: this page is the
+	// answer to a press and is being read, so the script leaves it standing.
+	Stamp string
+	Quiet bool
 	// Self is what is wrong with whitehat's own scheduled tasks on this
 	// computer, one line each, read by the page itself; SelfFix is what puts
 	// them right. What should run by itself here does not while this stands.
@@ -925,4 +932,14 @@ var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncM
 func drawerRef(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return "d" + hex.EncodeToString(sum[:6])
+}
+
+// ProgressHTML is the card of a fix under way as it stands in the live page,
+// for the page's script to put in place of the one it shows.
+func ProgressHTML(p *Progress) ([]byte, error) {
+	var b bytes.Buffer
+	if err := dashboardTmpl.ExecuteTemplate(&b, "fixing", p); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
