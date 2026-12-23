@@ -25,6 +25,10 @@ import (
 // nowhere else. It asks /live every few seconds, puts the bar it is given in
 // place of the one it shows, and loads the page anew only when something
 // else on it has changed: a fix began or ended, there is a new assessment.
+//
+// The same script makes the drawers easier to leave: Esc closes one, closing
+// does not move the page, and the browser's Back does not open it again. The
+// page works without it, as the file written to disk does.
 
 // livePolicy is the content policy of the overview: its own script, which
 // may ask this server and nobody else.
@@ -47,11 +51,76 @@ const liveScript = `(function () {
     var a = document.activeElement;
     return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|password|search)$/.test(a.type))) && a.value !== '';
   }
+  // The drawer that is open, if one is: the part of the page the address names.
+  function drawer() {
+    var id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return null; }
+    var d = id ? document.getElementById(id) : null;
+    return d && d.classList.contains('drawer') ? d : null;
+  }
+  // Somebody reading a drawer is not interrupted either: loading the page
+  // anew would close what they have unfolded in it.
   function anew() {
-    if (quiet || typing()) { due = true; return; }
+    if (quiet || typing() || drawer()) { due = true; return; }
     stopped = true;
     location.reload();
   }
+
+  // Getting around. Without this script a drawer closes with a link back to
+  // its row: the page moves, and the drawer stays in the browser's history,
+  // so Back opens it again. Here closing a drawer is going back: the page
+  // stands where it stood, and Esc closes as well.
+  var opener = null, stood = null; // the row that opened the drawer, and where the page stood then
+  function mine() { return !!(history.state && history.state.drawer); }
+  function shut() {
+    var d = drawer();
+    if (!d) { return; }
+    if (mine()) { history.back(); return; }
+    // Opened from an address and not by a press: there is nothing to go back to.
+    var x = d.querySelector('a.x'), y = window.scrollY;
+    location.replace(x ? x.getAttribute('href') : '#top');
+    window.scrollTo({ top: y, behavior: 'instant' });
+  }
+  function moved() {
+    var d = drawer();
+    if (d) {
+      if (!mine()) { history.replaceState({ drawer: true, y: window.scrollY }, ''); }
+      stood = history.state.y;
+      var s = d.querySelector('.sheet');
+      if (s) { s.tabIndex = -1; s.focus({ preventScroll: true }); }
+      return;
+    }
+    // Going back puts the page where the browser remembers it, which is not
+    // always where it stood when the drawer opened.
+    if (typeof stood === 'number' && Math.abs(window.scrollY - stood) > 1) { window.scrollTo({ top: stood, behavior: 'instant' }); }
+    stood = null;
+    if (opener && document.contains(opener)) { opener.focus({ preventScroll: true }); }
+    opener = null;
+    if (due && !quiet && !typing()) { anew(); }
+  }
+  window.addEventListener('hashchange', moved);
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }
+    if (a.closest('.drawer') && (a.classList.contains('x') || a.classList.contains('shade'))) {
+      e.preventDefault();
+      shut();
+    } else if ((a.getAttribute('href') || '').charAt(0) === '#' && !a.closest('.drawer')) {
+      opener = a;
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drawer()) { e.preventDefault(); shut(); }
+  });
+  // The switch to developer mode shows the same place in the page again: the
+  // browser keeps the place the press was sent from.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (f && f.classList && f.classList.contains('mode') && location.hash.length > 1) {
+      f.action = f.action.split('#')[0] + location.hash;
+    }
+  });
+  if (drawer() && mine()) { moved(); }
   function put(html) {
     var old = document.getElementById('fixing');
     if (!old || !html || html === last) { return; }

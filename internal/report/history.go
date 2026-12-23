@@ -175,21 +175,22 @@ func unansweredChanges(env string, runs []pastRun) []HistoryChange {
 	return out
 }
 
-var historyTmpl = template.Must(template.New("history").Parse(`<!doctype html>
+var historyTmpl = template.Must(template.New("history").Funcs(template.FuncMap{"side": func(dev bool) template.HTML { return SideNav("history", dev) }}).Parse(`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="same-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>History · Tenkai Security</title>
-<style>:root{color-scheme:dark;--bg:#14171d;--card:#1d222b;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;--bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
+<style>:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;--bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:980px;margin:0 auto;padding:28px 22px 60px}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh}
+main{flex:1;min-width:0;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 56px}
 h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.1rem;margin:34px 0 6px}
 p{margin:0 0 8px}a{color:var(--note)}
 .muted{color:var(--muted);font-size:.88rem}
-.brand{font-weight:700;letter-spacing:.02em;margin-bottom:18px}.brand span{color:var(--muted);font-weight:500;margin-left:6px}
+button{font:inherit;cursor:pointer}
+` + SideStyle + `@media (max-width:820px){main{padding:16px 14px 40px}}
 .card{background:var(--card);border-radius:14px;padding:10px 18px 14px;margin-top:10px;overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.9rem}
 td,th{text-align:left;padding:5px 12px 5px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
@@ -200,10 +201,10 @@ td.n,th.n{text-align:right;white-space:nowrap}
 main:not(.dev) .tech{display:none!important}main.dev .easy{display:none!important}</style>
 </head>
 <body>
+{{side .Dev}}
 <main{{if .Dev}} class="dev"{{end}}>
-<div class="brand">Tenkai<span>Security</span></div>
 <h1>History</h1>
-<p class="muted">whitehat v{{.Version}} · read {{.Written}} · <a href="/">Back to the overview</a></p>
+<p class="muted">whitehat v{{.Version}} · read {{.Written}}</p>
 {{if not .Runs}}<div class="card"><p>No assessment has been saved yet.</p></div>{{else}}
 <h2 id="unanswered">Changes that passed without your answer</h2>
 <p class="muted">A change is a finding only until the next inventory. These were seen, are no longer findings, and you have not said whether you expected them.</p>

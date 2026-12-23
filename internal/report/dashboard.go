@@ -98,6 +98,9 @@ type Live struct {
 	Actions []Action
 	Result  *ActionResult
 	Notice  string // a standing message, e.g. that this computer is isolated
+	// NoticeAct is the button that message asks the owner to press, shown
+	// with it.
+	NoticeAct *Action
 	// Stamp names what the page shows that can change behind its back (a fix
 	// starting or ending, a new assessment). The page's script asks for it
 	// again and loads the page anew when it differs. Quiet: this page is the
@@ -547,9 +550,12 @@ type dashHost struct {
 	AsOf, Again string
 }
 
+// dashTile is one count under the score. It is a link to the section that
+// lists what it counts: a number in a box asks to be pressed.
 type dashTile struct {
 	N            int
 	Label, Class string
+	Href         string
 }
 
 type dashBar struct {
@@ -884,11 +890,11 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 		}
 	}
 	v.Tiles = []dashTile{
-		{n["bad"], "Act now", "bad"},
-		{n["warn"], "Plan a fix", "warn"},
-		{n["note"], "Minor", "note"},
-		{len(added), "New since last check", "plain"},
-		{len(resolved), "Resolved since last check", "plain"},
+		{n["bad"], "Act now", "bad", "#findings"},
+		{n["warn"], "Plan a fix", "warn", "#findings"},
+		{n["note"], "Minor", "note", "#findings"},
+		{len(added), "New since last check", "plain", "#activity"},
+		{len(resolved), "Resolved since last check", "plain", "#activity"},
 	}
 
 	// Trend: one bar per assessment, the urgent part drawn on top in red.
@@ -925,7 +931,12 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	return v
 }
 
-var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncMap{"ref": drawerRef}).Parse(wording.In(dashboardPage)))
+var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncMap{"ref": drawerRef, "side": dashSide}).Parse(wording.In(dashboardPage)))
+
+// dashSide is the overview's side bar: the live page's, or the file's.
+func dashSide(l *Live) template.HTML {
+	return template.HTML(sideNav("", l != nil, l != nil && l.Dev))
+}
 
 // drawerRef names the drawer of one finding in the page: a short name made
 // from its key, which may hold any character a host or an account name does.

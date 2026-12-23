@@ -349,8 +349,8 @@ func TestSettingsMessages(t *testing.T) {
 	to, ok := notify.Load(env)
 	_, topic, split := notify.Parts(to.URL)
 	// Three codes: the two apps and the topic. None for the phone view, which does not run.
-	if strings.Count(page, "<svg") != 3 || !strings.Contains(page, "Code that subscribes the ntfy app") || strings.Contains(page, "Code for the link of the overview") {
-		t.Errorf("codes on the page: %d", strings.Count(page, "<svg"))
+	if strings.Count(page, "<figure") != 3 || !strings.Contains(page, "Code that subscribes the ntfy app") || strings.Contains(page, "Code for the link of the overview") {
+		t.Errorf("codes on the page: %d", strings.Count(page, "<figure"))
 	}
 	if !ok || !split || to.Label != "desk" || !strings.HasPrefix(to.URL, notify.DefaultServer+"/") || !strings.Contains(page, topic) || on() || len(posted) != 0 {
 		t.Fatalf("setup: %+v %v, on %v, posted %v", to, ok, on(), posted)

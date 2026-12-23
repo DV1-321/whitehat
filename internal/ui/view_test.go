@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -46,6 +47,52 @@ func TestViewChoice(t *testing.T) {
 	}
 	if code, _, _ := do(t, s, "GET", "/view/dev", nil); code != http.StatusNotFound {
 		t.Errorf("a link chose the view: %d", code)
+	}
+}
+
+// The side bar is on every page, with the page it stands on marked, and the
+// switch to developer mode shows that page again and no other address.
+func TestSideBarOnEveryPage(t *testing.T) {
+	env := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(testutil.Root(), "testdata", "env", "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), raw, 0o640)
+	s := &Server{Env: env, Data: t.TempDir(), Token: "tok", Host: host}
+	noSignin(s)
+	jar := map[string]string{}
+	for path, cur := range map[string]string{"/": "", "/history": "history", "/settings": "settings"} {
+		_, page, _ := ask(s, jar, "GET", path, nil)
+		if strings.Count(page, `<nav class="side"`) != 1 || !strings.Contains(page, `href="/history"`) || !strings.Contains(page, `href="/settings"`) || strings.Contains(page, "Back to the overview") {
+			t.Errorf("%s: the side bar is missing, or the old link back is still there", path)
+		}
+		if cur == "" {
+			if !strings.Contains(page, `href="#findings"`) || strings.Contains(page, "aria-current") {
+				t.Errorf("%s: the overview's bar does not lead into the page", path)
+			}
+			continue
+		}
+		for _, want := range []string{`<a class="cur" aria-current="page" href="/` + cur + `">`, `href="/#findings"`, `<input type="hidden" name="from" value="` + cur + `">`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s: the bar lacks %s", path, want)
+			}
+		}
+	}
+	for from, to := range map[string]string{"history": "/history", "settings": "/settings", "": "/", "//elsewhere.example": "/", "run/stop": "/"} {
+		if code, _, hdr := ask(s, jar, "POST", "/view/dev", url.Values{"from": {from}}); code != http.StatusSeeOther || hdr.Get("Location") != to {
+			t.Errorf("the switch pressed on %q leads to %q (%d), want %q", from, hdr.Get("Location"), code, to)
+		}
+	}
+}
+
+// The page's script closes a drawer by going back, so the browser's Back
+// does not open it again, and Esc closes too.
+func TestScriptClosesDrawers(t *testing.T) {
+	for _, want := range []string{"'Escape'", "history.back()", "hashchange", "classList.contains('drawer')"} {
+		if !strings.Contains(liveScript, want) {
+			t.Errorf("the script lacks %s", want)
+		}
 	}
 }
 

@@ -559,7 +559,14 @@ func (s *Server) setView(w http.ResponseWriter, r *http.Request, view string) {
 		return
 	}
 	http.SetCookie(w, c)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	// The switch shows the page it was pressed on again. On the overview the
+	// browser keeps the place in the page by itself: the address the press
+	// was sent to carries it (see liveScript).
+	to := "/"
+	if from := r.PostFormValue("from"); from == "history" || from == "settings" {
+		to += from
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func (s *Server) now() time.Time {
@@ -576,6 +583,19 @@ func canUpdate(exe string) bool {
 	return wording.OS == "windows" || exe != "" && exe == health.Installed()
 }
 
+// noticeButton is the button a standing message names, put beside the
+// message: it used to say "Press Confirm my answers" and leave the owner to
+// find that button among the tools.
+func noticeButton(id string) *report.Action {
+	for _, a := range actions {
+		if a.ID == id {
+			act := a.Action
+			return &act
+		}
+	}
+	return nil
+}
+
 func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *report.Search) {
 	live := &report.Live{Actions: Actions(), Result: res, Search: search, Feeds: s.feedsView(), CanFix: true, CanDraft: s.Draft != nil, CanInvestigate: s.Investigate != nil, Auto: s.autoText()}
 	if k, ok := w.(*keyed); ok {
@@ -587,10 +607,13 @@ func (s *Server) page(w http.ResponseWriter, res *report.ActionResult, search *r
 	live.SelfWeak, live.SelfRisk = health.Weak(live.Self), health.Escalates(live.Self)
 	if st := isolate.Load(s.Env); st.Active {
 		live.Notice = "This computer was cut off the network by an emergency stop at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Reconnect when it is safe."
+		live.NoticeAct = noticeButton("reconnect")
 	} else if a := watch.Alerts(s.Env, 1); len(a) == 1 && a[0].Level == 2 && s.now().Sub(a[0].At) < 24*time.Hour {
 		live.Notice = "The live watch saw two or more signs of an attack on " + a[0].Host + " at " + a[0].At.UTC().Format("2006-01-02 15:04 UTC") + ". Press Live watch status to read them."
+		live.NoticeAct = noticeButton("watch-status")
 	} else if n := len(decide.Waiting(s.Env)); n > 0 {
 		live.Notice = fmt.Sprintf(wording.In("%d of your answers \"I expect this\" wait for your confirmation, and count only after it. Press Confirm my answers: Windows asks once for all of them."), n)
+		live.NoticeAct = noticeButton(confirmAnswers.ID)
 	}
 	if s.updating() && res == nil && search == nil {
 		live.Reload = updateReload

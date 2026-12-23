@@ -11,7 +11,9 @@ package report
 //
 // What belongs to one finding, or to one group of tools, is a drawer: a panel
 // that slides in from the right when its row is pressed, again with :target
-// and no script. Closing it is a link back to the row it came from.
+// and no script. Closing it is a link back to the row it came from. The live
+// page's own script (internal/ui, liveScript) makes closing smoother: Esc
+// closes, and the page does not move.
 //
 // The page has two views. The plain one is for an owner who is not an
 // engineer: short sentences, the buttons, and nothing about how whitehat
@@ -37,18 +39,6 @@ const dashboardPage = `<!doctype html>
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh}
-.side{flex:0 0 92px;background:var(--side);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;overflow:auto}
-.brand{font-weight:700;font-size:.82rem;line-height:1.15;text-align:center;margin-bottom:14px;letter-spacing:.02em}
-.brand span{display:block;color:var(--muted);font-weight:500}
-.side a{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;padding:10px 2px;border-radius:10px;color:var(--text);text-decoration:none;font-size:.78rem}
-.side a:hover,.side a:focus-visible{background:var(--raise)}
-.side a svg{width:26px;height:26px;padding:4px;border-radius:8px;stroke:var(--note)}
-.side a.n-home svg{background:var(--raise)}
-.mode{margin:auto 0 0;padding-top:12px;width:100%;text-align:center;font-size:.72rem;color:var(--muted)}
-.mode button{width:100%;white-space:normal;font-size:.72rem;font-weight:500;line-height:1.25;padding:7px 4px;border-radius:10px;border-color:var(--line);color:var(--muted)}
-.mode button b{display:block;color:var(--text)}
-.mode button:hover b,.mode button:focus-visible b{color:inherit}
-.mode label{display:block;cursor:pointer;line-height:1.25}
 /* The two views. Without :has() a page written to a file shows everything. */
 body.simple .tech,body.dev .easy{display:none!important}
 @supports selector(:has(a)){
@@ -64,8 +54,7 @@ body:has(#tools:target,#tools :target) .side a[href="#tools"] svg,body:has(#abou
 }
 .page{scroll-margin-top:9999px}
 .page>h2:first-child{margin-top:22px}
-.ico{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-main{flex:1;min-width:0;max-width:1060px;padding:24px 28px 56px}
+main{flex:1;min-width:0;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 56px}
 h1{font-size:1.35rem;margin:0}
 h2{font-size:1.05rem;margin:34px 0 12px;scroll-margin-top:16px}
 p{margin:0 0 8px}
@@ -102,6 +91,8 @@ p{margin:0 0 8px}
 .stale{margin-top:14px;color:var(--warn);border:1px solid var(--warn)}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:14px}
 .tiles{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.tile{display:block;color:var(--text);text-decoration:none;transition:background-color .12s}
+a.tile:hover,a.tile:focus-visible{background:var(--raise)}
 .tile b{display:block;font-size:1.8rem;line-height:1.1;color:var(--c)}
 .hosts{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
 .host h3{margin:0 0 4px;font-size:1.05rem;overflow-wrap:anywhere}
@@ -132,6 +123,7 @@ a.item.first{border-left:5px solid var(--bad)}
 .drawer:target{display:block;position:fixed;inset:0;z-index:8}
 .drawer .shade{position:absolute;inset:0;background:rgba(0,0,0,.62);cursor:default}
 .drawer .sheet{position:absolute;top:0;right:0;bottom:0;width:min(600px,100%);overflow:auto;background:var(--card);padding:18px 24px 48px;box-shadow:-10px 0 34px rgba(0,0,0,.5);animation:slide .2s ease-out}
+.drawer .sheet{overscroll-behavior:contain}.drawer .sheet:focus{outline:none}
 @keyframes slide{from{transform:translateX(48px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.drawer .sheet{animation:none}}
 .sheet .x{float:right;margin:0 0 10px 14px}
@@ -180,6 +172,8 @@ form:not(:invalid) button:focus:not(:focus-visible)::after{content:" \00b7  work
 .alone li{margin:6px 0}
 body.simple .log li:nth-child(n+9){display:none}
 .notice{margin-top:14px;border:2px solid var(--bad);color:var(--bad);font-weight:600}
+.notice form{margin:10px 0 0}.notice button{border-color:var(--bad);color:var(--bad)}
+.notice button:hover,.notice button:focus-visible{background:var(--bad);color:var(--side)}
 .checked{margin-top:14px;border-left:5px solid var(--c)}.checked p{font-weight:600}.checked li{margin:4px 0}
 .fixing{margin-top:14px;border-left:5px solid var(--c)}.fixing h2{margin:0 0 2px}
 .fixing progress{width:100%;height:14px;margin:10px 0 8px;accent-color:var(--c)}
@@ -188,26 +182,13 @@ body.simple .log li:nth-child(n+9){display:none}
 .alert{margin-top:14px;border:3px solid var(--bad)}
 .alert h2{margin:0 0 8px;color:var(--bad);font-size:1.3rem}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto}
-@media (max-width:820px){body{flex-direction:column}.side{flex:none;position:static;height:auto;width:100%;flex-direction:row;justify-content:center;flex-wrap:wrap;padding:8px}
-.brand{margin:0 10px 0 0}.side a{width:auto;padding:6px 10px}.mode{margin:0;padding:0;width:auto}main{padding:16px 14px 40px}.hero{grid-template-columns:1fr}.row{flex-wrap:wrap}}
-@media print{.side{display:none}body{display:block}.page{display:block!important}
+` + SideStyle + `@media (max-width:820px){main{padding:16px 14px 40px}.hero{grid-template-columns:1fr}.row{flex-wrap:wrap}}
+@media print{body{display:block}.page{display:block!important}
 .drawer{display:block;position:static}.drawer .shade,.drawer .x{display:none}.drawer .sheet{position:static;width:auto;animation:none;box-shadow:none;padding:0 0 12px}}
 </style>
 </head>
 <body class="{{if .Live}}{{if .Live.Dev}}dev{{else}}simple{{end}}{{else}}static{{end}}">
-<nav class="side" aria-label="Sections">
-<div class="brand">Tenkai<span>Security</span></div>
-<a class="n-home" href="#top"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Dashboard</a>
-<a href="#findings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>Findings</a>
-<a href="#activity"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</a>
-{{if .Live}}<a href="#tools"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="15" r="2"/></svg>Tools</a>
-{{end}}<a class="tech" href="#about"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Not checked</a>
-{{if .Live}}<a href="/history"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</a>
-<a href="/settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Settings</a>
-<form class="mode" method="post" action="/view/{{if .Live.Dev}}simple{{else}}dev{{end}}"><button title="Developer mode also shows the technical detail: commands, evidence, logs and how whitehat decides.">Developer mode<b>{{if .Live.Dev}}On{{else}}Off{{end}}</b></button></form>
-{{else}}<div class="mode"><label><input type="checkbox" id="devsw"> Developer mode</label></div>
-{{end}}
-</nav>
+{{side .Live}}
 <main id="top">
 <div class="head"><h1>Tenkai Security Overview</h1>{{if .Version}}<span class="ver" title="The version of whitehat that wrote this page">whitehat v{{.Version}}{{with .Live}}{{if .Update}} · <a class="upd" href="{{.UpdateURL}}" target="_blank" rel="noopener noreferrer" title="Opens the page of that release, which says what is new">Update available: v{{.Update}}</a>{{end}}{{end}}</span>{{with .Live}}{{if .CanUpdate}}<form class="updnow" method="post" action="/run/update-now"><button>Update now</button></form>{{end}}{{end}}{{end}}</div>
 <p class="muted">{{if .Checked}}Last assessment {{.Checked}}{{if .AgeDays}} ({{.AgeDays}} {{if eq .AgeDays 1}}day{{else}}days{{end}} ago){{end}}. {{end}}<span class="tech">Page written {{.Written}}.</span></p>
@@ -222,7 +203,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{with .Live}}{{with .Progress}}{{template "fixing" .}}{{end}}{{end}}
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
-{{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}</div>{{end}}
+{{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}{{with .NoticeAct}}<form method="post" action="/run/{{.ID}}"><button>{{.Label}}</button></form>{{end}}</div>{{end}}
 {{if .Self}}<div class="card signs"><p class="easy"><b>whitehat's background tasks need to be set up again on this computer.</b> Until then, its checks may not run by themselves.</p>
 <div class="tech">{{if .SelfWeak}}<b>whitehat's own scheduled tasks on this computer should be registered again.</b> {{if .SelfRisk}}They run; until they are registered again, a program running as your account could use them to gain administrator rights.{{else}}They run, but not always: each line says when they do not.{{end}}{{else}}<b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.{{end}}
 <ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul></div>
@@ -254,7 +235,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 </div>
 
 <div class="grid tiles">
-{{range .Tiles}}<div class="card tile {{.Class}}"><b>{{.N}}</b>{{.Label}}</div>
+{{range .Tiles}}<a class="card tile {{.Class}}" href="{{.Href}}"><b>{{.N}}</b>{{.Label}}</a>
 {{end}}</div>
 
 {{if .Questions}}<h2>Questions for you</h2>

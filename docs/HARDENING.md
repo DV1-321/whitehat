@@ -275,7 +275,7 @@ are fixed in code (`internal/ui`):
   another website open in the same browser cannot press one.
 - A button runs this same program with an argument list compiled in. Nothing
   typed into a browser reaches a command line.
-- No button collects from or scans a host. The page runs one small fixed script of its own, which asks the page's own server how a running fix stands; its content policy lets it load and reach nothing else.
+- No button collects from or scans a host. The page runs one small fixed script of its own, which asks the page's own server how a running fix stands and lets Esc close a drawer of the page; its content policy lets it load and reach nothing else.
 - Emergency stop and Reconnect are the only buttons that change anything; the
   next section covers them.
 

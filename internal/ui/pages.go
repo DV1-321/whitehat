@@ -3,6 +3,7 @@ package ui
 import (
 	"html/template"
 
+	"whitehat/internal/report"
 	"whitehat/internal/wording"
 )
 
@@ -22,6 +23,11 @@ const pageStyle = `:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:860px;margin:0 auto;padding:28px 22px 60px}
 main.narrow{max-width:560px}
+/* Settings has the overview's side bar; its sections keep a width that reads well. */
+body.shell{display:flex;min-height:100vh}
+body.shell main{flex:1;min-width:0;width:100%;max-width:1180px;padding:24px 28px 56px}
+body.shell main>*{max-width:860px}
+@media (max-width:820px){body.shell main{padding:16px 14px 40px}}
 h1{font-size:1.35rem;margin:0 0 6px}
 h2{font-size:1.1rem;margin:34px 0 10px;scroll-margin-top:14px}
 h3{font-size:1rem;margin:0 0 6px}
@@ -87,6 +93,19 @@ const pageHead = `<!doctype html>
 <body>
 `
 
+// shellHead starts a page that has the overview's side bar: Settings.
+const shellHead = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="same-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Tenkai Security</title>
+<style>` + pageStyle + report.SideStyle + `</style>
+</head>
+<body class="shell">
+`
+
 const pageFoot = `<script src="/auth.js"></script>
 </body>
 </html>
@@ -135,10 +154,10 @@ var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main cl
 </main>
 ` + pageFoot))
 
-var settingsTmpl = template.Must(template.New("settings").Parse(wording.In(pageHead + `<main{{if .Dev}} class="dev"{{end}}>
-<div class="brand">Tenkai<span>Security</span></div>
+var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap{"side": func(dev bool) template.HTML { return report.SideNav("settings", dev) }}).Parse(wording.In(shellHead + `{{side .Dev}}
+<main{{if .Dev}} class="dev"{{end}}>
 <h1>Settings</h1>
-<p class="muted">whitehat v{{.Version}} · <a href="/">Back to the overview</a></p>
+<p class="muted">whitehat v{{.Version}}</p>
 <nav class="tabs" aria-label="Settings sections"><a href="#alone">Acting alone</a><a href="#updates">Updates</a><a href="#messages">Messages</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#sharing">Sharing</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
 {{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
 
