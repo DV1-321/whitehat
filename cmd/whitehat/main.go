@@ -1437,7 +1437,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	// The page is addressed as "localhost": a passkey is bound to a name,
 	// and browsers accept that one and no IP address. Some browsers try
 	// localhost over IPv6 first, so that side listens too when it can.
-	ln, ln6, err := listenLocal(*port)
+	ln, ln6, err := listenSteady(envAbs, *port)
 	if err != nil {
 		return err
 	}

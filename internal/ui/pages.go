@@ -100,7 +100,7 @@ const addPasskeyForm = `<form class="col" method="post" action="{{.AddAction}}" 
 <button>Add a passkey</button><span class="pkmsg" role="status"></span></form>`
 
 const passphraseForm = `<form class="col" method="post" action="{{.PassAction}}">
-<input type="password" name="new" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Passphrase, 8 characters or more" aria-label="New passphrase">
+<input type="text" name="username" value="whitehat" autocomplete="username" hidden><input type="password" name="new" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="Passphrase, 8 characters or more" aria-label="New passphrase">
 <input type="password" name="again" minlength="8" maxlength="256" required autocomplete="new-password" placeholder="The same again" aria-label="The same passphrase again">
 <button>{{if .HasPass}}Change the passphrase{{else}}Set a passphrase{{end}}</button></form>`
 
@@ -130,7 +130,7 @@ var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main cl
 <form method="post" action="/signin/passkey" data-passkey="get" data-challenge="{{.Challenge}}" data-rp="{{.RP}}" data-ids="{{.IDs}}">` + passkeyFields + `
 <button>Use a passkey</button><span class="pkmsg" role="status"></span></form></div>{{end}}
 {{if .HasPass}}<div class="card"><h3>With your passphrase</h3>
-<form method="post" action="/signin/passphrase"><input type="password" name="pass" maxlength="256" required autofocus autocomplete="current-password" aria-label="Passphrase"> <button>Sign in</button></form></div>{{end}}
+<form method="post" action="/signin/passphrase"><input type="text" name="username" value="whitehat" autocomplete="username" hidden><input type="password" name="pass" maxlength="256" required autofocus autocomplete="current-password" aria-label="Passphrase"> <button>Sign in</button></form></div>{{end}}
 <p class="muted" style="margin-top:18px">Locked out? In a terminal on this computer: <code>whitehat signin -reset -env &lt;folder&gt;</code> removes the sign-in. That needs access to the environment folder, which is what this page protects least.</p>
 </main>
 ` + pageFoot))
