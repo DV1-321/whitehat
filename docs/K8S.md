@@ -154,3 +154,73 @@ kubectl delete -k deploy/k8s-collector
 ```
 
 Then remove the cluster's row from the charter.
+
+## Running the daily jobs in a cluster
+
+This is a separate thing from the reading above, and you do not need it for
+it: `deploy/k8s` runs whitehat's two daily steps as CronJobs, the download of
+the public threat data (`whitehat-feeds`) and the assessment
+(`whitehat-assess`). Collection stays on the computers.
+
+```
+kubectl apply -k deploy/k8s
+```
+
+Before you apply it, look at three things. As the files are written:
+
+- **The folder.** `pv-env.yaml` names your environment folder as the cluster
+  sees it. The path in it is `C:\envs\home` on Docker Desktop for Windows;
+  change it for another folder or cluster.
+
+- **The times are UTC.** The feeds job starts at 04:17 UTC and the assessment
+  at 04:47 UTC every day, which may be the middle of your day. Both files
+  carry the line `timeZone: "Etc/UTC"`. For a run in your night, put your own
+  zone there, in both files, as an IANA name:
+
+  ```
+  timeZone: "Europe/Berlin"
+  ```
+
+  The hours and minutes of `schedule` are then read in that zone, with its
+  summer time. The field needs Kubernetes 1.27 or newer (`kubectl version`
+  shows the server's). On an older cluster, delete the line: the times are
+  then those of the cluster's control plane, which is UTC on most clusters.
+  The collector's job (`deploy/k8s-collector/cronjob.yaml`) carries the same
+  line; it runs every hour, so the zone changes nothing there.
+
+- **No model is asked.** In `cronjob-assess.yaml` the argument after `-model`
+  is empty, so the report gets the summary whitehat computes by itself, and
+  Ollama is never contacted. For a model's paragraph under that summary, put
+  the name of a model your Ollama has between the quotes (`ollama list` shows
+  the names):
+
+  ```
+  args: ["assess", "-env", "/env", "-data", "/data", "-skills", "/skills",
+         "-model", "mistral", "-ollama", "http://host.docker.internal:11434"]
+  ```
+
+  The model must answer at the address after `-ollama` as a pod sees it. On
+  Docker Desktop, `host.docker.internal` is your computer, so the Ollama that
+  runs there is reached. On another cluster, put the address of the machine
+  that runs Ollama there, let Ollama listen on that address, and put the same
+  address into the rule `assess-ollama-only` in `networkpolicy.yaml`; that
+  rule lets the assessment's pod reach port 11434 of one address and nothing
+  else. If the model cannot be reached or its paragraph does not pass
+  whitehat's check, the report is written all the same, without it.
+
+To run a job once instead of waiting for its time:
+
+```
+kubectl -n whitehat create job first --from=cronjob/whitehat-feeds
+kubectl -n whitehat logs job/first
+```
+
+If you applied `deploy/k8s` from release 0.3.79 or earlier, the volume had
+another name, and Kubernetes does not let a claim change its volume. Remove
+the old pair once, then apply again; the folder and what is in it stay:
+
+```
+kubectl -n whitehat delete pvc whitehat-env
+kubectl delete pv <the old volume name, as kubectl get pv shows it>
+kubectl apply -k deploy/k8s
+```

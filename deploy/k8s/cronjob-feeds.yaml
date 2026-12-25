@@ -5,7 +5,9 @@ metadata:
   namespace: whitehat
 spec:
   schedule: "17 4 * * *"
-  timeZone: "Etc/UTC"               # as in cronjob-assess.yaml
+  # SET THIS: UTC as written; your own zone as in cronjob-assess.yaml, the same
+  # one in both files (Kubernetes 1.27 or newer).
+  timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3

@@ -5,7 +5,14 @@ metadata:
   namespace: whitehat
 spec:
   schedule: "47 4 * * *"            # 30 minutes after the feeds job
-  timeZone: "Etc/UTC"               # yours, for a run in your night: e.g. "Europe/Berlin"
+  # SET THIS: the schedule is read in this time zone. As written it is UTC, so
+  # the job starts at 04:47 UTC, which may be the middle of your day. For a run
+  # in your night put your own zone here, as an IANA name, for example
+  # "Europe/Berlin" or "America/Chicago", and the same one in
+  # cronjob-feeds.yaml. The field needs Kubernetes 1.27 or newer; on an older
+  # cluster delete the line, and the times are those of the cluster's control
+  # plane, which is UTC on most clusters.
+  timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
@@ -34,10 +41,17 @@ spec:
             - name: assess
               image: ghcr.io/dv1-321/whitehat:0.3.79
               imagePullPolicy: IfNotPresent
-              # -model is empty: the report gets the summary whitehat writes by
-              # itself. For a model's summary as well, put the name of a model
-              # your Ollama has between the quotes (ollama list shows them). If
-              # Ollama cannot be reached the report is written all the same.
+              # As written this job asks no model: -model is empty, so the report
+              # gets the summary whitehat computes by itself and Ollama is never
+              # contacted. For a model's paragraph under that summary, put the
+              # name of a model your Ollama has between the quotes after -model,
+              # for example "mistral" (ollama list shows the names). The model
+              # must answer at the address after -ollama as a pod sees it: on
+              # Docker Desktop that is the Ollama on your computer; on another
+              # cluster put the address of the machine that runs Ollama there and
+              # in networkpolicy.yaml, and let Ollama listen on that address. If
+              # the model cannot be reached the report is written all the same,
+              # without that paragraph.
               args: ["assess", "-env", "/env", "-data", "/data", "-skills", "/skills",
                      "-model", "", "-ollama", "http://host.docker.internal:11434"]
               securityContext:

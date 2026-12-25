@@ -5,6 +5,11 @@ metadata:
   namespace: whitehat-collector
 spec:
   schedule: "23 * * * *"            # once an hour; each run is a handful of GET requests
+  # UTC. The job runs every hour, so the zone changes nothing here; it is
+  # named so that a schedule you change to certain hours is read as you expect
+  # (then put your own zone, for example "Europe/Berlin"). The field needs
+  # Kubernetes 1.27 or newer; on an older cluster delete the line.
+  timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 600
   successfulJobsHistoryLimit: 2
