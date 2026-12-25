@@ -1353,7 +1353,8 @@ section.
   be run again. A recorded adapter that is not plugged in at that moment (a
   dock, a USB adapter) is named and stays in the record: Windows may still have
   it switched off when it is back, and `-undo` (or Reconnect) then switches it
-  on. If disabling fails, the record says what is so: not isolated
+  on. A record that says cut off does not refuse a new stop while any adapter
+  is switched on. If disabling fails, the record says what is so: not isolated
   when nothing went down, isolated when something did. The commands are
   fixed and no value is placed in their text: the identifiers and index
   numbers are checked first and handed over apart from the command.

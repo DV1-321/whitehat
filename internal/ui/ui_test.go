@@ -230,9 +230,20 @@ func TestUI(t *testing.T) {
 	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "cut off the network by an emergency stop") {
 		t.Error("an active isolation is not shown")
 	}
+	// The record may be out of date, so it does not refuse the next stop.
+	if _, page, _ := do(t, s, "POST", "/run/emergency", nil); !strings.Contains(page, `action="/run/emergency-confirm"`) || !strings.Contains(page, "To undo that, use Reconnect") || len(elevated) != 1 {
+		t.Errorf("the stop under an active record: elevated=%v", elevated)
+	}
 	do(t, s, "POST", "/run/reconnect", nil)
 	if len(elevated) != 2 || elevated[1][1] != "-undo" {
 		t.Errorf("reconnect: %v", elevated)
+	}
+
+	// An adapter that was not plugged in at the last undo can be reconnected.
+	os.WriteFile(filepath.Join(env, "isolation.json"), []byte(`{"active":false,"at":"2026-12-01T12:00:00Z","missing":[{"index":5,"name":"Dock"}]}`), 0o640)
+	do(t, s, "POST", "/run/reconnect", nil)
+	if len(elevated) != 3 || elevated[2][1] != "-undo" {
+		t.Errorf("reconnect for a missing adapter: %v", elevated)
 	}
 
 	if code, _, _ := do(t, s, "POST", "/run/stop", nil); code != 200 || !<-stopped {

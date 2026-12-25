@@ -466,9 +466,9 @@ func TestUndoOfARecordWithoutIdentifiers(t *testing.T) {
 		{"other numbers after a restart",
 			[]Adapter{{Index: 9, Name: "Ethernet", GUID: guidEth}, {Index: 3, Name: "Wi-Fi", GUID: guidWifi}},
 			[]string{guidEth + "," + guidWifi, ""}},
-		{"a renamed adapter falls back to its index",
+		{"a renamed adapter is found by its index",
 			[]Adapter{{Index: 5, Name: "Office", GUID: guidEth}, {Index: 3, Name: "Wi-Fi", GUID: guidWifi}},
-			[]string{guidWifi, "5"}},
+			[]string{guidEth + "," + guidWifi, ""}},
 	} {
 		own := t.TempDir()
 		back := KeepIn(own)
@@ -488,6 +488,63 @@ func TestUndoOfARecordWithoutIdentifiers(t *testing.T) {
 			t.Errorf("%s: chosen by %q, want %q", c.what, sys.enableBy, c.by)
 		}
 		back()
+	}
+}
+
+// An older record's adapter that is on already, under another number, is not
+// called unplugged; and one that is unplugged is not taken for the adapter
+// that has its number now.
+func TestUndoOfAnOldRecordWithOtherNumbers(t *testing.T) {
+	old := `{"active":true,"at":"2026-12-01T12:00:00Z","adapters":[5],"names":["Ethernet"]}`
+	for _, c := range []struct {
+		what    string
+		up      Adapter
+		missing int
+	}{
+		{"on by hand", Adapter{Index: 7, Name: "Ethernet", GUID: guidEth}, 0},
+		{"unplugged", Adapter{Index: 5, Name: "Wi-Fi", GUID: guidWifi}, 1},
+	} {
+		own := t.TempDir()
+		back := KeepIn(own)
+		if err := os.WriteFile(filepath.Join(own, FileName), []byte(old), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err := Run(context.Background(), Options{Env: t.TempDir(), Undo: true, Now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), Out: &out, Sys: &fake{ups: []Adapter{c.up}}})
+		if st := Load(""); err != nil || st.Active || len(st.Missing) != c.missing || strings.Contains(out.String(), "Not plugged in now") != (c.missing > 0) {
+			t.Errorf("%s: %v %+v %s", c.what, err, st, out.String())
+		}
+		back()
+	}
+}
+
+// The record says cut off and an adapter it does not list is on: the stop is
+// not refused, and the undo still brings back everything.
+func TestACutWhileAnotherAdapterIsOn(t *testing.T) {
+	env := t.TempDir()
+	defer KeepIn(env)()
+	sys := &fake{ups: []Adapter{{Index: 5, Name: "Dock", GUID: guidEth}}}
+	var out bytes.Buffer
+	opt := Options{Env: env, Now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
+	ctx := context.Background()
+	if err := Run(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	sys.ups = []Adapter{{Index: 9, Name: "USB", GUID: guidBlue}}
+	if err := Run(ctx, opt); err != nil || len(sys.ups) != 0 || len(Load(env).Adapters) != 2 {
+		t.Fatalf("the stop with another adapter on: %v up %v %+v", err, sys.ups, Load(env))
+	}
+	opt.Undo = true
+	if err := Run(ctx, opt); err != nil || len(sys.off) != 0 || len(sys.ups) != 2 {
+		t.Fatalf("undo: %v off %v", err, sys.off)
+	}
+	// The same for one that was not plugged in at an undo.
+	if err := save(env, State{Active: true, Adapters: []int{12}, Names: []string{"Wi-Fi"}, Guids: []string{guidWifi}, Missing: []Adapter{{Index: 5, Name: "Dock", GUID: guidEth}}}); err != nil {
+		t.Fatal(err)
+	}
+	opt.Undo, sys.ups, sys.off = false, []Adapter{{Index: 5, Name: "Dock", GUID: guidEth}}, []Adapter{{Index: 12, Name: "Wi-Fi", GUID: guidWifi}}
+	if err := Run(ctx, opt); err != nil || len(sys.ups) != 0 || len(Load(env).Missing) != 0 || len(Load(env).Adapters) != 2 {
+		t.Fatalf("the stop with a missing one on: %v up %v %+v", err, sys.ups, Load(env))
 	}
 }
 

@@ -219,7 +219,7 @@ func same(a, b Adapter) bool {
 	if ga, gb := cleanGUID(a.GUID), cleanGUID(b.GUID); ga != "" && gb != "" {
 		return ga == gb
 	}
-	return a.Index == b.Index
+	return a.Index == b.Index && (a.Index != 0 || strings.EqualFold(a.Name, b.Name))
 }
 
 func among(a Adapter, list []Adapter) bool {
@@ -244,18 +244,30 @@ func names(as []Adapter) string {
 }
 
 // byName gives the adapters of an older record, which have an index number
-// only, the identifier of the disabled adapter that has their name now. The
-// name stays over a restart where the index number may not, so the reconnect
-// then enables the adapter that was disabled and not another one that got its
-// number. An adapter that is not found keeps its index number.
-func byName(targets, off []Adapter) []Adapter {
+// only, the number and the identifier of the adapter that has their name now.
+// The name stays over a restart where the index number may not, so the
+// reconnect then enables the adapter that was disabled and not another one
+// that got its number. One whose name is gone is the disabled adapter with
+// its number (it was renamed). One that is neither is not here now: it loses
+// its number, which may be another adapter's.
+func byName(targets, here, off []Adapter) []Adapter {
 	out := append([]Adapter(nil), targets...)
 	for n, t := range out {
 		if cleanGUID(t.GUID) != "" || t.Name == "" {
 			continue
 		}
+		out[n].Index = 0
+		for _, h := range here {
+			if strings.EqualFold(h.Name, t.Name) {
+				out[n].Index, out[n].GUID = h.Index, h.GUID
+				break
+			}
+		}
+		if out[n].Index != 0 {
+			continue
+		}
 		for _, o := range off {
-			if strings.EqualFold(o.Name, t.Name) {
+			if o.Index == t.Index {
 				out[n].Index, out[n].GUID = o.Index, o.GUID
 				break
 			}
@@ -340,7 +352,9 @@ func Run(ctx context.Context, opt Options) error {
 			return nil
 		}
 		if off, err := opt.Sys.Off(ctx); err == nil {
-			targets = byName(targets, off)
+			if here, err := opt.Sys.Present(ctx); err == nil {
+				targets = byName(targets, here, off)
+			}
 		}
 		enErr := opt.Sys.Enable(ctx, targets)
 		// The record is cleared only when the adapters are seen to be back.
@@ -385,16 +399,12 @@ func Run(ctx context.Context, opt Options) error {
 	}
 	var was []Adapter
 	if st.Active {
-		// The record says cut off. If an adapter it names is up, the record
-		// is out of date: the cut failed half-way, or somebody enabled the
-		// adapters by hand. Refusing then would leave the emergency stop
-		// doing nothing exactly when it is pressed.
+		// The record says cut off. If any adapter is switched on, that is not
+		// so: the cut failed half-way, somebody enabled an adapter by hand, or
+		// another one was plugged in. Refusing then would leave the emergency
+		// stop doing nothing exactly when it is pressed.
 		was = st.list()
-		back := false
-		for _, a := range ups {
-			back = back || among(a, was)
-		}
-		if !back {
+		if len(ups) == 0 {
 			return fmt.Errorf("this computer was already isolated at %s; run: whitehat isolate -undo", st.At.UTC().Format("2006-01-02 15:04 UTC"))
 		}
 		say("The record says this computer was cut off at %s, but its network is on again. Cutting it off again.", st.At.UTC().Format("2006-01-02 15:04 UTC"))

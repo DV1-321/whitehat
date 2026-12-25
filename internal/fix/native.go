@@ -210,7 +210,11 @@ func routerClose(ctx context.Context, env, target string, now time.Time) (string
 	}
 	// What the router lists now is not removed, whatever an older note says.
 	note := router.Closed(env, target)
+	var older []upnp.Forward // noted, and the port goes to another computer now
 	for _, f := range found {
+		if o, ok := findForward(note, f); ok && (o.InternalClient != f.InternalClient || o.InternalPort != f.InternalPort) {
+			older = append(older, o)
+		}
 		note = withoutForward(note, f)
 	}
 	type refusal struct {
@@ -272,6 +276,12 @@ func routerClose(ctx context.Context, env, target string, now time.Time) (string
 			note = withoutForward(note, r.f)
 		default:
 			unsure, lost = append(unsure, r.f), r.err
+		}
+	}
+	// Where the port was not freed, the older note of it still holds.
+	for _, o := range older {
+		if !hasForward(note, o) {
+			note = append(note, o)
 		}
 	}
 	// Should this write fail, the note names forwards that stayed as well.
@@ -681,6 +691,11 @@ func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) (s
 		if more {
 			was, ok = left, true
 		}
+	}
+	if !ok && n.AsYou && remediate.Elevated != nil && remediate.Elevated() {
+		// Such a fix is mostly made without those rights, and then its record
+		// is where others may write too.
+		return "", fmt.Errorf("this window has administrator rights, and with those whitehat undoes only what it logged with them; nothing is logged so for this on %s. If the fix was made in the ordinary way, undo it from whitehat's page or from an ordinary window", p.Host.Name)
 	}
 	if !ok {
 		return "", fmt.Errorf("%s does not show that whitehat made that change on %s, so there is nothing of its own to undo", remediate.LogWords, p.Host.Name)

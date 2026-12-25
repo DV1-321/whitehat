@@ -388,10 +388,14 @@ func (s *Server) emergency(id string, res *report.ActionResult) {
 	case manual() != nil:
 		res.Failed = true
 		res.Output = "Nothing was done: " + manual().Error() + ".\n\nPulling the network cable or switching Wi-Fi off does the same."
-	case st.Active:
-		res.Output = "This computer was already cut off at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". Use Reconnect to undo it."
 	case id == "emergency":
-		res.Output = "This disables the network adapters of THIS computer. It stops an intruder working over the network and stops data leaving.\n" +
+		if st.Active {
+			// The record can be out of date (an adapter was switched on by
+			// hand), so it does not refuse the stop. The command does, when
+			// nothing is switched on.
+			res.Output = "whitehat's record says this computer was cut off at " + st.At.UTC().Format("2006-01-02 15:04 UTC") + ". To undo that, use Reconnect. If its network is on again, go on here to cut it off again.\n\n"
+		}
+		res.Output += "This disables the network adapters of THIS computer. It stops an intruder working over the network and stops data leaving.\n" +
 			"It does not remove anything already running here, and it also cuts remote access (SSH, Tailscale) to this computer.\n" +
 			"Nothing has been done yet."
 		res.Confirm = inWords(confirmStop)

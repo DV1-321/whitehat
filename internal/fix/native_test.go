@@ -477,6 +477,32 @@ func TestRouterUndoPortTaken(t *testing.T) {
 	if note := router.Closed(env, "tcp/3389"); len(note) != 1 || note[0].InternalClient != "192.168.1.20" {
 		t.Errorf("note: %+v", note)
 	}
+	// Fix this is pressed to free the port and the router refuses: the owner's
+	// own forward is still known.
+	rt.refuse["close "], rt.refuse["close 198.51.100.7"], rt.refuse["close 203.0.113.9"] = true, true, true
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); res[0].State != "failed" {
+		t.Errorf("a refused close: %+v", res)
+	}
+	if note := router.Closed(env, "tcp/3389"); len(note) != 1 || note[0].InternalClient != "192.168.1.20" {
+		t.Errorf("note after a refused close: %+v", note)
+	}
+}
+
+// A fix made in the ordinary way cannot be undone with administrator rights;
+// the answer says where it can, and does not deny the fix.
+func TestRouterUndoElevatedSaysWhere(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now}); res[0].State != "fixed" {
+		t.Fatalf("apply: %+v", res)
+	}
+	was := remediate.Elevated
+	t.Cleanup(func() { remediate.Elevated = was })
+	remediate.Elevated = func() bool { return true }
+	rt.calls = nil
+	_, err := p.undoNative(context.Background(), Natives[1], p.Steps[0], Options{LogDir: env, Now: now.Add(time.Minute)})
+	if err == nil || len(rt.calls) != 0 || !strings.Contains(err.Error(), "from an ordinary window") {
+		t.Errorf("undo: %v %v", err, rt.calls)
+	}
 }
 
 // With administrator rights Undo goes by whitehat's own log: a forward that
