@@ -32,6 +32,24 @@ const SideStyle = `.side{flex:0 0 92px;background:var(--side);position:sticky;to
 @media print{.side{display:none}}
 `
 
+// lightVars are a page's colours on a light ground. Each colour that carries
+// text is at least 4.5 to 1 against every ground it is written on (the page,
+// a card, the bar, a raised row, its own pill), and the bar's ground against
+// --note and --bad, where it is the text of a filled button.
+const lightVars = `color-scheme:light;--bg:#f3f5f8;--side:#e6eaf0;--card:#fff;--raise:#dfe5ed;--text:#1a1f29;--muted:#4f5a6b;--line:#b8c1ce;
+--bad:#b3261e;--bad-bg:#fde7e4;--warn:#7a5200;--warn-bg:#fbedc8;--note:#1d55c4;--note-bg:#e1eaff;--good:#14693a;--good-bg:#dcf2e4;
+--shadow:rgba(20,30,50,.12);--sheet-shadow:rgba(20,30,50,.25);--shade:rgba(20,30,50,.45)`
+
+// LightStyle gives a page its light colours where the system asks for a light
+// page, and on paper. It stands right after the page's own colours (the :root
+// rule, which is the dark page) and changes nothing else: there is no switch,
+// and a system set to dark, or to nothing, shows the page as it always was.
+const LightStyle = "@media (prefers-color-scheme:light){:root{" + lightVars + "}}\n@media print{:root{" + lightVars + "}}\n"
+
+// ColorSchemeMeta tells the browser, before it has read the style sheet, that
+// the page has both schemes, so that it does not flash the wrong ground.
+const ColorSchemeMeta = `<meta name="color-scheme" content="dark light">` + "\n"
+
 // The drawings of the bar's entries.
 const (
 	icoHome     = `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>`

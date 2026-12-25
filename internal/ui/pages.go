@@ -19,7 +19,7 @@ import (
 
 const pageStyle = `:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
 --bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
-*{box-sizing:border-box}
+` + report.LightStyle + `*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:860px;margin:0 auto;padding:28px 22px 60px}
 main.narrow{max-width:560px}
@@ -35,7 +35,7 @@ p{margin:0 0 8px}
 a{color:var(--note)}
 .muted{color:var(--muted);font-size:.88rem}
 .brand{font-weight:700;letter-spacing:.02em;margin-bottom:18px}.brand span{color:var(--muted);font-weight:500;margin-left:6px}
-.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28);margin-top:12px}
+.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px var(--shadow,rgba(0,0,0,.28));margin-top:12px}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
 .tabs a,.btn{display:inline-block;padding:6px 16px;border-radius:99px;border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:.9rem}
 .tabs a:hover,.tabs a:focus-visible{background:var(--raise)}
@@ -87,7 +87,7 @@ const pageHead = `<!doctype html>
 <meta charset="utf-8">
 <meta name="referrer" content="same-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Tenkai Security</title>
+` + report.ColorSchemeMeta + `<title>{{.Title}} · Tenkai Security</title>
 <style>` + pageStyle + `</style>
 </head>
 <body>
@@ -100,7 +100,7 @@ const shellHead = `<!doctype html>
 <meta charset="utf-8">
 <meta name="referrer" content="same-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Tenkai Security</title>
+` + report.ColorSchemeMeta + `<title>{{.Title}} · Tenkai Security</title>
 <style>` + pageStyle + report.SideStyle + `</style>
 </head>
 <body class="shell">
@@ -154,12 +154,12 @@ var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main cl
 </main>
 ` + pageFoot))
 
-var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap{"side": func(dev bool) template.HTML { return report.SideNav("settings", dev) }}).Parse(wording.In(shellHead + `{{side .Dev}}
+var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap{"cmds": report.Commands, "side": func(dev bool) template.HTML { return report.SideNav("settings", dev) }}).Parse(wording.In(shellHead + `{{side .Dev}}
 <main{{if .Dev}} class="dev"{{end}}>
 <h1>Settings</h1>
 <p class="muted">whitehat v{{.Version}}</p>
 <nav class="tabs" aria-label="Settings sections"><a href="#alone">Acting alone</a><a href="#updates">Updates</a><a href="#messages">Messages</a><a href="#phone">Phone view</a><a href="#signin">Sign-in</a><a href="#sharing">Sharing</a><a href="#feeds">Threat data</a><a href="#about">About</a></nav>
-{{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{.Msg}}</b>{{if .Output}}<pre>{{.Output}}</pre>{{end}}</div>{{end}}
+{{if .Msg}}<div class="card msg{{if .Failed}} failed{{end}}" role="status"><b>{{cmds .Msg}}</b>{{if .Output}}<pre>{{cmds .Output}}</pre>{{end}}</div>{{end}}
 
 {{with .Confirm}}<div class="card msg"><h3>This is what the others would read from you</h3>
 <p class="muted">{{len .Decisions}} decisions in general form, the whitehat version ({{.Whitehat}}) and the operating system ({{.OS}}). No host, account, address, folder, note or inventory row. Read the titles: a name whitehat does not know would still be there.</p>
@@ -242,7 +242,7 @@ var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap
 <p>whitehat keeping itself up to date is <span class="{{if .On}}on">on{{else}}off">off{{end}}</span>. {{if .On}}When a newer release is published, whitehat installs it by itself within some hours{{if .Follow}}, once another computer of your charter has run it for two hours without trouble{{end}}.{{else}}Switch it on and whitehat installs its own newer releases by itself.{{end}} It installs only a release its owner signed, tries it out, and goes back to the version before if it does not work here.</p>
 {{if .Nobody}}<p class="pkmsg">whitehat here is set to wait until another of your computers has tried a release first<span class="tech"> (<code>self_update: follow</code>)</span>, and there is no other computer that could, so it would wait for good. The button below makes it update by itself.</p>{{end}}
 {{if .Cannot}}<p class="pkmsg">For now whitehat cannot do this here: {{.Cannot}}.</p>{{else if and .On .NoTask}}<p class="pkmsg">It does this once an hour where it starts with the computer, and here it does not yet. Press <b>Start with this computer</b> on the <a href="/">overview</a>.</p>{{end}}
-{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so this cannot be changed here. If the change was yours, seal the charter again first: <code>whitehat seal -env {{$.Env}}</code></p>{{else}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so this cannot be changed here. If the change was yours, seal the charter again first<span class="easy">; Developer mode shows the command</span><span class="tech">: <code>whitehat seal -env {{$.Env}}</code></span></p>{{else}}
 <form class="col" method="post">{{if .Sealed}}<label for="its">Passphrase of the seal</label><input id="its" type="password" name="seal" maxlength="1024" autocomplete="off" required>{{end}}
 {{if or (not .On) .Nobody}}<button formaction="/settings/itself/on#updates">Keep whitehat up to date by itself</button>{{end}}{{if .On}} <button class="quiet" formaction="/settings/itself/off#updates">Switch this off</button>{{end}}</form>{{end}}
 <p class="muted tech">This writes one row of your CHARTER.md, self_update, and nothing else in it. The command <code>whitehat update -auto yes</code> does the same.</p>
@@ -250,7 +250,7 @@ var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap
 {{if .None}}<p>whitehat does not install updates on this system yet. A Mac does it by itself: System Settings, General, Software Update, Automatic Updates.</p>{{else}}<p>These are the package managers and updaters whitehat found on this computer. Tick the ones whitehat may run by itself to install updates, or tick <b>Manage all updates</b>. Untick to take it back. Nothing here is ticked until you tick it.</p>{{end}}
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
 {{if not .None}}{{if .Missed}}<p class="pkmsg">whitehat could not look for them on this computer: {{.Missed}}</p>{{else if not .Looked}}<p class="muted">This page does not look for them; the boxes still work.</p>{{end}}
-{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first<span class="easy">; Developer mode shows the command</span><span class="tech">: <code>whitehat seal -env {{.Env}}</code></span></p>{{end}}
 {{if not .Safe}}<p class="pkmsg">whitehat does not act by itself on this computer yet <span class="tech">(your charter says <code>auto_actions: {{.Auto}}</code>)</span>, so a tick here cannot be saved. Choose "Also act by itself" under <a href="#alone">What whitehat does alone</a> and press Save there first.</p>{{end}}
 <form class="col" method="post" action="/settings/alone/set#updates"><input type="hidden" name="part" value="updates">
 <label class="check"><input type="checkbox" name="all" value="yes"{{if .All}} checked{{end}}> <b>Manage all updates</b> <span class="muted">(every updater below)</span></label>
@@ -278,7 +278,7 @@ var settingsTmpl = template.Must(template.New("settings").Funcs(template.FuncMap
 <h2>What whitehat does alone</h2>
 <div class="card">{{with .Alone}}
 {{if .Problem}}<p class="pkmsg">{{.Problem}}</p>{{else}}
-{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first: <code>whitehat seal -env {{.Env}}</code></p>{{end}}
+{{if .Broken}}<p class="pkmsg">The seal on your charter is broken ({{.Broken}}), so nothing can be saved here. If the change was yours, seal it again first<span class="easy">; Developer mode shows the command</span><span class="tech">: <code>whitehat seal -env {{.Env}}</code></span></p>{{end}}
 {{with .Own}}<h3>How much whitehat does on this computer</h3>
 <form class="col" method="post" action="/settings/own/set#alone">
 <label class="check"><input type="radio" name="acts" value="none"{{if eq .Acts "none"}} checked{{end}}> <span><b>Only report.</b> Fix this does nothing.</span></label>

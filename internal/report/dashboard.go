@@ -153,6 +153,57 @@ type Live struct {
 type ActionGroup struct {
 	Name    string
 	Actions []Action
+	// Parts are the same buttons as the group's panel shows them: a long
+	// group under a few headings, a short one as one part without a name.
+	Parts []ActionPart
+}
+
+// ActionPart is the buttons under one heading inside a group's panel.
+type ActionPart struct {
+	Name    string
+	Actions []Action
+}
+
+// actionPart says under which heading a button stands in its group's panel.
+// Only the long groups have headings; a button not named here comes last,
+// under "More".
+var actionPart = map[string]string{
+	"assess": "Assess and look back", "brief": "Assess and look back", "changes": "Assess and look back", "hunt": "Assess and look back",
+	"doctor": "Check whitehat's setup", "selfcheck": "Check whitehat's setup", "charter": "Check whitehat's setup", "feeds-status": "Check whitehat's setup", "collect-help": "Check whitehat's setup",
+	"recheck": "Check this computer", "protect-check": "Check this computer", "watch-status": "Check this computer", "decoy-status": "Check this computer",
+	"protect-fix": "Put this computer right", "confirm-answers": "Put this computer right",
+	"self-repair": "whitehat itself", "start-with": "whitehat itself", "update-now": "whitehat itself",
+}
+
+var partOrder = []string{"Assess and look back", "Check whitehat's setup", "Check this computer", "Put this computer right", "whitehat itself", "More"}
+
+// longGroup is how many buttons a panel holds before it gets headings.
+const longGroup = 5
+
+// parts sorts a group's buttons under their headings, keeping their order
+// within each.
+func parts(actions []Action) []ActionPart {
+	if len(actions) <= longGroup {
+		return []ActionPart{{Actions: actions}}
+	}
+	by := map[string][]Action{}
+	for _, a := range actions {
+		p := actionPart[a.ID]
+		if p == "" {
+			p = "More"
+		}
+		by[p] = append(by[p], a)
+	}
+	if len(by) == 1 {
+		return []ActionPart{{Actions: actions}}
+	}
+	var out []ActionPart
+	for _, name := range partOrder {
+		if len(by[name]) > 0 {
+			out = append(out, ActionPart{Name: name, Actions: by[name]})
+		}
+	}
+	return out
 }
 
 // actionGroup says which set each button belongs to; a button it does not
@@ -181,7 +232,7 @@ func (l *Live) Groups() []ActionGroup {
 	var out []ActionGroup
 	for _, name := range groupOrder {
 		if len(by[name]) > 0 {
-			out = append(out, ActionGroup{Name: name, Actions: by[name]})
+			out = append(out, ActionGroup{Name: name, Actions: by[name], Parts: parts(by[name])})
 		}
 	}
 	return out
@@ -931,7 +982,7 @@ func dashboardView(runs []pastRun, unread []string, now time.Time, decided []dec
 	return v
 }
 
-var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncMap{"ref": drawerRef, "side": dashSide}).Parse(wording.In(dashboardPage)))
+var dashboardTmpl = template.Must(template.New("dashboard").Funcs(template.FuncMap{"ref": drawerRef, "side": dashSide, "cmds": Commands}).Parse(wording.In(dashboardPage)))
 
 // dashSide is the overview's side bar: the live page's, or the file's.
 func dashSide(l *Live) template.HTML {

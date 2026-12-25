@@ -29,13 +29,13 @@ const dashboardPage = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';{{if .Live}} script-src 'self'; connect-src 'self';{{end}} base-uri 'none'; form-action {{.FormAction}}">
 <meta name="referrer" content="{{if .Live}}same-origin{{else}}no-referrer{{end}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{{with .Live}}{{if .Reload}}<noscript><meta http-equiv="refresh" content="{{.Reload}}"></noscript>
+` + ColorSchemeMeta + `{{with .Live}}{{if .Reload}}<noscript><meta http-equiv="refresh" content="{{.Reload}}"></noscript>
 {{else}}{{with .Result}}{{if .Reload}}<meta http-equiv="refresh" content="{{.Reload}};url=/#findings">
 {{end}}{{end}}{{end}}{{end}}<title>Tenkai Security Overview</title>
 <style>
 :root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;
 --bad:#ff7b6b;--bad-bg:#3a1d1a;--warn:#f2b84b;--warn-bg:#3a2d12;--note:#8fb4ff;--note-bg:#1a2a40;--good:#5fd08f;--good-bg:#15301f}
-*{box-sizing:border-box}
+` + LightStyle + `*{box-sizing:border-box}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh}
@@ -54,6 +54,7 @@ body:has(#tools:target,#tools :target) .side a[href="#tools"] svg,body:has(#abou
 }
 .page{scroll-margin-top:9999px}
 .page>h2:first-child{margin-top:22px}
+h2.sec{font-size:1.2rem}
 main{flex:1;min-width:0;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 56px}
 h1{font-size:1.35rem;margin:0}
 h2{font-size:1.05rem;margin:34px 0 12px;scroll-margin-top:16px}
@@ -63,7 +64,7 @@ p{margin:0 0 8px}
 .ver{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 .upd{color:var(--warn);font-weight:600}
 .updnow{margin:0}
-.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.card{background:var(--card);border-radius:14px;padding:16px 18px;box-shadow:0 4px 14px var(--shadow,rgba(0,0,0,.28))}
 .bad{--c:var(--bad);--cb:var(--bad-bg)}.warn{--c:var(--warn);--cb:var(--warn-bg)}
 .note{--c:var(--note);--cb:var(--note-bg)}.good{--c:var(--good);--cb:var(--good-bg)}
 .plain{--c:var(--text);--cb:var(--card)}
@@ -121,14 +122,21 @@ a.item.first{border-left:5px solid var(--bad)}
 /* The drawer itself. The shade behind it is a link that closes it. */
 .drawer{display:none}
 .drawer:target{display:block;position:fixed;inset:0;z-index:8}
-.drawer .shade{position:absolute;inset:0;background:rgba(0,0,0,.62);cursor:default}
-.drawer .sheet{position:absolute;top:0;right:0;bottom:0;width:min(600px,100%);overflow:auto;background:var(--card);padding:18px 24px 48px;box-shadow:-10px 0 34px rgba(0,0,0,.5);animation:slide .2s ease-out}
+.drawer .shade{position:absolute;inset:0;background:var(--shade,rgba(0,0,0,.62));cursor:default}
+.drawer .sheet{position:absolute;top:0;right:0;bottom:0;width:min(600px,100%);overflow:auto;background:var(--card);padding:0 24px 48px;box-shadow:-10px 0 34px var(--sheet-shadow,rgba(0,0,0,.5));animation:slide .2s ease-out}
+/* A long sheet scrolls inside itself; its name and Close stay in sight. On a very low window they scroll away with the rest. */
+.sheet-head{position:sticky;top:0;z-index:1;background:var(--card);margin:0 -24px 14px;padding:14px 24px 10px;border-bottom:1px solid var(--line)}
+.sheet-head::after{content:"";display:block;clear:both}
+.sheet-head p{margin:0 0 4px}
+@media (max-height:520px){.sheet-head{position:static}}
 .drawer .sheet{overscroll-behavior:contain}.drawer .sheet:focus{outline:none}
 @keyframes slide{from{transform:translateX(48px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.drawer .sheet{animation:none}}
-.sheet .x{float:right;margin:0 0 10px 14px}
-.sheet h2{margin:10px 0 10px;font-size:1.25rem;line-height:1.25;clear:both}
-.sheet h3{margin:20px 0 6px;font-size:.98rem}
+.sheet .x{float:right;margin:0 0 6px 14px}
+.sheet h2{margin:0;font-size:1.25rem;line-height:1.25;overflow-wrap:anywhere}
+.sheet h3{margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--line);font-size:1rem}
+.sheet-head+h3{margin-top:0;padding-top:0;border-top:0}
+.sheet .grid{margin-top:8px}
 .sheet .grid{grid-template-columns:1fr}
 ul,ol{margin:0;padding-left:20px}
 li{overflow-wrap:anywhere}
@@ -184,7 +192,7 @@ body.simple .log li:nth-child(n+9){display:none}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Consolas,monospace;max-height:420px;overflow:auto}
 ` + SideStyle + `@media (max-width:820px){main{padding:16px 14px 40px}.hero{grid-template-columns:1fr}.row{flex-wrap:wrap}}
 @media print{body{display:block}.page{display:block!important}
-.drawer{display:block;position:static}.drawer .shade,.drawer .x{display:none}.drawer .sheet{position:static;width:auto;animation:none;box-shadow:none;padding:0 0 12px}}
+.drawer{display:block;position:static}.drawer .shade,.drawer .x{display:none}.drawer .sheet{position:static;width:auto;animation:none;box-shadow:none;padding:0 0 12px}.sheet-head{position:static;margin:0 0 8px;padding:0;border:0}}
 </style>
 </head>
 <body class="{{if .Live}}{{if .Live.Dev}}dev{{else}}simple{{end}}{{else}}static{{end}}">
@@ -203,15 +211,15 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{with .Live}}{{with .Progress}}{{template "fixing" .}}{{end}}{{end}}
 {{if .Warning}}<div class="card signs"><b>Warning signs</b> (one each, so not treated as a compromise; check that you can explain them)
 <ul>{{range .Warning}}<li>{{.Host}}: {{range .Signs}}{{.}}{{end}}</li>{{end}}</ul></div>{{end}}
-{{with .Live}}{{if .Notice}}<div class="card notice">{{.Notice}}{{with .NoticeAct}}<form method="post" action="/run/{{.ID}}"><button>{{.Label}}</button></form>{{end}}</div>{{end}}
+{{with .Live}}{{if .Notice}}<div class="card notice">{{cmds .Notice}}{{with .NoticeAct}}<form method="post" action="/run/{{.ID}}"><button>{{.Label}}</button></form>{{end}}</div>{{end}}
 {{if .Self}}<div class="card signs"><p class="easy"><b>whitehat's background tasks need to be set up again on this computer.</b> Until then, its checks may not run by themselves.</p>
 <div class="tech">{{if .SelfWeak}}<b>whitehat's own scheduled tasks on this computer should be registered again.</b> {{if .SelfRisk}}They run; until they are registered again, a program running as your account could use them to gain administrator rights.{{else}}They run, but not always: each line says when they do not.{{end}}{{else}}<b>whitehat's own scheduled tasks are not working on this computer.</b> What should run by itself here may not have run, so this page can be older than it looks.{{end}}
 <ul>{{range .Self}}<li>{{.}}</li>{{end}}</ul></div>
 <form method="post" action="/run/start-with"><p><button>Start with this computer</button></p></form>
 <p class="muted tech">To put it right: {{.SelfFix}}. The button &ldquo;Run doctor&rdquo; under Tools shows the same list.</p></div>{{end}}
-{{if .Checked}}<div class="card checked {{or .CheckedTone "note"}}"><p>{{.Checked}}</p>{{with .CheckedLines}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
-{{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{.Output}}</pre>
-{{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{.Hint}}</p></form>{{end}}</div>{{end}}{{end}}
+{{if .Checked}}<div class="card checked {{or .CheckedTone "note"}}"><p>{{cmds .Checked}}</p>{{with .CheckedLines}}<ul>{{range .}}<li>{{cmds .}}</li>{{end}}</ul>{{end}}</div>{{end}}
+{{with .Result}}<div class="card result {{if .Refused}}warn{{else if .Failed}}bad{{else}}good{{end}}"><h2>{{.Title}}{{if .Refused}}: not possible yet, nothing was changed{{else if .Failed}}: did not finish cleanly{{end}}</h2><pre>{{cmds .Output}}</pre>
+{{with .Confirm}}<form method="post" action="/run/{{.ID}}"><p><button class="danger">{{.Label}}</button></p><p class="muted">{{cmds .Hint}}</p></form>{{end}}</div>{{end}}{{end}}
 {{if .Stale}}<div class="card stale">This picture is {{.AgeDays}} days old. <span class="easy">{{if .Live}}Under Tools, press &ldquo;Check this computer again&rdquo; to bring it up to date.{{else}}Check the computers again to bring it up to date.{{end}}</span><span class="tech">Collect from the hosts and run <code>whitehat assess</code> to bring it up to date.</span></div>{{end}}
 
 <section class="page home">
@@ -224,7 +232,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <text class="gauge-l" x="100" y="138" text-anchor="middle">{{.ScoreLabel}}</text></svg>
 <p class="muted">Security score</p></div>{{end}}
 <div class="say"><h2 class="{{.Class}}">{{.Headline}}</h2>
-<p class="sub">{{.Subline}}</p>
+<p class="sub">{{cmds .Subline}}</p>
 <div class="acts">{{if and .Live .FixAll}}<form method="post" action="/run/fix-all/go#findings"><button class="main">Fix all {{.FixAll.N}} now</button></form>
 {{end}}{{if .HasScore}}<a class="btn{{if not (and .Live .FixAll)}} main{{end}}" href="#findings">See the findings</a>{{else if and .Live .FirstRead}}<form method="post" action="/run/{{.FirstRead}}"><button class="main">Check this computer</button></form>{{end}}</div>
 {{if and .Live .FixAll}}<p class="muted">whitehat can fix {{.FixAll.N}} of the open problems by itself.{{if .FixAll.Prompt}} Windows asks you to approve once.{{end}}</p>{{end}}
@@ -242,13 +250,13 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted easy">Only you know the answer to these. whitehat remembers what you say.</p>
 <p class="muted tech">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. A yes given at this computer also takes the finding out of the open ones and out of the score, for as long as it stays about the same things. The questions are whitehat's own words, not a model's.</p>
 {{range .Questions}}<div class="card ask"><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}: {{.Title}}</span>
-<h3>{{.Ask}}</h3>
+<h3>{{cmds .Ask}}</h3>
 <p class="muted tech">{{.Why}}</p>{{if .Peers}}
 <p class="muted tech">{{.Peers}}</p>{{end}}
 {{if $.Live}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}"><input class="tech" type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>Yes, I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}">No, I do not expect this</button></form>
 {{else if .Token}}<form class="fixit" method="post" action="answer"><input type="hidden" name="q" value="{{.Token}}"> <button name="a" value="yes">Yes, I expect this</button> <button name="a" value="no">No, I do not expect this</button></form>
 <p class="muted tech">Your answer is kept with your other decisions, marked as given on this page. It closes no finding and changes nothing on any computer. To take one back: <code>whitehat decisions -forget</code> on the computer.</p>
-{{else}}<p class="muted">Answer on the live page (<code>whitehat ui</code>), or with <code>whitehat decisions -key {{.Key}} -verdict expected|unexpected</code>.</p>{{end}}</div>
+{{else}}<p class="muted"><span class="easy">To answer, open whitehat&rsquo;s page on the computer it runs on.</span><span class="tech">Answer on the live page (<code>whitehat ui</code>), or with <code>whitehat decisions -key {{.Key}} -verdict expected|unexpected</code>.</span></p>{{end}}</div>
 {{end}}{{if .MoreQuestions}}<p class="muted">{{.MoreQuestions}} more {{if eq .MoreQuestions 1}}question waits{{else}}questions wait{{end}} behind these.</p>{{end}}
 {{end}}{{if .First}}<h2>What to do first</h2>
 {{range .First}}<a class="card item first" href="#{{ref .Key}}"><span class="t"><b>{{.Title}}</b>
@@ -259,15 +267,15 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted tech">A case is opened when a computer shows two or more signs of an attack, or was in contact with a botnet's command server. The steps and their words are a fixed list of whitehat's. It marks a step only when this folder shows it was done; the others are yours to mark. Marking a step or closing a case writes the case file and nothing else: no computer is reached or changed.</p>
 {{range .Cases}}{{$id := .ID}}<div class="card case"><p><b>{{.Host}}</b> <span class="pill bad">case open</span> <span class="muted">since {{.Opened}}{{if .From}}: {{.From}}{{end}}. {{.Done}} of {{.Total}} steps are marked.<span class="tech"> Case {{.ID}}.</span></span></p>
 {{if .Signs}}<p>The signs:</p><ul>{{range .Signs}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<ol>{{range .Steps}}<li>{{if .Done}}<span class="pill good">done</span> {{end}}{{.Text}}
+<ol>{{range .Steps}}<li>{{if .Done}}<span class="pill good">done</span> {{end}}{{cmds .Text}}
 {{if .Done}}<br><span class="muted">Marked by {{.By}}, {{.At}}{{if .Note}}: {{.Note}}{{end}}</span>
-{{else}}{{if .How}}<br><span class="muted">{{.How}}</span>{{end}}
+{{else}}{{if .How}}<br><span class="muted">{{cmds .How}}</span>{{end}}
 {{if $.Live}}<form class="fixit" method="post" action="/run/case/done/{{$id}}/{{.ID}}#cases"><input type="text" name="note" maxlength="200" autocomplete="off" placeholder="What you did (optional)" aria-label="What you did"> <button>I did this</button></form>{{end}}{{end}}</li>
 {{end}}</ol>
 {{if .Evidence}}<div class="tech"><p>The evidence, as it was when the case was opened{{if .Tampered}}. <b>A file is no longer as it was. Something changed or removed it after the case was opened.</b>{{end}}</p>
 <ul>{{range .Evidence}}<li>{{if .Bad}}<span class="pill bad">{{.State}}</span>{{else}}<span class="pill good">{{.State}}</span>{{end}} <code>{{.Path}}</code> <span class="muted">sha256 {{.SHA}}</span></li>{{end}}</ul></div>{{if .Tampered}}<p class="easy"><b>A file kept as evidence is no longer as it was. Something changed or removed it after the case was opened.</b></p>{{end}}{{end}}
 {{if $.Live}}<form class="fixit" method="post" action="/run/case/close/{{.ID}}#cases"><input type="text" name="note" maxlength="200" autocomplete="off" required placeholder="How it ended, in your words" aria-label="How it ended"> <button>Close this case</button> <span class="muted">A closed case is kept. The same signs do not open it again.</span></form>
-{{else}}<p class="muted">Mark a step or close the case on the live page (<code>whitehat ui</code>), or with <code>whitehat case</code>.</p>{{end}}</div>
+{{else}}<p class="muted"><span class="easy">To mark a step or close the case, open whitehat&rsquo;s page on the computer it runs on.</span><span class="tech">Mark a step or close the case on the live page (<code>whitehat ui</code>), or with <code>whitehat case</code>.</span></p>{{end}}</div>
 {{end}}{{end}}{{if .ClosedCases}}<p class="muted tech">{{.ClosedCases}} closed {{if eq .ClosedCases 1}}case is{{else}}cases are{{end}} kept: <code>whitehat case -env &lt;this folder&gt; -list</code></p>
 {{end}}
 <div class="rows tech">
@@ -287,39 +295,40 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 </section>
 
 <section class="page" id="findings">
-<h2>Findings by host</h2>
+<h2 class="sec">Findings</h2>
 {{if and $.Live .FixAll}}{{with .FixAll}}<div class="card"><form class="fixit" method="post" action="/run/fix-all/go#findings"><button class="main">Fix all {{.N}} now</button> <span class="muted">whitehat can fix {{.N}} of the open problems on {{.Where}} by itself.{{if .Prompt}} Windows asks you to approve once.{{end}}<span class="tech"> It does them one after the other, reads each computer again and says what is left. Nothing else is asked.</span></span></form>
 <a class="item" href="#fixall-list"><span class="t">What it will fix</span></a>
-<div class="drawer" id="fixall-list"><a class="shade" href="#findings" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="What Fix all will fix"><a class="btn x" href="#findings">Close</a>
-<h2>What Fix all will fix</h2><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul><p class="muted">Each is the same fix as the Fix this button on that finding. A finding that needs a look from you first keeps its own button and is left alone here.</p></div></div></div>
+<div class="drawer" id="fixall-list"><a class="shade" href="#findings" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="What Fix all will fix"><div class="sheet-head"><a class="btn x" href="#findings">Close</a>
+<h2>What Fix all will fix</h2></div><ul>{{range .Lines}}<li>{{cmds .}}</li>{{end}}</ul><p class="muted">Each is the same fix as the Fix this button on that finding. A finding that needs a look from you first keeps its own button and is left alone here.</p></div></div></div>
 {{end}}{{end}}<div class="grid hosts">
 {{range .Hosts}}<div class="card host {{.Class}}"><h3>{{.Name}}</h3>
 <p><span class="pill {{.Class}}">{{.Status}}</span></p>
 <p class="muted">{{.Urgent}} urgent · {{.Plan}} to plan · {{.Minor}} minor<span class="tech"><br>Checks: {{.Passed}} passed, {{.Failed}} failed, {{.Skips}} not possible</span></p>
-{{if .AsOf}}<p class="muted"><b>Not read today.</b> {{.AsOf}}</p>{{if and $.Live .Again}}<form class="fixit" method="post" action="/run/{{.Again}}#findings"><button>Read {{.Name}} again now</button> <span class="muted">Read-only; takes a few minutes. The findings then show how it stands now.</span></form>{{end}}{{end}}
+{{if .AsOf}}<p class="muted"><b>Not read today.</b> {{cmds .AsOf}}</p>{{if and $.Live .Again}}<form class="fixit" method="post" action="/run/{{.Again}}#findings"><button>Read {{.Name}} again now</button> <span class="muted">Read-only; takes a few minutes. The findings then show how it stands now.</span></form>{{end}}{{end}}
 <div class="list">{{range .Findings}}<a class="item" id="i-{{ref .Key}}" href="#{{ref .Key}}"><span class="pill {{.Class}}">{{.Severity}}</span><span class="t">{{.Title}}</span></a>
-<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
-<p><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}{{if .AsOf}} · {{.AsOf}}{{end}}</span></p>
-<h2>{{.Title}}</h2>
-{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{.Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{.Detail}}</p>{{end}}
+<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><div class="sheet-head"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
+<p><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}</span></p>
+<h2>{{.Title}}</h2></div>
+{{if .AsOf}}<p class="muted">{{cmds .AsOf}}</p>
+{{end}}{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{cmds .Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{cmds .Detail}}</p>{{end}}
 <h3>What to do</h3>
 {{if $.Live}}{{if and .Fixable $.Live.CanFix (not .Waiting)}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button class="main">Fix this</button> <span class="muted">Starts at once.<span class="tech"> It does what is said above.</span> On this computer Windows asks for administrator approval first; nothing else is asked.</span></form>
 {{else if and $.Live.CanDraft .Draft (not .Waiting)}}<form class="fixit" method="post" action="/run/propose/{{.Key}}#findings"><button>Suggest a fix</button> <span class="muted">Nothing is set up for this finding yet. The local model picks one of whitehat's built-in fixes; you approve it before anything runs.</span></form>
 {{else if and .Read (not .Waiting)}}<form class="fixit" method="post" action="/run/{{.Read}}#findings"><button class="main">{{if eq .Read "recheck"}}Check this computer{{else}}Read {{.Host}} now{{end}}</button> <span class="muted">Reads it and changes nothing on it; takes a few minutes.{{if eq .Read "recheck"}} Windows asks for administrator approval.{{end}}</span></form>
 {{else if and (not .Fixable) (not .Waiting)}}<p class="muted">whitehat has no button that settles this one: it is a question for you. If it is as you expect, say so below; otherwise follow these steps.</p>{{end}}{{end}}
-{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>
+{{if .Waiting}}<p class="text"><b>Nothing newer to install yet.</b> {{cmds .Waiting}}</p>
 <div class="tech"><p class="muted"><b>Once a fixed version is out</b></p><p class="text">{{.Todo}}</p></div>
-{{else if gt (len .Todo) 420}}<input class="more" type="checkbox" id="n{{ref .Key}}" aria-label="Show all of the steps"><p class="text clamp">{{.Todo}}</p><label class="morel easy" for="n{{ref .Key}}">Show all</label>
-{{else}}<p class="text">{{.Todo}}</p>
-{{end}}{{if .Tried}}<p class="muted"><b>Fixing it by itself.</b> {{.Tried}}</p>
+{{else if gt (len .Todo) 420}}<input class="more" type="checkbox" id="n{{ref .Key}}" aria-label="Show all of the steps"><p class="text clamp">{{cmds .Todo}}</p><label class="morel easy" for="n{{ref .Key}}">Show all</label>
+{{else}}<p class="text">{{cmds .Todo}}</p>
+{{end}}{{if .Tried}}<p class="muted"><b>Fixing it by itself.</b> {{cmds .Tried}}</p>
 {{end}}{{if $.Live}}<h3>Is this how you set it up?</h3>
-{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
+{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{cmds .StillOpen}}{{else}}It stays open.{{end}}</p>
 {{if .Always}}<form class="fixit" method="post" action="/run/decide/always/{{.Key}}#findings"><button>Always expect this here</button> <span class="muted">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times.<span class="tech"> With this, whitehat stops asking when it lists something more, unless it gets more severe. What it lists stays on this page.</span></span></form>{{end}}
 {{end}}<form class="fixit" method="post" action="/run/decide/expected/{{.Key}}#findings"><input class="tech" type="text" name="note" maxlength="200" autocomplete="off" placeholder="Why (optional)" aria-label="Why"> <button>I expect this</button> <button formaction="/run/decide/unexpected/{{.Key}}#findings">I do not expect this</button></form>
 <p class="muted easy">&ldquo;I expect this&rdquo; takes it off the list and out of the score. Nothing on any computer changes.</p>
 <p class="muted tech">whitehat remembers your answer and shows it to the model. &ldquo;I expect this&rdquo; also takes the finding out of the open ones and out of the score while it stays about the same things. Nothing on any computer changes.</p>
 {{if $.Live.CanInvestigate}}<form class="fixit tech" method="post" action="/run/investigate/{{.Key}}#findings"><button>Investigate</button> <span class="muted">The local model looks this up in the inventory already collected and gives an opinion. Changes nothing; can take a few minutes.</span></form>
-{{end}}{{else}}{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{.StillOpen}}{{else}}It stays open.{{end}}</p>
+{{end}}{{else}}{{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{cmds .StillOpen}}{{else}}It stays open.{{end}}</p>
 {{if .Always}}<p class="muted tech">You have answered &ldquo;I expect this&rdquo; about this {{.Always}} times. To stop being asked when it lists something more: <code>whitehat decisions -key {{.Key}} -always</code></p>{{end}}
 {{end}}{{if .PhoneFix}}<form class="fixit" method="post" action="answer"><input type="hidden" name="q" value="{{.PhoneFix}}"> <button class="main" name="a" value="fix">Fix this</button> <span class="muted">Starts at once on {{.Host}}; whitehat then reads {{.Host}} again. Nothing else is asked. This page shows the finding as fixed when it is done; load it again in a few minutes.</span></form>{{end}}{{end}}
 {{if .Peers}}<p class="muted tech">{{.Peers}}</p>
@@ -335,10 +344,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="card"><p class="muted easy">No update exists for these yet. whitehat keeps looking, and they do not count in the score.</p>
 <p class="muted tech">There is nothing to install for these yet, so they do not count in the score or the lists above. whitehat compares again at each assessment; one comes back as open when a fixed version is out.</p>
 <div class="list">{{range .Waiting}}<a class="item" id="i-{{ref .Key}}" href="#{{ref .Key}}"><span class="pill note">waiting</span><span class="t">{{.Host}}: {{.Title}} <span class="muted">{{.Severity}}</span></span></a>
-<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
+<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><div class="sheet-head"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
 <p><span class="pill note">waiting</span> <span class="muted">{{.Host}} · {{.Severity}}</span></p>
-<h2>{{.Title}}</h2>
-<p class="text"><b>Nothing newer to install yet.</b> {{.Waiting}}</p>{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{.Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{.Detail}}</p>{{end}}
+<h2>{{.Title}}</h2></div>
+<p class="text"><b>Nothing newer to install yet.</b> {{cmds .Waiting}}</p>{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{cmds .Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{cmds .Detail}}</p>{{end}}
 {{if .Todo}}<div class="tech"><p class="muted"><b>Once a fixed version is out</b></p><p class="text">{{.Todo}}</p></div>
 {{end}}
 {{if and $.Live .Fixable $.Live.CanFix}}<form class="fixit" method="post" action="/run/fix/{{.Key}}#findings"><button>Look for updates again now</button> <span class="muted">Has whitehat's updaters look again, then reads the computer again.</span></form>{{end}}</div></div>
@@ -347,37 +356,37 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="card"><p class="muted easy">You said these are as you set them up. They do not count in the score.</p>
 <p class="muted tech">You answered &ldquo;I expect this&rdquo; about each of these at this computer. They no longer count in the score, the lists above or the warning signs. One comes back as open when it is about something more than when you answered, or becomes more severe.</p>
 <div class="list">{{range .Expected}}<a class="item" id="i-{{ref .Key}}" href="#{{ref .Key}}"><span class="pill note">{{if .Standing}}always expected{{else}}expected{{end}}</span><span class="t">{{.Host}}: {{.Title}} <span class="muted">{{.Severity}} · {{if .Standing}}since {{end}}{{.DecidedAt}}</span></span></a>
-<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
+<div class="drawer" id="{{ref .Key}}"><a class="shade" href="#i-{{ref .Key}}" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{.Title}}"><div class="sheet-head"><a class="btn x" href="#i-{{ref .Key}}">Close</a>
 <p><span class="pill note">{{if .Standing}}always expected, since{{else}}expected{{end}} {{.DecidedAt}}</span> <span class="muted">{{.Host}} · {{.Severity}}</span></p>
-<h2>{{.Title}}</h2>
-{{if .DecisionNote}}<p class="muted">Your words: &ldquo;{{.DecisionNote}}&rdquo;</p>{{end}}{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{.Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{.Detail}}</p>{{end}}
+<h2>{{.Title}}</h2></div>
+{{if .DecisionNote}}<p class="muted">Your words: &ldquo;{{.DecisionNote}}&rdquo;</p>{{end}}{{if gt (len .Detail) 420}}<input class="more" type="checkbox" id="m{{ref .Key}}" aria-label="Show all of the description"><p class="text clamp">{{cmds .Detail}}</p><label class="morel easy" for="m{{ref .Key}}">Show all</label>{{else}}<p class="text">{{cmds .Detail}}</p>{{end}}
 {{if $.Live}}<form class="fixit" method="post" action="/run/decide/unexpected/{{.Key}}#findings"><button>I do not expect this after all</button> <span class="muted">Opens the finding again.</span></form>
-{{else}}<p class="muted">To open it again: <code>whitehat decisions -key {{.Key}} -verdict unexpected</code>, or forget the answer with <code>whitehat decisions -forget</code>.</p>{{end}}</div></div>
+{{else}}<p class="muted"><span class="easy">To open it again, open whitehat&rsquo;s page on the computer it runs on and press &ldquo;I do not expect this after all&rdquo;.</span><span class="tech">To open it again: <code>whitehat decisions -key {{.Key}} -verdict unexpected</code>, or forget the answer with <code>whitehat decisions -forget</code>.</span></p>{{end}}</div></div>
 {{end}}</div></div>{{end}}
 </section>
 
 <section class="page" id="activity">
+<h2 class="sec">Activity</h2>
 {{if .Compared}}<h2 id="changes">Since the last check</h2>
 <div class="card"><p class="muted">Compared with the assessment of {{.Compared}}.</p>
 {{if .New}}<p><b>New</b></p><ul>{{range .New}}<li><span class="pill {{.Class}}">{{.Severity}}</span> {{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
 {{if .Resolved}}<p><b>Resolved</b></p><ul>{{range .Resolved}}<li>{{.Host}}: {{.Title}}</li>{{end}}</ul>{{end}}
-{{if not .New}}{{if not .Resolved}}<p>Nothing changed.</p>{{end}}{{end}}</div>{{else}}<h2>Activity</h2>
-<div class="card"><p>Nothing to compare yet: there has been only one check so far.</p></div>{{end}}
+{{if not .New}}{{if not .Resolved}}<p>Nothing changed.</p>{{end}}{{end}}</div>{{else}}<div class="card"><p>Nothing to compare yet: there has been only one check so far.</p></div>{{end}}
 {{with .Alone}}<h2>What whitehat did by itself</h2>
 <div class="card alone{{if .Quiet}} quiet-run{{end}}">
 {{if .On}}<p class="easy">whitehat puts the safe things right by itself{{if .Away}}, on this computer and on your other computers{{else}} on this computer{{end}}. You can change that under Settings.</p>
 <div class="tech"><p>The charter says <code>auto_actions: safe</code>, so whitehat puts these right without asking, {{if .Away}}on the computer it runs on and, because the charter also says <code>remote_fixes: alone</code>, on its other Windows computers over your SSH access (never the updaters of your own folder there){{else}}on the computer it runs on and nowhere else{{end}}:</p>
 <ul>{{range .May}}<li>{{.}}</li>{{end}}</ul>
 <p class="muted">That list is compiled into whitehat: the protections it switches back on, and what you ticked under Settings, such as updates. No model, finding or inventory adds to it or starts a run{{if not .Away}}, and it reaches no other host{{end}}. Updaters run in the background, within the hour the task gives each run; most at most once a day. A protection you answered &ldquo;I expect this&rdquo; about is left as it is. To stop all of it, set the rule back to <code>auto_actions | approve</code> in CHARTER.md{{if .Away}}; to stop only what it does on the other computers, <code>remote_fixes | ssh</code>{{end}}.</p></div>
-<p>{{if .Silent}}<b>{{.Last}}</b>{{else}}{{.Last}}{{end}}</p>
+<p>{{if .Silent}}<b>{{cmds .Last}}</b>{{else}}{{cmds .Last}}{{end}}</p>
 {{else if .Was}}<p class="easy">whitehat changes nothing by itself now. This is what it did while it was allowed to:</p>
 <p class="tech">The charter no longer says <code>auto_actions: safe</code>, so whitehat changes nothing by itself now. This is what it did while it was allowed to:</p>
 {{else}}<p class="easy">whitehat changes nothing by itself on this computer. You can allow it under Settings.</p>
 <p class="tech">On this computer whitehat changes nothing by itself: the charter here does not say <code>auto_actions: safe</code>.</p>{{end}}
 {{if .Hosts}}<p class="easy">Your other computers:</p><p class="tech">Other computers. Each has its own whitehat, which acts only on that computer and under the copy of the charter kept there. This is its own record, read from the inventory it sent:</p>
-<ul>{{range .Hosts}}<li><b>{{.Host}}</b>: {{if .Silent}}<b>{{.Last}}</b>{{else}}{{.Last}}{{end}}</li>{{end}}</ul>{{end}}
+<ul>{{range .Hosts}}<li><b>{{.Host}}</b>: {{if .Silent}}<b>{{cmds .Last}}</b>{{else}}{{cmds .Last}}{{end}}</li>{{end}}</ul>{{end}}
 {{if .Acts}}<ul class="log">{{range .Acts}}<li><span class="muted">{{.At}}{{if .Host}} · {{.Host}}{{end}}{{if .Over}}<span class="tech"> · from this computer, over SSH</span>{{end}}</span> <b>{{.Title}}</b>: {{if .Failed}}<span class="pill bad">not fixed</span>{{else if .Update}}<span class="pill good">updated</span>{{else if .Fix}}<span class="pill good">fixed</span>{{else}}<span class="pill good">switched back on</span>{{end}}{{if .Again}} <span class="pill warn">again within a day</span>{{end}}
-<br><span class="muted">{{.Detail}}</span>
+<br><span class="muted">{{cmds .Detail}}</span>
 {{if .Again}}<br>Something keeps switching this off. If it is not you, treat it as a sign of an attack and look at the findings for this computer.{{end}}
 <span class="tech">{{if and .Fix .Undo}}<br><span class="muted">To put it back as it was, {{if .Over}}on this computer{{else}}from a window opened as administrator{{end}}: <code>{{.Undo}}</code></span>{{else if .Undo}}<br><span class="muted">To put it back as it was, {{if .Remote}}on {{.Host}}, {{end}}from a window opened as administrator: <code>{{.Undo}}</code></span>{{else if .Keep}}<br><span class="muted">{{.Keep}}</span>{{else if .Fix}}{{else if .Update}}{{if not .Failed}}<br><span class="muted">whitehat takes no update out again; the program's own uninstaller or Windows' update history does.</span>{{end}}{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</span></li>
 {{end}}</ul>
@@ -416,23 +425,25 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 </section>
 
 {{with .Live}}<section class="page" id="tools">
-<h2>Tools</h2>
+<h2 class="sec">Tools</h2>
 <form class="card find" method="post" action="/find#tools"><label for="q">What do you want to do?</label>
 <div><input id="q" name="q" type="search" maxlength="200" autocomplete="off" placeholder="for example: is my firewall on, clean up old files, I think I was hacked" value="{{with .Search}}{{.Query}}{{end}}"><button>Find</button></div>
 {{with .Search}}{{if .Matches}}<p class="muted">{{.By}}</p><div class="grid actions">
-{{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}#tools"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></div>
+{{range .Matches}}<div class="match"><button formaction="/run/{{.ID}}#tools"{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{cmds .Hint}}</span></div>
 {{end}}</div>{{else if .Query}}<p class="muted">{{.By}}No button matches that. Try other words, or pick from the groups below.</p>{{end}}{{end}}</form>
 <div class="grid groups">
 {{range $i, $g := .Groups}}{{if ne $g.Name "Emergency"}}<a class="card item" href="#g{{$i}}"><span class="t">{{$g.Name}} <span class="muted">{{len $g.Actions}} {{if eq (len $g.Actions) 1}}button{{else}}buttons{{end}}</span></span></a>
-<div class="drawer" id="g{{$i}}"><a class="shade" href="#tools" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{$g.Name}}"><a class="btn x" href="#tools">Close</a>
-<h2>{{$g.Name}}</h2>
-<div class="grid actions">
-{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}#tools"><button{{if eq .ID "stop"}} class="stop"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
-{{end}}</div></div></div>
+<div class="drawer" id="g{{$i}}"><a class="shade" href="#tools" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="{{$g.Name}}"><div class="sheet-head"><a class="btn x" href="#tools">Close</a>
+<h2>{{$g.Name}}</h2></div>
+{{range $g.Parts}}{{if .Name}}<h3>{{.Name}}</h3>
+{{end}}<div class="grid actions">
+{{range .Actions}}<form class="card" method="post" action="/run/{{.ID}}#tools"><button{{if eq .ID "stop"}} class="stop"{{end}}>{{.Label}}</button><span class="muted">{{cmds .Hint}}</span></form>
+{{end}}</div>
+{{end}}</div></div>
 {{end}}{{end}}</div>
 {{range $g := .Groups}}{{if eq $g.Name "Emergency"}}<h2>Emergency</h2>
 <div class="grid actions">
-{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}#tools"><button{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{.Hint}}</span></form>
+{{range $g.Actions}}<form class="card" method="post" action="/run/{{.ID}}#tools"><button{{if eq .ID "emergency"}} class="danger"{{end}}>{{.Label}}</button><span class="muted">{{cmds .Hint}}</span></form>
 {{end}}</div>
 {{end}}{{end}}{{with .Feeds}}<form class="card feeds tech" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
 <div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
@@ -441,9 +452,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="muted tech">The buttons run whitehat on this computer, as you. Fix protections, Emergency stop and Reconnect change this computer only if the charter allows it; Start with this computer, Update now and Self-repair change whitehat itself here. Windows asks you before each of them. Trim logs removes old dated files from the environment folder. Check this computer again reads this computer and changes nothing on it; no button reads another computer unless the charter lets whitehat reach it. The page is served only to this computer.</p></section>{{end}}
 
 <section class="page" id="about">
-<h2>What this page does not tell you</h2>
+<h2 class="sec">Not checked</h2>
+<p class="muted">What this page does not tell you.</p>
 <div class="card">
-{{if .Coverage}}<p><b>{{len .Coverage}} things were not checked</b></p><ul>{{range .Coverage}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
+{{if .Coverage}}<p><b>{{len .Coverage}} things were not checked</b></p><ul>{{range .Coverage}}<li>{{cmds .}}</li>{{end}}</ul>{{else}}<p>The last assessment listed nothing as unchecked.</p>{{end}}
 {{if .Unread}}<p class="muted">Earlier assessments that could not be read: {{range $i, $u := .Unread}}{{if $i}}, {{end}}{{$u}}{{end}}.</p>{{end}}
 <p>{{if .Report}}The evidence for every finding is in the <a href="{{.Report}}">full report</a>{{if .PDF}} (<a href="{{.PDF}}">PDF</a>){{end}}.{{else}}The evidence for every finding is in the full report in this folder.{{end}}</p>
 <p class="muted">Looking at this page changes nothing: a change is made only when you press a button, or by what your charter lets whitehat do by itself. {{if .Live}}This page runs one small script of whitehat's own, which keeps it up to date, and loads nothing from the network.{{else}}This page runs no script and loads nothing from the network.{{end}} <span id="times"></span></p>
@@ -455,6 +467,6 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 </html>
 {{define "fixing"}}<div id="fixing" class="card fixing {{.Class}}" role="status"{{if .Running}} data-running="1"{{end}}><h2>{{.Head}}</h2><p class="muted">{{.Title}}</p>
 <progress max="100" value="{{.Percent}}">{{.Percent}}%</progress>
-{{if .Line}}<p><b>{{.Line}}</b> {{.Doing}}</p>{{end}}{{if .Act}}<p class="act">Your turn: {{.Act}}</p>{{end}}{{if .Result}}<p>{{.Result}}</p>{{end}}{{if .Since}}<p class="muted">{{.Since}}</p>{{end}}
+{{if .Line}}<p><b>{{.Line}}</b> {{cmds .Doing}}</p>{{end}}{{if .Act}}<p class="act">Your turn: {{cmds .Act}}</p>{{end}}{{if .Result}}<p>{{cmds .Result}}</p>{{end}}{{if .Since}}<p class="muted">{{.Since}}</p>{{end}}
 {{if .Log}}<details class="tech"><summary>Details</summary><pre>{{.Log}}</pre></details>{{end}}
 {{if .CanClose}}<form method="post" action="/run/progress-close"><button>Close</button></form>{{end}}</div>{{end}}`

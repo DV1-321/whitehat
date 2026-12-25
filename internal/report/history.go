@@ -181,9 +181,9 @@ var historyTmpl = template.Must(template.New("history").Funcs(template.FuncMap{"
 <meta charset="utf-8">
 <meta name="referrer" content="same-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>History · Tenkai Security</title>
+` + ColorSchemeMeta + `<title>History · Tenkai Security</title>
 <style>:root{color-scheme:dark;--bg:#14171d;--side:#0e1116;--card:#1d222b;--raise:#262c37;--text:#e8ebf0;--muted:#9aa3b2;--line:#2c3340;--bad:#ff7b6b;--warn:#f2b84b;--note:#8fb4ff;--good:#5fd08f}
-*{box-sizing:border-box}
+` + LightStyle + `*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh}
 main{flex:1;min-width:0;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 56px}
 h1{font-size:1.35rem;margin:0 0 6px}h2{font-size:1.1rem;margin:34px 0 6px}
