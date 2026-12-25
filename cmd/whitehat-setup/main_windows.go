@@ -618,31 +618,35 @@ func runUninstall() error {
 		return err
 	}
 	fmt.Println("Removing whitehat from", dest)
+	// The tasks are ended first, so that none starts whitehat again while its
+	// programs are being closed; they are removed only once nothing of
+	// whitehat runs any more (see removeProgram).
 	for _, t := range taskNames {
 		sys("schtasks.exe", "/End", "/TN", t)
-		if _, err := sys("schtasks.exe", "/Delete", "/TN", t, "/F"); err == nil {
-			fmt.Println("  removed the scheduled task:", t)
-		}
 	}
 	// This program is removed last, by cmd.exe below; its older copies here.
-	var files []string
-	for _, name := range []string{"whitehat.exe", "osqueryi.exe", setupName} {
+	// whitehat.exe goes last of the files: when one of the others stays, the
+	// program is still whole and the removal can be run again.
+	var files, last []string
+	for _, name := range []string{setupName, "osqueryi.exe", "whitehat.exe"} {
 		p := filepath.Join(dest, name)
-		if name != setupName {
-			files = append(files, p)
-		}
 		files = append(files, setup.OldCopies(p)...)
+		switch name {
+		case "osqueryi.exe":
+			files = append(files, p)
+		case "whitehat.exe":
+			last = append(last, p)
+		}
 	}
-	for _, p := range files {
-		err := os.Remove(p)
-		// The live watch was ended just now; Windows lets go of its file a
-		// moment later.
-		for end := time.Now().Add(5 * time.Second); err != nil && !os.IsNotExist(err) && time.Now().Before(end); err = os.Remove(p) {
-			time.Sleep(250 * time.Millisecond)
+	self, _ := os.Executable()
+	if err := removeProgram(os.Stdout, dest, append(files, last...), os.Getpid(), self, func() {
+		for _, t := range taskNames {
+			if _, err := sys("schtasks.exe", "/Delete", "/TN", t, "/F"); err == nil {
+				fmt.Println("  removed the scheduled task:", t)
+			}
 		}
-		if err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("could not remove %s (is whitehat still running?): %w", p, err)
-		}
+	}); err != nil {
+		return err
 	}
 	fmt.Println("  removed whitehat.exe and osqueryi.exe")
 	if lnk := startMenuPath(); lnk != "" && os.Remove(lnk) == nil {
