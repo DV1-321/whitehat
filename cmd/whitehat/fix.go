@@ -361,7 +361,11 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		// whitehat's own code looked again after the change and kept what it
 		// found (the router's list): assessing shows at once how it stands.
 		if failedAll(results) {
-			tr.End(progress.Failed, "This did not work. Nothing was changed that whitehat could confirm; the details say what each step found.")
+			if partDone(results) {
+				tr.End(progress.Part, "Only part of this worked. The details say what was done and what is left; Undo puts back what was changed.")
+			} else {
+				tr.End(progress.Failed, "This did not work. Nothing was changed that whitehat could confirm; the details say what each step found.")
+			}
 		}
 		finish(tr, dir, p, *noCheck, cmdAssess(ctx, []string{"-env", dir, "-data", dataOf(*data, dir)}))
 		return notFixed(results, *prog)
@@ -430,6 +434,16 @@ func failedAll(results []remediate.Result) bool {
 		}
 	}
 	return len(results) > 0
+}
+
+// partDone reports whether a step that failed did change something first.
+func partDone(results []remediate.Result) bool {
+	for _, r := range results {
+		if r.Part {
+			return true
+		}
+	}
+	return false
 }
 
 // finish says on the progress note how a fix ended, in one plain line. A

@@ -94,8 +94,8 @@ These hold for every part, and a change that breaks one is not merged
 * **A model is optional and decides nothing** about findings. See "Models"
   below.
 
-What listens on a port: the page (`whitehat ui`, 127.0.0.1 only, while it
-runs), the overview for the owner's other devices (`whitehat view`, this
+What listens on a port: the page (`whitehat ui`, this computer's own addresses
+only, 127.0.0.1 and ::1, while it runs), the overview for the owner's other devices (`whitehat view`, this
 computer's Tailscale address only, off unless the charter says
 `remote_view | tailnet`), and the decoy port (off unless the charter says
 `decoy_port | listen`). `whitehat mcp` answers an AI client over a pipe, with

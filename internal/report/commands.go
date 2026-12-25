@@ -4,6 +4,8 @@ import (
 	"html/template"
 	"regexp"
 	"strings"
+
+	"whitehat/internal/startup"
 )
 
 // The plain view of a page shows no terminal command. Many of the texts a
@@ -15,6 +17,10 @@ import (
 
 // commandSubs are whitehat's own commands, as typed after the program's name.
 const commandSubs = `collect|collect-android|collect-k8s|mcp|feeds|assess|report|dashboard|ui|icon|notice|doctor|selfcheck|update|tasks|install|recheck|isolate|remediate|fix|decisions|investigate|brief|agent|inquiries|notify|case|drill|pci|rules|eval|pool|signin|view|watch|scan|changes|sbom|inspect|seal|alone|hunt|decoy|decoyport|contain|alarmtest|restoretest|evidence|trim|charter|init|version|help`
+
+// taskNames are the scheduled tasks whose names read like a command. A text
+// that names one between quotes is about the task, and the name must stay.
+var taskNames = map[string]bool{startup.Round: true, "whitehat pool sync": true}
 
 // commandArg is one flag of a command and, when it has one, its value.
 const commandArg = ` -[\w-]+(?: (?:"[^"\n]*"|'[^'\n]*'|<[^>\n]*>|[^\s"'<(-]\S*))?`
@@ -95,7 +101,9 @@ func Commands(text string) template.HTML {
 				continue
 			}
 		case m[4] >= 0: // between double quotes
-			cmd = text[m[4]:m[5]]
+			if cmd = text[m[4]:m[5]]; taskNames[cmd] {
+				continue
+			}
 		default:
 			cmd = strings.TrimRight(text[m[6]:m[7]], ".,;:!?)")
 			if !bareCommand(cmd, text[at:from]) {

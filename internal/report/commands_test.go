@@ -32,6 +32,12 @@ func TestCommands(t *testing.T) {
 		// whitehat doing something is not a command.
 		"whitehat reports a new one. whitehat fix is not a thing whitehat can watch here.": "whitehat reports a new one. whitehat fix is not a thing whitehat can watch here.",
 		"fixed by whitehat alone, and whitehat checks nothing on them":                     "fixed by whitehat alone, and whitehat checks nothing on them",
+		// A scheduled task is named, not hidden, also where its name reads
+		// like a command.
+		`"whitehat agent round" ended with an error`:         "&#34;whitehat agent round&#34; ended with an error",
+		`"whitehat pool sync" ended with an error`:           "&#34;whitehat pool sync&#34; ended with an error",
+		`run "whitehat pool sync -git" once`:                 "run " + code("whitehat pool sync -git") + first + " once",
+		`run: whitehat feeds update -data "C:\Users\Jo S\d"`: "run: " + code("whitehat feeds update -data &#34;C:\\Users\\Jo S\\d&#34;") + first,
 		// Nothing of the text arrives as markup, in a command or beside one.
 		"<b>x</b> `whitehat fix <script>alert(1)</script>` & more": "&lt;b&gt;x&lt;/b&gt; " + code("whitehat fix &lt;script&gt;alert(1)&lt;/script&gt;") + first + " &amp; more",
 	} {

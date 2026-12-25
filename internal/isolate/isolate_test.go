@@ -33,6 +33,9 @@ func idx(as []Adapter) string {
 
 func (f *fake) Up(context.Context) ([]Adapter, error)  { return f.ups, nil }
 func (f *fake) Off(context.Context) ([]Adapter, error) { return f.off, nil }
+func (f *fake) Present(context.Context) ([]Adapter, error) {
+	return append(append([]Adapter(nil), f.ups...), f.off...), nil
+}
 func (f *fake) Disable(_ context.Context, as []Adapter) error {
 	f.calls = append(f.calls, "disable "+idx(as))
 	if f.fail {
@@ -61,17 +64,28 @@ func (f *fake) Enable(_ context.Context, as []Adapter) error {
 	f.calls = append(f.calls, "enable "+idx(as))
 	guids, indexes := selection(as)
 	f.enableBy = []string{guids, indexes}
+	named := func(o Adapter) bool {
+		return o.GUID != "" && strings.Contains(","+guids+",", ","+cleanGUID(o.GUID)+",") ||
+			strings.Contains(","+indexes+",", ","+strconv.Itoa(o.Index)+",")
+	}
+	found := 0
+	for _, o := range append(append([]Adapter(nil), f.ups...), f.off...) {
+		if named(o) {
+			found++
+		}
+	}
 	var left []Adapter
 	for _, o := range f.off {
-		hit := o.GUID != "" && strings.Contains(","+guids+",", ","+cleanGUID(o.GUID)+",") ||
-			strings.Contains(","+indexes+",", ","+strconv.Itoa(o.Index)+",")
-		if hit && !f.stuck[o.Name] {
+		if named(o) && !f.stuck[o.Name] {
 			f.ups = append(f.ups, o)
 		} else {
 			left = append(left, o)
 		}
 	}
 	f.off = left
+	if found < len(as) {
+		return fmt.Errorf("%d of %d adapters found", found, len(as))
+	}
 	return nil
 }
 
@@ -198,7 +212,7 @@ func TestUndoOfACutByAnEarlierVersion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(env, FileName), []byte(old), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	sys := &fake{}
+	sys := &fake{off: []Adapter{{Index: 5, Name: "Ethernet"}, {Index: 12, Name: "Wi-Fi"}}}
 	var out bytes.Buffer
 	opt := Options{Env: env, Undo: true, Now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
 	if err := Run(context.Background(), opt); err != nil || len(sys.calls) != 1 || sys.calls[0] != "enable 5,12" {
@@ -294,6 +308,76 @@ func TestUndoThatLeavesAnAdapterOffKeepsTheRecord(t *testing.T) {
 	sys.stuck = nil
 	if err := Run(ctx, undo); err != nil || Load(env).Active || len(sys.off) != 0 {
 		t.Fatalf("the second undo: %v %+v off %v", err, Load(env), sys.off)
+	}
+}
+
+// An adapter that is unplugged at the undo is not called back: the others
+// reconnect the computer, the record keeps the absent one, and an undo when
+// it is plugged in again switches it on.
+func TestUndoWithAnAdapterUnplugged(t *testing.T) {
+	env := t.TempDir()
+	defer KeepIn(env)()
+	sys := twoAdapters()
+	var out bytes.Buffer
+	opt := Options{Env: env, Now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
+	undo := opt
+	undo.Undo = true
+	ctx := context.Background()
+	if err := Run(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	dock := sys.off[0]
+	sys.off = sys.off[1:]
+	if err := Run(ctx, undo); err != nil {
+		t.Fatal(err)
+	}
+	st := Load(env)
+	if st.Active || len(st.Missing) != 1 || cleanGUID(st.Missing[0].GUID) != guidEth || !strings.Contains(out.String(), "Not plugged in now: Ethernet.") {
+		t.Fatalf("record %+v, said: %s", st, out.String())
+	}
+	// Still unplugged: nothing is called done, and it stays in the record.
+	out.Reset()
+	if err := Run(ctx, undo); err == nil || strings.Contains(out.String(), "Done") || len(Load(env).Missing) != 1 {
+		t.Fatalf("undo while it is unplugged: %v %+v %s", err, Load(env), out.String())
+	}
+	// The next emergency stop is not refused and does not forget it.
+	if err := Run(ctx, opt); err != nil || !Load(env).Active || len(Load(env).Missing) != 1 {
+		t.Fatalf("a new cut: %v %+v", err, Load(env))
+	}
+	// Plugged in again, still switched off: this undo brings back both.
+	sys.off = append(sys.off, dock)
+	if err := Run(ctx, undo); err != nil || len(sys.off) != 0 || len(sys.ups) != 2 {
+		t.Fatalf("undo with it back: %v off %v", err, sys.off)
+	}
+	if st := Load(env); st.Active || len(st.Missing) != 0 {
+		t.Fatalf("record at the end: %+v", st)
+	}
+}
+
+// With no recorded adapter plugged in nothing was reconnected, and it is not
+// said. A computer on the network by another adapter can be cut off again.
+func TestUndoWithEveryAdapterUnplugged(t *testing.T) {
+	env := t.TempDir()
+	defer KeepIn(env)()
+	sys := &fake{ups: []Adapter{{Index: 5, Name: "Dock", GUID: guidEth}}}
+	var out bytes.Buffer
+	opt := Options{Env: env, Now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), Out: &out, Sys: sys}
+	undo := opt
+	undo.Undo = true
+	ctx := context.Background()
+	if err := Run(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	sys.off = nil
+	if err := Run(ctx, undo); err == nil || !strings.Contains(err.Error(), "not plugged in now: Dock") || !Load(env).Active || strings.Contains(out.String(), "back on the network") {
+		t.Fatalf("undo: %v %+v %s", err, Load(env), out.String())
+	}
+	sys.ups = []Adapter{{Index: 12, Name: "Wi-Fi", GUID: guidWifi}}
+	if err := Run(ctx, undo); err != nil || Load(env).Active || len(Load(env).Missing) != 1 || !strings.Contains(out.String(), "are switched on: Wi-Fi.") {
+		t.Fatalf("undo with another adapter on: %v %+v %s", err, Load(env), out.String())
+	}
+	if err := Run(ctx, opt); err != nil || len(sys.ups) != 0 {
+		t.Fatalf("a new cut: %v %v", err, sys.ups)
 	}
 }
 

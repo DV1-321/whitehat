@@ -489,8 +489,9 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 	for _, s := range p.Steps {
 		ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: p.Host.Name}
 		var err error
+		back := ""
 		if n, ok := NativeByID(s.Kind); ok {
-			err = p.undoNative(ctx, n, s, opt)
+			back, err = p.undoNative(ctx, n, s, opt)
 		} else if s.Kind == "control" {
 			err = remediate.Undo(ctx, run, s.Target, ro)
 		} else {
@@ -498,6 +499,8 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 		}
 		if err != nil {
 			out = append(out, "[not undone] "+s.Title+": "+err.Error())
+		} else if back != "" {
+			out = append(out, "[undone] "+s.Title+": "+back)
 		} else {
 			out = append(out, "[undone] "+s.Title)
 		}

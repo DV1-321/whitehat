@@ -62,6 +62,12 @@ type Native struct {
 	// finish an undo that only put part back: the log calls both failed, and
 	// offers nothing to undo after either. nil: the log alone says.
 	Left func(env, target string) (was string, ok bool)
+	// Proven narrows what Left gave to what the log says whitehat changed. The
+	// note lies in the environment folder, where others may write; an undo
+	// with administrator rights goes only by what such a run logged.
+	Proven func(left string, logged []string) (was string, ok bool)
+	// Undid says, for the line that calls the fix undone, what is back.
+	Undid func(was string) string
 	// OS lists the systems ("windows", "linux", "darwin") it works on; nil:
 	// Windows only.
 	OS []string
@@ -177,6 +183,8 @@ var Natives = []Native{
 			b, err := json.Marshal(list)
 			return string(b), err == nil
 		},
+		Proven: provenForwards,
+		Undid:  forwardsGoTo,
 	},
 }
 
@@ -188,91 +196,130 @@ type partDone struct{ words string }
 func (e *partDone) Error() string { return e.words }
 
 // routerClose asks the router to remove every forward target names. The
-// router takes them one at a time, so some may go and others stay: whitehat's
-// note (router.Closed) is written after each one that went, and what the
-// router still lists afterwards is taken out of it again. The note, and the
-// "was" given back for the log, therefore say exactly what was removed,
-// however far this got, and Undo puts back that and nothing else.
+// router takes them one at a time, so some may go and others stay. Each is
+// written into whitehat's note (router.Closed) before the router is asked, and
+// taken out again when it turns out to have stayed: so the note names every
+// forward that went, also when whitehat is stopped in between or the router's
+// answer is lost. What went is decided by reading the router's list again. The
+// "was" given back for the log says the same, and Undo puts back that and
+// nothing else.
 func routerClose(ctx context.Context, env, target string, now time.Time) (string, string, error) {
 	rt, found, err := routerForwards(ctx, target)
 	if err != nil {
 		return "", "", err
 	}
-	// The note is written once before the router is asked anything: a forward
-	// removed with no note of what it was could not be put back.
 	// What the router lists now is not removed, whatever an older note says.
 	note := router.Closed(env, target)
 	for _, f := range found {
 		note = withoutForward(note, f)
 	}
-	if err := router.KeepClosed(env, target, note); err != nil {
-		return "", "", fmt.Errorf("whitehat could not write down what it is about to remove (%v), so it asked the router for nothing", err)
+	type refusal struct {
+		f   upnp.Forward
+		err error
 	}
-	var closed []upnp.Forward
-	var open []string // each forward that stays, and why
+	var said []upnp.Forward // the router said it removed these
+	var refused []refusal   // the router said no, or its answer was lost
+	var open []string       // each forward that stays, and why
 	var noteErr error
 	for _, f := range found {
-		if noteErr != nil || ctx.Err() != nil {
-			open = append(open, forwardFrom(f)+": the router was not asked")
-			continue
+		if noteErr == nil && ctx.Err() == nil {
+			if noteErr = router.KeepClosed(env, target, withForward(note, f)); noteErr == nil {
+				note = withForward(note, f)
+				if err := rt.Close(ctx, f); err != nil {
+					refused = append(refused, refusal{f, err})
+				} else {
+					said = append(said, f)
+				}
+				continue
+			}
 		}
-		if err := rt.Close(ctx, f); err != nil {
-			open = append(open, forwardFrom(f)+": "+err.Error())
+		why := ": the router was not asked"
+		if noteErr != nil {
+			why += fmt.Sprintf(", because whitehat could not write down what it would remove (%v)", noteErr)
+		}
+		open = append(open, forwardFrom(f)+why)
+	}
+	keepRouter(ctx, env, now)
+
+	// A router may say yes and keep the forward, and it may remove one and
+	// its answer not arrive. Its list, read again, says which.
+	listed, _, readErr := rt.Forwards(ctx)
+	var closed []upnp.Forward
+	var unsure []upnp.Forward // neither the answer nor the list says
+	var lost error
+	for _, f := range said {
+		if hasForward(listed, f) {
+			open = append(open, forwardFrom(f)+": the router said yes but still lists it")
+			note = withoutForward(note, f)
 			continue
 		}
 		closed = append(closed, f)
-		note = withForward(note, f)
-		noteErr = router.KeepClosed(env, target, note)
 	}
-	keepRouter(ctx, env, now)
-	// A router may say yes and keep the forward: what it still lists was not
-	// removed, so it is not Undo's to put back.
-	if _, left, err := routerForwards(ctx, target); err == nil && len(left) > 0 {
-		var gone []upnp.Forward
-		for _, f := range closed {
-			if hasForward(left, f) {
-				open = append(open, forwardFrom(f)+": the router said yes but still lists it")
-				note = withoutForward(note, f)
-				continue
-			}
-			gone = append(gone, f)
-		}
-		if len(gone) != len(closed) {
-			closed = gone
-			if err := router.KeepClosed(env, target, note); err != nil && noteErr == nil {
-				noteErr = err
-			}
+	for _, r := range refused {
+		var no *upnp.Fault
+		clear := errors.As(r.err, &no)
+		switch {
+		case hasForward(listed, r.f):
+			open = append(open, forwardFrom(r.f)+": "+r.err.Error())
+			note = withoutForward(note, r.f)
+		case clear && no.Code == 714:
+			// Gone before whitehat asked: not open, and not Undo's to put back.
+			note = withoutForward(note, r.f)
+		case readErr == nil:
+			closed = append(closed, r.f)
+		case clear:
+			open = append(open, forwardFrom(r.f)+": "+r.err.Error())
+			note = withoutForward(note, r.f)
+		default:
+			unsure, lost = append(unsure, r.f), r.err
 		}
 	}
+	// Should this write fail, the note names forwards that stayed as well.
+	// Undo asks for none that the router lists, so that does no harm.
+	_ = router.KeepClosed(env, target, note)
+
 	was := ""
-	if len(closed) > 0 {
-		b, err := json.Marshal(closed)
+	if went := append(append([]upnp.Forward(nil), closed...), unsure...); len(went) > 0 {
+		b, err := json.Marshal(went)
 		if err != nil {
 			return "", "", err
 		}
 		was = string(b)
+	}
+	if len(closed) > 0 {
 		writeEvidence(env, "router", map[string]string{"action": "close", "forward": target, "by": "Fix this",
 			"removed": strconv.Itoa(len(closed)), "of": strconv.Itoa(len(found))}, now)
 	}
-	if noteErr != nil {
-		// The log still gets what was removed ("was"), but Undo reads the note.
-		return was, "", &partDone{fmt.Sprintf("the router removed %s on %s, but whitehat could not write down what it removed (%v), so it stopped there and Undo may not be able to put it back. What was removed: %s",
-			forwardCount(len(closed)), forwardWords(target), noteErr, was)}
+	notKnown := ""
+	if len(unsure) > 0 {
+		notKnown = fmt.Sprintf("it is not known whether the router removed %s: its answer was lost (%v) and its list could not be read again. Press Fix this again to look once more; if it is gone, Undo can still put it back",
+			forwardCount(len(unsure)), lost)
 	}
 	switch {
-	case len(open) == 0:
+	case len(open) == 0 && notKnown == "":
 		return was, "the router no longer forwards it", nil
+	case len(closed) == 0 && len(open) == 0:
+		return was, "", errors.New(notKnown)
 	case len(closed) == 0 && len(found) == 1 && strings.HasSuffix(open[0], "still lists it"):
 		return "", "", fmt.Errorf("the router said yes but still lists it; some routers take forwards back only from their own settings page")
 	case len(closed) == 0 && len(found) == 1:
 		_, why, _ := strings.Cut(open[0], ": ")
 		return "", "", fmt.Errorf("the router did not remove it: %s", why)
+	case len(closed) == 0 && notKnown != "":
+		return was, "", fmt.Errorf("of the %d forwards on %s %s still open (%s); %s", len(found), forwardWords(target), isAre(len(open)), strings.Join(open, "; "), notKnown)
 	case len(closed) == 0:
 		return "", "", fmt.Errorf("the router removed none of the %d forwards on %s, so nothing has changed (%s). Some routers take forwards back only from their own settings page",
 			len(found), forwardWords(target), strings.Join(open, "; "))
 	}
-	return was, "", &partDone{fmt.Sprintf("the router removed %d of the %d forwards on %s, and %s still open (%s). Undo puts back only the %s it removed. Press Fix this again to try the rest, or remove them on the router's own settings page",
-		len(closed), len(found), forwardWords(target), isAre(len(open)), strings.Join(open, "; "), forwardCount(len(closed)))}
+	rest := ""
+	if len(open) > 0 {
+		rest = fmt.Sprintf(", and %s still open (%s)", isAre(len(open)), strings.Join(open, "; "))
+	}
+	if notKnown != "" {
+		return was, "", &partDone{fmt.Sprintf("the router removed %d of the %d forwards on %s%s; %s", len(closed), len(found), forwardWords(target), rest, notKnown)}
+	}
+	return was, "", &partDone{fmt.Sprintf("the router removed %d of the %d forwards on %s%s. Undo puts back only the %s it removed. Press Fix this again to try the rest, or remove them on the router's own settings page",
+		len(closed), len(found), forwardWords(target), rest, forwardCount(len(closed)))}
 }
 
 // routerReopen asks the router to put back the forwards in was: whitehat's
@@ -291,19 +338,34 @@ func routerReopen(ctx context.Context, env, target, was string, now time.Time) e
 		}
 	}
 	// What is to put back is in the note from here on, whatever happens next.
-	noteErr := router.KeepClosed(env, target, list)
+	// What the note has besides (see provenForwards) stays in it.
+	others := router.Closed(env, target)
+	for _, f := range list {
+		others = withoutForward(others, f)
+	}
+	keep := func(left []upnp.Forward) error {
+		return router.KeepClosed(env, target, append(append([]upnp.Forward(nil), others...), left...))
+	}
+	noteErr := keep(list)
 	rt, err := routerDiscover(ctx)
 	if err != nil {
 		return err
 	}
 	// A forward the router lists again already (the program that wanted it
-	// may have asked for it again) is back: asking would write over it.
+	// may have asked for it again) is back. One that now goes to another
+	// computer is not: asking would write over it on some routers, so it is
+	// said and stays in the note.
 	listed, _, _ := rt.Forwards(ctx)
 	left := append([]upnp.Forward(nil), list...)
 	var failed []string
 	back := 0
 	for _, f := range list {
-		if !hasForward(listed, f) {
+		g, there := findForward(listed, f)
+		if there && (g.InternalClient != f.InternalClient || g.InternalPort != f.InternalPort) {
+			failed = append(failed, fmt.Sprintf("%s: the router now forwards that port to %s port %d", forwardFrom(f), g.InternalClient, g.InternalPort))
+			continue
+		}
+		if !there || f.Enabled && !g.Enabled {
 			if ctx.Err() != nil {
 				failed = append(failed, forwardFrom(f)+": the router was not asked")
 				continue
@@ -315,7 +377,7 @@ func routerReopen(ctx context.Context, env, target, was string, now time.Time) e
 		}
 		back++
 		left = withoutForward(left, f)
-		if err := router.KeepClosed(env, target, left); err != nil {
+		if err := keep(left); err != nil {
 			noteErr = err
 		}
 	}
@@ -374,12 +436,56 @@ func itThey(n int, one, more string) string {
 }
 
 func hasForward(list []upnp.Forward, f upnp.Forward) bool {
+	_, ok := findForward(list, f)
+	return ok
+}
+
+// findForward gives the forward of list that the router knows as f. It may go
+// to another computer than f did.
+func findForward(list []upnp.Forward, f upnp.Forward) (upnp.Forward, bool) {
 	for _, g := range list {
 		if g.Same(f) {
-			return true
+			return g, true
 		}
 	}
-	return false
+	return upnp.Forward{}, false
+}
+
+// provenForwards is what of left, whitehat's note, the log's records of its
+// own fixes name as well: the same forward to the same computer and port.
+func provenForwards(left string, logged []string) (string, bool) {
+	var note, out []upnp.Forward
+	if json.Unmarshal([]byte(left), &note) != nil {
+		return "", false
+	}
+	for _, f := range note {
+		for _, was := range logged {
+			var list []upnp.Forward
+			if json.Unmarshal([]byte(was), &list) != nil {
+				continue
+			}
+			if g, ok := findForward(list, f); ok && g.InternalClient == f.InternalClient && g.InternalPort == f.InternalPort {
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	b, err := json.Marshal(out)
+	return string(b), err == nil && len(out) > 0
+}
+
+// forwardsGoTo says where the forwards in was go, for the line that says they
+// are back.
+func forwardsGoTo(was string) string {
+	var list []upnp.Forward
+	if json.Unmarshal([]byte(was), &list) != nil || len(list) == 0 {
+		return ""
+	}
+	var to []string
+	for _, f := range list {
+		to = append(to, f.InternalClient+" port "+strconv.Itoa(f.InternalPort))
+	}
+	return "it forwards to " + strings.Join(to, " and ") + " again"
 }
 
 // withoutForward is list without the forward the router knows as f.
@@ -550,6 +656,7 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 	var part *partDone
 	if errors.As(err, &part) {
 		// Not "fixed": part is left. What was done is in was, for Undo.
+		r.Part = true
 		r.State, r.Detail = "failed", detail+"; only part of it was done: "+err.Error()
 	} else if err != nil {
 		r.State, r.Detail = "failed", detail+"; it did not work: "+err.Error()
@@ -560,24 +667,31 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 	return r
 }
 
-// undoNative reverses one native step that the log shows whitehat made.
-func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) error {
+// undoNative reverses one native step that the log shows whitehat made, and
+// says what is back.
+func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) (string, error) {
 	was, ok := remediate.LastFix(opt.LogDir, s.Kind, s.Target, p.Host.Name)
 	if n.Left != nil {
 		// The fix's own note says exactly what is still changed, also after a
 		// fix or an undo that stopped part-way.
-		if left, more := n.Left(opt.LogDir, s.Target); more {
+		left, more := n.Left(opt.LogDir, s.Target)
+		if more && remediate.Elevated != nil && remediate.Elevated() {
+			left, more = n.Proven(left, remediate.LoggedWas(opt.LogDir, s.Kind, s.Target, p.Host.Name))
+		}
+		if more {
 			was, ok = left, true
 		}
 	}
 	if !ok {
-		return fmt.Errorf("%s does not show that whitehat made that change on %s, so there is nothing of its own to undo", remediate.LogWords, p.Host.Name)
+		return "", fmt.Errorf("%s does not show that whitehat made that change on %s, so there is nothing of its own to undo", remediate.LogWords, p.Host.Name)
 	}
 	err := n.Undo(ctx, opt.LogDir, s.Target, was, opt.Now)
-	outcome := "undone"
+	outcome, back := "undone", ""
 	if err != nil {
 		outcome = "undo failed"
+	} else if n.Undid != nil {
+		back = n.Undid(was)
 	}
 	remediate.LogUndo(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, outcome)
-	return err
+	return back, err
 }

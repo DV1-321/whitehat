@@ -365,7 +365,7 @@ var manual = isolate.Manual
 func (s *Server) emergency(id string, res *report.ActionResult) {
 	st := isolate.Load(s.Env)
 	if id == "reconnect" {
-		if !st.Active {
+		if !st.Active && len(st.Missing) == 0 {
 			res.Output = "No emergency stop by whitehat is recorded, so there is nothing to undo."
 			return
 		}

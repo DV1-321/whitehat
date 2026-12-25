@@ -17,6 +17,9 @@ func TestFirewallPolicyIsRead(t *testing.T) {
 			"Get-NetFirewallProfile -PolicyStore ActiveStore",
 			// Group Policy, and a device management service.
 			`'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\'`, `'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\'`,
+			// The one key Group Policy's template writes for private and
+			// public networks together.
+			`if ($n -ne 'Domain') { $k += 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\StandardProfile' }`,
 			"-Name " + value + " -ErrorAction SilentlyContinue",
 			"$mine = @(", "$pol -notcontains $_",
 			"'skip:a policy of your organization ", "and whitehat cannot change what a policy sets'",

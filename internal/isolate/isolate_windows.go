@@ -60,6 +60,16 @@ func (local) Off(ctx context.Context) ([]Adapter, error) {
 	return parseAdapters(out), nil
 }
 
+// Present lists every adapter Windows shows now. It leaves out one that is
+// unplugged, and one it still lists for a moment as not present.
+func (local) Present(ctx context.Context) ([]Adapter, error) {
+	out, err := ps(ctx, `Get-NetAdapter | Where-Object { $_.Status -ne 'Not Present' } | ForEach-Object { `+listLine+` }`)
+	if err != nil {
+		return nil, err
+	}
+	return parseAdapters(out), nil
+}
+
 // listLine prints one adapter as index|identifier|name. The name is last
 // because it is the one part a person chooses.
 const listLine = `"$($_.ifIndex)|$($_.InterfaceGuid)|$($_.Name)"`

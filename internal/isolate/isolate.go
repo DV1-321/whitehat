@@ -10,7 +10,8 @@
 //   - it disables the physical network adapters that are switched on (also one with no cable or no wireless network just then), records which,
 //     and "isolate -undo" enables exactly those again, then reads the
 //     adapters once more and calls the computer reconnected only when none
-//     of them is still disabled;
+//     of them is still disabled; one that is not plugged in then (a dock, a
+//     USB adapter) stays in the record, for an undo when it is back;
 //   - an adapter is recorded by the identifier Windows gives it for good
 //     (its interface GUID), because its index number may be another one
 //     after a restart; the name and the index are kept for people, and the
@@ -54,6 +55,10 @@ type State struct {
 	Names      []string  `json:"names"`           // their names, for people
 	Reconnect  time.Time `json:"reconnected_at,omitempty"`
 	ManualHint string    `json:"manual_hint"`
+	// Missing are adapters that were disabled and were not plugged in at the
+	// undo: Windows may still have them switched off when they are back. They
+	// do not make the computer "cut off", and the next undo tries them too.
+	Missing []Adapter `json:"missing,omitempty"`
 }
 
 // list gives the recorded adapters. A record written by a version before the
@@ -146,9 +151,9 @@ func save(env string, s State) error {
 
 // Adapter is one network adapter.
 type Adapter struct {
-	Index int    // the number it has now; it may have another after a restart
-	Name  string // for people
-	GUID  string // the identifier it keeps for good; "" when none is known
+	Index int    `json:"index"`          // the number it has now; it may have another after a restart
+	Name  string `json:"name"`           // for people
+	GUID  string `json:"guid,omitempty"` // the identifier it keeps for good; "" when none is known
 }
 
 // System is what the package needs from the operating system. Tests replace it.
@@ -157,6 +162,9 @@ type System interface {
 	Up(ctx context.Context) ([]Adapter, error)
 	// Off lists the adapters that are disabled.
 	Off(ctx context.Context) ([]Adapter, error)
+	// Present lists every adapter the computer has now, disabled or not. One
+	// that was unplugged is not in it.
+	Present(ctx context.Context) ([]Adapter, error)
 	// Disable and Enable choose an adapter by its identifier, and by its
 	// index only when it has none.
 	Disable(ctx context.Context, adapters []Adapter) error
@@ -260,27 +268,33 @@ func byName(targets, off []Adapter) []Adapter {
 // it is read again.
 var settle = 2 * time.Second
 
-// stillOff reads which of the adapters are disabled now. An adapter may take
-// a moment to come back, so one that is still disabled is read up to three
-// times.
-func stillOff(ctx context.Context, sys System, targets []Adapter) ([]Adapter, error) {
+// stillOff reads which of the adapters are disabled now, and which are not
+// there at all. An adapter may take a moment to come back, so while one is
+// not, they are read up to three times.
+func stillOff(ctx context.Context, sys System, targets []Adapter) (left, gone []Adapter, err error) {
 	for try := 1; ; try++ {
 		off, err := sys.Off(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		var left []Adapter
+		here, err := sys.Present(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		left, gone = nil, nil
 		for _, t := range targets {
 			if among(t, off) {
 				left = append(left, t)
+			} else if !among(t, here) {
+				gone = append(gone, t)
 			}
 		}
-		if len(left) == 0 || try == 3 {
-			return left, nil
+		if len(left)+len(gone) == 0 || try == 3 {
+			return left, gone, nil
 		}
 		select {
 		case <-ctx.Done():
-			return left, nil
+			return left, gone, nil
 		case <-time.After(settle):
 		}
 	}
@@ -305,14 +319,22 @@ func Run(ctx context.Context, opt Options) error {
 	say := func(format string, a ...any) { fmt.Fprintf(opt.Out, format+"\n", a...) }
 	st := Load(opt.Env)
 	if opt.Undo {
-		if old := before(opt.Env); !st.Active && old.Active && len(old.Adapters) > 0 {
+		if old := before(opt.Env); !st.Active && len(st.Missing) == 0 && old.Active && len(old.Adapters) > 0 {
 			// Cut off by a version that kept its record in the environment folder.
 			st = old
 		}
-		if !st.Active || len(st.Adapters) == 0 {
+		var targets []Adapter
+		if st.Active {
+			targets = st.list()
+		}
+		for _, a := range st.Missing {
+			if !among(a, targets) {
+				targets = append(targets, a)
+			}
+		}
+		if len(targets) == 0 {
 			return fmt.Errorf("no isolation by whitehat is recorded (%s was looked at too); if adapters are disabled, enable them in Network Connections (ncpa.cpl)", opt.Env)
 		}
-		targets := st.list()
 		say("Reconnecting: enabling %s.", names(targets))
 		if opt.DryRun {
 			return nil
@@ -323,7 +345,7 @@ func Run(ctx context.Context, opt Options) error {
 		enErr := opt.Sys.Enable(ctx, targets)
 		// The record is cleared only when the adapters are seen to be back.
 		// Until then it keeps naming them, so the undo can be run again.
-		left, readErr := stillOff(ctx, opt.Sys, targets)
+		left, gone, readErr := stillOff(ctx, opt.Sys, targets)
 		switch {
 		case readErr != nil && enErr != nil:
 			return fmt.Errorf("could not enable the adapters: %w. The record is kept, so the reconnect can be tried again. %s", enErr, manual)
@@ -334,11 +356,27 @@ func Run(ctx context.Context, opt Options) error {
 		case len(left) > 0:
 			return fmt.Errorf("not every adapter came back. Still switched off: %s. The record is kept, so the reconnect can be tried again. %s", names(left), manual)
 		}
-		if enErr != nil {
-			say("The system reported a problem while enabling (%v), but none of the recorded adapters is disabled now.", enErr)
+		if len(gone) == len(targets) {
+			// None of them came back, so nothing here says "reconnected". But a
+			// computer that is on by another adapter is not cut off, and calling
+			// it so would refuse the next emergency stop.
+			ups, err := opt.Sys.Up(ctx)
+			if err != nil || len(ups) == 0 || !st.Active {
+				return fmt.Errorf("nothing was switched on: not plugged in now: %s. Plug it in and reconnect again. The record is kept. %s", names(gone), manual)
+			}
+			say("Other adapters of this computer are switched on: %s.", names(ups))
+		} else {
+			if enErr != nil && len(gone) == 0 {
+				say("The system reported a problem while enabling (%v), but none of the recorded adapters is disabled now.", enErr)
+			}
+			say("Done. This computer is back on the network.")
 		}
-		st.Active, st.Reconnect = false, opt.Now
-		say("Done. This computer is back on the network.")
+		if st.Active {
+			st.Active, st.Reconnect = false, opt.Now
+		}
+		if st.Missing = gone; len(gone) > 0 {
+			say("Not plugged in now: %s. It may still be switched off when you plug it in again; then reconnect once more (the Reconnect button, or whitehat isolate -undo). %s", names(gone), manual)
+		}
 		return save(opt.Env, st)
 	}
 	ups, err := opt.Sys.Up(ctx)
@@ -375,7 +413,13 @@ func Run(ctx context.Context, opt Options) error {
 			all = append(all, a)
 		}
 	}
-	st = State{Active: true, At: opt.Now, Computer: host, ManualHint: manual}
+	var missing []Adapter
+	for _, a := range st.Missing {
+		if !among(a, all) {
+			missing = append(missing, a)
+		}
+	}
+	st = State{Active: true, At: opt.Now, Computer: host, ManualHint: manual, Missing: missing}
 	st.set(all)
 	say("Emergency stop: disabling %s.", names(cut))
 	if opt.DryRun {

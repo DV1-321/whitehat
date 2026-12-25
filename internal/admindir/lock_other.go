@@ -24,9 +24,15 @@ func Lock(path string) (release func(), err error) {
 			return nil, err
 		}
 		if why := lockProblem(f); why != "" {
+			same := stillAt(path, f)
 			f.Close()
 			if try >= 4 {
 				return nil, fmt.Errorf("%s is not a lock that whitehat made (%s), and it could not be made anew. Delete it as root; whitehat makes it again", path, why)
+			}
+			// Another whitehat may have replaced it meanwhile, and may hold
+			// the new one: only the file that was looked at is removed.
+			if !same {
+				continue
 			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				return nil, fmt.Errorf("%s is not a lock that whitehat made (%s), and it could not be removed: %v", path, why, err)
@@ -40,8 +46,26 @@ func Lock(path string) (release func(), err error) {
 			}
 			return nil, err
 		}
+		// A lock on a file that is no longer at path would keep nobody out.
+		if !stillAt(path, f) {
+			f.Close()
+			if try >= 4 {
+				return nil, fmt.Errorf("%s was replaced again and again while whitehat took its lock", path)
+			}
+			continue
+		}
 		return func() { f.Close() }, nil
 	}
+}
+
+// stillAt reports whether path still names the open file f.
+func stillAt(path string, f *os.File) bool {
+	a, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	b, err := os.Lstat(path)
+	return err == nil && os.SameFile(a, b)
 }
 
 // lockProblem says why the open file is not a lock for root alone, or "".

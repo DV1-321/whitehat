@@ -122,7 +122,7 @@ func Run(ctx context.Context, opt Options) []Item {
 	// Threat data.
 	metas := feeds.NewStore(opt.Data).Load(feeds.LoadOptions{}).Metas
 	if len(metas) == 0 {
-		add("fail", "threat data", "none downloaded in "+opt.Data, "run: whitehat feeds update -data "+opt.Data)
+		add("fail", "threat data", "none downloaded in "+opt.Data, "run: whitehat feeds update -data "+wording.Arg(opt.Data))
 	} else {
 		names := make([]string, 0, len(metas))
 		for n := range metas {
@@ -167,9 +167,9 @@ func Run(ctx context.Context, opt Options) []Item {
 		}
 		switch {
 		case len(old) > 0:
-			add("warn", "threat data", "older than "+fmt.Sprint(FeedDays)+" days: "+strings.Join(old, ", "), "run: whitehat feeds update -data "+opt.Data)
+			add("warn", "threat data", "older than "+fmt.Sprint(FeedDays)+" days: "+strings.Join(old, ", "), "run: whitehat feeds update -data "+wording.Arg(opt.Data))
 		case len(failed) > 0:
-			add("warn", "threat data", "the last download failed for: "+strings.Join(failed, ", ")+"; the previous good copy is in use", "run: whitehat feeds update -data "+opt.Data)
+			add("warn", "threat data", "the last download failed for: "+strings.Join(failed, ", ")+"; the previous good copy is in use", "run: whitehat feeds update -data "+wording.Arg(opt.Data))
 		default:
 			add("ok", "threat data", fmt.Sprintf("%d sources, newest fetched %s", len(names), newest.UTC().Format("2006-01-02 15:04 UTC")), "")
 		}

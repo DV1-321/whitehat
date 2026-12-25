@@ -1350,7 +1350,10 @@ section.
   After `-undo` whitehat reads the adapters again and calls the computer
   reconnected only when none of the recorded ones is still disabled;
   otherwise it says which are still off and keeps the record, so `-undo` can
-  be run again. If disabling fails, the record says what is so: not isolated
+  be run again. A recorded adapter that is not plugged in at that moment (a
+  dock, a USB adapter) is named and stays in the record: Windows may still have
+  it switched off when it is back, and `-undo` (or Reconnect) then switches it
+  on. If disabling fails, the record says what is so: not isolated
   when nothing went down, isolated when something did. The commands are
   fixed and no value is placed in their text: the identifiers and index
   numbers are checked first and handed over apart from the command.
@@ -1816,7 +1819,10 @@ forward, reads the list again to see that it is gone, and keeps what the
 forward was (`router/closed.json`), so Undo can ask the router to put it back
 as it was listed. When a port has several forwards and the router removes or
 puts back only some of them, the note names exactly those that are closed, and
-pressing again tries the rest. It needs no administrator rights and no charter rule (it only takes a way in away), works
+pressing again tries the rest. When the router's answer is lost, its list says
+whether the forward went. An Undo with administrator rights puts back only what
+whitehat's own log names too, because others may write in the environment
+folder, and a port that goes to another computer by now is left alone. It needs no administrator rights and no charter rule (it only takes a way in away), works
 on Windows, macOS and Linux, and runs only on the computer that asked the
 router. It is always shown first: Fix all and acting alone leave it out,
 because it changes a device that is not a computer whitehat runs on. Some

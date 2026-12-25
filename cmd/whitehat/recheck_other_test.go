@@ -11,6 +11,7 @@ import (
 
 	"whitehat/internal/charter"
 	"whitehat/internal/recheck"
+	"whitehat/internal/remediate"
 	"whitehat/internal/snapshot"
 )
 
@@ -57,6 +58,13 @@ func TestCollectOther(t *testing.T) {
 	}
 	if err := collectOther(context.Background(), run("whitehat-remote: not-elevated"), h, inv); err == nil {
 		t.Error("a sign-in without administrator rights is accepted")
+	}
+	slow := func(context.Context, string, string) (string, error) {
+		return "", &remediate.TooLongError{Away: true, Most: recheck.RemoteLimit}
+	}
+	if err := collectOther(context.Background(), slow, h, inv); err == nil || !strings.Contains(err.Error(), "pc2 was reached") ||
+		strings.Contains(err.Error(), "could not be reached") || strings.Contains(err.Error(), "password") {
+		t.Errorf("a slow computer: %v", err)
 	}
 	if left, _ := os.ReadDir(inv); len(left) != 0 {
 		t.Errorf("a refused inventory left %d files", len(left))

@@ -2,6 +2,7 @@ package fix
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"whitehat/internal/assess"
 	"whitehat/internal/contain"
+	"whitehat/internal/remediate"
 	"whitehat/internal/router"
 	"whitehat/internal/upnp"
 )
@@ -109,9 +111,17 @@ type fakeRouter struct {
 	// refuse: what the router says no to, as "close <remote host>" or
 	// "reopen <remote host>".
 	refuse map[string]bool
+	// lost: the router removes the forward open to that remote host, and its
+	// answer does not arrive.
+	lost map[string]bool
+	// deaf: after a lost answer the router's list cannot be read either.
+	deaf, silent bool
 }
 
 func (r *fakeRouter) Forwards(context.Context) ([]upnp.Forward, int, error) {
+	if r.silent {
+		return nil, 0, errors.New("no answer")
+	}
 	return append([]upnp.Forward(nil), r.list...), 0, nil
 }
 
@@ -127,6 +137,10 @@ func (r *fakeRouter) Close(_ context.Context, f upnp.Forward) error {
 		}
 	}
 	r.list = kept
+	if r.lost[f.RemoteHost] {
+		r.silent = r.deaf
+		return errors.New("timed out")
+	}
 	return nil
 }
 
@@ -260,7 +274,7 @@ func TestRouterClosePartWay(t *testing.T) {
 	// The log's "was" names the two that went, not the one that stayed.
 	log, _ := os.ReadFile(filepath.Join(env, "remediation-log.jsonl"))
 	if s := string(log); !strings.Contains(s, `"outcome":"failed"`) || strings.Contains(s, `"outcome":"fixed"`) ||
-		!strings.Contains(s, `192.168.1.22`) || strings.Contains(s, `192.168.1.21`) {
+		!res[0].Part || !strings.Contains(s, `192.168.1.22`) || strings.Contains(s, `192.168.1.21`) {
 		t.Errorf("log: %s", s)
 	}
 
@@ -392,5 +406,107 @@ func TestRouterUndoFromTheLogAlone(t *testing.T) {
 	delete(rt.refuse, "reopen 203.0.113.9")
 	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); !strings.HasPrefix(lines[0], "[undone]") || len(router.Find(rt.list, "tcp", 3389)) != 3 {
 		t.Errorf("second undo: %v %+v", lines, rt.list)
+	}
+}
+
+// The router removes a forward and its answer is lost. Its list says that the
+// forward is gone, so the fix worked and Undo puts it back.
+func TestRouterCloseAnswerLost(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.lost = map[string]bool{"198.51.100.7": true}
+	res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if res[0].State != "fixed" || remoteHosts(rt.list) != "" {
+		t.Fatalf("apply: %+v", res)
+	}
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); !strings.HasPrefix(lines[0], "[undone]") || len(router.Find(rt.list, "tcp", 3389)) != 3 {
+		t.Errorf("undo: %v %+v", lines, rt.list)
+	}
+}
+
+// Neither the answer nor the list arrives: it is not called open, not called
+// removed, and Undo still knows what it was.
+func TestRouterCloseNotKnown(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.list = rt.list[:1]
+	rt.lost, rt.deaf = map[string]bool{"": true}, true
+	res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if res[0].State != "failed" || res[0].Part || !strings.Contains(res[0].Detail, "it is not known whether the router removed 1 forward") || strings.Contains(res[0].Detail, "still open") {
+		t.Fatalf("apply: %+v", res)
+	}
+	rt.silent = false
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); !strings.HasPrefix(lines[0], "[undone]") || !strings.Contains(lines[0], "192.168.1.20 port 3389") || remoteHosts(rt.list) != "[]" {
+		t.Errorf("undo: %v %+v", lines, rt.list)
+	}
+}
+
+// A forward that was gone before the router was asked is not Undo's.
+func TestRouterCloseGoneAlready(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.list = rt.list[:1]
+	routerDiscover = func(context.Context) (router.Router, error) { return goneRouter{rt}, nil }
+	res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if res[0].State != "fixed" || len(router.Closed(env, "tcp/3389")) != 0 {
+		t.Errorf("apply: %+v, note %+v", res, router.Closed(env, "tcp/3389"))
+	}
+}
+
+// goneRouter says that the forward to remove is not there any more.
+type goneRouter struct{ *fakeRouter }
+
+func (g goneRouter) Close(context.Context, upnp.Forward) error {
+	g.list = nil
+	return &upnp.Fault{Code: 714}
+}
+
+// Another computer has the port by now: Undo does not call the owner's
+// forward back, does not write over the other one, and keeps the note.
+func TestRouterUndoPortTaken(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now}); res[0].State != "fixed" {
+		t.Fatalf("apply: %+v", res)
+	}
+	rt.list = append(rt.list, upnp.Forward{ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.168.1.77", InternalPort: 3389, Enabled: true})
+	rt.calls = nil
+	lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)})
+	if !strings.HasPrefix(lines[0], "[not undone]") || !strings.Contains(lines[0], "the router now forwards that port to 192.168.1.77 port 3389") {
+		t.Errorf("undo: %v", lines)
+	}
+	if strings.Join(rt.calls, ",") != "reopen 192.168.1.21,reopen 192.168.1.22" {
+		t.Errorf("asked: %v", rt.calls)
+	}
+	if note := router.Closed(env, "tcp/3389"); len(note) != 1 || note[0].InternalClient != "192.168.1.20" {
+		t.Errorf("note: %+v", note)
+	}
+}
+
+// With administrator rights Undo goes by whitehat's own log: a forward that
+// somebody wrote into the note in the environment folder is not opened.
+func TestRouterUndoElevatedNeedsTheLog(t *testing.T) {
+	good := upnp.Forward{ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.168.1.20", InternalPort: 3389, Enabled: true}
+	other := good
+	other.RemoteHost, other.InternalClient = "203.0.113.9", "192.168.1.50"
+	moved := good
+	moved.InternalPort = 22
+	text := func(f ...upnp.Forward) string { b, _ := json.Marshal(f); return string(b) }
+	if got, ok := provenForwards(text(good, other), []string{"unblocked", text(good)}); !ok || got != text(good) {
+		t.Errorf("proven: %s %v", got, ok)
+	}
+	for _, note := range []string{text(moved), text(other), "x", "null"} {
+		if got, ok := provenForwards(note, []string{text(good)}); ok {
+			t.Errorf("%s: %s was believed", note, got)
+		}
+	}
+
+	rt, p, env := threeForwards(t)
+	rt.list = nil
+	was := remediate.Elevated
+	t.Cleanup(func() { remediate.Elevated = was })
+	remediate.Elevated = func() bool { return true }
+	if err := router.KeepClosed(env, "tcp/3389", []upnp.Forward{moved}); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing is logged for this folder, so nothing is whitehat's to undo.
+	if _, err := p.undoNative(context.Background(), Natives[1], p.Steps[0], Options{LogDir: env, Now: now}); err == nil || len(rt.calls) != 0 {
+		t.Errorf("undo of a planted note: %v %v", err, rt.calls)
 	}
 }

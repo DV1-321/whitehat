@@ -351,14 +351,23 @@ const fwNow = `$fp = try { @(Get-NetFirewallProfile -PolicyStore ActiveStore -Er
 // fwPolicy sets $pol to the network types (Domain, Private, Public) for
 // which a policy of an organization sets the named value: Group Policy
 // (under Policies\Microsoft\WindowsFirewall) or a device management service
-// (under FirewallPolicy\Mdm). Set-NetFirewallProfile changes the computer's
+// (under FirewallPolicy\Mdm). Group Policy's own template writes one key,
+// StandardProfile, for private and public networks together, so that key
+// counts for both. Set-NetFirewallProfile changes the computer's
 // own settings, and a policy goes before those, so whitehat's fix would not
 // take there; the check says so instead of trying (see cfaPolicy). Only
 // reading: nothing is written to either key.
 func fwPolicy(value string) string {
-	return `$pol = @('Domain', 'Private', 'Public' | Where-Object { $n = $_; @('HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\', 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\' | ` +
-		`Where-Object { $null -ne (Get-ItemProperty -LiteralPath ($_ + $n + 'Profile') -Name ` + value + ` -ErrorAction SilentlyContinue) }).Count }); `
+	return `$pol = @('Domain', 'Private', 'Public' | Where-Object { $n = $_; $k = @('` + fwGroupKey + `', '` + fwMdmKey + `' | ForEach-Object { $_ + $n + 'Profile' }); ` +
+		`if ($n -ne 'Domain') { $k += '` + fwGroupKey + `StandardProfile' }; ` +
+		`@($k | Where-Object { $null -ne (Get-ItemProperty -LiteralPath $_ -Name ` + value + ` -ErrorAction SilentlyContinue) }).Count }); `
 }
+
+// Where the two kinds of policy keep their firewall settings.
+const (
+	fwGroupKey = `HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\`
+	fwMdmKey   = `HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\`
+)
 
 // fwProfiles sets $p to the network types a firewall undo is for: the ones
 // the check named before the fix, which reach it in WHITEHAT_TARGET, and
@@ -725,6 +734,8 @@ type Result struct {
 	Control
 	State  string // ok, bad, skip, error; after a fix: fixed, failed; left: wrong, and left so on purpose
 	Detail string
+	// Part: a failed fix that did change something before it stopped.
+	Part bool
 }
 
 // Runner runs one fixed command on this computer and returns what it printed.
@@ -1085,6 +1096,24 @@ func LogUndo(dir string, at time.Time, kind, target, where, outcome string) {
 func LastFix(dir, kind, target, where string) (was string, ok bool) {
 	e, ok := lastTargeted(dir, kind, target, where)
 	return e.Was, ok
+}
+
+// LoggedWas gives what was there before each fix of that kind and target on
+// that host, also of one that did only part, as far as this run may go by the
+// log (see lastTargeted).
+func LoggedWas(dir, kind, target, where string) []string {
+	b, err := readLog(dir, elevated())
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == kind && e.Target == target && e.Where == where && e.Action == "fix" && e.Was != "" {
+			out = append(out, e.Was)
+		}
+	}
+	return out
 }
 
 // lastTry is when whitehat last tried that control's fix alone on that host,

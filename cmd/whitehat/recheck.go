@@ -154,6 +154,11 @@ func collectOther(ctx context.Context, run remediate.Runner, h charter.Host, inv
 	if errors.As(err, &much) {
 		return err // it was reached; the error says what went wrong
 	}
+	var long *remediate.TooLongError
+	if errors.As(err, &long) {
+		// A computer that cannot be reached fails within seconds.
+		return fmt.Errorf("%s was reached over SSH, but reading it did not finish in time: %w", h.Name, err)
+	}
 	if err != nil {
 		return fmt.Errorf("%s could not be reached over SSH as %s without a password: %w", h.Name, h.SSH, err)
 	}

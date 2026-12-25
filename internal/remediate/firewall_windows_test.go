@@ -66,6 +66,25 @@ func TestFirewallChecksWithPolicy(t *testing.T) {
 	}
 }
 
+// Which policy keys count for which network types, with a stand-in for the
+// registry: only the keys named here hold the value.
+func TestFirewallPolicyKeys(t *testing.T) {
+	for _, c := range []struct{ keys, want string }{
+		{"", ""},
+		{"'" + fwGroupKey + "DomainProfile'", "Domain"},
+		{"'" + fwGroupKey + "PublicProfile'", "Public"},
+		{"'" + fwGroupKey + "StandardProfile'", "Private,Public"},
+		{"'" + fwMdmKey + "PrivateProfile'", "Private"},
+		{"'" + fwGroupKey + "StandardProfile', '" + fwGroupKey + "DomainProfile'", "Domain,Private,Public"},
+	} {
+		out, err := Local(context.Background(), "function Get-ItemProperty { [CmdletBinding()] param($LiteralPath, $Name) if (@("+c.keys+") -contains $LiteralPath) { 0 } }; "+
+			fwPolicy("EnableFirewall")+"'set:' + ($pol -join ',')", "")
+		if got := lastLine(out); err != nil || got != "set:"+c.want {
+			t.Errorf("keys %s: %q %v, want %q", c.keys, got, err, c.want)
+		}
+	}
+}
+
 // The parts that read this computer run here as they are, and only read:
 // the firewall's state in force has the three network types, and the policy
 // is a list of none to three of them.
