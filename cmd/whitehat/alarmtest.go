@@ -49,7 +49,10 @@ func runAlarmTest(ctx context.Context, env string, c *charter.Charter) (alarmtes
 	}
 	release, err := admindir.Lock(filepath.Join(dir, "alarm-test.lock"))
 	if err != nil {
-		return alarmtest.Record{}, fmt.Errorf("another alarm test runs now: %w", err)
+		if errors.Is(err, admindir.ErrHeld) {
+			return alarmtest.Record{}, fmt.Errorf("another alarm test runs now: %w", err)
+		}
+		return alarmtest.Record{}, fmt.Errorf("the alarm test could not start: %w", err)
 	}
 	defer release()
 	fmt.Println("whitehat: running the weekly alarm test; this takes a few minutes.")

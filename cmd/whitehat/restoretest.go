@@ -55,7 +55,10 @@ func runRestoreTest(ctx context.Context) (restoretest.Record, error) {
 	}
 	release, err := admindir.Lock(filepath.Join(dir, "restore-test.lock"))
 	if err != nil {
-		return restoretest.Record{}, fmt.Errorf("another restore test runs now: %w", err)
+		if errors.Is(err, admindir.ErrHeld) {
+			return restoretest.Record{}, fmt.Errorf("another restore test runs now: %w", err)
+		}
+		return restoretest.Record{}, fmt.Errorf("the restore test could not start: %w", err)
 	}
 	defer release()
 	ctx, cancel := context.WithTimeout(ctx, restoreLimit)
