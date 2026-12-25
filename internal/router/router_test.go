@@ -78,3 +78,53 @@ func TestReadSaveLoad(t *testing.T) {
 		t.Error("an empty reading loads")
 	}
 }
+
+func TestClosedNote(t *testing.T) {
+	env := t.TempDir()
+	if got := Closed(env, "tcp/3389"); len(got) != 0 {
+		t.Fatalf("nothing kept: %+v", got)
+	}
+	a := upnp.Forward{ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.0.2.20", InternalPort: 3389, Enabled: true, Description: "rdp\nnext"}
+	b := upnp.Forward{RemoteHost: "198.51.100.7", ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.0.2.21", InternalPort: 3389}
+	other := upnp.Forward{ExternalPort: 51413, Protocol: "UDP", InternalClient: "192.0.2.30", InternalPort: 51413}
+	// A forward of another port is not kept under this key.
+	if err := KeepClosed(env, "tcp/3389", []upnp.Forward{a, b, other}); err != nil {
+		t.Fatal(err)
+	}
+	if err := KeepClosed(env, "udp/51413", []upnp.Forward{other}); err != nil {
+		t.Fatal(err)
+	}
+	got := Closed(env, "tcp/3389")
+	if len(got) != 2 || !got[0].Same(a) || !got[1].Same(b) || got[0].Description == "rdp\nnext" || !got[0].Enabled {
+		t.Errorf("kept: %+v", got)
+	}
+	// One put back: the other stays, and so does the other key.
+	if err := KeepClosed(env, "tcp/3389", []upnp.Forward{b}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Closed(env, "tcp/3389"); len(got) != 1 || !got[0].Same(b) {
+		t.Errorf("one left: %+v", got)
+	}
+	if err := KeepClosed(env, "tcp/3389", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := Closed(env, "tcp/3389"); len(got) != 0 {
+		t.Errorf("none left: %+v", got)
+	}
+	if got := Closed(env, "udp/51413"); len(got) != 1 {
+		t.Errorf("the other key: %+v", got)
+	}
+	// A note someone else wrote: a forward under a key that is not its own,
+	// and a key that names no forward, are not read.
+	os.WriteFile(filepath.Join(env, Dir, ClosedName), []byte(`{"closed":{"tcp/3389":[{"external_port":22,"protocol":"TCP","internal_client":"192.0.2.9","internal_port":22}],"TCP/22;x":[{"external_port":22,"protocol":"TCP"}]}}`), 0o640)
+	if got := Closed(env, "tcp/3389"); len(got) != 0 {
+		t.Errorf("another port under this key: %+v", got)
+	}
+	if got := Closed(env, "TCP/22;x"); len(got) != 0 {
+		t.Errorf("a key that names no forward: %+v", got)
+	}
+	os.WriteFile(filepath.Join(env, Dir, ClosedName), []byte("not json"), 0o640)
+	if got := Closed(env, "tcp/3389"); len(got) != 0 {
+		t.Errorf("not a note: %+v", got)
+	}
+}

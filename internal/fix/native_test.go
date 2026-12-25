@@ -2,6 +2,7 @@ package fix
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -105,6 +106,9 @@ func TestBlockAddressFix(t *testing.T) {
 type fakeRouter struct {
 	list  []upnp.Forward
 	calls []string
+	// refuse: what the router says no to, as "close <remote host>" or
+	// "reopen <remote host>".
+	refuse map[string]bool
 }
 
 func (r *fakeRouter) Forwards(context.Context) ([]upnp.Forward, int, error) {
@@ -113,6 +117,9 @@ func (r *fakeRouter) Forwards(context.Context) ([]upnp.Forward, int, error) {
 
 func (r *fakeRouter) Close(_ context.Context, f upnp.Forward) error {
 	r.calls = append(r.calls, "close "+f.Protocol)
+	if r.refuse["close "+f.RemoteHost] {
+		return errors.New("the router answered 714")
+	}
 	var kept []upnp.Forward
 	for _, g := range r.list {
 		if !g.Same(f) {
@@ -125,6 +132,9 @@ func (r *fakeRouter) Close(_ context.Context, f upnp.Forward) error {
 
 func (r *fakeRouter) Reopen(_ context.Context, f upnp.Forward) error {
 	r.calls = append(r.calls, "reopen "+f.InternalClient)
+	if r.refuse["reopen "+f.RemoteHost] {
+		return errors.New("the router answered 718")
+	}
 	r.list = append(r.list, f)
 	return nil
 }
@@ -190,5 +200,197 @@ func TestRouterCloseFix(t *testing.T) {
 		if forwardRe.MatchString(bad) {
 			t.Errorf("%q passes", bad)
 		}
+	}
+}
+
+// threeForwards is a router with three forwards of TCP port 3389, told apart
+// by who on the internet each lets in, and one of another port.
+func threeForwards(t *testing.T) (*fakeRouter, *Plan, string) {
+	t.Helper()
+	rt := &fakeRouter{refuse: map[string]bool{}, list: []upnp.Forward{
+		{ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.168.1.20", InternalPort: 3389, Description: "RDP", Enabled: true},
+		{RemoteHost: "198.51.100.7", ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.168.1.21", InternalPort: 3389, Enabled: true},
+		{RemoteHost: "203.0.113.9", ExternalPort: 3389, Protocol: "TCP", InternalClient: "192.168.1.22", InternalPort: 3390, Enabled: true},
+		{ExternalPort: 51413, Protocol: "UDP", InternalClient: "192.168.1.30", InternalPort: 51413, Enabled: true},
+	}}
+	old, oldEv := routerDiscover, writeEvidence
+	t.Cleanup(func() { routerDiscover, writeEvidence, router.Discover = old, oldEv, old })
+	routerDiscover = func(context.Context) (router.Router, error) { return rt, nil }
+	router.Discover = routerDiscover
+	writeEvidence = func(string, string, map[string]string, time.Time) {}
+	env := environment(t, "| auto_actions | approve |\n", forward("here"))
+	p, err := For(env, "router/here/forward-tcp-3389", "here")
+	if err != nil || p.Blocked != "" {
+		t.Fatalf("plan: %v %+v", err, p)
+	}
+	return rt, p, env
+}
+
+// remoteHosts says which forwards of TCP port 3389 a list holds.
+func remoteHosts(list []upnp.Forward) string {
+	var out []string
+	for _, f := range router.Find(list, "tcp", 3389) {
+		out = append(out, "["+f.RemoteHost+"]")
+	}
+	return strings.Join(out, "")
+}
+
+// The router removes the first and the third forward and refuses the second:
+// the result is not "fixed", whitehat's note and the log hold exactly the two
+// that went, and Undo puts back those two and nothing else.
+func TestRouterClosePartWay(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.refuse["close 198.51.100.7"] = true
+
+	res, err := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if err != nil || len(res) != 1 || res[0].State != "failed" {
+		t.Fatalf("apply: %v %+v", err, res)
+	}
+	for _, want := range []string{"only part of it was done", "removed 2 of the 3 forwards on TCP port 3389", "1 is still open", "the one open to 198.51.100.7 only: the router answered 714", "Undo puts back only the 2 forwards it removed"} {
+		if !strings.Contains(res[0].Detail, want) {
+			t.Errorf("detail lacks %q: %s", want, res[0].Detail)
+		}
+	}
+	if got := remoteHosts(rt.list); got != "[198.51.100.7]" || len(rt.list) != 2 {
+		t.Errorf("on the router: %s %+v", got, rt.list)
+	}
+	if got := remoteHosts(router.Closed(env, "tcp/3389")); got != "[][203.0.113.9]" {
+		t.Errorf("note: %s", got)
+	}
+	// The log's "was" names the two that went, not the one that stayed.
+	log, _ := os.ReadFile(filepath.Join(env, "remediation-log.jsonl"))
+	if s := string(log); !strings.Contains(s, `"outcome":"failed"`) || strings.Contains(s, `"outcome":"fixed"`) ||
+		!strings.Contains(s, `192.168.1.22`) || strings.Contains(s, `192.168.1.21`) {
+		t.Errorf("log: %s", s)
+	}
+
+	rt.calls = nil
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); len(lines) != 1 || !strings.HasPrefix(lines[0], "[undone]") {
+		t.Fatalf("undo: %v", lines)
+	}
+	if strings.Join(rt.calls, ",") != "reopen 192.168.1.20,reopen 192.168.1.22" {
+		t.Errorf("undo asked: %v", rt.calls)
+	}
+	if got := remoteHosts(rt.list); got != "[198.51.100.7][][203.0.113.9]" || len(rt.list) != 4 {
+		t.Errorf("after undo: %s", got)
+	}
+	if left := router.Closed(env, "tcp/3389"); len(left) != 0 {
+		t.Errorf("note after undo: %+v", left)
+	}
+	// Nothing is left to undo, and nothing is asked of the router.
+	rt.calls = nil
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); !strings.HasPrefix(lines[0], "[not undone]") || len(rt.calls) != 0 {
+		t.Errorf("undo twice: %v %v", lines, rt.calls)
+	}
+}
+
+// A second press after a close that went part-way removes the rest, and Undo
+// then puts all of them back.
+func TestRouterCloseRestThenUndo(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.refuse["close 198.51.100.7"] = true
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now}); res[0].State != "failed" {
+		t.Fatalf("first: %+v", res)
+	}
+	delete(rt.refuse, "close 198.51.100.7")
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); res[0].State != "fixed" || remoteHosts(rt.list) != "" {
+		t.Fatalf("second: %+v %+v", res, rt.list)
+	}
+	if got := remoteHosts(router.Closed(env, "tcp/3389")); got != "[][203.0.113.9][198.51.100.7]" {
+		t.Errorf("note: %s", got)
+	}
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); !strings.HasPrefix(lines[0], "[undone]") || len(router.Find(rt.list, "tcp", 3389)) != 3 {
+		t.Errorf("undo: %v %+v", lines, rt.list)
+	}
+}
+
+// The router refuses every forward: nothing changed, nothing is noted, and
+// there is nothing to undo.
+func TestRouterCloseNone(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	rt.refuse["close "], rt.refuse["close 198.51.100.7"], rt.refuse["close 203.0.113.9"] = true, true, true
+	res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if res[0].State != "failed" || !strings.Contains(res[0].Detail, "removed none of the 3 forwards") || strings.Contains(res[0].Detail, "only part") {
+		t.Errorf("apply: %+v", res)
+	}
+	if left := router.Closed(env, "tcp/3389"); len(left) != 0 || len(rt.list) != 4 {
+		t.Errorf("note: %+v", left)
+	}
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); !strings.HasPrefix(lines[0], "[not undone]") {
+		t.Errorf("undo: %v", lines)
+	}
+}
+
+// Undo puts two of three back and the router refuses the third: it is not
+// "undone", the note keeps only the third, and Undo run again asks the router
+// for that one alone.
+func TestRouterUndoPartWay(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now}); res[0].State != "fixed" || remoteHosts(rt.list) != "" {
+		t.Fatalf("apply: %+v %+v", res, rt.list)
+	}
+	if got := remoteHosts(router.Closed(env, "tcp/3389")); got != "[][198.51.100.7][203.0.113.9]" {
+		t.Fatalf("note: %s", got)
+	}
+
+	rt.refuse["reopen 198.51.100.7"] = true
+	rt.calls = nil
+	lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)})
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "[not undone]") {
+		t.Fatalf("undo: %v", lines)
+	}
+	for _, want := range []string{"put back 2 of the 3 forwards on TCP port 3389", "1 is not back", "the one open to 198.51.100.7 only: the router answered 718", "run Undo again and it tries only that one"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("line lacks %q: %s", want, lines[0])
+		}
+	}
+	if len(rt.calls) != 3 || remoteHosts(rt.list) != "[][203.0.113.9]" {
+		t.Errorf("first undo: %v %+v", rt.calls, rt.list)
+	}
+	if got := remoteHosts(router.Closed(env, "tcp/3389")); got != "[198.51.100.7]" {
+		t.Errorf("note after the first undo: %s", got)
+	}
+	if log, _ := os.ReadFile(filepath.Join(env, "remediation-log.jsonl")); !strings.Contains(string(log), `"outcome":"undo failed"`) || strings.Contains(string(log), `"outcome":"undone"`) {
+		t.Errorf("log: %s", log)
+	}
+
+	// Again, with the router willing: only the one that was left is asked for.
+	delete(rt.refuse, "reopen 198.51.100.7")
+	rt.calls = nil
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); len(lines) != 1 || !strings.HasPrefix(lines[0], "[undone]") {
+		t.Fatalf("second undo: %v", lines)
+	}
+	if strings.Join(rt.calls, ",") != "reopen 192.168.1.21" || remoteHosts(rt.list) != "[][203.0.113.9][198.51.100.7]" || len(rt.list) != 4 {
+		t.Errorf("second undo: %v %+v", rt.calls, rt.list)
+	}
+	if left := router.Closed(env, "tcp/3389"); len(left) != 0 {
+		t.Errorf("note after the second undo: %+v", left)
+	}
+	rt.calls = nil
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(3 * time.Minute)}); !strings.HasPrefix(lines[0], "[not undone]") || len(rt.calls) != 0 {
+		t.Errorf("third undo: %v %v", lines, rt.calls)
+	}
+}
+
+// A fix made before whitehat kept its note has only the log to go by: an undo
+// of it that goes part-way moves what is left into the note.
+func TestRouterUndoFromTheLogAlone(t *testing.T) {
+	rt, p, env := threeForwards(t)
+	if res, _ := p.Apply(context.Background(), Options{LogDir: env, Now: now}); res[0].State != "fixed" {
+		t.Fatalf("apply: %+v", res)
+	}
+	if err := os.Remove(filepath.Join(env, router.Dir, router.ClosedName)); err != nil {
+		t.Fatal(err)
+	}
+	rt.refuse["reopen 203.0.113.9"] = true
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)}); !strings.HasPrefix(lines[0], "[not undone]") {
+		t.Fatalf("undo: %v", lines)
+	}
+	if got := remoteHosts(router.Closed(env, "tcp/3389")); got != "[203.0.113.9]" || remoteHosts(rt.list) != "[][198.51.100.7]" {
+		t.Errorf("after the first undo: note %s, router %+v", got, rt.list)
+	}
+	delete(rt.refuse, "reopen 203.0.113.9")
+	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); !strings.HasPrefix(lines[0], "[undone]") || len(router.Find(rt.list, "tcp", 3389)) != 3 {
+		t.Errorf("second undo: %v %+v", lines, rt.list)
 	}
 }
