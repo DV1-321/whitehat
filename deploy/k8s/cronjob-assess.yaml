@@ -39,7 +39,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: assess
-              image: ghcr.io/dv1-321/whitehat:0.3.79
+              image: ghcr.io/dv1-321/whitehat:0.3.80
               imagePullPolicy: IfNotPresent
               # As written this job asks no model: -model is empty, so the report
               # gets the summary whitehat computes by itself and Ollama is never
