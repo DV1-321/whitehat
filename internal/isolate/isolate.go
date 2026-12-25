@@ -8,9 +8,16 @@
 //   - it acts only on the computer it runs on, with that person's
 //     administrator rights; whitehat still holds no credentials for any host;
 //   - it disables the physical network adapters that are switched on (also one with no cable or no wireless network just then), records which,
-//     and "isolate -undo" enables exactly those again;
-//   - the commands are fixed; the only values placed in them are adapter
-//     index numbers.
+//     and "isolate -undo" enables exactly those again, then reads the
+//     adapters once more and calls the computer reconnected only when none
+//     of them is still disabled;
+//   - an adapter is recorded by the identifier Windows gives it for good
+//     (its interface GUID), because its index number may be another one
+//     after a restart; the name and the index are kept for people, and the
+//     index is used only for a record that has no identifier;
+//   - the commands are fixed and no value is placed in them: the identifiers
+//     and index numbers are checked here and handed over apart from the
+//     command text.
 //
 // Disabling the adapters stops an attacker who is working over the network
 // and stops data leaving. It does not remove anything already running on the
@@ -24,7 +31,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,10 +49,37 @@ type State struct {
 	Active     bool      `json:"active"`
 	At         time.Time `json:"at"`
 	Computer   string    `json:"computer"`
-	Adapters   []int     `json:"adapters"` // interface indexes that were disabled
-	Names      []string  `json:"names"`    // their names, for people
+	Adapters   []int     `json:"adapters"`        // interface indexes that were disabled, as they were then
+	Guids      []string  `json:"guids,omitempty"` // their lasting identifiers, in the same order; "" where not known
+	Names      []string  `json:"names"`           // their names, for people
 	Reconnect  time.Time `json:"reconnected_at,omitempty"`
 	ManualHint string    `json:"manual_hint"`
+}
+
+// list gives the recorded adapters. A record written by a version before the
+// identifiers were kept has index numbers only.
+func (s State) list() []Adapter {
+	out := make([]Adapter, len(s.Adapters))
+	for n, i := range s.Adapters {
+		out[n].Index = i
+		if n < len(s.Names) {
+			out[n].Name = s.Names[n]
+		}
+		if n < len(s.Guids) {
+			out[n].GUID = cleanGUID(s.Guids[n])
+		}
+	}
+	return out
+}
+
+// set makes the record name these adapters.
+func (s *State) set(as []Adapter) {
+	s.Adapters, s.Guids, s.Names = nil, nil, nil
+	for _, a := range as {
+		s.Adapters = append(s.Adapters, a.Index)
+		s.Guids = append(s.Guids, cleanGUID(a.GUID))
+		s.Names = append(s.Names, a.Name)
+	}
 }
 
 // The record is about this computer's adapters and is read back with
@@ -111,17 +144,146 @@ func save(env string, s State) error {
 	return safefile.Write(filepath.Join(dir, FileName), append(b, '\n'), 0o640)
 }
 
-// Adapter is one network adapter that is switched on.
+// Adapter is one network adapter.
 type Adapter struct {
-	Index int
-	Name  string
+	Index int    // the number it has now; it may have another after a restart
+	Name  string // for people
+	GUID  string // the identifier it keeps for good; "" when none is known
 }
 
 // System is what the package needs from the operating system. Tests replace it.
 type System interface {
+	// Up lists the physical adapters that are switched on.
 	Up(ctx context.Context) ([]Adapter, error)
-	Disable(ctx context.Context, indexes []int) error
-	Enable(ctx context.Context, indexes []int) error
+	// Off lists the adapters that are disabled.
+	Off(ctx context.Context) ([]Adapter, error)
+	// Disable and Enable choose an adapter by its identifier, and by its
+	// index only when it has none.
+	Disable(ctx context.Context, adapters []Adapter) error
+	Enable(ctx context.Context, adapters []Adapter) error
+}
+
+// cleanGUID gives an adapter identifier in one spelling (small letters, no
+// braces), or "" for anything that is not one. Only what passes here is
+// handed to the system.
+func cleanGUID(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+		s = s[1 : len(s)-1]
+	}
+	if len(s) != 36 {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return ""
+			}
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'f':
+		default:
+			return ""
+		}
+	}
+	return s
+}
+
+// selection is what the system's fixed command is given to choose adapters
+// by: the checked identifiers, and index numbers only for the adapters that
+// have none.
+func selection(as []Adapter) (guids, indexes string) {
+	var g []string
+	var idx []int
+	for _, a := range as {
+		if id := cleanGUID(a.GUID); id != "" {
+			g = append(g, id)
+		} else if a.Index > 0 {
+			idx = append(idx, a.Index)
+		}
+	}
+	return strings.Join(g, ","), indexList(idx)
+}
+
+// same reports whether a recorded adapter and one the system lists are the
+// same one: by identifier where both have one, by index otherwise.
+func same(a, b Adapter) bool {
+	if ga, gb := cleanGUID(a.GUID), cleanGUID(b.GUID); ga != "" && gb != "" {
+		return ga == gb
+	}
+	return a.Index == b.Index
+}
+
+func among(a Adapter, list []Adapter) bool {
+	for _, b := range list {
+		if same(a, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// names lists adapters for people.
+func names(as []Adapter) string {
+	s := make([]string, len(as))
+	for i, a := range as {
+		s[i] = a.Name
+		if s[i] == "" {
+			s[i] = "adapter " + strconv.Itoa(a.Index)
+		}
+	}
+	return strings.Join(s, ", ")
+}
+
+// byName gives the adapters of an older record, which have an index number
+// only, the identifier of the disabled adapter that has their name now. The
+// name stays over a restart where the index number may not, so the reconnect
+// then enables the adapter that was disabled and not another one that got its
+// number. An adapter that is not found keeps its index number.
+func byName(targets, off []Adapter) []Adapter {
+	out := append([]Adapter(nil), targets...)
+	for n, t := range out {
+		if cleanGUID(t.GUID) != "" || t.Name == "" {
+			continue
+		}
+		for _, o := range off {
+			if strings.EqualFold(o.Name, t.Name) {
+				out[n].Index, out[n].GUID = o.Index, o.GUID
+				break
+			}
+		}
+	}
+	return out
+}
+
+// settle is how long an adapter is given to leave the "disabled" state before
+// it is read again.
+var settle = 2 * time.Second
+
+// stillOff reads which of the adapters are disabled now. An adapter may take
+// a moment to come back, so one that is still disabled is read up to three
+// times.
+func stillOff(ctx context.Context, sys System, targets []Adapter) ([]Adapter, error) {
+	for try := 1; ; try++ {
+		off, err := sys.Off(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var left []Adapter
+		for _, t := range targets {
+			if among(t, off) {
+				left = append(left, t)
+			}
+		}
+		if len(left) == 0 || try == 3 {
+			return left, nil
+		}
+		select {
+		case <-ctx.Done():
+			return left, nil
+		case <-time.After(settle):
+		}
+	}
 }
 
 // Options for Run.
@@ -150,12 +312,30 @@ func Run(ctx context.Context, opt Options) error {
 		if !st.Active || len(st.Adapters) == 0 {
 			return fmt.Errorf("no isolation by whitehat is recorded (%s was looked at too); if adapters are disabled, enable them in Network Connections (ncpa.cpl)", opt.Env)
 		}
-		say("Reconnecting: enabling %s.", strings.Join(st.Names, ", "))
+		targets := st.list()
+		say("Reconnecting: enabling %s.", names(targets))
 		if opt.DryRun {
 			return nil
 		}
-		if err := opt.Sys.Enable(ctx, st.Adapters); err != nil {
-			return fmt.Errorf("could not enable the adapters: %w. %s", err, manual)
+		if off, err := opt.Sys.Off(ctx); err == nil {
+			targets = byName(targets, off)
+		}
+		enErr := opt.Sys.Enable(ctx, targets)
+		// The record is cleared only when the adapters are seen to be back.
+		// Until then it keeps naming them, so the undo can be run again.
+		left, readErr := stillOff(ctx, opt.Sys, targets)
+		switch {
+		case readErr != nil && enErr != nil:
+			return fmt.Errorf("could not enable the adapters: %w. The record is kept, so the reconnect can be tried again. %s", enErr, manual)
+		case readErr != nil:
+			return fmt.Errorf("the adapters were told to switch on, but whether they did could not be read: %w. The record is kept, so the reconnect can be tried again. %s", readErr, manual)
+		case len(left) > 0 && enErr != nil:
+			return fmt.Errorf("could not enable every adapter: %w. Still switched off: %s. The record is kept, so the reconnect can be tried again. %s", enErr, names(left), manual)
+		case len(left) > 0:
+			return fmt.Errorf("not every adapter came back. Still switched off: %s. The record is kept, so the reconnect can be tried again. %s", names(left), manual)
+		}
+		if enErr != nil {
+			say("The system reported a problem while enabling (%v), but none of the recorded adapters is disabled now.", enErr)
 		}
 		st.Active, st.Reconnect = false, opt.Now
 		say("Done. This computer is back on the network.")
@@ -165,16 +345,16 @@ func Run(ctx context.Context, opt Options) error {
 	if err != nil {
 		return err
 	}
+	var was []Adapter
 	if st.Active {
 		// The record says cut off. If an adapter it names is up, the record
 		// is out of date: the cut failed half-way, or somebody enabled the
 		// adapters by hand. Refusing then would leave the emergency stop
 		// doing nothing exactly when it is pressed.
+		was = st.list()
 		back := false
 		for _, a := range ups {
-			for _, i := range st.Adapters {
-				back = back || a.Index == i
-			}
+			back = back || among(a, was)
 		}
 		if !back {
 			return fmt.Errorf("this computer was already isolated at %s; run: whitehat isolate -undo", st.At.UTC().Format("2006-01-02 15:04 UTC"))
@@ -184,28 +364,20 @@ func Run(ctx context.Context, opt Options) error {
 	if len(ups) == 0 {
 		return fmt.Errorf("no physical network adapter is switched on; there is nothing to disable")
 	}
-	sort.Slice(ups, func(i, j int) bool { return ups[i].Index < ups[j].Index })
+	cut := append([]Adapter(nil), ups...)
+	sort.Slice(cut, func(i, j int) bool { return cut[i].Index < cut[j].Index })
 	host, _ := os.Hostname()
 	// What an out-of-date record still names stays in the new one: an
 	// adapter of it that is still down must come back with the undo too.
-	was := st
-	st = State{Active: true, At: opt.Now, Computer: host, ManualHint: manual}
-	for _, a := range ups {
-		st.Adapters = append(st.Adapters, a.Index)
-		st.Names = append(st.Names, a.Name)
-	}
-	cut := append([]int(nil), st.Adapters...)
-	if was.Active {
-		for n, i := range was.Adapters {
-			if !slices.Contains(st.Adapters, i) {
-				st.Adapters = append(st.Adapters, i)
-				if n < len(was.Names) {
-					st.Names = append(st.Names, was.Names[n])
-				}
-			}
+	all := append([]Adapter(nil), cut...)
+	for _, a := range was {
+		if !among(a, cut) {
+			all = append(all, a)
 		}
 	}
-	say("Emergency stop: disabling %s.", strings.Join(st.Names[:len(cut)], ", "))
+	st = State{Active: true, At: opt.Now, Computer: host, ManualHint: manual}
+	st.set(all)
+	say("Emergency stop: disabling %s.", names(cut))
 	if opt.DryRun {
 		say("Dry run: nothing was changed.")
 		return nil
@@ -216,14 +388,39 @@ func Run(ctx context.Context, opt Options) error {
 		return err
 	}
 	if err := opt.Sys.Disable(ctx, cut); err != nil {
-		// Nothing went down and nothing was down before: the record must
-		// not say otherwise, or the next press would be refused as "already
-		// isolated".
-		if still, uerr := opt.Sys.Up(ctx); uerr == nil && len(still) >= len(st.Adapters) {
-			st.Active = false
-			save(opt.Env, st)
+		// The record must say what is so. Read what is switched on now.
+		still, uerr := opt.Sys.Up(ctx)
+		if uerr != nil {
+			// Not known: the record stays, so that an undo can bring back
+			// whatever did go down.
+			return fmt.Errorf("could not disable the adapters: %w. What is switched off now could not be read either. Pull the network cable or switch Wi-Fi off by hand. The record is kept: whitehat isolate -undo switches on again whatever was switched off", err)
 		}
-		return fmt.Errorf("could not disable the adapters: %w. Pull the network cable or switch Wi-Fi off by hand", err)
+		var on, down []Adapter
+		for _, a := range cut {
+			if among(a, still) {
+				on = append(on, a)
+			} else {
+				down = append(down, a)
+			}
+		}
+		if len(down) == 0 {
+			// Nothing went down. If nothing was down before either, the
+			// record must not say "isolated", or the page would show that
+			// and the next press would be refused as "already isolated".
+			if len(all) == len(cut) {
+				st.Active = false
+				save(opt.Env, st)
+			}
+			return fmt.Errorf("could not disable the adapters: %w. Pull the network cable or switch Wi-Fi off by hand", err)
+		}
+		// Some went down. The record stays as written, naming every adapter
+		// of this press: enabling one that is on changes nothing, and one
+		// that goes down a moment after this reading is then still brought
+		// back by the undo.
+		if len(on) == 0 {
+			return fmt.Errorf("the system reported a problem while disabling (%w), but every adapter is switched off now: %s. To reconnect: whitehat isolate -undo", err, names(down))
+		}
+		return fmt.Errorf("could not disable every adapter: %w. Switched off: %s. Still on: %s. For those, pull the network cable or switch Wi-Fi off by hand. To switch on again what was switched off: whitehat isolate -undo", err, names(down), names(on))
 	}
 	say("Done. This computer is off the network. Anything already running on it is still running.")
 	say("To reconnect: whitehat isolate -undo -env %s   (or the Reconnect button)", wording.Arg(opt.Env))

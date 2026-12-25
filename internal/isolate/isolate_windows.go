@@ -20,12 +20,14 @@ import (
 type local struct{}
 
 // ps runs one fixed PowerShell command with Windows' own PowerShell.
-func ps(ctx context.Context, command string) (string, error) {
+// Values for it go in extra, as environment variables, and never into the
+// command text.
+func ps(ctx context.Context, command string, extra ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	// Windows' own PowerShell from the folder Windows names (see winps).
 	cmd := exec.CommandContext(ctx, winps.PowerShell(), "-NoProfile", "-NonInteractive", "-Command", winps.Prefix+command)
-	cmd.Env = winps.Env(os.Environ())
+	cmd.Env = append(append([]string(nil), winps.Env(os.Environ())...), extra...)
 	// Do not hang past the time limit when a child keeps the output open.
 	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
@@ -41,28 +43,74 @@ func ps(ctx context.Context, command string) (string, error) {
 // in range, would otherwise put a computer that was cut off back on the
 // network.
 func (local) Up(ctx context.Context) ([]Adapter, error) {
-	out, err := ps(ctx, `Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -or $_.Status -eq 'Disconnected' } | ForEach-Object { "$($_.ifIndex)|$($_.Name)" }`)
+	out, err := ps(ctx, `Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -or $_.Status -eq 'Disconnected' } | ForEach-Object { `+listLine+` }`)
 	if err != nil {
 		return nil, err
 	}
-	var ups []Adapter
+	return parseAdapters(out), nil
+}
+
+// Off lists the adapters that are disabled, physical or not: the recorded
+// ones are looked for in it by their identifiers.
+func (local) Off(ctx context.Context) ([]Adapter, error) {
+	out, err := ps(ctx, `Get-NetAdapter | Where-Object { $_.Status -eq 'Disabled' } | ForEach-Object { `+listLine+` }`)
+	if err != nil {
+		return nil, err
+	}
+	return parseAdapters(out), nil
+}
+
+// listLine prints one adapter as index|identifier|name. The name is last
+// because it is the one part a person chooses.
+const listLine = `"$($_.ifIndex)|$($_.InterfaceGuid)|$($_.Name)"`
+
+func parseAdapters(out string) []Adapter {
+	var as []Adapter
 	for _, line := range strings.Split(out, "\n") {
-		idx, name, ok := strings.Cut(strings.TrimSpace(line), "|")
-		if n, err := strconv.Atoi(idx); ok && err == nil {
-			ups = append(ups, Adapter{n, name})
+		f := strings.SplitN(strings.TrimSpace(line), "|", 3)
+		if len(f) != 3 {
+			continue
+		}
+		if n, err := strconv.Atoi(f[0]); err == nil {
+			as = append(as, Adapter{Index: n, Name: f[2], GUID: cleanGUID(f[1])})
 		}
 	}
-	return ups, nil
+	return as
 }
 
-func (local) Disable(ctx context.Context, indexes []int) error {
-	_, err := ps(ctx, "Get-NetAdapter -InterfaceIndex "+indexList(indexes)+" | Disable-NetAdapter -Confirm:$false")
+// The two variables the fixed command reads its adapters from.
+const guidVar, indexVar = "WHITEHAT_ADAPTER_GUIDS", "WHITEHAT_ADAPTER_INDEXES"
+
+// change is the fixed command that disables or enables the chosen adapters.
+// It names no adapter itself: it reads the identifiers and index numbers
+// from the two variables. It goes through the adapters one at a time, so one
+// that fails does not stop the others, and ends with an error when one failed
+// or was not found.
+func change(verb string) string {
+	return `$g = @($env:` + guidVar + ` -split ',' | Where-Object { $_ }); ` +
+		`$i = @($env:` + indexVar + ` -split ',' | Where-Object { $_ }); ` +
+		`$a = @(Get-NetAdapter | Where-Object { $g -contains ($_.InterfaceGuid -replace '[{}]', '') -or $i -contains [string]$_.ifIndex }); ` +
+		`$bad = 0; ` +
+		`foreach ($x in $a) { try { $x | ` + verb + ` -Confirm:$false -ErrorAction Stop } catch { $bad++; Write-Output $_.Exception.Message } }; ` +
+		`$want = $g.Count + $i.Count; ` +
+		`if ($bad -gt 0 -or $a.Count -lt $want) { Write-Output "$($a.Count) of $want adapters found, $bad could not be changed"; exit 1 }`
+}
+
+func (local) set(ctx context.Context, verb string, adapters []Adapter) error {
+	guids, indexes := selection(adapters)
+	if guids == "" && indexes == "" {
+		return errors.New("no adapter was named")
+	}
+	_, err := ps(ctx, change(verb), guidVar+"="+guids, indexVar+"="+indexes)
 	return err
 }
 
-func (local) Enable(ctx context.Context, indexes []int) error {
-	_, err := ps(ctx, "Get-NetAdapter -InterfaceIndex "+indexList(indexes)+" | Enable-NetAdapter -Confirm:$false")
-	return err
+func (l local) Disable(ctx context.Context, adapters []Adapter) error {
+	return l.set(ctx, "Disable-NetAdapter", adapters)
+}
+
+func (l local) Enable(ctx context.Context, adapters []Adapter) error {
+	return l.set(ctx, "Enable-NetAdapter", adapters)
 }
 
 // Manual is what a person has to do where whitehat cannot cut this computer
