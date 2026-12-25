@@ -73,7 +73,8 @@ func SSH(dest string) Runner { return SSHFor(dest, 0) }
 // known to take longer than a fix: a read-only collection (see
 // internal/recheck). 0 keeps the limit of a fix.
 func SSHFor(dest string, most time.Duration) Runner {
-	return func(ctx context.Context, command, target string) (string, error) {
+	return func(parent context.Context, command, target string) (string, error) {
+		ctx := parent
 		if !ValidDest(dest) {
 			return "", fmt.Errorf("%q is not an SSH destination of the form user@host", dest)
 		}
@@ -85,7 +86,7 @@ func SSHFor(dest string, most time.Duration) Runner {
 		if err != nil {
 			return "", fmt.Errorf("no ssh program whitehat may run: %v", err)
 		}
-		ctx, cancel := context.WithTimeout(ctx, d)
+		ctx, cancel := context.WithTimeout(parent, d)
 		defer cancel()
 		elevated := sshElevated()
 		cmd := exec.CommandContext(ctx, bin, sshArgs(dest)...)
@@ -105,6 +106,10 @@ func SSHFor(dest string, most time.Duration) Runner {
 			return "", &TooMuchError{Dest: dest}
 		}
 		if err != nil {
+			// Stopped at the limit, ssh says nothing itself.
+			if ranOut(ctx, parent) {
+				return "", &TooLongError{Away: true, Most: d}
+			}
 			hint := ""
 			var ee *exec.ExitError
 			if elevated && errors.As(err, &ee) && ee.ExitCode() == 255 {

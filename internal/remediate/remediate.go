@@ -92,6 +92,11 @@ type Control struct {
 	// number the check gives went down, that is "fixed"; when it did not,
 	// it is "stuck", which is said and logged and is no failure.
 	Partial bool
+	// RestSkip: the check may answer "skip" for the part of it that whitehat
+	// cannot change (a policy of an organization sets it). When the check was
+	// "bad" before the fix and says that afterwards, the fix did what it
+	// could: "fixed", with what is left and why.
+	RestSkip bool
 	// You: the updater lives in the account's own folder, which any program
 	// running as that account can change. whitehat runs it only as that
 	// account, without administrator rights: by the task "whitehat updates
@@ -120,6 +125,41 @@ func leftAlone(left string) int {
 	return strings.Count(names, ", ") + strings.Count(names, "; ") + 1
 }
 
+// openNow is what an updater's fix said, on a line of its own ("open:"),
+// about the programs it could not update that are open now: their names,
+// five at most. The line may stand anywhere in the answer; the last line
+// stays free for "left:", "stuck:" and "down:".
+func openNow(said string) []string {
+	var names []string
+	for _, l := range strings.Split(said, "\n") {
+		list, ok := strings.CutPrefix(strings.TrimSpace(l), "open:")
+		if !ok {
+			continue
+		}
+		names = nil
+		for _, n := range strings.Split(list, ";") {
+			if n = oneLine(n); n != "" && len(n) <= 80 && len(names) < 5 {
+				names = append(names, n)
+			}
+		}
+	}
+	return names
+}
+
+// openWords says which programs are open and what to do about it: "Windows
+// Terminal is open: close it and press Fix again". After a run nobody asked
+// for there is no button to press: whitehat tries again by itself.
+func openWords(names []string, alone bool) string {
+	list, is, it := names[0], " is open: close ", "it"
+	if n := len(names); n > 1 {
+		list, is, it = strings.Join(names[:n-1], ", ")+" and "+names[n-1], " are open: close ", "them"
+	}
+	if alone {
+		return list + is + it + ", and whitehat updates " + it + " at its next try"
+	}
+	return list + is + it + " and press Fix again"
+}
+
 // count is the number a check's answer begins with, or -1.
 func count(detail string) int {
 	n, i := 0, 0
@@ -145,10 +185,57 @@ type minutesKey struct{}
 // limit is how long one command may run: three minutes, or what Apply set
 // for a fix that needs longer.
 func limit(ctx context.Context) time.Duration {
+	if d, ok := ctx.Value(shortKey{}).(time.Duration); ok && d > 0 {
+		return d
+	}
 	if m, ok := ctx.Value(minutesKey{}).(int); ok && m > 3 {
 		return time.Duration(m) * time.Minute
 	}
 	return 3 * time.Minute
+}
+
+// shortKey carries a shorter limit than any command has; only the tests set
+// it, to see a command run into its limit without waiting three minutes.
+type shortKey struct{}
+
+// TooLongError is a command that was stopped because it ran into its time
+// limit. Its text is for the person: the stopped program itself says nothing,
+// and "exit status 1" tells nobody what happened.
+type TooLongError struct {
+	Away bool          // the command ran on another computer, over SSH
+	Most time.Duration // the limit it ran into
+}
+
+func (e *TooLongError) Error() string {
+	who := "it"
+	if e.Away {
+		who = "the other computer"
+	}
+	return fmt.Sprintf("%s did not answer within %s, so whitehat stopped waiting", who, span(e.Most))
+}
+
+// Is lets errors.Is(err, context.DeadlineExceeded) find it.
+func (e *TooLongError) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// span is a time limit in words: "3 minutes", "1 minute", "40 seconds".
+func span(d time.Duration) string {
+	n, unit := int((d+time.Minute/2)/time.Minute), "minute"
+	if d < time.Minute {
+		n, unit = int((d+time.Second/2)/time.Second), "second"
+		if n < 1 {
+			n = 1
+		}
+	}
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
+}
+
+// ranOut reports whether a command ended because its own limit (ctx, made
+// from parent) was reached, and not because whoever started it gave up.
+func ranOut(ctx, parent context.Context) bool {
+	return ctx.Err() == context.DeadlineExceeded && parent.Err() == nil
 }
 
 const uacKey = `'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'`
@@ -203,6 +290,48 @@ const wingetRows = `else { $pk = @(); $in = $false; $wo = @(& $w upgrade --sourc
 	`$pk += [pscustomobject]@{ n = ($t[0..($k - 1)] -join ' '); i = $i } }; ` +
 	`if (-not $in -and $wx) { throw ('winget could not list the updates (it ended with ' + $wx + '); is this computer online? Nothing was changed') }; `
 
+// wingetOpen runs after the updates, with $tried the rows the fix handed to
+// winget. It asks winget once more what still has a newer version, and for
+// each tried program that is still listed (ten at most) looks whether it is
+// open now; those it names on a line "open:", which Apply turns into "close
+// it and press Fix again". An open program is the common reason winget
+// installs nothing, and winget does not say so.
+//
+// Everything here only reads. A program counts as open when a process in a
+// person's session (not session 0, where services run: closing is no remedy
+// for those) runs from the folder the program is installed in. That folder
+// is the app package's, for a program Windows keeps as one (the package is
+// found by winget's identifier, which for those is the package's name), or
+// else the install folder Windows' list of installed programs gives for an
+// entry of the same name. winget cuts a long name short with a sign that is
+// no plain letter; then the entry's name need only begin with what is left.
+// A folder that many programs share (Program Files itself, the Windows
+// folder, a drive) is never used: everything running would count. When
+// anything fails, or nothing can be told, no line is written, and the
+// general sentence stands. The name is winget's own text, so only letters,
+// digits and a few signs of it are kept.
+const (
+	wingetAgain = `@(& $w upgrade --source winget --accept-source-agreements --disable-interactivity 2>$null)`
+	openRun     = `@(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 -and $_.ExecutablePath } | ForEach-Object { "$($_.ExecutablePath)" })`
+	openUn      = `@(Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.InstallLocation })`
+	wingetOpen  = `$open = @(); if ($tried.Count) { try { ` + isAdmin +
+		`$w2 = @(` + wingetAgain + ` | ForEach-Object { ' ' + ("$_".Trim() -replace '\s+', ' ') + ' ' }); ` +
+		`$still = @($tried | Where-Object { $i = ' ' + $_.i + ' '; @($w2 | Where-Object { $_.Contains($i) }).Count } | Select-Object -First 10); ` +
+		`if ($still.Count) { $oc = [StringComparison]::OrdinalIgnoreCase; $run = ` + openRun + `; $un = ` + openUn + `; ` +
+		`$no = @('ProgramFiles', 'ProgramFilesX86', 'CommonProgramFiles', 'CommonProgramFilesX86', 'CommonApplicationData', 'UserProfile', 'LocalApplicationData', 'ApplicationData' | ForEach-Object { [Environment]::GetFolderPath($_) } | Where-Object { $_ }); ` +
+		`$win = [Environment]::GetFolderPath('Windows') + '\'; ` +
+		`foreach ($r in $still) { $dirs = @(); ` +
+		`foreach ($a in @(if ($adm) { Get-AppxPackage -AllUsers -Name $r.i -ErrorAction SilentlyContinue } else { Get-AppxPackage -Name $r.i -ErrorAction SilentlyContinue })) { $dirs += "$($a.InstallLocation)" }; ` +
+		`$nm = "$($r.n)" -replace '[^\x20-\x7E]+$', ''; $cut = $nm.Length -ge 8 -and $nm -ne "$($r.n)"; ` +
+		`foreach ($u in $un) { $d = "$($u.DisplayName)"; if ($d -eq $nm -or ($cut -and $d.StartsWith($nm, $oc))) { $dirs += "$($u.InstallLocation)" } }; ` +
+		`$hit = $false; foreach ($d in $dirs) { $d = $d.Trim().Trim('"').TrimEnd('\'); ` +
+		`if ($d.Length -lt 4 -or @($d -split '\\').Count -lt 3 -or $no -contains $d -or ($d + '\').StartsWith($win, $oc)) { continue }; ` +
+		`$d += '\'; if (@($run | Where-Object { $_.StartsWith($d, $oc) }).Count) { $hit = $true; break } }; ` +
+		`$say = ($nm -replace '[^\w .()+-]', '').Trim(); if ($say.Length -gt 60) { $say = $say.Substring(0, 60) }; ` +
+		`if ($hit -and $say -and $open -notcontains $say) { $open += $say } } } } catch { } }; ` +
+		`if ($open.Count) { 'open:' + (@($open | Select-Object -First 5) -join '; ') }; `
+)
+
 // otherFirewall sets $o to the firewalls of other makers that Windows'
 // Security Center lists as switched on. Such a program switches Windows
 // Firewall off on purpose and does that work itself; switching Windows
@@ -211,6 +340,25 @@ const wingetRows = `else { $pk = @(); $in = $false; $wo = @(& $w upgrade --sourc
 // keeps no such list, and then $o is empty. The name is the program's own
 // text, so only letters, digits and a few signs of it are kept.
 const otherFirewall = `$o = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct -ErrorAction SilentlyContinue | Where-Object { [int]$_.productState -band 0x1000 } | ForEach-Object { ("$($_.displayName)" -replace '[^\w .()+-]', '').Trim() } | Where-Object { $_ } | ForEach-Object { if ($_.Length -gt 60) { $_.Substring(0, 60) } else { $_ } }); `
+
+// fwNow sets $fp to Windows Firewall's three network types as they are in
+// force now (the active store): what the computer's own settings and any
+// policy make together. The computer's own settings alone can read "on"
+// while a policy keeps the firewall off, and "off" while a policy keeps it
+// on. Where Windows will not show the active store, its own settings are read.
+const fwNow = `$fp = try { @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) } catch { @(Get-NetFirewallProfile) }; `
+
+// fwPolicy sets $pol to the network types (Domain, Private, Public) for
+// which a policy of an organization sets the named value: Group Policy
+// (under Policies\Microsoft\WindowsFirewall) or a device management service
+// (under FirewallPolicy\Mdm). Set-NetFirewallProfile changes the computer's
+// own settings, and a policy goes before those, so whitehat's fix would not
+// take there; the check says so instead of trying (see cfaPolicy). Only
+// reading: nothing is written to either key.
+func fwPolicy(value string) string {
+	return `$pol = @('Domain', 'Private', 'Public' | Where-Object { $n = $_; @('HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\', 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\' | ` +
+		`Where-Object { $null -ne (Get-ItemProperty -LiteralPath ($_ + $n + 'Profile') -Name ` + value + ` -ErrorAction SilentlyContinue) }).Count }); `
+}
 
 // fwProfiles sets $p to the network types a firewall undo is for: the ones
 // the check named before the fix, which reach it in WHITEHAT_TARGET, and
@@ -224,25 +372,29 @@ var Controls = []Control{
 		ID: "firewall-on", Title: "Windows Firewall is on for every network type",
 		Why: "With the firewall off, every listening service is reachable from the network it is connected to.",
 		Ref: "CIS Controls v8 4.5 (host firewall on end-user devices)",
-		Check: otherFirewall + `$off = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object Name); ` +
-			`if (-not $off) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } else { 'bad:off for ' + ($off -join ', ') }`,
-		Fix:     `Set-NetFirewallProfile -All -Enabled True`,
-		Undo:    fwProfiles + `Set-NetFirewallProfile -Name $p -Enabled False`,
-		UndoWas: true,
-		Does:    "It switches Windows Firewall on for every network type (home, work and public). Undo switches it off again, only for the network types it was off for before.",
-		Safe:    true,
+		Check: otherFirewall + fwNow + fwPolicy("EnableFirewall") + `$off = @($fp | Where-Object { -not $_.Enabled } | ForEach-Object { "$($_.Name)" }); $mine = @($off | Where-Object { $pol -notcontains $_ }); ` +
+			`if (-not $off) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } ` +
+			`elseif (-not $mine) { 'skip:a policy of your organization keeps Windows Firewall off for ' + ($off -join ', ') + ' on this computer, and whitehat cannot change what a policy sets' } else { 'bad:off for ' + ($mine -join ', ') }`,
+		Fix:      `Set-NetFirewallProfile -All -Enabled True`,
+		Undo:     fwProfiles + `Set-NetFirewallProfile -Name $p -Enabled False`,
+		UndoWas:  true,
+		Does:     "It switches Windows Firewall on for every network type (home, work and public). Undo switches it off again, only for the network types it was off for before.",
+		Safe:     true,
+		RestSkip: true,
 	},
 	{
 		ID: "firewall-inbound", Title: "Incoming connections are blocked unless a rule allows them",
 		Why: "With 'allow' as the default, the firewall is on in name only.",
 		Ref: "CIS Controls v8 4.5 (default-deny host firewall)",
-		Check: otherFirewall + `$a = @(Get-NetFirewallProfile | Where-Object { "$($_.DefaultInboundAction)" -eq 'Allow' } | ForEach-Object Name); ` +
-			`if (-not $a) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } else { 'bad:allowed by default on ' + ($a -join ', ') }`,
-		Fix:     `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
-		Undo:    fwProfiles + `Set-NetFirewallProfile -Name $p -DefaultInboundAction Allow`,
-		UndoWas: true,
-		Does:    "It has Windows Firewall turn away incoming connections that no rule allows, for every network type. Programs you allowed keep working. Undo puts back \"allow by default\", only for the network types that had it before.",
-		Safe:    true,
+		Check: otherFirewall + fwNow + fwPolicy("DefaultInboundAction") + `$a = @($fp | Where-Object { "$($_.DefaultInboundAction)" -eq 'Allow' } | ForEach-Object { "$($_.Name)" }); $mine = @($a | Where-Object { $pol -notcontains $_ }); ` +
+			`if (-not $a) { 'ok' } elseif ($o) { 'skip:another firewall is switched on here (' + $o[0] + ') and does this work, so whitehat leaves Windows Firewall as that program set it' } ` +
+			`elseif (-not $mine) { 'skip:a policy of your organization has Windows Firewall allow incoming connections by default on ' + ($a -join ', ') + ' on this computer, and whitehat cannot change what a policy sets' } else { 'bad:allowed by default on ' + ($mine -join ', ') }`,
+		Fix:      `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
+		Undo:     fwProfiles + `Set-NetFirewallProfile -Name $p -DefaultInboundAction Allow`,
+		UndoWas:  true,
+		Does:     "It has Windows Firewall turn away incoming connections that no rule allows, for every network type. Programs you allowed keep working. Undo puts back \"allow by default\", only for the network types that had it before.",
+		Safe:     true,
+		RestSkip: true,
 	},
 	{
 		ID: "defender-realtime", Title: "Microsoft Defender real-time protection is on",
@@ -333,10 +485,11 @@ var Controls = []Control{
 		// the first host this was used on from another). They are updated
 		// when whitehat runs on that computer itself.
 		Fix: winget + wingetRows +
-			`$away = [bool]$env:SSH_CONNECTION; $left = @(); ` +
+			`$away = [bool]$env:SSH_CONNECTION; $left = @(); $tried = @(); ` +
 			`foreach ($r in $pk) { $id = $r.i; if ($id -eq '') { continue }; ` +
 			`if ($away -and $id -match '^(Microsoft\.OpenSSH|Tailscale\.)') { $left += $id; continue }; ` +
-			`& $w upgrade --id $id --exact --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null }; ` +
+			`& $w upgrade --id $id --exact --source winget --silent --disable-interactivity --accept-source-agreements 2>$null | Out-Null; $tried += $r }; ` +
+			wingetOpen +
 			`$global:LASTEXITCODE = 0; if ($left.Count) { 'left:' + ($left -join ', ') + ' (this connection runs on it; it is updated when whitehat runs on this computer itself)' } }`,
 		Does:    "It has winget, the package manager that comes with Windows, update every program it has a newer version of, one at a time. A program that is open, or asks a question, may be left.",
 		Also:    true,
@@ -779,16 +932,30 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			if c.Reboot {
 				r.Detail += "; takes effect after a restart"
 			}
+		} else if c.RestSkip && again.State == "skip" {
+			// What whitehat can change is put right; the check names what
+			// is left and why whitehat cannot change it.
+			r.State, r.Detail = "fixed", "was: "+was+"; what is left: "+again.Detail
 		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
 			rest := "what is left needs a person: "
 			if after > 0 && leftAlone(left) >= after {
 				rest = "what is left, it leaves alone on purpose: "
 			}
 			r.State, r.Detail = "fixed", "was: "+was+"; "+rest+again.Detail
+			if open := openNow(said); len(open) > 0 {
+				r.Detail += "; " + openWords(open, opt.Alone)
+			}
 		} else if n := count(again.Detail); c.Partial && again.State == "bad" && n > 0 && leftAlone(left) >= n {
 			// Everything still waiting is what the fix leaves alone on
 			// purpose (said below, with the reason): nobody is needed.
 			r.State, r.Detail = Held, again.Detail+"; nothing was installed, because all of it is left alone on purpose"
+		} else if open := openNow(said); c.Partial && again.State == "bad" && len(open) > 0 {
+			// The fix found some of what is still waiting open: that is
+			// said by name, with what to do about it.
+			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them; "+openWords(open, opt.Alone)
+			if n := count(again.Detail); n < 0 || n > len(open)+leftAlone(left) {
+				r.Detail += "; each of the others needs a person (a question it asks, a package held back)"
+			}
 		} else if c.Partial && again.State == "bad" {
 			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
 		} else {

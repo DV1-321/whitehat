@@ -168,10 +168,29 @@ const googleAsk = `$gc = '{8A1D4361-2C08-4700-A351-3EAA9CBFF5E4}'; $gs = ''; ` +
 	`if ($ls -notmatch '^GoogleUpdaterService[0-9.]+$') { $gs = 'Google''s updater is not set up as a service on this computer' } }; ` +
 	`function GoogleAsk([bool]$install) { $r = [pscustomobject]@{ v = 0; to = ''; err = '' }; ` +
 	`$b = [Activator]::CreateInstance([type]::GetTypeFromCLSID($gc)).createAppBundleWeb(); [void]$b.initialize(); [void]$b.createInstalledApp('{8A69D345-D564-463C-AFF1-A69D9E530F96}'); ` +
-	`if ($install) { [void]$b.install(); $end = (Get-Date).AddMinutes(12); $stop = @(14, 16, 17) } else { [void]$b.checkForUpdate(); $end = (Get-Date).AddMinutes(2); $stop = @(4, 16, 17) }; ` +
+	`if ($install) { [void]$b.install(); $end = (Get-Date).AddMinutes(12); $stop = @(14, 16, 17) } else { [void]$b.checkForUpdate(); $end = (Get-Date).AddMinutes(2); if ($lookEnd -and $end -gt $lookEnd) { $end = $lookEnd }; $stop = @(4, 16, 17) }; ` +
 	`do { Start-Sleep -Seconds 1; $s = $b.appWeb(0).currentState; $v = [int]$s.stateValue } until ($stop -contains $v -or (Get-Date) -gt $end); ` +
 	`if ($stop -contains $v) { $r.v = $v }; if ($v -eq 4) { $r.to = "$($s.availableVersion)" }; if ($v -eq 17) { $r.err = ("$($s.errorCode) $($s.completionMessage)").Trim() }; ` +
 	`[void][Runtime.InteropServices.Marshal]::ReleaseComObject($b); $r }; `
+
+// makerAsk defines MakerAsk, which runs one program with its arguments and
+// waits for it no longer than the seconds given. It answers with the lines
+// the program wrote (l: its output, then its errors, trimmed, empty ones
+// left out) or with late set, when the program did not end in time; it is
+// stopped then. The program is started directly, with this command's
+// environment as it is at that moment, no window and no shell; what it
+// writes is read while it runs, so a long answer cannot block it. A program
+// that could not be started answers one line that says so. Nothing is
+// written to disk, and how the program ended is not looked at: its words
+// are (as before, when "& program 2>&1" was read the same way).
+const makerAsk = `function MakerAsk([string]$exe, [string]$arg, [int]$sec) { $r = [pscustomobject]@{ late = $false; l = @() }; $p = $null; ` +
+	`try { $si = New-Object System.Diagnostics.ProcessStartInfo; $si.FileName = $exe; $si.Arguments = $arg; $si.UseShellExecute = $false; $si.CreateNoWindow = $true; ` +
+	`$si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true; $p = New-Object System.Diagnostics.Process; $p.StartInfo = $si; [void]$p.Start(); ` +
+	`$so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync(); ` +
+	`if ($p.WaitForExit($sec * 1000) -and [Threading.Tasks.Task]::WaitAll(@($so, $se), 5000)) { ` +
+	`$r.l = @(("$($so.Result)` + "`n" + `$($se.Result)" -split "` + "`r?`n" + `") | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) } ` +
+	`else { $r.late = $true; try { $p.Kill() } catch { } } } ` +
+	`catch { $r.l = @('could not be started: ' + $_.Exception.GetBaseException().Message) } finally { if ($p) { $p.Dispose() } }; $r }; `
 
 // makerLook asks Tailscale's and Docker Desktop's own updaters, run from
 // their folders under Program Files, and Google's updater (googleAsk) about
@@ -194,25 +213,39 @@ const googleAsk = `$gc = '{8A1D4361-2C08-4700-A351-3EAA9CBFF5E4}'; $gs = ''; ` +
 // version" when there is none, and only while it runs; any other answer that
 // names a version and no error is read as a newer build, by the last version
 // it names.
-const makerLook = `$ErrorActionPreference = 'Continue'; ` +
+//
+// Each of the two gets 40 seconds to answer (makerAsk). One that hangs is
+// stopped and named in $not, and the others are still read: before, one
+// hanging updater ran the whole check into its three minutes and the answers
+// of the others were lost with it. Google's updater gets its two minutes, or
+// what is left of 160 seconds since the start ($lookEnd), so that all three
+// together stay inside the three minutes a check has.
+const makerLook = `$ErrorActionPreference = 'Continue'; $lookEnd = (Get-Date).AddSeconds(160); ` +
 	`Get-ChildItem Env: | Where-Object { $_.Name -like 'TS_*' -or $_.Name -like 'DOCKER_*' } | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Name, $null, 'Process') }; ` +
-	`$pf = [Environment]::GetFolderPath('ProgramFiles'); ` + isAdmin +
+	`$pf = [Environment]::GetFolderPath('ProgramFiles'); ` + isAdmin + makerAsk +
 	`$ts = Join-Path $pf 'Tailscale\tailscale.exe'; $dd = Join-Path $pf 'Docker\cli-plugins\docker-desktop.exe'; ` +
 	`$hasTs = Test-Path -LiteralPath $ts; $hasDd = Test-Path -LiteralPath $dd; $new = @(); $not = @(); $ans = @(); $off = $false; $tsNew = $false; $ddNew = $false; $tsTo = ''; ` +
-	`if ($hasTs) { if (-not $adm) { $not += 'Tailscale (its updater answers only with administrator rights)' } else { ` +
-	`$tl = @(@(& $ts update --dry-run 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }); $o = $tl -join ' '; ` +
-	`if ($o -match 'Latest:\s*v?(\d+(\.\d+)+)') { $tsNew = $true; $tsTo = $Matches[1]; $new += 'Tailscale ' + $tsTo; $ans += 'Tailscale' } ` +
-	`elseif ($o -match 'no update needed') { $ans += 'Tailscale' } ` +
-	`else { $not += 'Tailscale (it said: ' + $(if ($tl.Count) { $tl[0] } else { 'nothing' }) + ')' } } }; ` +
-	`if ($hasDd) { $dl = @(@(& $dd desktop update --check-only 2>&1) | ForEach-Object { "$_".Trim() } | Where-Object { $_ }); $o = $dl -join ' '; ` +
-	`if ($o -match 'already the latest') { $ans += 'Docker Desktop' } ` +
-	`elseif ($o -match 'not running|not started|cannot connect') { $off = $true } ` +
-	`elseif ($o -match 'error|fail|unable|could not|cannot|denied') { $not += 'Docker Desktop (it said: ' + $dl[0] + ')' } ` +
-	`else { $v = @([regex]::Matches($o, '\d+\.\d+\.\d+') | ForEach-Object { $_.Value }); ` +
-	`if ($v.Count) { $ddNew = $true; $new += 'Docker Desktop ' + $v[-1]; $ans += 'Docker Desktop' } else { $not += 'Docker Desktop (it said: ' + $(if ($dl.Count) { $dl[0] } else { 'nothing' }) + ')' } } }; ` +
+	makerTs + makerDd +
 	googleAsk + `$hasCh = $false; $chNew = $false; ` +
 	`foreach ($q in @($pf, [Environment]::GetFolderPath('ProgramFilesX86'))) { if ($q -and (Test-Path -LiteralPath (Join-Path $q 'Google\Chrome\Application\chrome.exe'))) { $hasCh = $true; break } }; ` +
 	`if ($hasCh) { if ($gs) { $not += 'Google Chrome (' + $gs + ')' } else { try { $g = GoogleAsk $false; ` +
 	`if ($g.v -eq 4) { $chNew = $true; $new += 'Google Chrome ' + $g.to; $ans += 'Google Chrome' } elseif ($g.v -eq 16) { $ans += 'Google Chrome' } ` +
 	`elseif ($g.v -eq 17) { $not += 'Google Chrome (Google''s updater answered with error ' + $g.err + ')' } else { $not += 'Google Chrome (Google''s updater did not answer in time)' } } ` +
 	`catch { $not += 'Google Chrome (Google''s updater could not be asked: ' + $_.Exception.Message + ')' } } }; `
+
+// makerTs asks Tailscale's updater, and makerDd Docker Desktop's; parts of
+// makerLook, apart so that the tests can run each against a stand-in.
+const makerTs = `if ($hasTs) { if (-not $adm) { $not += 'Tailscale (its updater answers only with administrator rights)' } else { ` +
+	`$a = MakerAsk $ts 'update --dry-run' 40; $tl = @($a.l); $o = $tl -join ' '; ` +
+	`if ($a.late) { $not += 'Tailscale (it did not answer within 40 seconds)' } ` +
+	`elseif ($o -match 'Latest:\s*v?(\d+(\.\d+)+)') { $tsNew = $true; $tsTo = $Matches[1]; $new += 'Tailscale ' + $tsTo; $ans += 'Tailscale' } ` +
+	`elseif ($o -match 'no update needed') { $ans += 'Tailscale' } ` +
+	`else { $not += 'Tailscale (it said: ' + $(if ($tl.Count) { $tl[0] } else { 'nothing' }) + ')' } } }; `
+
+const makerDd = `if ($hasDd) { $a = MakerAsk $dd 'desktop update --check-only' 40; $dl = @($a.l); $o = $dl -join ' '; ` +
+	`if ($a.late) { $not += 'Docker Desktop (it did not answer within 40 seconds)' } ` +
+	`elseif ($o -match 'already the latest') { $ans += 'Docker Desktop' } ` +
+	`elseif ($o -match 'not running|not started|cannot connect') { $off = $true } ` +
+	`elseif ($o -match 'error|fail|unable|could not|cannot|denied') { $not += 'Docker Desktop (it said: ' + $dl[0] + ')' } ` +
+	`else { $v = @([regex]::Matches($o, '\d+\.\d+\.\d+') | ForEach-Object { $_.Value }); ` +
+	`if ($v.Count) { $ddNew = $true; $new += 'Docker Desktop ' + $v[-1]; $ans += 'Docker Desktop' } else { $not += 'Docker Desktop (it said: ' + $(if ($dl.Count) { $dl[0] } else { 'nothing' }) + ')' } } }; `

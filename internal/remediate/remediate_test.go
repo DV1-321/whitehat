@@ -122,6 +122,10 @@ func TestCatalogue(t *testing.T) {
 		}
 		seen[c.ID] = true
 		for _, cmd := range []string{c.Check, c.Fix, c.Undo} {
+			// One exception, by its whole text: the read of Windows' list of
+			// installed programs, whose registry key is named "Uninstall"
+			// (see wingetOpen). It is looked at by itself below.
+			cmd = strings.ReplaceAll(cmd, openUn, "")
 			if m := destructive.FindString(cmd); m != "" {
 				t.Errorf("%s uses %q", c.ID, m)
 			}
@@ -129,6 +133,19 @@ func TestCatalogue(t *testing.T) {
 		if strings.Contains(c.Check, "Set-") || strings.Contains(c.Check, "icacls") {
 			t.Errorf("%s: the check must not change anything", c.ID)
 		}
+	}
+	// The exception is one read of three registry keys and nothing else:
+	// without the keys' names nothing of the list above is in it, and it
+	// calls nothing but Get-ItemProperty and Where-Object.
+	rest := openUn
+	for _, key := range []string{`'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'`, `'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'`, `'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'`} {
+		if !strings.Contains(rest, key) {
+			t.Errorf("the list of installed programs is not read from %s", key)
+		}
+		rest = strings.Replace(rest, key, "KEY", 1)
+	}
+	if m := destructive.FindString(rest); m != "" || rest != `@(Get-ItemProperty -Path KEY, KEY, KEY -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.InstallLocation })` {
+		t.Errorf("the read of the list of installed programs is %q (%q)", rest, m)
 	}
 }
 

@@ -21,8 +21,9 @@ var thisOS = "windows"
 
 // Local runs a command with Windows' own PowerShell. A failing command is an
 // error, so a fix that did not work is never reported as done.
-func Local(ctx context.Context, command, target string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit(ctx))
+func Local(parent context.Context, command, target string) (string, error) {
+	most := limit(parent)
+	ctx, cancel := context.WithTimeout(parent, most)
 	defer cancel()
 	// Windows' own PowerShell, from the folder Windows names, never from one
 	// the environment names (see winps).
@@ -38,6 +39,10 @@ func Local(ctx context.Context, command, target string) (string, error) {
 	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// Stopped at the limit, the program says nothing itself.
+		if ranOut(ctx, parent) {
+			return "", &TooLongError{Most: most}
+		}
 		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil

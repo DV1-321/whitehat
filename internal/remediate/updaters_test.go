@@ -64,8 +64,31 @@ func TestUpdatersAreUpdaters(t *testing.T) {
 	// Tailscale's and Docker's settings in the account's environment are taken
 	// out before either runs.
 	for _, cmd := range []string{maker.Check, maker.Fix} {
-		if i := strings.Index(cmd, "$_.Name -like 'TS_*' -or $_.Name -like 'DOCKER_*'"); i < 0 || i > strings.Index(cmd, "& $ts") {
-			t.Errorf("maker-updates runs with the account's TS_ and DOCKER_ settings: %.80s", cmd)
+		i := strings.Index(cmd, "$_.Name -like 'TS_*' -or $_.Name -like 'DOCKER_*'")
+		for _, run := range []string{"MakerAsk $ts", "MakerAsk $dd", "& $ts", "& $dd"} {
+			if j := strings.Index(cmd, run); i < 0 || (j >= 0 && j < i) {
+				t.Errorf("maker-updates runs %q with the account's TS_ and DOCKER_ settings: %.80s", run, cmd)
+			}
+		}
+		if !strings.Contains(cmd, "MakerAsk $ts 'update --dry-run' 40") || !strings.Contains(cmd, "MakerAsk $dd 'desktop update --check-only' 40") {
+			t.Errorf("maker-updates asks an updater without a time limit of its own: %.80s", cmd)
+		}
+	}
+	// Asking is never left to wait without end: neither updater is asked
+	// with a plain call, and one that hangs is named and the rest still read.
+	for _, not := range []string{"& $ts update --dry-run", "Start-Job", "GetTempFileName"} {
+		if strings.Contains(maker.Check, not) {
+			t.Errorf("maker-updates' check uses %q", not)
+		}
+	}
+	if strings.Contains(maker.Check, "& $dd") || strings.Contains(maker.Check, "& $ts") {
+		t.Error("maker-updates' check runs an updater without a time limit of its own")
+	}
+	for _, want := range []string{"'Tailscale (it did not answer within 40 seconds)'", "'Docker Desktop (it did not answer within 40 seconds)'", "$p.WaitForExit($sec * 1000)", "$p.Kill()",
+		// Google's updater takes what is left of the check's time.
+		"$lookEnd = (Get-Date).AddSeconds(160)", "if ($lookEnd -and $end -gt $lookEnd) { $end = $lookEnd }"} {
+		if !strings.Contains(maker.Check, want) {
+			t.Errorf("maker-updates' check lacks %q", want)
 		}
 	}
 	// scoop and npm live in the account's own folder: whitehat runs them only
