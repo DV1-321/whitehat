@@ -9,6 +9,12 @@
 //     A rename replaces a link; it never writes through one.
 //   - Append opens a log only when what is at that name is a plain file.
 //
+// A second name for a file (a hard link) is no link to look at: the name in
+// the folder is a plain file, and it is the other file all the same. So what
+// Append and Create opened is looked at once more through its handle, and a
+// file with more than one name is refused. The handle is what is written to,
+// so nothing can be put in its place between the look and the write.
+//
 // On Linux and macOS a whitehat that runs as root looks after the folder of a
 // person who is not root. There a folder on the way could be swapped for a
 // link as well, and what root makes would belong to root, so that the person's
@@ -131,6 +137,10 @@ func open(path string, flag int, perm os.FileMode) (*os.File, error) {
 }
 
 var errNotPlain = errors.New("is not a plain file")
+
+// errLinked: the file has more than one name, so writing to it here would
+// change a file somewhere else.
+var errLinked = fmt.Errorf("%w: it has a second name somewhere else (a hard link)", errNotPlain)
 
 // Read reads the file at path, at most most bytes of it. A program that runs
 // as root follows no link of somebody else to it: it would read for them what

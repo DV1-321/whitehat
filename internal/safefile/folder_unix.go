@@ -222,7 +222,26 @@ func (d *folder) open(name string, flag int, perm os.FileMode) (*os.File, error)
 		if st, err := os.Lstat(p); err == nil && !st.Mode().IsRegular() && flag&os.O_EXCL == 0 {
 			return nil, errNotPlain
 		}
-		return os.OpenFile(p, flag, perm)
+		// A link put there after that look is not followed, and what was
+		// opened is looked at by its handle.
+		f, err := os.OpenFile(p, flag|syscall.O_NOFOLLOW, perm)
+		if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) {
+			return nil, errNotPlain
+		}
+		if err != nil {
+			return nil, err
+		}
+		if st, err := f.Stat(); err != nil {
+			f.Close()
+			return nil, err
+		} else if _, _, links := ownerOf(st); !st.Mode().IsRegular() || links > 1 {
+			f.Close()
+			if st.Mode().IsRegular() {
+				return nil, errLinked
+			}
+			return nil, errNotPlain
+		}
+		return f, nil
 	}
 	st, err := d.root.Lstat(name)
 	if err != nil && (!errors.Is(err, os.ErrNotExist) || flag&os.O_CREATE == 0) {
@@ -266,8 +285,12 @@ func (d *folder) plain(st os.FileInfo, f *os.File) error {
 	if err != nil {
 		return err
 	}
-	if _, _, links := ownerOf(got); !os.SameFile(st, got) || !got.Mode().IsRegular() || links != 1 && d.uid != 0 {
+	_, _, links := ownerOf(got)
+	if !os.SameFile(st, got) || !got.Mode().IsRegular() {
 		return errNotPlain
+	}
+	if links != 1 && d.uid != 0 {
+		return errLinked
 	}
 	return nil
 }

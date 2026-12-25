@@ -4,6 +4,7 @@ package admindir
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -11,17 +12,56 @@ import (
 // Lock takes the lock that the file at path stands for, or fails with ErrHeld
 // when another program has it. The system gives it back when the program
 // ends, however it ends, so a lock is never left behind.
+//
+// Whoever may open the file, even only to read it, may take the lock and keep
+// it. So root uses a file that is there already only when it is a plain file
+// of root's that nobody else may open; any other is removed and made anew,
+// and whoever kept the old one open keeps nothing.
 func Lock(path string) (release func(), err error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrHeld
+	for try := 1; ; try++ {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return nil, err
 		}
-		return nil, err
+		if why := lockProblem(f); why != "" {
+			f.Close()
+			if try >= 4 {
+				return nil, fmt.Errorf("%s is not a lock that whitehat made (%s), and it could not be made anew. Delete it as root; whitehat makes it again", path, why)
+			}
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return nil, fmt.Errorf("%s is not a lock that whitehat made (%s), and it could not be removed: %v", path, why, err)
+			}
+			continue
+		}
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			f.Close()
+			if errors.Is(err, syscall.EWOULDBLOCK) {
+				return nil, ErrHeld
+			}
+			return nil, err
+		}
+		return func() { f.Close() }, nil
 	}
-	return func() { f.Close() }, nil
+}
+
+// lockProblem says why the open file is not a lock for root alone, or "".
+// Without root it says nothing: the file is then the account's own matter.
+func lockProblem(f *os.File) string {
+	if os.Geteuid() != 0 {
+		return ""
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return "it could not be looked at: " + err.Error()
+	}
+	if !st.Mode().IsRegular() {
+		return "it is not a plain file"
+	}
+	if s, ok := st.Sys().(*syscall.Stat_t); !ok || s.Uid != 0 {
+		return "it does not belong to root"
+	}
+	if st.Mode().Perm()&0o077 != 0 {
+		return "others than root may open it"
+	}
+	return ""
 }

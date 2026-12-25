@@ -114,3 +114,35 @@ func TestLocal(t *testing.T) {
 		}
 	}
 }
+
+// A second name for a file elsewhere (a hard link) is not written to or read
+// with administrator rights; Write gives the name a file of its own.
+func TestAdminRefusesASecondName(t *testing.T) {
+	dir, victim := second(t)
+	asAdmin(t)
+	p := filepath.Join(dir, "f")
+	f, err := Append(p, 0o600)
+	if err == nil {
+		f.WriteString("more")
+		f.Close()
+		t.Fatal("Append opened a file with a second name")
+	}
+	if !strings.Contains(err.Error(), "second name") {
+		t.Errorf("the refusal does not say why: %v", err)
+	}
+	if b, err := Read(p, 100); err == nil {
+		t.Fatalf("Read went by a second name: %q", b)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Fatalf("victim changed: %q", b)
+	}
+	if err := Write(p, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Fatalf("written into the other file: %q", b)
+	}
+	if b, err := Read(p, 100); err != nil || string(b) != "new" {
+		t.Fatalf("read %q, %v", b, err)
+	}
+}

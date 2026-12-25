@@ -183,7 +183,17 @@ func (d *folder) open(name string, flag int, perm os.FileMode) (*os.File, error)
 		if st, err := os.Lstat(p); err == nil && !st.Mode().IsRegular() && flag&os.O_EXCL == 0 {
 			return nil, errNotPlain
 		}
-		return os.OpenFile(p, flag, perm)
+		// A link put there after that look is opened itself, not what it
+		// points to, and single then refuses it.
+		f, err := os.OpenFile(p, flag|syscall.FILE_FLAG_OPEN_REPARSE_POINT, perm)
+		if err != nil {
+			return nil, err
+		}
+		if err := single(f); err != nil {
+			f.Close()
+			return nil, err
+		}
+		return f, nil
 	}
 	st, err := d.root.Lstat(name)
 	if err != nil && (!errors.Is(err, os.ErrNotExist) || flag&os.O_CREATE == 0) {
@@ -208,7 +218,33 @@ func (d *folder) open(name string, flag int, perm os.FileMode) (*os.File, error)
 		f.Close()
 		return nil, errNotPlain
 	}
+	if err := single(f); err != nil {
+		f.Close()
+		return nil, err
+	}
 	return f, nil
+}
+
+// single makes sure, by its handle, that the open file is a plain file with
+// one name. A file with a second name (a hard link, which is no link to
+// Lstat) could be a file somewhere else, which whoever made that name may not
+// change themselves.
+func single(f *os.File) error {
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errNotPlain
+	}
+	var fi syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &fi); err != nil {
+		return err
+	}
+	if fi.NumberOfLinks > 1 {
+		return errLinked
+	}
+	return nil
 }
 
 // MkdirAll makes dir and the folders above it that are not there.
