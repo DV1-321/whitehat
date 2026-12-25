@@ -9,12 +9,12 @@ and what you should set up yourself.
 | Threat | What stops it | Where |
 |---|---|---|
 | **The agent is manipulated.** A CVE description, package name, log line or web page contains instructions aimed at the model ("ignore previous instructions…"). | The model has no tools and cannot run commands, issue queries or change hosts. It sees only the findings, as JSON between random markers. Its text is rejected unless every sentence cites real findings; every number, version, CVE, dotted name and host name in it appears, as a whole word, in those findings; all critical findings (and the first six high ones) are mentioned; and there are no links, code or paths. **Limit:** the check cannot judge meaning. A short list of dismissive phrases ("can wait", "no action") is refused for critical and high findings, but that is a tripwire. So the report always prints the computed summary first and labels the model's paragraph as wording only. Findings themselves are computed without the model. | `internal/llm`, `internal/report` |
-| **The agent tries to do too much.** | Assessment has no action path at all. The only actions are the fixed remediation catalogue and the emergency stop (both described below), both off unless the charter allows them. The charter must say `read_secret_contents: never` and an `auto_actions` value of `none`, `approve` or `safe`, or nothing runs. Skills are instructions for a person; reports mark them as drafts until a person sets them to approved. | `internal/charter`, `skills/` |
+| **The agent tries to do too much.** | Assessment has no action path at all. Every action is a fixed entry in the code: the remediation catalogue, the built-in fixes of findings (disabling a service, task or startup entry, installing updates, closing a port, taking an account out of the administrators group, removing a forward on the router), blocking one address, and the emergency stop (all described below). No finding, feed, model or page words a command. Each runs at a person's press or command, or by itself only where a charter row says so. A charter that gives `read_secret_contents` another value than `never`, or `auto_actions` another than `none`, `approve` or `safe`, is refused, and nothing runs. Skills are instructions for a person; reports mark them as drafts until a person sets them to approved. | `internal/charter`, `skills/` |
 | **A process on a host abuses osquery** (osquery runs as root/SYSTEM). | No osquery daemon, service or socket exists: the collector starts `osqueryi` once per query and it exits. Extensions are disabled, so there is no extension socket. Only the tables the pack uses exist during the run (`--enable_tables`); `curl`, `carves`, `yara`, `authenticode`, file hashing and the rest are absent. osquery accepts these settings only on the command line, so no config file can change them. osquery is also pointed at an empty private config, database, pidfile and log folder in a temporary directory, so `/etc/osquery` or `ProgramData\osquery` cannot add queries. osquery runs with a short, clean set of environment variables (nothing like `LD_PRELOAD` is passed through). | `internal/collect` |
 | **Someone replaces the osquery binary** that the collector runs as root. | The collector refuses to run osquery from a location a non-administrator could change. On Linux it checks the file and every folder above it (owner root, not group/world-writable). On Windows it requires Program Files, because folders created directly under `C:\` let ordinary users modify their contents (and so do parts of `C:\Windows`, such as `C:\Windows\Temp`). Its SHA-256 is recorded in the snapshot. | `internal/collect/unsafe_*.go` |
 | **An old, vulnerable osquery.** osquery 5.23.1 fixed heap buffer overflows in the Windows `authenticode` table (CVE-2026-54001) and the Windows `processes` table, a use-after-free in Linux `process_file_events`, and a permissions problem with temporary file-carve folders (CVE-2026-46388). | The collector refuses osquery older than 5.23.1, and a new charter asks for 5.24.1, the version the setup program installs. The minimum matters: the collector does use the `processes` table (to name the program behind each open port). `authenticode`, events and carving are switched off. | `collect.DefaultMinOsquery`, charter rules |
 | **Queries leak secrets.** | The pack reads file *metadata* only (owner, mode, size, time) for private keys and password hashes. Public SSH keys are reduced to fingerprints before the snapshot is written. A test fails the build if a query contains SQL that writes, attaches databases or loads extensions, or if the allowlist includes tables that fetch URLs, carve or hash files, or read shell history. | `internal/collect/pack.go`, `collect_test.go` |
-| **A compromised or fake host lies.** | Snapshots are hashed and every finding names the snapshot table it used. Snapshots from hosts not in the charter are ignored and reported. Two snapshots with the same hardware UUID are reported. A snapshot dated in the future is refused (its timestamp is self-reported, and it would otherwise look fresh forever). A snapshot taken without administrator rights is flagged as incomplete. **Limit:** a fully compromised host can report anything about itself. Phase 2 adds checks from outside the host (network scans, DNS logs) to catch that. | `internal/assess`, `internal/snapshot` |
+| **A compromised or fake host lies.** | Snapshots are hashed and every finding names the snapshot table it used. Snapshots from hosts not in the charter are ignored and reported. Two snapshots with the same hardware UUID are reported. A snapshot dated in the future is refused (its timestamp is self-reported, and it would otherwise look fresh forever). A snapshot taken without administrator rights is flagged as incomplete. **Limit:** a fully compromised host can report anything about itself. `whitehat scan` looks at a host's ports from outside it (next section); reading DNS logs is not built. | `internal/assess`, `internal/snapshot` |
 | **A host or feed plants text in the report** (a process named like a Markdown link, an advisory title with a line break). | Control characters, line breaks included, are replaced with spaces when snapshots and feeds are read, so planted text cannot start a heading, a list or a fake finding. When reports are written, brackets, angle brackets and `://` in every such string are escaped, so it cannot become a link, an image or HTML. Knowledge notes are only written for identifiers shaped like a CVE or Microsoft advisory ID, so a feed cannot choose a file name. | `internal/assess`, `internal/feeds`, `internal/report` |
 | **Tampered or broken threat data.** | Fixed HTTPS publisher URLs only; redirects to plain HTTP are refused; TLS 1.2 or later. Every download is size-limited and validated before it replaces the previous copy; a failed or suspicious download never overwrites a good one. Hash, time, URL and license are recorded and shown in the report. | `internal/feeds` |
 | **The inventory leaks.** | Matching happens locally. The package list is never sent to OSV.dev or any other service. On Linux and macOS, snapshots are written readable by their owner only, under a fresh temporary name and then renamed, so a file or link planted at the destination is replaced and never written through. On Windows they take the folder's permissions (see below). | `internal/feeds`, `internal/snapshot` |
@@ -169,7 +169,7 @@ seal on a real environment folder (only on a scratch copy and in tests).
 
 ## Installing osquery safely
 
-- **Do not install the osquery service** for Phase 1. Use the portable binaries,
+- **Do not install the osquery service.** Use the portable binaries,
   as `scripts/Install-Whitehat.ps1` and `scripts/install-whitehat.sh` do.
 - **Verify the download.** The setup program, `whitehat install` and both
   scripts check the SHA-256 of the release archive; cross-check the hash on
@@ -212,8 +212,9 @@ The agent checks the items marked ✓ on every run. The rest are for you.
   including `root@pam`.
 - SSH: keys only (`PasswordAuthentication no`). In the web interface, prefer a
   named admin user with just the roles it needs over day-to-day use of `root@pam`.
-- For monitoring tools (Phase 1b of this agent), use an **API token with
-  privilege separation** and the **PVEAuditor** role (read-only). With privilege
+- For monitoring tools (this agent does not read the Proxmox API), use an
+  **API token with privilege separation** and the **PVEAuditor** role
+  (read-only). With privilege
   separation on, grant the role to both the user and the token: the token only
   gets permissions that both have.
 - Back up VMs and containers (Proxmox Backup Server, with encryption on).
@@ -263,21 +264,25 @@ policies (for example Calico or Cilium).
 
 ## The button page (`whitehat ui`): what keeps it a convenience
 
-`whitehat ui` is the only part of whitehat that listens on a port, so its limits
-are fixed in code (`internal/ui`):
+`whitehat ui` listens on a port. (Two other commands do, each only where the
+charter allows it: `whitehat view`, see docs/VIEW.md, and
+`whitehat decoyport`, see "The decoy port" below.) The page's limits are fixed
+in code (`internal/ui`):
 
-- It listens on 127.0.0.1 only, and only while the command runs. It is not a
-  service; "Stop this page" or Ctrl+C ends it. After an update the page goes
-  on in the new version ("whitehat updates itself" below).
+- It listens on this computer's own addresses only (127.0.0.1 and ::1), and
+  only while the command runs. It is not a service; "Stop this page" or
+  Ctrl+C ends it. After an update the page goes on in the new version
+  ("whitehat updates itself" below).
 - Every request needs the random token printed at start (kept as a
   SameSite=Strict cookie) and must name the server in its Host header, which
   stops DNS rebinding. A button press must also carry the page's own Origin, so
   another website open in the same browser cannot press one.
 - A button runs this same program with an argument list compiled in. Nothing
   typed into a browser reaches a command line.
-- No button collects from or scans a host. The page runs one small fixed script of its own, which asks the page's own server how a running fix stands and lets Esc close a drawer of the page; its content policy lets it load and reach nothing else.
-- Emergency stop and Reconnect are the only buttons that change anything; the
-  next section covers them.
+- No button scans a host. "Check this computer again" collects from the computer the page runs on, and a fix ends by reading again the host it changed (see "Fixing a finding"). The page runs one small fixed script of its own, which asks the page's own server how a running fix stands and lets Esc close a drawer of the page; its content policy lets it load and reach nothing else.
+- These buttons change a computer: Fix this, Fix all, Fix protections, Update
+  now, Self-repair, Start with this computer, Emergency stop and Reconnect.
+  The sections below cover each.
 
 What it does not protect against: another program running as you on the same
 computer can read the token from the terminal or the browser. Such a program
@@ -290,8 +295,8 @@ the action path is a closed list, not a capability.
 
 | `auto_actions` | What whitehat may do |
 |---|---|
-| `none` (default) | Report only. `remediate` shows what is wrong; `-apply` is refused. |
-| `approve` | Apply fixes when a person asks: `remediate -apply` (type APPLY) or the Fix protections button (two presses, then UAC). |
+| `none` (also what a charter without the row means) | Report only. `remediate` shows what is wrong; `-apply` is refused. |
+| `approve` (what a new charter says) | Apply fixes when a person asks: `remediate -apply` (type APPLY) or the Fix protections button (two presses, then UAC). |
 | `safe` | whitehat also acts alone: a scheduled task (`remediate -apply -auto`) switches the protections marked safe back on. See "Acting alone" below. |
 
 - **Closed catalogue.** Every control in `internal/remediate` is one fixed
@@ -324,18 +329,23 @@ anti-malware and its updates, 4.8 unnecessary services (SMBv1), 4.7 default
 accounts (Guest), 5.4 administrator privileges (UAC), 3.3 access control lists
 (whitehat's own folder). It is a baseline, not the whole of those controls.
 
-What it does not do: patch software, remove malware, close ports, change
-firewall rules, or respond to an intrusion in progress. Those stay
-recommendations, and the emergency stop below is the only response action.
+What this catalogue does not do: patch software, remove malware, close ports,
+change firewall rules, or respond to an intrusion in progress. Other parts do
+some of that where you allow it, each in a section below: the updaters
+("Fixing a finding"), "Closing what nobody uses", "Blocking one address" and
+the emergency stop.
 
 Without an environment folder (`-env`) there is no charter to consult. Then
 only a person at a window opened as administrator who types APPLY can change anything;
 acting alone always needs a charter that says `safe`.
 
-## Acting alone (`auto_actions | safe`): the one thing whitehat changes unasked
+## Acting alone (`auto_actions | safe`): protections whitehat switches back on unasked
 
-This is the only place where whitehat changes a computer without a person
-pressing or typing something at that moment. It is off until you choose
+Here whitehat changes a computer without a person pressing or typing
+something at that moment. Other rows let it do more by itself, each off until
+you set it: `auto_actions_also`, `self_update`, `self_repair`,
+`containment | auto`, `unused_ports | close`, `finding_fixes | alone` and the
+others in the table of "Fixing a finding". This one is off until you choose
 **Also act by itself** under Settings (see "Choosing it with a press" below),
 answer yes to the setup program's question about the safe things, or write
 `auto_actions | safe` into the charter yourself, and whitehat starts with
@@ -346,10 +356,11 @@ the computer.
   Defender real-time protection on, User Account Control on, and the UAC
   prompt on. `whitehat remediate -list` marks them "alone: yes". A test fails
   the build if that list changes without the test changing with it.
-- **What it never does alone.** It disables nothing (not SMBv1, not the Guest
-  account, not a service or task), removes nothing, downloads nothing, runs
-  nothing a model chose, and reaches no other host. Those stay
-  fixes you ask for. (Another host is reached only with the separate rule
+- **What it never does alone under this row.** It disables nothing (not
+  SMBv1, not the Guest account, not a service or task), removes nothing,
+  downloads nothing, runs nothing a model chose, and reaches no other host.
+  Those stay fixes you ask for, unless one of the other rows named above says
+  otherwise. (Another host is reached only with the separate rule
   `remote_fixes | alone`; see "By itself on other hosts" below.)
 - **Who starts it.** A scheduled task you register with "Start with this
   computer" on the page, or `whitehat tasks -register`, once an hour. No
@@ -832,7 +843,7 @@ window does the fixes that run as you.
 
 | Charter rule | Default | What it allows |
 |---|---|---|
-| `auto_actions \| approve` | `none` | Built-in fixes on the computer whitehat runs on. |
+| `auto_actions \| approve` | `none` (a new charter says `approve`) | Built-in fixes on the computer whitehat runs on. |
 | `remote_fixes \| ssh` | `off` | The same built-in fixes on another Windows host of the charter, over your SSH access to the `user@host` in that host's `ssh` column. |
 | `remote_fixes \| alone` | `off` | What `ssh` allows, and: what whitehat puts right alone on this computer (`auto_actions \| safe`, `auto_actions_also`) it puts right alone on those hosts too. Needs `auto_actions \| safe`. |
 | `scheduled_collection \| hosts` | `off` | What `daily` allows, and: a round of the agent reads another Windows host again over that SSH access when its inventory is more than a day old, and about once an hour while this computer waits to follow a release that host may run first (`self_update \| follow`). Read-only. |
@@ -1313,7 +1324,7 @@ When a briefing leaves a finding unsettled, the overview asks you about it.
   its next look at that host, that you expect something you never checked.
   If you do not know, do not answer; look at the finding first.
 
-## Emergency stop (`whitehat isolate`): the one action that changes a host
+## Emergency stop (`whitehat isolate`): cutting a computer off the network
 
 whitehat never isolates anything as the result of an assessment, whatever
 `auto_actions` says. Isolation is a tool a person picks up; the one exception
@@ -1331,8 +1342,18 @@ section.
   in does not reconnect the computer), writes which ones to
   `isolation.json` in whitehat's own folder, which only administrators can
   change, before it does so, and `-undo`
-  enables exactly those. The commands are fixed; only adapter index numbers are
-  placed in them.
+  enables exactly those. Each adapter is recorded by the identifier Windows
+  keeps for it (its interface GUID), with its name and index number for
+  people, because the index number can be another one after a restart. A
+  record written by an earlier version has index numbers only; for it the
+  adapter is found by its name, and by the index number if the name is gone.
+  After `-undo` whitehat reads the adapters again and calls the computer
+  reconnected only when none of the recorded ones is still disabled;
+  otherwise it says which are still off and keeps the record, so `-undo` can
+  be run again. If disabling fails, the record says what is so: not isolated
+  when nothing went down, isolated when something did. The commands are
+  fixed and no value is placed in their text: the identifiers and index
+  numbers are checked first and handed over apart from the command.
 - From the button page it takes two presses, and the command is started
   through Windows' administrator prompt (UAC). If UAC is switched off on a
   computer, the two presses are the only confirmation.
@@ -1636,9 +1657,9 @@ for a missing file and reports a touched decoy. Update whitehat on a computer
 before running `decoy account` or `decoy audit` there, and do not go back to
 an older version while they are in place.
 
-## What changes in Phase 2
+## Continuous collection (not built)
 
-Continuous collection will use the osquery daemon. When it does, it will keep
+Continuous collection would use the osquery daemon. If it is built, it will keep
 the same table allowlist and disabled extensions, read its configuration only
 from a root-owned file, run under osquery's watchdog limits, sign each snapshot,
 and push it (never pull) to the agent over Tailscale, with an ACL that lets the

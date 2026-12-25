@@ -15,8 +15,8 @@ it rests on, and every report says what was not checked.
 
 **Collecting, assessing and reporting change nothing on any host.** What can
 change a computer is a fixed list in the program, and each item on it is
-either started by you or off until the charter, which only you write, allows
-it:
+either started by you or off until the charter allows it (the charter is
+yours: whitehat writes a row of it only at your press, answer or command):
 
 - `whitehat fix` and `whitehat remediate` switch baseline protections back on,
   disable (never delete) a service, task or startup entry that runs from a
@@ -34,7 +34,7 @@ it:
 Each change is recorded, and most can be undone. Nothing a local model
 suggests runs until you have read and approved it.
 
-This is Phase 1: *know the environment, know the threats*.
+Its starting point: *know the environment, know the threats*.
 
 ## Install
 
@@ -121,7 +121,7 @@ internal reviews, and what they found, are in
 | Ransomware readiness | `whitehat collect`, `whitehat assess` | each host | Reads, never opens, the three things that decide how ransomware ends: a backup kept away from the computer (Windows Backup, File History, OneDrive folders; Time Machine; common Linux backup timers), whether Windows saved the BitLocker recovery key anywhere, and Microsoft Defender's Controlled folder access. With `live_drill \| weekly` it also leaves a small test file each week and reads it back from File History or Time Machine the next, to see that the backup gives files back. No backup, or backups that stopped for 7 days, is a finding, and Fix this opens the backup settings for you to choose a disk; the computer whitehat runs on sends one phone message when its backups stop. Controlled folder access is turned on in two presses: audit mode first, which stops nothing, and after two weeks fully on, with the count of what it would have stopped. See [docs/HARDENING.md](docs/HARDENING.md#ransomware-readiness). |
 | Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port. `whitehat changes` prints the whole history. |
 | Programs that start by themselves | `whitehat collect`, `whitehat assess` | each host | Startup items, scheduled tasks (Windows) and cron jobs (Linux) are collected: the name and the program, never the arguments, which can hold passwords. One that runs from a temporary or shared folder is a finding; a new one counts as a small sign in the look-back. |
-| Decoy files | `whitehat decoy plant -dir <folder>`, `status`, `remove` | each host; `plant` and `remove` as administrator | You plant two files with tempting names and random filler in a folder you choose. The list of decoys is kept where only administrators can change it (`%ProgramData%\whitehat`, `/etc/whitehat`), so a program running as you cannot take a decoy off it. Every collection and the live watch then check that they still exist with the same size and change time; a changed or deleted decoy is a high finding and a live-watch sign. Planting never overwrites a file. Someone who only reads or copies a decoy is not seen unless you switch that on (next row), and because this project is public the file names are known to anyone who looks. |
+| Decoy files | `whitehat decoy plant -dir <folder>`, `status`, `remove` | each host; `plant` and `remove` as administrator | You plant two files with tempting names and random filler in a folder you choose. The list of decoys is kept where only administrators can change it (`%ProgramData%\whitehat`, `/etc/whitehat`), so a program running as you cannot take a decoy off it. On Linux and macOS whitehat's other machine-wide files are in `/var/lib/whitehat`; only this list is in `/etc/whitehat`. Every collection and the live watch then check that they still exist with the same size and change time; a changed or deleted decoy is a high finding and a live-watch sign. Planting never overwrites a file. Someone who only reads or copies a decoy is not seen unless you switch that on (next row), and because this project is public the file names are known to anyone who looks. |
 | Decoys that report reads and sign-ins | `whitehat decoy account -name <name>`, `whitehat decoy audit` | each Windows host, as administrator, started by you | Two changes to the computer that you make and `whitehat decoy remove` undoes. `account` creates a disabled local account, in no group, with a random password kept nowhere; a sign-in attempt on it is reported. `audit` switches on Windows' File System auditing and puts an audit entry on the decoy files, so that a read of one is logged. Either is a high finding and, in the live watch, an alarm by itself; alone it never cuts the network. Not on Linux or macOS; an administrator can clear the log or switch the auditing off; the names are in this public code. See [docs/HARDENING.md](docs/HARDENING.md). |
 | A decoy port | `whitehat decoyport -env <dir> -ports 2222`, `-status` | the computer to listen on | Off unless the charter says `decoy_port \| listen`. Listens on up to three ports from a fixed list that nothing of yours has a reason to connect to, on this computer's private and Tailscale addresses only. Whoever connects is written down and you are told; nothing they send is read or answered. A trip is a reason to look: the address can be forged, and nothing is blocked because of it. See docs/HARDENING.md, "The decoy port". |
 | Blocking one address | `whitehat contain -env <dir> -block <address>`, `-undo`, `-status` | this computer, as administrator | Off unless the charter says `containment \| allowed`. Blocks one IPv4 address at this computer's firewall, in both directions, started by a person. With `containment \| auto` the live watch also blocks, for 7 days, an address this computer talks with that a list of known attacker addresses names, and nothing else; not a scanner that connected to a service this computer offers. It refuses this computer's own addresses, its gateway, the Tailscale range and every address in the charter, and holds 16 at most; `-for 24h` lets a block end by itself. Windows (Windows Defender Firewall), Linux (nftables, or iptables where nft is not installed) and macOS (pf), IPv4 only; the macOS way has not yet run on a real Mac. See docs/HARDENING.md, "Blocking one address". |
@@ -172,7 +172,7 @@ internal reviews, and what they found, are in
 The host inventory never leaves your network: threat data is downloaded and
 matched locally.
 
-### What Phase 1 checks
+### What it checks
 
 - **Windows**: missing cumulative updates, by comparing the build with Microsoft's fixed builds (flags exploited CVEs and CISA KEV entries); missing .NET Framework updates, which come apart from the cumulative update and do not change the build, from the list of installed updates; a Windows version Microsoft no longer lists; Windows Security health (firewall, antivirus, automatic updates, UAC), naming the antivirus that is on (Malwarebytes, Norton, McAfee, Bitdefender and the other popular ones) and, when it is off, where that product's own switch is; kernel protections (memory integrity, vulnerable-driver blocklist, LSA protection); BitLocker on the volumes you list as crown jewels; Secure Boot.
 - **Debian / Proxmox VE**: installed packages against OSV advisories (known-exploited first, then high EPSS, then other fixable); pending updates, including Proxmox's own packages and kernels; a newer kernel installed than the one running; kernel boot options that switch off protections (for example `mitigations=off`); kernel hardening settings; Secure Boot; owners and permissions of SSH host keys, WireGuard and Tailscale state and password hashes (metadata only, never contents); Proxmox VE versions past end of support.
@@ -430,11 +430,14 @@ give it to another device, and the scan would describe that device instead.
 
 ## The charter
 
-`CHARTER.md` is the environment's standing orders, written by you and never by
-the agent: hosts, crown jewels (kernels, encrypted volumes, tunnels, key files),
-the ports you expect to be open, and rules. Two rules are enforced in code:
-`auto_actions` must be `none`, `approve` or `safe` (see Remediate above; the
-default is `none`), and `read_secret_contents` must be `never`.
+`CHARTER.md` is the environment's standing orders, written by you: hosts,
+crown jewels (kernels, encrypted volumes, tunnels, key files), the ports you
+expect to be open, and rules. The agent writes ten of the rule rows, and only
+at your press on the Settings page, your answer to the setup program or your
+command; [docs/HARDENING.md](docs/HARDENING.md) names them under "The seal".
+Two rules are enforced in code: `auto_actions` must be `none`, `approve` or
+`safe` (see Remediate above; a charter without the row means `none`, and a new
+charter says `approve`), and `read_secret_contents` must be `never`.
 
 Start a new environment with `whitehat init -env <folder>`. It writes a
 charter for the computer it runs on, with every optional rule explained in
@@ -548,7 +551,9 @@ Docker Desktop. `deploy/k8s/` has CronJobs for both steps with the restricted
 Pod Security level, no Kubernetes API token, a read-only root filesystem, the
 charter and inventory mounted read-only, and NetworkPolicies (these only work
 if the cluster enforces them; [docs/HARDENING.md](docs/HARDENING.md) shows how
-to check). Collection stays on the hosts. See [docs/DESIGN.md](docs/DESIGN.md).
+to check). The jobs' start times are UTC and no model is asked unless you name
+one; see "Running the daily jobs in a cluster" in [docs/K8S.md](docs/K8S.md).
+Collection stays on the hosts. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Safety
 

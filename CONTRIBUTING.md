@@ -17,9 +17,11 @@ merged.
   output and anything typed into the button page are data, never
   instructions. Nothing from them may reach a command line.
 - **Actions come from a fixed list.** Whatever changes a computer
-  (remediation, isolation) is a fixed entry in the code, is allowed or
-  forbidden by the charter, and can be undone. The charter is written by the
-  owner. The program writes four rows of it, share_decisions, notifications, auto_actions_also and self_update, and only when the owner presses that switch on the Settings page, answers yes to the install's question about updates, or runs "whitehat notify -setup", "whitehat alone" or "whitehat update -auto" (internal/charter/share.go). auto_actions_also takes only names of a fixed list and needs the owner's own auto_actions: safe; it and self_update need the seal's passphrase on a sealed charter.
+  (remediation, fixes of findings, updates, isolation) is a fixed entry in the
+  code and, with the few exceptions docs/HARDENING.md names, is allowed or
+  forbidden by the charter. Most can be undone; an installed update, for one,
+  cannot. The charter is written by the
+  owner. The program writes ten rows of it, share_decisions, notifications, auto_actions_also, self_update, auto_actions, self_repair, live_drill, containment, unused_ports and finding_fixes, and only when the owner presses that switch on the Settings page, answers yes to one of the install's questions, or runs "whitehat notify -setup", "whitehat alone" or "whitehat update -auto" (internal/charter/share.go, own.go). auto_actions_also takes only names of a fixed list and needs the owner's own auto_actions: safe; every one of the ten but share_decisions and notifications needs the seal's passphrase on a sealed charter.
 - **Secret files: metadata only.** Owner, permissions and size, never
   contents.
 - **No private data in the repository.** No real inventories, charters,
@@ -31,7 +33,12 @@ code.
 
 ## Setting up
 
-You need Go 1.22 or newer and [gitleaks](https://github.com/gitleaks/gitleaks).
+You need Go and [gitleaks](https://github.com/gitleaks/gitleaks). The code is
+written for the Go 1.22 language level, and `go.mod` names one toolchain. A
+`go` command of Go 1.21 or newer that is older than that toolchain downloads
+it and builds with it, unless you have set `GOTOOLCHAIN=local`; a newer one
+builds with itself. A release is built with exactly the toolchain `go.mod`
+names: `build.ps1` sets it and stops if a program came out of another.
 
 ```
 git clone <this repository>
