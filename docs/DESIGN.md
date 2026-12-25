@@ -419,6 +419,7 @@ that text act.
   k8s-inbox/                   the only folder a cluster's collector may write into
   scans/scan-<time>.json       outside-view network scans (whitehat scan; newest is used)
   router/router.json           what the home router last answered
+  router/closed.json           forwards whitehat closed and has not put back
   model/<host>.md              what the agent knows about each host
   knowledge/<CVE>.md           everything known about each CVE that matters here
   reports/<time>-report.md     the report (the first is kept as initial-assessment.md)

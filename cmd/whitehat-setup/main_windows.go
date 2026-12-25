@@ -19,7 +19,8 @@
 // It installs no service, and starts whitehat only when it was asked to have
 // it start with the computer. Environments (CHARTER.md,
 // snapshots, reports) and downloaded threat data are never touched, by the
-// install or by the removal.
+// install or by the removal. The removal first closes whitehat's own open
+// programs (see uninstall_windows.go).
 package main
 
 import (

@@ -1813,8 +1813,10 @@ The assessment turns it into findings on the computer that asked:
 
 **Fix this** on a forward asks the router, over UPnP, to remove that one
 forward, reads the list again to see that it is gone, and keeps what the
-forward was, so Undo can ask the router to put it back as it was listed. It needs no
-administrator rights and no charter rule (it only takes a way in away), works
+forward was (`router/closed.json`), so Undo can ask the router to put it back
+as it was listed. When a port has several forwards and the router removes or
+puts back only some of them, the note names exactly those that are closed, and
+pressing again tries the rest. It needs no administrator rights and no charter rule (it only takes a way in away), works
 on Windows, macOS and Linux, and runs only on the computer that asked the
 router. It is always shown first: Fix all and acting alone leave it out,
 because it changes a device that is not a computer whitehat runs on. Some
