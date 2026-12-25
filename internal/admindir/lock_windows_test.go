@@ -18,6 +18,16 @@ func withAdminRights(t *testing.T) {
 	t.Cleanup(func() { asAdmin = old })
 }
 
+// wide is a path as Windows takes it.
+func wide(t *testing.T, path string) *uint16 {
+	t.Helper()
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // planted is a file at a lock's name that the account running the test made
 // in its own folder, so one that this account may change.
 func planted(t *testing.T) string {
@@ -26,7 +36,7 @@ func planted(t *testing.T) string {
 	if err := os.WriteFile(p, []byte("planted"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h, err := syscall.CreateFile(syscall.StringToUTF16Ptr(p), readControl, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
+	h, err := syscall.CreateFile(wide(t, p), readControl, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil,
 		syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +71,7 @@ func TestLockReplacesAFileThatIsNotItsOwn(t *testing.T) {
 // A program that keeps such a file open does not pass for another whitehat.
 func TestLockSaysWhenAFileThatIsNotItsOwnIsKeptOpen(t *testing.T) {
 	p := planted(t)
-	h, err := syscall.CreateFile(syscall.StringToUTF16Ptr(p), syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	h, err := syscall.CreateFile(wide(t, p), syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

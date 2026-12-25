@@ -62,6 +62,13 @@ func second(t *testing.T) (dir, victim string) {
 	if err := os.Link(victim, filepath.Join(dir, "f")); err != nil {
 		t.Skip("cannot make a hard link here:", err)
 	}
+	// Root does not mind a second name in a folder of its own, where nobody
+	// else can have made one; this folder is another account's.
+	if os.Geteuid() == 0 {
+		if err := os.Chown(dir, 1, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return dir, victim
 }
 
