@@ -13,23 +13,53 @@ each host runs, keeps a local copy of public threat data, and writes a
 plain-English report of what needs attention. Every finding names the evidence
 it rests on, and every report says what was not checked.
 
+**What it does for you**
+
+- **Checks your computers** (Windows, Linux and macOS, an Android phone on a
+  cable, a Kubernetes cluster) and your home router: missing updates, programs
+  with known weaknesses, open ports, weak settings, backups that stopped, and
+  what changed since the last look.
+- **Fixes what it finds.** Press **Fix this** on a problem, or **Fix all** for
+  everything it can fix by itself. Most fixes are for Windows; see
+  [the built-in fixes](#the-built-in-fixes).
+- **Watches for an attack** every minute while the computer is on, tells you
+  (on your phone too, if you set that up), and can block a known attacker's
+  address by itself.
+- **Looks after itself.** It installs its own newer releases, only ones signed
+  with its owner's key, puts its own files back when something changed them, and
+  tests every week that its alarms and your backup work.
+- **Says how you stand.** One page with a score out of 100, a shield by the
+  clock on Windows, and a daily, weekly and monthly report.
+- **Keeps what it reads at home.** No account, and nothing about your computers
+  goes to the internet unless you switch that on; see
+  [Where your data goes](#where-your-data-goes).
+
 **Collecting, assessing and reporting change nothing on any host.** What can
 change a computer is a fixed list in the program, and each item on it is
-either started by you or off until the charter allows it (the charter is
-yours: whitehat writes a row of it only at your press, answer or command):
+either started by you or off until you allow it:
 
-- `whitehat fix` and `whitehat remediate` switch baseline protections back on,
-  disable (never delete) a service, task or startup entry that runs from a
-  folder anyone can write to, and install the updates you name.
-- Acting alone, a scheduled task you register, switches the five basic
-  protections back on by itself, and installs the updates you ticked. You
-  switch it on, and each other thing whitehat may do by itself, with a press
-  under Settings or one question of the setup program; no charter editing.
-- `whitehat isolate` cuts a computer off the network. `whitehat watch` keeps
-  checking for signs of an attack in progress and does that by itself only if
-  the charter says so.
-- `whitehat contain` blocks one address at the firewall, and `whitehat decoy`
-  plants decoy files. You start both.
+- **Fixes you press** (`whitehat fix`, `whitehat remediate`): switch a
+  protection back on, install updates, disable (never delete) a service, task
+  or startup entry that runs from a folder anyone can write to, close a port
+  nobody uses, take an unused account out of the administrators, remove a
+  forward from the router, or block one address.
+- **What it may do by itself** on this computer: keep the basic protections on,
+  install the updates you ticked, block a known attacker's address for 7 days,
+  close unused ports, repair and update its own program, and once a week test
+  its alarms with a harmless test file and a switched-off test account that it
+  removes again. You switch each on with a press under **Settings** or with a
+  question of the setup program. See
+  [What whitehat does by itself](#what-whitehat-does-by-itself).
+- **The emergency stop** (`whitehat isolate`) cuts a computer off the network.
+  You start it. Only if you write it into the charter does the live watch do it
+  by itself.
+- **Decoys** (`whitehat decoy`): files, an account or a port that nobody has a
+  reason to touch. Only you set them up.
+
+The charter is the file with your rules. It is yours: whitehat writes a row of
+it only at your press, answer or command, and what it may do on *another*
+computer, or cutting the network by itself, is never a press: you type those
+rows.
 
 Each change is recorded, and most can be undone. Nothing a local model
 suggests runs until you have read and approved it.
@@ -53,14 +83,16 @@ who want to know how it works; this part is all you need.
    up to date, and whitehat taking care of the safe things by itself: it
    switches your protections back on, repairs itself, tests its alarms and
    your backup each week, blocks known attackers' addresses and closes ports
-   nobody uses. Each can be switched off later under **Settings**.
+   nobody uses. (One question is about the taskbar: Windows lets only you pin
+   there, so the setup shows you how.) Each can be switched off later under
+   **Settings**.
 4. Double-click the green shield, **Tenkai Security**. The first time, whitehat
    sets itself up for this computer and asks how you want to sign in to its
    page. Then press **Check this computer**: Windows asks once for
    administrator approval, and a few minutes later the page shows what it found.
    Press a problem to open it; where whitehat can fix it, it has a **Fix this**
-   button. The page keeps to plain words. **Developer mode**, at the bottom of
-   its side bar, also shows the technical detail: commands, evidence and logs.
+   button. **Fix all** on the Dashboard does everything whitehat can fix by
+   itself, one after the other, with one Windows prompt, and then looks again.
 
 **Mac or Linux**
 
@@ -82,6 +114,27 @@ echo "Stopped. whitehat was not installed: the download failed or did not match 
 
 Then open **Tenkai whitehat** from Applications or the menu. More in
 [Linux and Mac](#linux-and-mac).
+
+**Good to know**
+
+- **Finding your way.** The side bar of the page has Dashboard, Findings,
+  Activity, Tools, History and Settings. Under **Tools** you can type what you
+  want in your own words, such as "I think I was hacked", and it finds the
+  button for it. A bar shows how far a check or a fix is, and the page updates
+  by itself.
+- **The page keeps to plain words.** **Developer mode**, at the bottom of the
+  side bar, also shows the technical detail: commands, evidence and logs.
+- **Not a problem?** Press **I expect this** on it, and then **Confirm my
+  answers**. One administrator prompt confirms all the answers that wait, so
+  that a program running as you cannot hide a problem by answering for you.
+- **To take a fix back,** switch on Developer mode and open **Activity**: each
+  change shows the command that undoes it. Installed updates cannot be undone. If
+  whitehat made the fix by itself, also press **I expect this** on the problem
+  when it is back, or whitehat may fix it again.
+- **Get the emergency stop ready before you need it** (Windows). Its button
+  works only once your charter has the row `| emergency_isolation | allowed |`
+  in its Rules table; see [The charter](#the-charter).
+
 ## Project health
 
 Measured on 2026-12-24, on the source of release 0.3.80. The checks
@@ -110,77 +163,182 @@ internal reviews, and what they found, are in
 
 ## What it does
 
+Most people use the page, which has a button for everything a home needs.
+Behind it are the commands below. Once whitehat is installed, `whitehat` works
+in every new terminal window, and most commands that need administrator rights
+ask for them themselves.
+
+### Reading your computers
+
 | Step | Command | Where it runs | What happens |
 |---|---|---|---|
 | Collect | `whitehat collect` | each host, as administrator/root | Runs a fixed, compiled-in list of read-only osquery queries through a one-shot osquery shell, then exits. No service, no listening port, no extensions. Writes one snapshot file. |
-| Feeds | `whitehat feeds update` | anywhere with internet | Downloads CISA KEV, FIRST EPSS, OSV.dev advisories (Debian, Ubuntu, Go), Microsoft's monthly security releases, CISA's Vulnrichment archive of CVE records (SSVC, and the program versions a record names), and two public lists of known attacker addresses, each downloaded whole. Records URL, time, SHA-256 and license for each; see [docs/SOURCES.md](docs/SOURCES.md). Keeps the last good copy if a source fails. |
+| Feeds | `whitehat feeds update` | anywhere with internet | Downloads CISA KEV, FIRST EPSS, OSV.dev advisories (Debian and Go; Ubuntu when you ask for it, see step 5 of the [Quick start](#quick-start-this-computer-a-second-windows-computer-and-a-proxmox-host)), Microsoft's monthly security releases, CISA's Vulnrichment archive of CVE records (SSVC, and the program versions a record names), two public lists of known attacker addresses, each downloaded whole, and whitehat's own list of releases. Records URL, time, SHA-256 and license for each; see [docs/SOURCES.md](docs/SOURCES.md). Keeps the last good copy if a source fails. |
 | Assess | `whitehat assess` | anywhere (no internet needed) | Matches snapshots against the threat data with deterministic rules and writes the report, an environment model per host, and a knowledge note per CVE that matters. |
-| Outside view (optional) | `whitehat scan` | one host, started by you; needs nmap | A TCP connect scan of the charter's hosts with fixed arguments, to see which ports really answer through the firewalls. Ports that answer and are not in the charter become a finding. See HARDENING.md for the limits. |
-| The home router | part of `whitehat agent`, once a day | the computer whitehat runs on | Asks the home router over UPnP, from inside the home, whether any program may open ports to the internet and which ports it forwards to which computer. It only reads. UPnP switched on, and each forward the charter does not expect (Expected listeners with bind `internet`), are findings. Fix this on a forward asks the router to remove it, without administrator rights, and Undo puts it back. Windows, macOS and Linux; tested against recorded router answers, not yet on a real router. See HARDENING.md, "The home router". |
-| What nobody uses | `whitehat watch` keeps the record, `whitehat assess` reports | the computer itself | The live watch notes, at each check, which of this computer's ports other computers connect to, and keeps that record where only administrators can change it. A port nobody connected to for 30 days, and an administrator account nobody used for 30 days, are findings. Fix this closes the port to other computers with one firewall rule of whitehat's own (Windows, Linux), or takes the account out of the administrators group (Windows, macOS, Linux); Undo reverses either. With `unused_ports \| close` whitehat closes such ports by itself; administrators are never changed without your press. See [docs/HARDENING.md](docs/HARDENING.md#closing-what-nobody-uses). |
-| Ransomware readiness | `whitehat collect`, `whitehat assess` | each host | Reads, never opens, the three things that decide how ransomware ends: a backup kept away from the computer (Windows Backup, File History, OneDrive folders; Time Machine; common Linux backup timers), whether Windows saved the BitLocker recovery key anywhere, and Microsoft Defender's Controlled folder access. With `live_drill \| weekly` it also leaves a small test file each week and reads it back from File History or Time Machine the next, to see that the backup gives files back. No backup, or backups that stopped for 7 days, is a finding, and Fix this opens the backup settings for you to choose a disk; the computer whitehat runs on sends one phone message when its backups stop. Controlled folder access is turned on in two presses: audit mode first, which stops nothing, and after two weeks fully on, with the count of what it would have stopped. See [docs/HARDENING.md](docs/HARDENING.md#ransomware-readiness). |
-| Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port. `whitehat changes` prints the whole history. |
+| Track changes | `whitehat assess`, `whitehat changes` | anywhere | Every snapshot is kept. Each assessment compares a host's newest snapshot with the one before it, lists what changed, and raises a finding for a new administrator, account, SSH key or (on Windows) listening port, and for a snapshot that comes from other hardware than before. `whitehat changes` prints the whole history. |
 | Programs that start by themselves | `whitehat collect`, `whitehat assess` | each host | Startup items, scheduled tasks (Windows) and cron jobs (Linux) are collected: the name and the program, never the arguments, which can hold passwords. One that runs from a temporary or shared folder is a finding; a new one counts as a small sign in the look-back. |
+| Installed programs with published weaknesses | `whitehat assess` | anywhere | Compares the programs installed on a Windows host (7-Zip, Chrome, Firefox, Java, Python, Node.js, Git and eleven more it knows by name) with the versions public CVE records name, on your machine. Other programs, Microsoft Edge and Microsoft Office are not compared, and the report says so. See [docs/SOURCES.md](docs/SOURCES.md), "Installed programs". |
+| How a program was built | `whitehat inspect [-modules] <file>...` | the computer the file is on | Reads program files without running them: build-time protections, the Go modules compiled in, an Electron app's switches. A collection does the same for the programs that listen or start with the computer. See docs/AGENT.md. |
+| What is installed | `whitehat sbom -env <dir> [-host <name>]` | the machine that holds the environment | Writes a software bill of materials (CycloneDX 1.5) for each host from its newest inventory, into `sbom/`. A round keeps it current. It lists what a collector can see installed and says that it is incomplete. See docs/AGENT.md. |
+| Ransomware readiness | `whitehat collect`, `whitehat assess` | each host | Reads, never opens, the three things that decide how ransomware ends: a backup kept away from the computer (Windows Backup, File History, OneDrive folders; Time Machine; common Linux backup timers), whether Windows saved the BitLocker recovery key anywhere, and Microsoft Defender's Controlled folder access. No backup, or backups that stopped for 7 days, is a finding; on Windows and macOS Fix this opens the backup settings for you to choose a disk, and the computer whitehat runs on sends one phone message, if you set those up, when its backups stop. Controlled folder access is turned on in two presses: audit mode first, which stops nothing, and after two weeks fully on, with the count of what it would have stopped. See [docs/HARDENING.md](docs/HARDENING.md#ransomware-readiness). |
+| What nobody uses | `whitehat watch` keeps the record, `whitehat assess` reports | the computer itself | The live watch notes, at each check, which of this computer's ports other computers connect to, and keeps that record where only administrators can change it. A port nobody connected to for 30 days, and an administrator account nobody used for 30 days, are findings (on Linux and macOS the account only when the computer ran those 30 days without a restart). Fix this closes the port to other computers with one firewall rule of whitehat's own (Windows, and Linux with nftables), or takes the account out of the administrators group (Windows, macOS, Linux), never the account you are using or the last other administrator; `whitehat fix -undo` reverses either. With `unused_ports \| close` whitehat closes such ports by itself, but never those of SSH, Remote Desktop, VNC and Windows remote management; administrators are never changed without your press. See [docs/HARDENING.md](docs/HARDENING.md#closing-what-nobody-uses). |
+| The home router | part of `whitehat agent`, once a day | the computer whitehat runs on | Asks the home router over UPnP, from inside the home, whether any program may open ports to the internet and which ports it forwards to which computer. It only reads. UPnP switched on, and each forward the charter does not expect (Expected listeners with bind `internet`), are findings. Fix this on a forward asks the router to remove it, without administrator rights, and `whitehat fix -undo` puts it back. Windows, macOS and Linux; tested against recorded router answers, not yet on a real router. See HARDENING.md, "The home router". |
+| Other devices | `whitehat collect`, `whitehat assess` | each host | The collector reads the list each computer keeps of the devices it has just talked to on its own network. The assessment reports the ones that are neither in the charter nor collected. Nothing is sent onto the network to find them. See [docs/DEVICES.md](docs/DEVICES.md). |
+| Outside view (optional) | `whitehat scan`, `whitehat scan -ssh` | one host, started by you; needs nmap | A TCP connect scan of the charter's hosts with fixed arguments, to see which ports really answer through the firewalls. Ports that answer and are not in the charter become a finding. `-ssh` also asks each SSH server on port 22 which ways of signing in it offers; no password or key is sent. See HARDENING.md for the limits. |
+| A phone on a cable | `whitehat collect-android -env <dir> -host <name>` | the machine that holds the environment; needs adb | For a host with os `android` and collector `adb`. You connect the phone and approve the computer on its screen; a fixed list of read-only commands runs, and the adb server and its key are gone afterwards. See [docs/ANDROID.md](docs/ANDROID.md). |
+| Read a Kubernetes cluster | `whitehat collect-k8s` (a pod you set up once) | inside the cluster | Which pods reach into the machine, which services are open to the outside, which folders of the machine pods are handed, who holds cluster-admin. GET requests only, with a service account that may only look. See docs/K8S.md. |
+| Daily collection | `scripts/Schedule-Collect.ps1`, `whitehat collect -scheduled` | each Windows host | Off by default. With `scheduled_collection \| daily` (or `hosts`) in the charter, a task you register once collects that computer's inventory every day, so the look-back has a point per day. Same read-only collector; no credentials; the task reaches no other host. It runs whether or not you are signed in, without your network sign-in, so keep the environment folder on a local disk. |
+
+### Fixing
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
+| Fix a finding | `whitehat fix -env <dir> -list`, `-key <finding>`, `-undo`, `-propose` | this computer; another host only if the charter allows | On a new charter a fix runs when you press **Fix this** (`auto_actions \| approve`); `none` switches that off, under Settings or in the charter. Which fixes there are, and which can be undone, is under [The built-in fixes](#the-built-in-fixes). A fix checks the computer itself before it acts, and is logged. `remote_fixes \| ssh` lets you send most of them to another Windows host over your own SSH access; blocking an address, closing a port and changes to the administrators or the router are done on that computer's own page. `model_fixes \| approve` lets a local model suggest something for a finding with no built-in fix: it picks one of the built-in fixes from a list whitehat makes (`-propose`, or "Suggest a fix" on the page), or names one at the end of an investigation. The model writes no command, and its pick runs only after you approve exactly what was shown. See HARDENING.md for what each of these does not protect against. |
+| Fix everything it can | `whitehat fix -env <dir> -all`, or **Fix all** on the page | as above | The built-in fix of every open finding that needs no further question, one after the other, with one administrator prompt; then the computer is read again. A fix that asks first waits for its own press: one that removes something for good, one that changes what this computer can reach or who administers it, and turning Controlled folder access fully on. |
+| Check protections | `whitehat remediate`, `whitehat remediate -apply`, or the Check protections and Fix protections buttons | the computer to protect; `-apply` as administrator | Checks a fixed list of baseline protections on that computer and can switch wrong ones back on. `whitehat remediate -list` prints every check and fix command. The charter's `auto_actions` rule sets the limit: `none` reports only, `approve` fixes when a person asks, `safe` also lets a scheduled task fix unattended (`whitehat tasks -register`). It never deletes or uninstalls anything, and "Fix protections" installs no update: an update runs only when named with `-only`, by Fix this or Fix all, or from the scheduled task when you ticked it under Settings, Updates. Every change is logged in `remediation-log.jsonl`. On Linux the list is one entry so far, the security updates of the package manager (`linux-updates`); on a Mac it is empty. |
+| Check again after a fix | `whitehat recheck [-env <dir>] [-host <name>]`, or the "Check this computer again" button | the computer you fixed something on, as administrator | A finding is written from the last collection, so a problem you just fixed would stay on the list until the next one. This reads the computer again (the same read-only collection) and assesses, then says which findings are gone, which are new and which are still there. `whitehat fix` and `whitehat remediate -apply` end with it on the computer they changed. Another Windows host is read again over your own SSH access (the `ssh` column of the charter), with the whitehat installed there doing the reading: with this command, with its "Read ... again now" button on the page, or, where the charter says `scheduled_collection \| hosts`, by a round. The overview marks every host that was last read more than a day ago, so that a problem you fixed there since does not look as if it had been seen today. |
+| Block one address | `whitehat contain -env <dir> -block <address>`, `-undo`, `-status` | this computer, as administrator | Off unless the charter says `containment \| allowed`. Blocks one IPv4 address at this computer's firewall, in both directions, started by a person. With `containment \| auto` the live watch also blocks, for 7 days, an address this computer talks with that a list of known attacker addresses names, and nothing else; not a scanner that connected to a service this computer offers. It refuses this computer's own addresses, its gateway, the Tailscale range and every address in the charter, and holds 16 at most; `-for 24h` lets a block end by itself. Windows (Windows Defender Firewall), Linux (nftables, or iptables where nft is not installed) and macOS (pf), IPv4 only; the macOS way has not yet run on a real Mac. See docs/HARDENING.md, "Blocking one address". |
+
+### Watching, and when something is wrong
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
+| Live watch | `whitehat watch -host <name> -popup`, `whitehat watch -status`, or the Live watch status button | the computer to watch, as administrator | Re-checks that computer every minute with a small fixed set of read-only queries and looks for signs of an attack in the last 30 minutes: malware an antivirus could not remove, antivirus switched off, a cleared event log, a service installed from a temporary folder, a program there that listens or was set to start by itself, a burst of failed sign-ins, a new administrator or account, a new SSH key (Linux), contact with an address on a list of known attackers (one from a range of hijacked networks that connected to a service this computer has offered for half an hour or more is a scanner: no sign, but the round lists the port as open to the internet). One sign is logged in `watch-alerts.jsonl`. Two or more different signs, a decoy that was tripped or a known attacker address send a phone message (when phone messages are set up) and, on Windows, show a message box; with `containment \| auto` such an address is blocked for 7 days. Only two or more different signs, and only if CHARTER.md says `emergency_isolation` is `auto`, cut that computer off the network (undo: `whitehat isolate -undo`). `-dry-run` never cuts anything. "Start with this computer" on the page, or `whitehat tasks -register`, has it start when the computer is switched on. It is a rule checked once a minute, not an antivirus or intrusion detection system; see HARDENING.md for what it cannot see. |
+| Compromise warning | part of `assess`, the overview and `whitehat ui` | anywhere | Some findings are signs that something already happened (an event log cleared, malware an antivirus could not remove, a service installed from a temporary folder, antivirus switched off, a program listening from a temporary folder, a new administrator or SSH key, a decoy that was touched, contact with an address on a list of known attackers). One sign on a host is shown as a warning. Two or more different signs on the same host, or contact with a botnet's command server alone, open a "Likely compromise" warning over the page, and the agent's next round opens a case file; `assess -popup` shows a Windows message box. This is a rule, not a measured certainty, and it is only as fresh as the last collection. |
+| Emergency stop | `whitehat isolate`, `whitehat isolate -undo`, or the Emergency stop and Reconnect buttons | the computer to cut off, as administrator | Prepare it before you need it: it is off until you write the row `emergency_isolation \| allowed` into the charter, which is on purpose no switch on the page. It disables that computer's physical network adapters and records which, so `-undo` enables exactly those again; one that is unplugged then is switched on by the next Reconnect. Started by a person: the command asks you to type ISOLATE, the button asks twice and Windows asks for administrator approval. Only if you set the rule to `auto` does the live watch also do it by itself, when it sees two or more signs of an attack. It cuts the network; it does not remove anything already running. Windows only so far. |
+| A case | `whitehat case -env <dir> [-show <name>]` | the machine that holds the environment | The file for a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and six steps for you. whitehat marks the steps it can see were done; you close it. See docs/AGENT.md. |
 | Decoy files | `whitehat decoy plant -dir <folder>`, `status`, `remove` | each host; `plant` and `remove` as administrator | You plant two files with tempting names and random filler in a folder you choose. The list of decoys is kept where only administrators can change it (`%ProgramData%\whitehat`, `/etc/whitehat`), so a program running as you cannot take a decoy off it. On Linux and macOS whitehat's other machine-wide files are in `/var/lib/whitehat`; only this list is in `/etc/whitehat`. Every collection and the live watch then check that they still exist with the same size and change time; a changed or deleted decoy is a high finding and a live-watch sign. Planting never overwrites a file. Someone who only reads or copies a decoy is not seen unless you switch that on (next row), and because this project is public the file names are known to anyone who looks. |
 | Decoys that report reads and sign-ins | `whitehat decoy account -name <name>`, `whitehat decoy audit` | each Windows host, as administrator, started by you | Two changes to the computer that you make and `whitehat decoy remove` undoes. `account` creates a disabled local account, in no group, with a random password kept nowhere; a sign-in attempt on it is reported. `audit` switches on Windows' File System auditing and puts an audit entry on the decoy files, so that a read of one is logged. Either is a high finding and, in the live watch, an alarm by itself; alone it never cuts the network. Not on Linux or macOS; an administrator can clear the log or switch the auditing off; the names are in this public code. See [docs/HARDENING.md](docs/HARDENING.md). |
 | A decoy port | `whitehat decoyport -env <dir> -ports 2222`, `-status` | the computer to listen on | Off unless the charter says `decoy_port \| listen`. Listens on up to three ports from a fixed list that nothing of yours has a reason to connect to, on this computer's private and Tailscale addresses only. Whoever connects is written down and you are told; nothing they send is read or answered. A trip is a reason to look: the address can be forged, and nothing is blocked because of it. See docs/HARDENING.md, "The decoy port". |
-| Blocking one address | `whitehat contain -env <dir> -block <address>`, `-undo`, `-status` | this computer, as administrator | Off unless the charter says `containment \| allowed`. Blocks one IPv4 address at this computer's firewall, in both directions, started by a person. With `containment \| auto` the live watch also blocks, for 7 days, an address this computer talks with that a list of known attacker addresses names, and nothing else; not a scanner that connected to a service this computer offers. It refuses this computer's own addresses, its gateway, the Tailscale range and every address in the charter, and holds 16 at most; `-for 24h` lets a block end by itself. Windows (Windows Defender Firewall), Linux (nftables, or iptables where nft is not installed) and macOS (pf), IPv4 only; the macOS way has not yet run on a real Mac. See docs/HARDENING.md, "Blocking one address". |
-| The evidence record | `whitehat evidence -env <dir>` | the machine that holds the environment | Every live-watch alert, decoy-port trip, broken seal, network cut and block is one line of `evidence/chain.jsonl`, and each line names the SHA-256 of the line before, so a removed or changed line shows. A phone message carries the record's anchor at that moment, to check against later. |
-| Daily collection | `scripts/Schedule-Collect.ps1`, `whitehat collect -scheduled` | each Windows host | Off by default. With `scheduled_collection \| daily` in the charter, a task you register once collects that computer's inventory every day, so the look-back has a point per day. Same read-only collector; no credentials; no other host is reached. The task runs whether or not you are signed in, without your network sign-in, so keep the environment folder on a local disk. |
-| A phone on a cable | `whitehat collect-android -env <dir> -host <name>` | the machine that holds the environment; needs adb | For a host with os `android` and collector `adb`. You connect the phone and approve the computer on its screen; a fixed list of read-only commands runs, and the adb server and its key are gone afterwards. See [docs/ANDROID.md](docs/ANDROID.md). |
-| Fix a finding | `whitehat fix -env <dir> -list`, `-key <finding>`, `-undo`, `-propose` | this computer; another host only if the charter allows | On a new charter a fix runs when you press **Fix this** (`auto_actions \| approve`); `none` switches that off, under Settings or in the charter. A finding can name a built-in fix: switch a protection back on, or disable (never delete) a service, scheduled task or startup entry that runs from a folder any user can write to. The fix checks the computer itself before it acts, is logged and can be undone. `remote_fixes \| ssh` lets you send the same fixes to another Windows host over your own SSH access. `model_fixes \| approve` lets a local model suggest something for a finding with no built-in fix: it picks one of the built-in fixes from a list whitehat makes (`-propose`, or "Suggest a fix" on the page), or names one at the end of an investigation. The model writes no command, and its pick runs only after you approve exactly what was shown. See HARDENING.md for what each of these does not protect against. |
-| Investigate (optional) | `whitehat investigate -env <dir> -key <finding> -model <name> [-second <name>]`, or the Investigate button on each finding | the machine that holds the environment; needs Ollama | A local model looks into one finding. It asks for lookups from a fixed list of thirteen (`whitehat investigate -list`), reads the results and ends with an opinion: probably expected, suspicious or not sure. Every lookup reads the inventories already collected, or the charter; none reaches a host or changes anything. You are shown each lookup with its result, and the whole run is recorded under `investigations/`. The opinion changes nothing: the finding stays open and the score stays as it is. With `model_fixes \| approve` the model may also point at one of whitehat's built-in fixes, which you approve or not; it writes no command for that. A small model often gets the opinion wrong, so read the lookups, not only the verdict. With `-second` (also a flag of `whitehat ui`) a second model looks into the same finding separately and the result starts with whether the two agree; a built-in fix is then offered only when both named the same one. |
-| Briefing (optional) | `whitehat assess -brief <model> [-brief-second <model>]`, `whitehat brief -env <dir> -model <name>`, or by itself while `whitehat ui -model <name>` runs | the machine that holds the environment | whitehat has the local model look into the findings you have not been briefed on yet, without a button press, and puts what it made of them at the top of the overview: what to look at first, what is not settled, what is probably expected. It is the investigator above, run for you: same lookups, same evidence check, inventories already collected only, and here the model is never shown the list of fixes. At most five findings a time, new and most severe first; the rest wait. A finding you have already answered is left out. It changes no finding and no score. While the page runs it also assesses by itself when a new inventory has arrived; it never collects. |
-| Acting alone | the hourly task of "Start with this computer" (`whitehat tasks -register`); results on the overview | this computer only | Off unless the charter says `auto_actions \| safe`: choose **Also act by itself** under Settings, "What whitehat does alone", or say yes to the setup program's question about the safe things, and that row is written for you. Then whitehat switches five protections back on by itself, once an hour: Windows Firewall, its block-by-default for incoming connections, Defender real-time protection, User Account Control and its prompt. You can add more by name, with a tick under Settings or `whitehat alone -allow <name>`: new Defender signatures, SMBv1 off, the Guest account off, and the updaters (Windows Update's security updates, winget, Chocolatey, Tailscale's and Docker Desktop's own updaters, a Linux computer's package manager). **Manage all updates** ticks every updater found on the computer; scoop and npm run as you, from a task of their own, without administrator rights. Updates cannot be undone and whitehat never restarts the computer; see docs/HARDENING.md. It disables no service or program, removes nothing, runs nothing a model chose and reaches no other host. A protection you answered "I expect this" about is left as it is. The overview lists every change and says when the same protection had to be switched on twice in a day. |
-| Scoring models | `whitehat eval -env <dir> -models a,b` | local models only | Replays the decisions you recorded and counts how often each local model gives the answer you gave, which misses it called expected and which false alarms it raised. Counts only; it decides nothing. |
-| Teaching a model | `training/tune.py`, `training/Modelfile.foundation-sec` | your own computer and GPU | Gives Foundation-Sec its chat format in Ollama, and fine-tunes a local model on your exported decisions (LoRA), then loads it into Ollama for `whitehat eval -part test`. Refuses below 200 examples. The examples and the tuned model stay private. See [docs/TRAINING.md](docs/TRAINING.md) for the steps and the licences. |
-| Sign-in for the page | Settings on the page, `whitehat signin` | this computer | Optional. A passkey (Windows Hello, Touch ID, a USB security key) or a passphrase in front of the page; the first start asks which, or none. Checked locally, no account anywhere. It keeps other people at the keyboard out of the page; it does not lock the environment folder. See [docs/SIGNIN.md](docs/SIGNIN.md). |
-| Sharing decisions | Settings on the page (a check box), `scripts\\Join-Pool.ps1`, `whitehat pool ...` | a private git repository your group has | Off unless the charter says `share_decisions \| pool`. Shares your answers in general form (no host, user, address or note), signed, with people whose codes you entered yourself, and shows you theirs as counts. They inform and decide nothing. See [docs/POOL.md](docs/POOL.md). |
-| Sealing whitehat's own rules | `whitehat seal -env <dir> [-status\|-remove]` | each machine with an environment folder | Signs the charter with a passphrase. A change nobody sealed is ignored, written down, and reported to you. See docs/HARDENING.md. |
-| How a program was built | `whitehat inspect [-modules] <file>...` | the computer the file is on | Reads program files without running them: build-time protections, the Go modules compiled in, an Electron app's switches. A collection does the same for the programs that listen or start with the computer. See docs/AGENT.md. |
-| What is installed | `whitehat sbom -env <dir> [-host <name>]` | the machine that holds the environment | Writes a software bill of materials (CycloneDX 1.5) for each host from its newest inventory, into `sbom/`. A round keeps it current. It lists what a collector can see installed and says that it is incomplete. See docs/AGENT.md. |
-| News within minutes | `whitehat agent -news -every 5m -env <dir>` | the machine that holds the environment | Asks CISA every 5 minutes, and Microsoft every hour, whether their lists of weaknesses used in attacks changed, and runs a round at once when they did. Downloads data only. See docs/AGENT.md. |
-| The agent's round | `whitehat agent -env <dir> [-model <name>]` | the machine that holds the environment | Does the reading work that is due (threat data, assessment, briefing), opens a case file when a host shows signs of an attack, tells you when the charter's rules changed, then lists what it needs from you. Reaches no host and fixes nothing, unless the charter says `scheduled_collection \| hosts` (read another host again when its inventory is a day old) or `remote_fixes \| alone` (put right there what it may put right alone here). See docs/AGENT.md. |
-| A message when it needs you | `whitehat notify -env <dir> [-setup] [-to <address>] [-test]`, or Settings on the page | the machine that holds the environment | Sends one short message of fixed words and a count to an address you set, when a round has new urgent things or the live watch sees signs of an attack. Nothing read from a host is in it. Off unless the charter says `notifications: urgent`. See docs/NOTIFY.md. |
-| A case | `whitehat case -env <dir> [-show <name>]` | the machine that holds the environment | The file for a host that shows signs of an attack: the signs, the evidence files with their SHA-256, and six steps for you. whitehat marks the steps it can see were done; you close it. See docs/AGENT.md. |
-| Other devices | `whitehat collect`, `whitehat assess` | each host | The collector reads the list each computer keeps of the devices it has just talked to on its own network. The assessment reports the ones that are neither in the charter nor collected. Nothing is sent onto the network to find them. See [docs/DEVICES.md](docs/DEVICES.md). |
-| The order to fix in | `whitehat report -period daily` | anywhere | The digest starts with the open findings in one fixed order: used in real attacks, then a public exploit exists (CISA SSVC) or likely to be attacked soon (EPSS), then by severity, with the reason for each place. |
-| Installed programs with published weaknesses | `whitehat assess` | anywhere | Compares the programs installed on a Windows host (7-Zip, browsers, Java, Python, Node.js, Git and a dozen more it knows by name) with the versions public CVE records name, on your machine. Other programs and Microsoft Office are not compared, and the report says so. See [docs/SOURCES.md](docs/SOURCES.md), "Installed programs". |
-| PCI DSS pointers | `whitehat pci -env <dir>` | anywhere | Lists the open findings under the PCI DSS v4.0.1 requirement each one touches. A pointer into the standard, not an assessment; none of the standard's text is in the program. See docs/PCI.md. |
-| Read a Kubernetes cluster | `whitehat collect-k8s` (a pod you set up once) | inside the cluster | Which pods reach into the machine, which services are open to the outside, which folders of the machine pods are handed, who holds cluster-admin. GET requests only, with a service account that may only look. See docs/K8S.md. |
-| Let an AI client read whitehat | `whitehat mcp -env <dir>` | where the environment is | Answers a Model Context Protocol client with read-only tools: findings, the agent's list, case files, CVE notes, lookups. No tool changes anything. Off unless the charter says `mcp: read`. See docs/MCP.md. |
-| History | the History link on the page (`whitehat ui`) | the machine that holds the environment | Every assessment still kept, what has been open longest, and changes that came and went without your answer. Read-only. |
-| A drill | `whitehat drill [-env <dir>] [-model <name>]` | the machine that holds the environment | Checks that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log goes through the live watch's check, the assessment, the case file and the agent's list. Its antivirus is switched off too. Then it attacks test copies of whitehat's own program, charter, scheduled tasks and model, checks that whitehat would repair its own broken tasks, and that the window that confirms your answers shows a disguised one by its real name. Touches nothing real. With `-env` it also says what the real inventories could not show, with `-model` whether a model can be misled. See docs/AGENT.md. |
-| Checks you add | `whitehat rules -env <dir> -list` | the machine that holds the environment | A local model may draft one; it checks nothing until you read and approve it. See docs/RULES.md. |
-| The overview on a phone | `whitehat view -env <dir>` | the machine that holds the environment; needs Tailscale | Off unless the charter says `remote_view \| tailnet`. Serves the overview without any button on this computer's Tailscale address and no other, behind a private link, to your own devices. No form, script or cookie; it runs nothing. There is no Android or iOS app, and showing the overview on a phone does not assess that phone (for an Android phone, see [docs/ANDROID.md](docs/ANDROID.md)). See [docs/VIEW.md](docs/VIEW.md). |
-| Keep itself up to date | the live overview, or `whitehat update -env <dir>` | a computer whitehat is installed on (Windows, Linux, macOS) | Shows "Update available" when a newer whitehat was published. "Update now" installs it: only a release signed with its owner's key, never an older one. The new version is tried out, and the one before it is put back when it does not work. A page that is open then goes on with the new version by itself. With `self_update \| alone` in the charter whitehat does this by itself within hours; with `self_update \| follow` only after another of your computers has run that version for two hours without trouble. The install asks whether you want it, and "Keep whitehat up to date by itself" under Settings and `whitehat update -auto yes` (or `no`) switch it later: each writes that one row of your charter. See "whitehat updates itself" in [docs/HARDENING.md](docs/HARDENING.md). |
-| Questions for you | on the overview, or `whitehat decisions -env <dir> -questions` | the machine that holds the environment | When a briefing leaves a finding unsettled (two models disagree, a model was not sure, or gave nothing usable), whitehat asks you the one thing no inventory holds: did you do this, or do you mean it to be so? The question is whitehat's own fixed wording for that kind of finding; no model writes it. "Yes" or "No" is recorded as your decision, with the question. A "yes" given at this computer also sets the finding aside (next row). A question stands only while the finding is open on the evidence the models looked at. |
-| Remember your answer | "I expect this" / "I do not expect this" on each finding, or `whitehat decisions -env <dir> -key <finding> -verdict expected\|unexpected [-note <why>]` | the machine that holds the environment | whitehat keeps your own answer about a finding under `decisions/`, shows it on the finding, and shows it to the model the next time it investigates that host, with a line saying whether the evidence is still the same. It changes nothing on any computer. "I expect this", given at this computer, also sets the finding aside: it leaves the score, the open lists and the warning signs, and is listed under "You said you expect these" with your answer. It comes back as open when it is about something more than when you answered (another service, another program) or becomes more severe; the same thing seen again on a later date does not reopen it. An answer never sets aside a sign on a computer that shows two or more warning signs, and an answer given on the phone view sets nothing aside. What you expect for good belongs in the charter. `whitehat decisions -env <dir>` lists them, `-forget <id>` removes one, and `-export <file>` writes those that have a model's lookups as examples for training a model later. Decisions are kept until you forget them. |
+| The evidence record | `whitehat evidence -env <dir>` | the machine that holds the environment | Every live-watch alert, decoy-port trip, broken seal, network cut and reconnect, blocked address, closed port, change to the administrators or the router, and alarm test is one line of `evidence/chain.jsonl`, and each line names the SHA-256 of the line before, so a removed or changed line shows. A phone message carries the record's anchor at that moment, to check against later. |
 | Look back | `whitehat assess`, `whitehat hunt` | anywhere | Catches what is spread too thinly for the checks above. Every kept snapshot and live-watch alert of a host goes on one timeline. Each kind of small sign has a fixed weight (a new administrator 3, a weaker protection 2, a new account 1, and so on); when two or more kinds within any 7 days add up to 5, the assessment raises one finding that lists them. Installing a program (service, port, account, firewall rule) stays below that. What Windows does by itself does not add up: a port, rule, task or startup entry the computer had on earlier days more than a week ago is not new when it comes back with the same program; a Store app's rule that came with its update, Windows switching its own tasks on and off, whitehat's own tasks exactly as its scripts register them (an install registers them again), and Defender switching off when another antivirus is installed and takes over (1 instead of 2) count less or not at all; the same live-watch warning on one day counts once. It sees only what was collected, only as often as you collect, and only as far back as `log_retention_days` keeps snapshots. |
-| Report | `whitehat assess -pdf`, `whitehat report -period daily\|weekly\|monthly -pdf` | anywhere | The first assessment of an environment is its **initial assessment**, the baseline, kept as `reports/initial-assessment.md`. A daily, weekly or monthly digest says what is open now, what is new and what was resolved in the period. `-pdf` writes a PDF copy beside the Markdown. `scripts/Schedule-Reports.ps1` registers the three as Windows scheduled tasks. |
-| Overview | `whitehat dashboard -open` | anywhere | Writes `reports/dashboard.html`, one page with the overall state, what to do first, a card per host, what changed since the last check and a trend. `assess` refreshes it on every run. It is a plain file: no server, no port, no script, nothing loaded from the network. |
-| Buttons | `whitehat ui` | the machine that holds the environment | The same overview with buttons: run doctor, re-assess, write a daily, weekly or monthly report, show what changed, check the charter, show how to collect. While it runs it also downloads the threat data by itself, every 5 minutes unless you pick 10, 30 or 60 minutes or 24 hours on the page; only what has changed is fetched. Served on 127.0.0.1 only, behind a random token, until you stop it. Each button runs this program with a fixed argument list; none collects from another host or scans one. |
-| Check again after a fix | `whitehat recheck [-env <dir>] [-host <name>]`, or the "Check this computer again" button | the computer you fixed something on, as administrator | A finding is written from the last collection, so a problem you just fixed would stay on the list until the next one. This reads the computer again (the same read-only collection) and assesses, then says which findings are gone, which are new and which are still there. `whitehat fix` and `whitehat remediate -apply` end with it on the computer they changed, and the page reloads itself until it is done. Acting alone does it only after it changed something and only where the charter says `scheduled_collection: daily`. Another Windows host is read again with `whitehat recheck -host <name>`: a command you run, over your own SSH access (the `ssh` column of the charter), with the whitehat installed there doing the reading; no button does it. The overview marks every host that was last read more than a day ago, so that a problem you fixed there since does not look as if it had been seen today. |
+
+### Working by itself, and looking after itself
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
 | Doctor | `whitehat doctor` | anywhere | Checks whitehat's own setup and prints the fix for each problem: charter, osquery version and file location, nmap, age of the threat data, and for each host the age of its inventory and whether its collector or osquery is out of date. It also reads what starts whitehat by itself (next row), and says when the agent's round or acting alone has gone quiet or the live watch still runs an older version. It changes nothing and does not use the network, so it cannot tell you that a newer release exists. |
 | Start with the computer | "Start with this computer" on the page, or `whitehat tasks -register`; `whitehat tasks` lists them, `whitehat tasks -remove` removes them | a computer whitehat is installed on (Windows, Linux, macOS) | One Windows prompt registers whitehat's scheduled tasks for the installed copy; on Linux and macOS your password does, and the same jobs run under systemd or launchd. The live watch and the hourly look run from the moment the computer is switched on, before anyone signs in; the agent's round, the check for news and the reports run while you are signed in (on Linux and macOS also before that, as you, without root's rights). `whitehat tasks` lists the scheduled tasks that start whitehat, which copy of the program each starts and how its last run ended. A task that starts another copy than the installed one is not reached by an upgrade, and one that ends with an error fails in a hidden window; both are said here, by doctor, by the setup program after an install, as urgent on the agent's list, and on the overview of `whitehat ui`, which looks when it starts and every half hour while it is open (the round that writes the agent's list is itself one of these tasks). A task that still starts PowerShell with administrator rights is named too, as a reason to register it again. Tasks registered before 0.3.65 start the live watch only when you sign in, and go on working so; press the button once to have it start with the computer. See "After an upgrade" below. |
-| Compromise warning | part of `assess`, the overview and `whitehat ui` | anywhere | Some findings are signs that something already happened (an event log cleared, malware an antivirus could not remove, a service installed from a temporary folder, antivirus switched off, a program listening from a temporary folder, a new administrator or SSH key, contact with an address on a list of known attackers). One sign on a host is shown as a warning. Two or more different signs on the same host, or contact with a botnet's command server alone, open a "Likely compromise" warning over the page and a case file, and `assess -popup` shows a Windows message box. This is a rule, not a measured certainty, and it is only as fresh as the last collection. |
-| Emergency stop | `whitehat isolate`, `whitehat isolate -undo`, or the Emergency stop and Reconnect buttons | the computer to cut off, as administrator | Disables that computer's physical network adapters and records which, so `-undo` enables exactly those again. Off unless CHARTER.md has the rule `emergency_isolation` set to `allowed`. Started by a person: the command asks you to type ISOLATE, the button asks twice and Windows asks for administrator approval. Only if you set the rule to `auto` does the live watch also do it by itself, when it sees two or more signs of an attack. It cuts the network; it does not remove anything already running. Windows only so far. |
-| Remediate | `whitehat remediate`, `whitehat remediate -apply`, or the Check protections and Fix protections buttons | the computer to protect; `-apply` as administrator | Checks a fixed list of baseline protections on that computer and can switch wrong ones back on: Windows Firewall on and blocking by default, Microsoft Defender real-time protection and signatures (when Defender is the active antivirus), User Account Control and its prompt, SMBv1 off, Guest account off, and the permissions of whitehat's own environment folder. `whitehat remediate -list` prints every check and fix command. The charter's `auto_actions` rule sets the limit: `none` reports only, `approve` fixes when a person asks, `safe` also lets a scheduled task fix unattended (`whitehat tasks -register`). It never deletes, uninstalls or stops anything. Updates (Windows Update, winget, Chocolatey, Tailscale's and Docker Desktop's own updaters) are installed only when named with `-only`, by "Fix this", or by the scheduled task when ticked under Settings, Updates, which first lists the package managers and updaters found on the computer and has a "Manage all updates" box (`whitehat alone -allow updates`); scoop and npm (`npm install -g`, within each major version) live in your own folder, so whitehat runs them only as you, without administrator rights, from the task "whitehat updates as you"; see docs/HARDENING.md. Every change is logged in `remediation-log.jsonl`. On Linux the list is one entry so far, the security updates of the package manager (`linux-updates`); on a Mac it is empty. |
-| Live watch | `whitehat watch -host <name> -popup`, `whitehat watch -status`, or the Live watch status button | the computer to watch, as administrator | Re-checks that computer every minute with a small fixed set of read-only queries and looks for signs of an attack in the last 30 minutes: malware an antivirus could not remove, antivirus switched off, a cleared event log, a service installed from a temporary folder, a burst of failed sign-ins, a new administrator or SSH key, a program newly listening from a temporary folder, a new account, contact with an address on a list of known attackers (one from a range of hijacked networks that connected to a service this computer has offered for half an hour or more is a scanner: no sign, but the round lists the port as open to the internet). One sign is logged in `watch-alerts.jsonl`. Two or more different signs, a decoy that was tripped or a known attacker address show a message box and send a phone message (when phone messages are set up); with `containment | auto` such an address is blocked for 7 days. Only two or more different signs, and only if CHARTER.md says `emergency_isolation` is `auto`, cut that computer off the network (undo: `whitehat isolate -undo`). `-dry-run` never cuts anything. "Start with this computer" on the page, or `whitehat tasks -register`, has it start when the computer is switched on. It is a rule checked once a minute, not an antivirus or intrusion detection system; see HARDENING.md for what it cannot see. |
-| Summarize (optional) | `whitehat assess -model mistral` | needs Ollama | A local model adds a plain-English paragraph under the computed summary. It is accepted only if every sentence cites findings and every number, version, CVE and host name in it comes from those findings. The check cannot judge wording, so the computed summary always comes first. |
+| The agent's round | `whitehat agent -env <dir> [-model <name>]` | the machine that holds the environment | Does the reading work that is due: threat data, assessment, briefing, the home router once a day, whitehat's own files against the published release, and the drill once a week and after every new version. It opens a case file when a host shows signs of an attack, starts whitehat's own tasks again when they stopped, tells you when the charter's rules changed, then lists what it needs from you. It reaches another host, or changes anything more, only where the charter says so; see [What whitehat does by itself](#what-whitehat-does-by-itself) and docs/AGENT.md. |
+| News within minutes | `whitehat agent -news -every 5m -env <dir>` | the machine that holds the environment | Asks CISA every 5 minutes, and Microsoft every hour, whether their lists of weaknesses used in attacks changed, and runs a round at once when they did. It also starts a round within a minute or two of a live-watch warning, a new inventory or a change to your charter. See docs/AGENT.md. |
+| Acting alone | the hourly task of "Start with this computer" (`whitehat tasks -register`); results on the overview | this computer; another only where the charter says so | Off until you choose **Also act by itself** under Settings or say yes to the setup program's question. What it then does, and how to choose, is under [What whitehat does by itself](#what-whitehat-does-by-itself). A protection you answered "I expect this" about is left as it is. The overview lists every change and says when the same protection had to be switched on twice in a day. |
+| Keep itself up to date | the live overview, or `whitehat update -env <dir>` | a computer whitehat is installed on (Windows, Linux, macOS) | Shows "Update available" when a newer whitehat was published. "Update now" installs it: only a release signed with its owner's key, never an older one. The new version is tried out, and the one before it is put back when it does not work. A page that is open then goes on with the new version by itself. With `self_update \| alone` in the charter whitehat does this by itself within hours; with `self_update \| follow` only after another of your computers has run that version for two hours without trouble. The install asks whether you want it, and "Keep whitehat up to date by itself" under Settings and `whitehat update -auto yes` (or `no`) switch it later: each writes that one row of your charter. See "whitehat updates itself" in [docs/HARDENING.md](docs/HARDENING.md). |
+| Check its own files | `whitehat selfcheck -env <dir>`, `-repair`, or the Self-check and Self-repair buttons | a computer whitehat is installed on (Windows, Linux, macOS); `-repair` as administrator | Compares whitehat's own program files with the list of the release they say they are, which must be signed with its owner's key, and checks that only administrators can change their folder. A round does it every few hours, and your phone is told when something is newly wrong. `-repair` fetches the same release again, checks it and puts the files back; with `self_repair \| alone` whitehat does that by itself. A copy you built yourself has no published files to compare with. |
+| Alarm test | `whitehat alarmtest -env <dir>`, `-status` | this computer, as administrator; a few minutes | Sets off whitehat's own alarms to see that they work: it leaves the standard harmless antivirus test file for the antivirus to catch (Windows), adds a switched-off test account the live watch must report, and sends your phone a test message, if you set those up. It removes what it made, and a part that failed becomes a finding. With `live_drill \| weekly` it runs every week. A pass says that the alarms worked at that moment, not that every attack would be seen. See docs/HARDENING.md, "The weekly alarm test". |
+| Backup test | `whitehat restoretest`, `-status` | this computer, as administrator; Windows File History, macOS Time Machine | Leaves one small test file where your backup copies from, and a week later reads it back out of the backup. A file that does not come back is a finding. With `live_drill \| weekly` it does this by itself. It shows that one file came back, not that every file would. On Linux there is no backup it can read back. |
+| A drill | `whitehat drill [-env <dir>] [-model <name>]` | the machine that holds the environment | Checks that whitehat still notices an attack: a made-up computer with a new administrator and a cleared log goes through the live watch's check, the assessment, the case file and the agent's list. Its antivirus is switched off too. Then it attacks test copies of whitehat's own program, charter, scheduled tasks and model, checks that whitehat would repair its own broken tasks, and that the window that confirms your answers shows a disguised one by its real name. Touches nothing real. With `-env` it also says what the real inventories could not show, with `-model` whether a model can be misled. See docs/AGENT.md. |
+| Sealing whitehat's own rules | `whitehat seal -env <dir> [-status\|-remove]` | each machine with an environment folder | Signs the charter with a passphrase. A change nobody sealed is ignored, written down, and reported to you. See docs/HARDENING.md. |
+| Clear out old files | `whitehat trim -env <dir>`, `-dry-run`, or the Trim logs button; also after every assessment | the machine that holds the environment | Removes dated reports, snapshots and alerts older than `log_retention_days` (30 unless you say otherwise). It keeps the charter, the initial assessment, your decisions, case files, the records of fixes and network cuts, the newest snapshots and assessments, and everything near a recorded incident. `-dry-run` only lists. |
 
-The host inventory never leaves your network: threat data is downloaded and
-matched locally.
+### Telling you, and hearing from you
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
+| Overview | `whitehat dashboard -open` | anywhere | Writes `reports/dashboard.html`, one page with the overall state and a security score, what to do first, a card per host and what changed since the last check. The score starts at 100 and each open problem lowers it; it shows how much is open, not how safe you are. Problems whose maker has published no update are listed apart, under "Waiting on the maker", and do not count unless they are already used in attacks. `assess` refreshes the page on every run. It is a plain file: no server, no port, nothing loaded from the network. |
+| The page | `whitehat ui` | the machine that holds the environment | The same overview, live, with buttons: **Fix this** on a finding, **Fix all**, **I expect this**, check this computer again, check or fix protections, reports, what changed, look back, decoys, self-check, update, emergency stop. A side bar leads to each part, a search box under Tools finds a button from your own words, and Developer mode adds commands, evidence, logs and the trend. While it runs it also downloads the threat data by itself, every 5 minutes unless you pick 10, 30 or 60 minutes or 24 hours on the page; only what has changed is fetched. Served on 127.0.0.1 only, behind a random token, until you stop it. Each button runs this program with a fixed argument list; none scans another host, and only the buttons that name another host reach it, over your own SSH access. |
+| Sign-in for the page | Settings on the page, `whitehat signin` | this computer | Optional. A passkey (Windows Hello, Touch ID, a USB security key) or a passphrase in front of the page; the first start asks which, or none. Checked locally, no account anywhere. It keeps other people at the keyboard out of the page; it does not lock the environment folder. See [docs/SIGNIN.md](docs/SIGNIN.md). |
+| Report | `whitehat assess -pdf`, `whitehat report -period daily\|weekly\|monthly -pdf` | anywhere | The first assessment of an environment is its **initial assessment**, the baseline, kept as `reports/initial-assessment.md`. A daily, weekly or monthly digest says what is open now, what is new and what was resolved in the period. `-pdf` writes a PDF copy beside the Markdown. "Start with this computer" registers the three on Windows, Linux and macOS. |
+| The order to fix in | `whitehat report -period daily` | anywhere | The digest starts with the open findings in one fixed order: used in real attacks, then a public exploit exists (CISA SSVC) or likely to be attacked soon (EPSS), then by severity, with the reason for each place. |
+| History | the History link on the page (`whitehat ui`) | the machine that holds the environment | Every assessment still kept, what has been open longest, and changes that came and went without your answer. Read-only. |
+| A message when it needs you | `whitehat notify -env <dir> [-setup] [-to <address>] [-test]`, or Settings on the page | the machine that holds the environment | Sends one short message of fixed words and a count to an address you set: when a round has new urgent things, the live watch sees signs of an attack or cuts the network, the charter was changed without your passphrase, your backups stopped, whitehat's own files are not the published ones, or whitehat fixed, repaired or updated something by itself. Nothing read from a host is in it, only the name you chose for the computer. Off unless the charter says `notifications: urgent`, which Settings writes for you. See docs/NOTIFY.md. |
+| The overview on a phone | `whitehat view -env <dir>` | the machine that holds the environment; needs Tailscale | Off unless the charter says `remote_view \| tailnet`. Serves the overview on this computer's Tailscale address and no other, behind a private link, to your own devices, without script or cookie. By itself it has no button. With `remote_answers \| questions` it shows Yes and No under whitehat's questions; an answer given there sets nothing aside. With `remote_answers \| fixes` it also shows Fix this where no approval at the computer is needed. There is no Android or iOS app, and showing the overview on a phone does not assess that phone (for an Android phone, see [docs/ANDROID.md](docs/ANDROID.md)). See [docs/VIEW.md](docs/VIEW.md). |
+| Questions for you | on the overview, or `whitehat decisions -env <dir> -questions` | the machine that holds the environment | When a briefing leaves a finding unsettled (two models disagree, a model was not sure, or gave nothing usable), whitehat asks you the one thing no inventory holds: did you do this, or do you mean it to be so? The question is whitehat's own fixed wording for that kind of finding; no model writes it. "Yes" or "No" is recorded as your decision, with the question. A "yes" given at this computer, once confirmed, also sets the finding aside (next row). A question stands only while the finding is open on the evidence the models looked at. |
+| Remember your answer | "I expect this" / "I do not expect this" on each finding, or `whitehat decisions -env <dir> -key <finding> -verdict expected\|unexpected [-note <why>]`, then "Confirm my answers" or `whitehat decisions -confirm` | the machine that holds the environment | whitehat keeps your own answer about a finding under `decisions/`, shows it on the finding, and shows it to the model the next time it investigates that host. "I expect this" sets the finding aside once you confirmed it, with one administrator prompt for all answers that wait: it leaves the score, the open lists and the warning signs, and is listed under "You said you expect these". It comes back as open when it is about something more than when you answered (another service, another program) or becomes more severe. After two such answers the finding offers "Always expect this here", and with `auto_answers \| alike` whitehat sets one aside by itself after three confirmed ones; never a critical finding or a sign of an attack. An answer never sets aside a sign on a computer that shows two or more warning signs, and it changes nothing on any computer. What you expect for good belongs in the charter. `whitehat decisions -env <dir>` lists them, `-forget <id>` removes one, and `-export <file>` writes those that have a model's lookups as examples for training a model later. |
+| Sharing decisions | Settings on the page (a check box), `scripts\Join-Pool.ps1`, `whitehat pool ...` | a private git repository your group has | Off unless the charter says `share_decisions \| pool`. Shares your answers in general form (no host, user, address or note), signed, with people whose codes you entered yourself, and shows you theirs as counts. They inform and decide nothing. See [docs/POOL.md](docs/POOL.md). |
+| PCI DSS pointers | `whitehat pci -env <dir>` | anywhere | Lists the open findings under the PCI DSS v4.0.1 requirement each one touches. A pointer into the standard, not an assessment; none of the standard's text is in the program. See docs/PCI.md. |
+
+### With a local model (optional)
+
+| Step | Command | Where it runs | What happens |
+|---|---|---|---|
+| Summarize | `whitehat assess -model mistral` | needs Ollama, or a service you name in `cloud_models` | A model adds a plain-English paragraph under the computed summary. It is accepted only if every sentence cites findings and every number, version, CVE and host name in it comes from those findings. The check cannot judge wording, so the computed summary always comes first. |
+| Investigate | `whitehat investigate -env <dir> -key <finding> -model <name> [-second <name>]`, or the Investigate button on each finding (Developer mode) | the machine that holds the environment; needs Ollama, or a service you name in `cloud_models` | A model looks into one finding. It may ask for up to six lookups of a fixed list of 23 (`whitehat investigate -list`), those that fit the finding, reads the results and ends with an opinion: probably expected, suspicious or not sure. Every lookup reads the inventories already collected, or the charter; none reaches a host or changes anything. You are shown each lookup with its result, and the whole run is recorded under `investigations/`. The opinion changes nothing: the finding stays open and the score stays as it is. With `model_fixes \| approve` the model may also point at one of whitehat's built-in fixes, which you approve or not; it writes no command for that. A small model often gets the opinion wrong, so read the lookups, not only the verdict. With `-second` (also a flag of `whitehat ui`) a second model looks into the same finding separately and the result starts with whether the two agree; a built-in fix is then offered only when both named the same one. |
+| Briefing | `whitehat assess -brief <model> [-brief-second <model>]`, `whitehat brief -env <dir> -model <name>`, or by itself while `whitehat ui -model <name>` runs | the machine that holds the environment | whitehat has the model look into the findings you have not been briefed on yet, without a button press, and puts what it made of them at the top of the overview: what to look at first, what is not settled, what is probably expected. It is the investigator above, run for you: same lookups, same evidence check, inventories already collected only, and here the model is never shown the list of fixes. At most five findings a time, new and most severe first; the rest wait. A finding you have already answered is left out. It changes no finding and no score. While the page runs it also assesses by itself when a new inventory has arrived; it never collects. |
+| Lines of inquiry | `whitehat inquiries -env <dir>`, `-show <id>` | the machine that holds the environment | The questions the agent carries from round to round. One opens when a briefing could not settle a finding; the model looks at it again whenever a newer inventory arrives, and it closes with how it ended. This command only reads. The page shows the same list in Developer mode. |
+| Checks you add | `whitehat rules -env <dir> -list` | the machine that holds the environment | A model may draft one, for example after you answered "I do not expect this"; it checks nothing until you read and approve it. See docs/RULES.md. |
+| Scoring models | `whitehat eval -env <dir> -models a,b` | local models only | Replays the decisions you recorded and counts how often each local model gives the answer you gave, which misses it called expected and which false alarms it raised. Counts only; it decides nothing. |
+| Teaching a model | `training/tune.py`, `training/Modelfile.foundation-sec` | your own computer and GPU | Gives Foundation-Sec its chat format in Ollama, and fine-tunes a local model on your exported decisions (LoRA), then loads it into Ollama for `whitehat eval -part test`. Refuses below 200 examples. The examples and the tuned model stay private. See [docs/TRAINING.md](docs/TRAINING.md) for the steps and the licences. |
+| Let an AI client read whitehat | `whitehat mcp -env <dir>` | where the environment is | Answers a Model Context Protocol client with read-only tools: findings, the agent's list, case files, CVE notes, lookups. No tool changes anything. Off unless the charter says `mcp: read`. See docs/MCP.md. |
+
+### The built-in fixes
+
+What Fix this can do. "Safe" protections are the ones whitehat keeps on by
+itself once you let it act by itself; the rest wait for your press or your tick.
+
+| Fix | Where | Undo |
+|---|---|---|
+| Windows Firewall on, and blocking incoming connections by default (safe) | Windows | yes |
+| User Account Control on, and its prompt (safe) | Windows | yes |
+| Defender's real-time protection on (safe) | Windows | no |
+| Defender's newest signatures | Windows | no |
+| SMBv1 off; the Guest account off; a warning notice before sign-in | Windows | yes |
+| Controlled folder access: audit mode, then fully on | Windows | yes, one step back |
+| Only you, administrators and the system can change whitehat's environment folder (when named: `whitehat remediate -env <dir> -apply -only env-acl`) | Windows | yes |
+| Updates: Windows Update, winget, Chocolatey, scoop, npm, and the own updaters of Tailscale, Docker Desktop and Google Chrome | Windows | no |
+| Updates of the package manager (apt or dnf) | Linux | no |
+| A newer Node.js from nodejs.org | Windows | no |
+| The newest Python, and the outdated one removed (asks first) | Windows | no |
+| Disable a service, scheduled task or startup entry that runs from a folder any user can write to | Windows | yes |
+| Close a port nobody uses | Windows, Linux | yes |
+| Take an unused account out of the administrators | Windows, Linux, macOS | yes |
+| Block one address | Windows, Linux, macOS | yes |
+| Remove a forward from the home router | Windows, Linux, macOS | yes |
+| Open the backup or BitLocker settings for you | Windows; macOS for Time Machine | changes nothing |
+
+whitehat never restarts the computer. An update can restart the program it
+updates: Tailscale's connections drop for a moment, and Docker Desktop's
+containers stop until it is back.
+
+### Where your data goes
+
+The host inventory stays on your network: threat data is downloaded and matched
+locally. Two things you can switch on change that: a model service on the
+internet ([Models on the internet](#models-on-the-internet)), and an AI client
+whose model runs elsewhere (`whitehat mcp`, [docs/MCP.md](docs/MCP.md)).
 
 ### What it checks
 
-- **Windows**: missing cumulative updates, by comparing the build with Microsoft's fixed builds (flags exploited CVEs and CISA KEV entries); missing .NET Framework updates, which come apart from the cumulative update and do not change the build, from the list of installed updates; a Windows version Microsoft no longer lists; Windows Security health (firewall, antivirus, automatic updates, UAC), naming the antivirus that is on (Malwarebytes, Norton, McAfee, Bitdefender and the other popular ones) and, when it is off, where that product's own switch is; kernel protections (memory integrity, vulnerable-driver blocklist, LSA protection); BitLocker on the volumes you list as crown jewels; Secure Boot.
-- **Debian / Proxmox VE**: installed packages against OSV advisories (known-exploited first, then high EPSS, then other fixable); pending updates, including Proxmox's own packages and kernels; a newer kernel installed than the one running; kernel boot options that switch off protections (for example `mitigations=off`); kernel hardening settings; Secure Boot; owners and permissions of SSH host keys, WireGuard and Tailscale state and password hashes (metadata only, never contents); Proxmox VE versions past end of support.
-- **Every host**: risky services listening on the network (Ollama, Docker API, Kubernetes API, RDP, VNC, rpcbind, databases and more); any program listening from a temporary folder; on Linux, every listening port the charter does not list; tunnel services you rely on; privileged containers; stale, missing or future-dated inventory; and whether the collector ran with its safeguards and with administrator rights.
-- **Host firewalls** (read, never changed): Windows Firewall per network type (off, or allowing incoming connections by default; other registered products such as Malwarebytes are named); on Linux, iptables and UFW rules, with an honest "cannot read" when the host uses nftables; on macOS, the application firewall. Phones and tablets have no host firewall to read.
-- **Windows logs and malware-scan records** (counts and dates only): Microsoft Defender detections and protection being turned off; Malwarebytes detection records and the date of its last scan; detections, items not removed and protection turned off in the event logs of Kaspersky, Symantec Endpoint Protection and Sophos (most other antivirus products keep these in a history of their own, which the finding points to); a cleared event log; many failed sign-ins; services installed from a temporary or per-user folder; unexpected shutdowns and program crashes. A log has a fixed size and forgets its oldest lines, so each "none in 30 days" is said only when the log holds 30 days; otherwise the check says how far back the log goes.
-- **SSH sign-in** (Windows hosts that run an SSH server): whether a password was accepted or refused in the last 30 days, which proves that a password is enough to sign in, and whether an account has a name that password guessers try (names AI agents are installed under, such as `claude`). The server's log lines are counted on the host, by kind and by the address they came from; no account name is read. Each address is matched to the hosts of your charter: a sign-in that was let in from an address no host has is a finding, and a hundred or more from one of your hosts means a program there does it, so the agent asks that host for a closer look (docs/AGENT.md, "Closer looks"). The setting itself (`sshd_config`) is not read, so a quiet log proves nothing, and on Linux this is not checked yet.
+- **Windows**: missing cumulative updates, by comparing the build with Microsoft's fixed builds (flags exploited CVEs and CISA KEV entries); missing .NET Framework updates, which come apart from the cumulative update and do not change the build, from the list of installed updates; a Windows version Microsoft no longer lists; installed programs that public CVE records name; Windows Security health (firewall, antivirus and how old its signatures are, automatic updates also when a policy switched them off, UAC), naming the antivirus that is on (Malwarebytes, Norton, McAfee, Bitdefender and the other popular ones) and, when it is off, where that product's own switch is; Controlled folder access; kernel protections (memory integrity, vulnerable-driver blocklist, LSA protection); BitLocker on the drive Windows runs from and on the volumes you list as crown jewels, and whether its recovery key was saved; Secure Boot.
+- **Linux** (Debian, Ubuntu and Proxmox VE; on others without the package advisories): installed packages against OSV advisories (known-exploited first, then high EPSS, then other fixable); pending updates, including Proxmox's own packages and kernels, and whether automatic security updates run; a newer kernel installed than the one running; kernel boot options that switch off protections (for example `mitigations=off`); kernel hardening settings; Secure Boot; encryption of the system disk; owners and permissions of SSH host keys, WireGuard and Tailscale state and password hashes (metadata only, never contents); Proxmox VE versions past end of support.
+- **macOS**: the application firewall; FileVault; listening ports the charter does not list; programs that start from a temporary or shared folder; a Time Machine backup older than 7 days; administrators nobody used for 30 days. Not checked on a Mac yet: missing macOS updates, installed programs against CVE records, and the SSH server's settings.
+- **Every host**: risky services listening on the network (Ollama, Docker API, Kubernetes API, RDP, VNC, rpcbind, databases and more); any program listening from a temporary folder; on Linux and macOS, every listening port the charter does not list; a port open more widely than the charter says; contact with known attacker addresses; new administrators, accounts and hardware; backups; decoys; devices on the network nobody listed; tunnel services you rely on (Windows, Linux); privileged containers (Linux); stale, missing or future-dated inventory; and whether the collector ran with its safeguards and with administrator rights.
+- **Host firewalls** (this check only reads): Windows Firewall per network type (off, or allowing incoming connections by default; other registered products such as Malwarebytes are named); on Linux, iptables and UFW rules, with an honest "cannot read" when the host uses nftables; on macOS, the application firewall. Phones and tablets have no host firewall to read.
+- **Windows logs and malware-scan records** (counts, dates, and for a new service its name and program): Microsoft Defender detections and protection being turned off; Malwarebytes detection records and the date of its last scan; detections in the event logs of Kaspersky, Symantec Endpoint Protection and Sophos (most other antivirus products keep these in a history of their own, which the finding points to); a cleared event log; many failed sign-ins; services installed from a temporary or per-user folder; unexpected shutdowns and program crashes. A log has a fixed size and forgets its oldest lines, so "none" is said only for the days the log holds, and otherwise the check says how far back it goes.
+- **SSH sign-in**: on Linux, the server's settings (`sshd_config`): whether a password alone is enough, whether root may sign in, whether empty passwords are taken. On Windows, the server's log: whether a password was accepted or refused in the last 30 days, which proves that a password is enough to sign in, and whether an account has a name that password guessers try (names AI agents are installed under, such as `claude`). Its lines are counted on the host, by kind and by the address they came from; no account name is read. Each address is matched to the hosts of your charter: a sign-in that was let in from an address no host has is a finding, and a hundred or more from one of your hosts means a program there does it, so the agent asks that host for a closer look (docs/AGENT.md, "Closer looks"). A quiet log proves nothing about the setting; `whitehat scan -ssh` asks the server itself.
+- **Android on a cable** and **Kubernetes**: see [docs/ANDROID.md](docs/ANDROID.md) and [docs/K8S.md](docs/K8S.md).
 - **Watch list**: CVEs added to CISA's known-exploited list in the last 30 days for products your hosts run.
+
+## What whitehat does by itself
+
+Nothing that changes a computer, until you say so. Under **Settings**, "What
+whitehat does alone", you choose one of three: only report, fix what you press
+Fix this on, or also act by itself. **Take care of the safe things** there, a
+yes to the setup program's question, or `whitehat alone -recommended yes`
+switches on the five marked *safe*.
+
+| By itself, whitehat may | Row in your charter | How you switch it on |
+|---|---|---|
+| keep Windows' basic protections on, checked once an hour: the firewall, its block-by-default for incoming connections, Defender's real-time protection, User Account Control and its prompt | `auto_actions \| safe` | *safe* |
+| put its own program files back when they are not the published ones, and register its own broken tasks again | `self_repair \| alone` | *safe* |
+| test its alarms and your backup every week | `live_drill \| weekly` | *safe* |
+| block for 7 days an address this computer talks with that a public list names as an attacker's | `containment \| auto` | *safe* |
+| close a port nobody connected to for 30 days (Windows, Linux) | `unused_ports \| close` | *safe* |
+| install its own newer releases, only ones signed with its owner's key; it tries each out and goes back when it does not work | `self_update \| alone` | a question of the setup program, or Settings, Updates |
+| install the updates you ticked, get Defender's newest signatures, keep SMBv1 and the Guest account off | `auto_actions_also \| ...` | a tick each under Settings; **Manage all updates** ticks every updater found |
+| fix what it finds: what **Fix all** would do, for findings of medium severity or worse, the most severe first, each tried at most three times; you get one message saying how many | `finding_fixes \| alone` | a box of its own under Settings |
+| set a finding aside after you confirmed "I expect this" three times in a row; never a critical one or a sign of an attack | `auto_answers \| alike` | you type the row |
+| read your other Windows computers again when their inventory is a day old | `scheduled_collection \| hosts` | you type the row |
+| do on your other Windows computers what it may do alone here | `remote_fixes \| alone` | you type the row |
+| move its own collector in your Kubernetes cluster to its newest version | `cluster_collector \| update` | you type the row |
+| cut this computer off the network when it sees two or more signs of an attack; a false alarm cuts remote access too | `emergency_isolation \| auto` | you type the row |
+
+Whatever the charter says, by itself whitehat never removes anything for good,
+never changes who is an administrator, never changes your router, never turns
+on Controlled folder access, never restarts the computer, and never runs
+anything a model chose. What you answered "I expect this" about is left alone; if
+you take back a fix it made by itself, give that answer too, or it may make the
+fix again. Updates cannot be undone. Details:
+[docs/HARDENING.md](docs/HARDENING.md), "Acting alone".
 
 ## Quick start (this computer, a second Windows computer and a Proxmox host)
 
@@ -199,13 +357,14 @@ All commands from the repository folder in PowerShell unless noted. The examples
      a fixed SHA-256 and its signature), and adds "Tenkai whitehat" to
      Installed apps for removal. Removal also deletes whitehat's scheduled
      tasks; environments and threat data are left alone. It also adds
-     **whitehat** to the Start menu, and asks five things first:
+     **whitehat** to the Start menu, makes `whitehat` a command in every new
+     terminal window, and asks five things first:
 
      | It asks | Enter, the first time | Enter, on an update |
      |---|---|---|
      | a green shield, **Tenkai Security**, on the desktop? | yes | as it is now |
      | whitehat on the taskbar? Windows lets only you pin there, so the setup shows you how at the end | no | no |
-     | start whitehat when the computer is switched on? | yes | as it is now; if the live watch starts only when you sign in, yes |
+     | start whitehat when the computer is switched on? | yes | yes; no only if you switched the live watch off yourself |
      | whitehat keeping itself up to date? (asked when it starts with the computer) | yes | as it is now; yes when nobody has decided yet |
      | whitehat taking care of the safe things by itself? (asked when it starts with the computer) | yes | as it is now; yes when nobody has decided yet |
 
@@ -315,10 +474,11 @@ All commands from the repository folder in PowerShell unless noted. The examples
    ```powershell
    .\bin\whitehat-windows-amd64.exe charter
    ```
-   **Another folder is optional.** Every command takes `-env <folder>`, on
+   **Another folder is optional.** Most commands take `-env <folder>`, on
    any drive: `init -env C:\envs\home`, then the same `-env` on the commands
-   below. Without `-env`, a command uses the folder you are in if it holds a
-   `CHARTER.md`, and otherwise the one in your user folder.
+   below. Without it, a command uses the folder you are in if it holds a
+   `CHARTER.md`, then the folder `WHITEHAT_ENV` names, and otherwise the one in
+   your user folder.
 4. **Collect** on each host, as administrator or root. You start every
    collection yourself; whitehat holds no credentials for your hosts. On the
    computer that holds the environment, `-env` puts the file where it belongs
@@ -334,6 +494,9 @@ All commands from the repository folder in PowerShell unless noted. The examples
    ```powershell
    .\bin\whitehat-windows-amd64.exe feeds update
    ```
+   For an Ubuntu host, also run `feeds update -osv-ecosystems Ubuntu`, and again
+   from time to time: Ubuntu's advisories are close to 1 GB, so whitehat does not
+   download them by itself.
 6. **Assess:**
    ```powershell
    .\bin\whitehat-windows-amd64.exe assess -model mistral
@@ -344,7 +507,7 @@ All commands from the repository folder in PowerShell unless noted. The examples
    models are in `model\` and the CVE notes in `knowledge\`.
 
 Threat data is kept in your user folder too; `-data <folder>` or `WHITEHAT_DATA` puts it elsewhere. To see every
-query the collector can run: `whitehat collect -list`.
+query the collector can run on this kind of computer: `whitehat collect -list`; `-list-all` shows those of every system.
 
 ## Linux and Mac
 
@@ -385,10 +548,13 @@ on the page, or nothing at all when whitehat keeps itself up to date.
   fetched with `curl`, as above, is not marked that way.
 - **What starts whitehat** is systemd or launchd. On a Linux without systemd
   `install` prints two lines for root's crontab instead.
-- **What is for Windows only:** the emergency stop, message boxes, the
-  decoys that report reads, and most of the built-in fixes. Blocking an
-  address works on all three; closing an unused port on Linux too.
-  The page says so where it matters, and names what to do by hand.
+- **What works where.** On Linux and a Mac, Fix this can block an address, take
+  an unused account out of the administrators and remove a forward from the
+  router; on Linux it can also close an unused port and install the package
+  manager's updates, and on a Mac open Time Machine's settings. For Windows only
+  are the emergency stop, message boxes, the decoys that report reads, and the
+  other [built-in fixes](#the-built-in-fixes). The page says so where it
+  matters, and names what to do by hand.
 - **Space.** osquery takes about 290 MB on disk on Linux.
 - **How it is tried.** At every push, whitehat is installed on a Linux
   computer and a Mac of GitHub's, started, stopped, read, replaced by a newer
@@ -406,9 +572,10 @@ To only read such a computer from another one, run
 `whitehat collect-android -env <dir> -host <name>`; you approve the computer on
 the phone's screen. It reports the security patch level, whether the system is
 locked, verified and encrypted, whether a screen lock is set, apps that did
-not come from a store, and installed apps that may read the screen, read
-notifications or administer the device. It does not see what apps do and is
-not an antivirus. See [docs/ANDROID.md](docs/ANDROID.md).
+not come from a store, installed apps that may read the screen, read
+notifications, install other apps or administer the device, wireless debugging,
+Play Protect, and what changed since the last reading. It does not see what apps
+do and is not an antivirus. See [docs/ANDROID.md](docs/ANDROID.md).
 
 **iPhone and iPad, and an Android phone you do not connect.** Nothing can be
 installed on a phone that would let whitehat look inside it, so it is a
@@ -435,9 +602,10 @@ crown jewels (kernels, encrypted volumes, tunnels, key files), the ports you
 expect to be open, and rules. The agent writes ten of the rule rows, and only
 at your press on the Settings page, your answer to the setup program or your
 command; [docs/HARDENING.md](docs/HARDENING.md) names them under "The seal".
-Two rules are enforced in code: `auto_actions` must be `none`, `approve` or
-`safe` (see Remediate above; a charter without the row means `none`, and a new
-charter says `approve`), and `read_secret_contents` must be `never`.
+Every rule and every value is checked in code: an unknown rule, a value that is
+not on the list below, or the same rule twice with two values, and whitehat
+refuses the charter and says which line. An older whitehat therefore refuses a
+charter with a newer row.
 
 Start a new environment with `whitehat init -env <folder>`. It writes a
 charter for the computer it runs on, with every optional rule explained in
@@ -487,6 +655,42 @@ Host names are lowercase and are the names you give `whitehat collect -host`.
 `os` is one of windows, linux, debian, ubuntu, proxmox, macos, android, ios,
 kubernetes. `criticality` is critical, high, medium or low.
 
+### Every rule
+
+A new charter holds the first two and the five numbers; everything else is off
+until its row is there. What whitehat does with the rows for acting by itself is
+under [What whitehat does by itself](#what-whitehat-does-by-itself).
+
+| Rule | Values | What it does |
+|---|---|---|
+| `auto_actions` | `none`, `approve`, `safe` | only report; also fix what you press; also act by itself. Without the row: `none` |
+| `read_secret_contents` | `never` | of key files whitehat reads owner and permissions only; no other value is accepted |
+| `min_osquery_version` | a version such as `5.24.1` | an older osquery on a host is reported |
+| `max_snapshot_age_days` | 1 to 90, 7 | an older inventory counts as stale |
+| `epss_threshold` | above 0, up to 1; 0.10 | from which chance of attack a weakness counts as likely to be attacked |
+| `msrc_months` | 1 to 24, 6 | how many months of Microsoft's releases are used |
+| `log_retention_days` | 7 to 3650, 30 | how long dated reports, snapshots and alerts are kept |
+| `auto_actions_also` | names of updaters and settings, with commas | what else it may do by itself: `defender-signatures`, `windows-updates`, `program-updates`, `choco-updates`, `maker-updates`, `scoop-updates`, `npm-updates`, `linux-updates`, `smb1-off`, `guest-off`. Needs `auto_actions \| safe` |
+| `finding_fixes` | `off`, `alone` | apply by itself what Fix all would. Needs `auto_actions \| safe` |
+| `self_repair` | `off`, `alone` | put its own files and tasks right |
+| `self_update` | `off`, `alone`, `follow` | install its own releases; `follow` waits until another of your computers ran it for two hours |
+| `live_drill` | `off`, `weekly` | the weekly alarm test and backup test |
+| `containment` | `off`, `allowed`, `auto` | you may block an address; the live watch may too |
+| `unused_ports` | `off`, `close` | close unused ports. Works only with `auto_actions \| safe` |
+| `emergency_isolation` | `off`, `allowed`, `auto` | you may cut the network; the live watch may too |
+| `decoy_port` | `off`, `listen` | the decoy port may listen |
+| `scheduled_collection` | `off`, `daily`, `hosts` | each computer reads itself every day; whitehat also reads your other Windows computers again |
+| `remote_fixes` | `off`, `ssh`, `alone` | you may send fixes to another Windows computer; whitehat may by itself. `alone` needs `auto_actions \| safe` |
+| `cluster_collector` | `off`, `update` | keep its collector in your cluster at its own version |
+| `auto_answers` | `off`, `alike` | set aside what you confirmed three times |
+| `notifications` | `off`, `urgent` | phone messages |
+| `remote_view` | `off`, `tailnet` | the overview on your own devices |
+| `remote_answers` | `off`, `questions`, `fixes` | answers, and some fixes, from there. Needs `remote_view \| tailnet` |
+| `model_fixes` | `off`, `approve` | a local model may pick a built-in fix; you approve it |
+| `cloud_models` | names of services, with commas | models on the internet, with your key |
+| `mcp` | `off`, `read` | an AI client may read whitehat |
+| `share_decisions` | `off`, `pool` | share your answers in general form |
+
 ## Models on the internet
 
 whitehat uses a model on your own computer (Ollama) unless you choose
@@ -535,12 +739,14 @@ next one is asked, and whitehat says so. After `@` comes where each answers: a
 name from the table above, an Ollama address, or `local` for the Ollama on
 this computer:
 
-    whitehat ui -model "claude-sonnet-5-5@anthropic, mistral@local, <groq model>@groq"
+    whitehat ui -model "claude-sonnet-5-6@anthropic, mistral@local, <groq model>@groq"
 
 To make that the default without typing it, set `WHITEHAT_MODEL` for your
-account the same way as the key. The page from the Start menu and every
-command that takes `-model` read it, including scheduled tasks that run as
-your account; any that cannot reach a service go on down the list.
+account the same way as the key. The page from the Start menu and most commands
+that take `-model` read it, including scheduled tasks that run as your account
+(`assess` and `drill` do not: name the model there); any that cannot reach a
+service go on down the list.
+
 ## Containers and Kubernetes
 
 `deploy/docker/Dockerfile` builds a distroless, non-root image (the tests run
@@ -553,7 +759,8 @@ charter and inventory mounted read-only, and NetworkPolicies (these only work
 if the cluster enforces them; [docs/HARDENING.md](docs/HARDENING.md) shows how
 to check). The jobs' start times are UTC and no model is asked unless you name
 one; see "Running the daily jobs in a cluster" in [docs/K8S.md](docs/K8S.md).
-Collection stays on the hosts. See [docs/DESIGN.md](docs/DESIGN.md).
+Reading a computer stays on that computer; the same image can also read the
+cluster it runs in. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Safety
 
@@ -575,7 +782,7 @@ go test ./...
 The known-answer test set (`testdata/`) is a synthetic lab with fake CVEs
 (`CVE-2099-*`): two Windows hosts, a Proxmox host, a missing host, a stale
 snapshot, a broken file and a package whose name is a prompt-injection attempt.
-`internal/assess/regress_test.go` holds one test for each mistake found in review.
+`internal/assess/regress_test.go` holds tests for mistakes found in review.
 `testdata/expected/assess.json` holds the expected findings, and
 `internal/assess/assess_test.go` explains why each important answer is right.
 Set `WHITEHAT_OSQUERY=/opt/whitehat/osqueryd` to also run the collector against
@@ -586,14 +793,20 @@ a real osquery.
 ```
 cmd/whitehat/            command-line entry point and its subcommands
 cmd/whitehat-setup/      Windows setup program (installs whitehat and osquery)
+cmd/whitehat-sign/       signs and checks the list of files of a release
 internal/admindir/       whitehat's machine-wide folder, kept where only administrators can change it
+internal/admins/         who is an administrator; takes one account out, or puts it back
 internal/agent/          the agent's round: the work that is due, and what it needs from you
+internal/alarmtest/      the weekly alarm test
+internal/antivirus/      the popular antivirus products by name, and where each has its switch
 internal/assess/         deterministic checks, evidence, host models
 internal/auth/           optional sign-in for the "whitehat ui" page
+internal/badaddr/        known attacker addresses
 internal/brief/          briefing: the local model looks into new findings
 internal/built/          how a program file was built: protections, Go modules, Electron switches
 internal/charter/        CHARTER.md parser, validation and sharing settings
 internal/collect/        query pack and one-shot osquery runner
+internal/confirm/        what the window that confirms your answers shows
 internal/contain/        blocks one address at this computer's firewall
 internal/debver/         Debian version comparison (matches dpkg)
 internal/decide/         the owner's decisions about findings
@@ -604,37 +817,51 @@ internal/drift/          what changed between two snapshots of a host
 internal/drill/          checks that whitehat still notices an attack, also one on itself
 internal/feeds/          downloads with provenance; KEV, EPSS, OSV, MSRC, SSVC parsers, installed programs
 internal/fix/            applies what a finding offers ("whitehat fix", Fix buttons)
+internal/glance/         how things stand, in few words: the icon and the notice at sign-in
 internal/health/         whitehat's own scheduled tasks: which copy they start, how they ended
+internal/hidden/         reads a passphrase without showing it
+internal/hostname/       what this computer is called
 internal/hunt/           look-back over retained snapshots and alerts
 internal/incident/       the case file for a host that shows signs of an attack
 internal/inquiry/        a question the rounds keep at until a newer inventory settles it
 internal/investigate/    local model looks into one finding, with lookups
 internal/isolate/        emergency stop (cut and restore the network)
+internal/lastread/       remembers files that did not change, for programs that stay open
 internal/llm/            optional model summary and its citation check
 internal/locker/         the evidence record (evidence/chain.jsonl), each line chained to the one before
 internal/mcp/            read-only answers to an AI client (Model Context Protocol)
 internal/notify/         short messages to your phone when a round needs you
 internal/pdf/            Markdown to PDF, standard library only
 internal/pool/           sharing decisions with people you trust
+internal/progress/       how far a fix is, for the bar on the page
 internal/qr/             QR codes on the Settings page
 internal/recheck/        reading a computer again after a fix
+internal/relsign/        whether a release is signed by its owner
 internal/remediate/      fixed catalogue of baseline protections and updaters
 internal/report/         Markdown and JSON outputs, dashboard, digest, alerts
+internal/restoretest/    the weekly backup test
+internal/router/         what the home router said, as last read
 internal/rules/          checks you added, after a model drafted them
 internal/safefile/       writes files where other accounts may be able to write
 internal/sbom/           software bill of materials (CycloneDX) per host
 internal/scan/           outside view of the hosts through nmap
 internal/score/          scores local models against the owner's decisions
 internal/seal/           the charter's seal
+internal/selfcheck/      whitehat's own program files against the published release
 internal/setup/          platform-neutral parts of the Windows setup program
 internal/snapshot/       the inventory file format
+internal/startup/        starts whitehat with a Linux computer or a Mac
 internal/testutil/       feed store built from test fixtures
+internal/tray/           the shield by the clock (Windows)
 internal/trim/           removes old dated files, keeps those near an incident
 internal/ui/             the local page with buttons ("whitehat ui")
+internal/upnp/           asks the home router over UPnP
+internal/usage/          which ports other computers use, and since when an account is an administrator
 internal/view/           the overview without buttons, for your other devices
 internal/watch/          live watch: signs of an attack in progress, and the charter-gated response
 internal/winps/          how whitehat starts PowerShell (fixed path, cleaned environment)
 internal/winver/         Windows product names and build comparison
+internal/wording/        words about administrator rights, for each system
 skills/                  remediation skills (drafts until a person approves them)
 templates/               starter CHARTER.md and SKILL.md
 training/                fine-tuning a local model on your decisions
