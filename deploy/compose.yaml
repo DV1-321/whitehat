@@ -13,7 +13,7 @@
 name: whitehat
 
 x-hardening: &hardening
-  image: ghcr.io/dv1-321/whitehat:0.3.81
+  image: ghcr.io/dv1-321/whitehat:0.3.82
   read_only: true
   user: "65532:65532"
   cap_drop: ["ALL"]
