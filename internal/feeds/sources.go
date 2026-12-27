@@ -84,16 +84,12 @@ func OSVSource(eco string) (Source, error) {
 		license = "Debian security tracker data converted by OSV.dev; OSV.dev does not state a license for this conversion"
 		licenseURL = "https://google.github.io/osv.dev/data/"
 		terms = "License not stated: use locally, do not redistribute."
-	case "Ubuntu":
-		license = "CC-BY-SA 4.0 (Canonical ubuntu-security-notices)"
-		licenseURL = "https://github.com/canonical/ubuntu-security-notices"
-		terms = "Attribution and share-alike apply if redistributed; this project does not redistribute it."
 	case "Go":
 		license = "CC-BY 4.0 (Go vulnerability database and GitHub Advisory Database, as published by OSV.dev)"
 		licenseURL = "https://go.dev/security/vuln/database"
 		terms = "Attribution applies if redistributed; this project does not redistribute it."
 	default:
-		return Source{}, fmt.Errorf("unsupported OSV ecosystem %q (use Debian, Ubuntu or Go)", eco)
+		return Source{}, fmt.Errorf("unsupported OSV ecosystem %q (use Debian or Go)", eco)
 	}
 	return Source{
 		Key:        "osv/" + eco,
@@ -189,12 +185,13 @@ func ParseEPSS(r io.Reader) (*EPSS, error) {
 		return nil, fmt.Errorf("EPSS: not gzip: %w", err)
 	}
 	defer zr.Close()
-	return parseEPSSCSV(&capped{r: zr, left: maxEPSS})
+	return parseEPSSCSV(&capped{r: zr, left: maxUnpacked})
 }
 
-// maxEPSS caps the unpacked EPSS file. It is about 15 MB today; a file that
-// unpacks to far more is broken or hostile, not data.
-const maxEPSS = 256 << 20
+// maxUnpacked caps an unpacked file. EPSS is about 15 MB today and the largest
+// of Ubuntu's notices 61 MB; a file that unpacks to far more is broken or
+// hostile, not data.
+const maxUnpacked = 256 << 20
 
 // capped fails a read past its limit, so an oversized file is an error and
 // not a silently shortened list.
@@ -205,7 +202,7 @@ type capped struct {
 
 func (c *capped) Read(p []byte) (int, error) {
 	if c.left <= 0 {
-		return 0, fmt.Errorf("unpacks to more than %d MB; refused", maxEPSS>>20)
+		return 0, fmt.Errorf("unpacks to more than %d MB; refused", maxUnpacked>>20)
 	}
 	if int64(len(p)) > c.left {
 		p = p[:c.left]

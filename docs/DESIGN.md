@@ -57,8 +57,8 @@ These hold for every part, and a change that breaks one is not merged
  └──────────────────────────┘            │                    │                      │
                                          │ threat data ───────┘   optional: a model  │
  publishers (HTTPS)                      │   ▲                    reads findings;    │
- KEV · EPSS · OSV · MSRC · CVE records ──┼───┘ whitehat feeds     its answer is      │
- · two lists of attacker addresses       │       update           checked            │
+ KEV · EPSS · OSV · USN · MSRC ──────────┼───┘ whitehat feeds     its answer is      │
+ · CVE records · attacker addresses      │       update           checked            │
                                          │                                           │
                                          │ outputs: reports/ model/ knowledge/ ...   │
                                          │ on top: the agent's round, the page,      │
@@ -84,10 +84,11 @@ These hold for every part, and a change that breaks one is not merged
   cluster's pod may write into `k8s-inbox` only; whitehat takes a file from
   there only when it is a snapshot of a cluster the charter names.
 * **Feeds** are downloaded whole and matched locally: CISA KEV, FIRST EPSS,
-  OSV (Debian, Ubuntu, Go), Microsoft's monthly security releases, CISA's
-  Vulnrichment archive of CVE records (SSVC decisions, and the program
-  versions a record names), abuse.ch's Feodo Tracker and Spamhaus's DROP
-  lists. Nothing about the hosts is sent out. See SOURCES.md.
+  OSV (Debian, Go), Ubuntu's own security notices, Microsoft's monthly
+  security releases, CISA's Vulnrichment archive of CVE records (SSVC
+  decisions, and the program versions a record names), abuse.ch's Feodo
+  Tracker and Spamhaus's DROP lists. Nothing about the hosts is sent out. See
+  SOURCES.md.
 * **Assessment** is deterministic. Each check produces findings with a
   severity, a plain-English explanation, a recommendation, an optional
   built-in fix or skill, and a list of evidence IDs. It has no action path.
@@ -118,6 +119,7 @@ with its source, retrieval time and SHA-256.
 | `ssvc:<CVE>` | CISA's SSVC decision points for a CVE |
 | `cve:<CVE>` | A CVE record that names an installed program's versions |
 | `osv:<ID>` | An OSV advisory |
+| `usn:<ID>` | An Ubuntu security notice |
 | `msrc:<month>:KB<n>` / `msrc:<month>` | A Microsoft security release |
 | `rule:<name>` | A curated fact in the code, with its source (see SOURCES.md) |
 

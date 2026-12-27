@@ -33,8 +33,9 @@ const (
 	InventoryDays = 7
 )
 
-// msrcPart begins the name of each part of Microsoft's data.
-const msrcPart = "msrc/"
+// msrcPart begins the name of each part of Microsoft's data, and usnPart that
+// of Ubuntu's notices, one part for each release.
+const msrcPart, usnPart = "msrc/", "usn/"
 
 // Item is one thing doctor looked at.
 type Item struct {
@@ -142,11 +143,15 @@ func Run(ctx context.Context, opt Options) []Item {
 		// Microsoft's data is one source in monthly parts, and only the
 		// newest months are asked for. A month that has left that window
 		// stays on disk and is never asked for again, so the parts are as
-		// current as the one asked last.
-		msrcAt := time.Time{}
+		// current as the one asked last. The same goes for Ubuntu's notices:
+		// a release that is no longer published keeps its last copy.
+		msrcAt, usnAt := time.Time{}, time.Time{}
 		for _, n := range names {
 			if strings.HasPrefix(n, msrcPart) && asked(metas[n]).After(msrcAt) {
 				msrcAt = asked(metas[n])
+			}
+			if strings.HasPrefix(n, usnPart) && asked(metas[n]).After(usnAt) {
+				usnAt = asked(metas[n])
 			}
 		}
 		for _, n := range names {
@@ -158,10 +163,16 @@ func Run(ctx context.Context, opt Options) []Item {
 			if strings.HasPrefix(n, msrcPart) {
 				at = msrcAt
 			}
-			if days(opt.Now, at) >= FeedDays {
+			ubuntu := strings.HasPrefix(n, usnPart)
+			if ubuntu {
+				at = usnAt
+			}
+			if !at.IsZero() && days(opt.Now, at) >= FeedDays {
 				old = append(old, fmt.Sprintf("%s (%d days)", n, days(opt.Now, at)))
 			}
-			if m.LastError != "" {
+			// One release of Ubuntu that failed while others came is one that
+			// is not published any more; when all fail, all are named.
+			if m.LastError != "" && !(ubuntu && m.LastErrorAt != nil && days(*m.LastErrorAt, usnAt) == 0) {
 				failed = append(failed, n)
 			}
 		}
@@ -169,7 +180,7 @@ func Run(ctx context.Context, opt Options) []Item {
 		case len(old) > 0:
 			add("warn", "threat data", "older than "+fmt.Sprint(FeedDays)+" days: "+strings.Join(old, ", "), "run: whitehat feeds update -data "+wording.Arg(opt.Data))
 		case len(failed) > 0:
-			add("warn", "threat data", "the last download failed for: "+strings.Join(failed, ", ")+"; the previous good copy is in use", "run: whitehat feeds update -data "+wording.Arg(opt.Data))
+			add("warn", "threat data", "the last download failed for: "+strings.Join(failed, ", ")+"; a good copy from before is used where there is one", "run: whitehat feeds update -data "+wording.Arg(opt.Data))
 		default:
 			add("ok", "threat data", fmt.Sprintf("%d sources, newest fetched %s", len(names), newest.UTC().Format("2006-01-02 15:04 UTC")), "")
 		}

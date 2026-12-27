@@ -1,0 +1,138 @@
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" xmlns:ind-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#independent" xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5" xmlns:unix-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#unix" xmlns:linux-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+  <!-- Invented for whitehat's tests, in the form of Canonical's files. No notice, weakness or version here is real. -->
+  <definitions>
+    <definition id="t:def:100" class="inventory" version="1">
+      <metadata><title>Check that Ubuntu 24.04 LTS (noble) is installed.</title><description /></metadata>
+      <criteria>
+        <criterion test_ref="t:tst:100" comment="The host is part of the unix family." />
+      </criteria>
+    </definition>
+    <definition id="t:def:1" class="patch" version="1">
+      <metadata>
+        <title>USN-9001-1 -- Example TLS vulnerabilities</title>
+        <reference source="USN" ref_id="USN-9001-1" ref_url="https://example.invalid/USN-9001-1" />
+        <reference source="CVE" ref_id="CVE-2099-7701" ref_url="https://example.invalid/CVE-2099-7701" />
+        <reference source="CVE" ref_id="CVE-2099-7702" ref_url="https://example.invalid/CVE-2099-7702" />
+        <description>Text that is not read.</description>
+        <advisory from="nobody"><severity>Medium</severity></advisory>
+      </metadata>
+      <criteria>
+        <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
+        <criterion test_ref="t:tst:1" comment="exampletls source package in noble, is affected and has been fixed (note: '3.0.13-0ubuntu3.4')." />
+      </criteria>
+    </definition>
+    <definition id="t:def:2" class="patch" version="1">
+      <metadata>
+        <title>USN-9002-1 -- Example JSON vulnerability</title>
+        <reference source="CVE" ref_id="CVE-2099-7703" ref_url="https://example.invalid/CVE-2099-7703" />
+        <advisory from="nobody"><severity>Medium</severity></advisory>
+      </metadata>
+      <criteria>
+        <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
+        <criterion test_ref="t:tst:2" comment="examplejson source package in esm-apps/noble, is affected and has been fixed (note: '1.7.17-1ubuntu0.1~esm2')." />
+      </criteria>
+    </definition>
+    <definition id="t:def:3" class="patch" version="1">
+      <metadata>
+        <title>USN-9003-1 -- Linux kernel vulnerabilities</title>
+        <reference source="CVE" ref_id="CVE-2099-0001" ref_url="https://example.invalid/CVE-2099-0001" />
+        <advisory from="nobody"><severity>High</severity></advisory>
+      </metadata>
+      <criteria>
+        <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
+        <criteria operator="OR">
+          <criteria operator="AND">
+            <criterion test_ref="t:tst:30" comment="Is kernel 'linux' running?" />
+            <criterion test_ref="t:tst:31" comment="'linux' kernel in noble was vulnerable but has been fixed (note: '6.8.0-35.35')." />
+          </criteria>
+          <criteria operator="AND">
+            <criterion test_ref="t:tst:32" comment="Is kernel 'linux-raspi' running?" />
+            <criterion test_ref="t:tst:33" comment="'linux-raspi' kernel in noble was vulnerable but has been fixed (note: '6.8.0-1005.5')." />
+          </criteria>
+        </criteria>
+      </criteria>
+    </definition>
+    <definition id="t:def:4" class="patch" version="1">
+      <metadata>
+        <title>LSN-0104-1 -- Kernel Live Patch Security Notice</title>
+        <reference source="CVE" ref_id="CVE-2099-0001" ref_url="https://example.invalid/CVE-2099-0001" />
+        <advisory from="nobody"><severity>High</severity></advisory>
+      </metadata>
+      <criteria>
+        <criteria operator="OR"><criteria operator="AND">
+          <criterion test_ref="t:tst:40" comment="Is livepatch installed?" />
+          <criterion test_ref="t:tst:41" comment="livepatch" />
+        </criteria></criteria>
+      </criteria>
+    </definition>
+    <definition id="t:def:5" class="patch" version="1">
+      <metadata>
+        <title>USN-9005-1 -- Example database vulnerabilities</title>
+        <reference source="CVE" ref_id="CVE-2099-7705" ref_url="https://example.invalid/CVE-2099-7705" />
+        <advisory from="nobody"><severity>None</severity></advisory>
+      </metadata>
+      <criteria>
+        <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
+        <criteria operator="OR">
+          <criterion test_ref="t:tst:51" comment="exampledb-a source package in noble, is affected and has been fixed (note: '1:15.4-1ubuntu1.2')." />
+          <criterion test_ref="t:tst:52" comment="exampledb-b source package in noble, is affected and has been fixed (note: '16.1-1ubuntu1.1')." />
+        </criteria>
+      </criteria>
+    </definition>
+    <definition id="t:def:6" class="patch" version="1">
+      <metadata>
+        <title>USN-9006-1 -- Example compiler vulnerability</title>
+        <reference source="CVE" ref_id="CVE-2099-7706" ref_url="https://example.invalid/CVE-2099-7706" />
+        <advisory from="nobody"><severity>Medium</severity></advisory>
+      </metadata>
+      <criteria>
+        <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
+        <criteria operator="OR">
+          <criterion test_ref="t:tst:62" comment="examplecc-cross source package in noble, is affected and has been fixed (note: '14.3-1ubuntu1.1cross1')." />
+          <criterion test_ref="t:tst:61" comment="examplecc source package in noble, is affected and has been fixed (note: '14.3-1ubuntu1.1')." />
+        </criteria>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <ind-def:family_test id="t:tst:100" version="1"><ind-def:object object_ref="t:obj:100" /><ind-def:state state_ref="t:ste:100" /></ind-def:family_test>
+    <linux-def:dpkginfo_test id="t:tst:1" version="1"><linux-def:object object_ref="t:obj:1" /><linux-def:state state_ref="t:ste:1" /></linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="t:tst:2" version="1"><linux-def:object object_ref="t:obj:2" /><linux-def:state state_ref="t:ste:2" /></linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="t:tst:51" version="1"><linux-def:object object_ref="t:obj:51" /><linux-def:state state_ref="t:ste:51" /></linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="t:tst:52" version="1"><linux-def:object object_ref="t:obj:52" /><linux-def:state state_ref="t:ste:52" /></linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="t:tst:61" version="1"><linux-def:object object_ref="t:obj:61" /><linux-def:state state_ref="t:ste:61" /></linux-def:dpkginfo_test>
+    <linux-def:dpkginfo_test id="t:tst:62" version="1"><linux-def:object object_ref="t:obj:62" /><linux-def:state state_ref="t:ste:62" /></linux-def:dpkginfo_test>
+    <unix-def:uname_test id="t:tst:30" version="1"><unix-def:object object_ref="t:obj:200" /><unix-def:state state_ref="t:ste:30" /></unix-def:uname_test>
+    <ind-def:variable_test id="t:tst:31" version="1"><ind-def:object object_ref="t:obj:210" /><ind-def:state state_ref="t:ste:31" /></ind-def:variable_test>
+    <unix-def:uname_test id="t:tst:32" version="1"><unix-def:object object_ref="t:obj:200" /><unix-def:state state_ref="t:ste:32" /></unix-def:uname_test>
+    <ind-def:variable_test id="t:tst:33" version="1"><ind-def:object object_ref="t:obj:210" /><ind-def:state state_ref="t:ste:33" /></ind-def:variable_test>
+  </tests>
+  <objects>
+    <linux-def:dpkginfo_object id="t:obj:1" version="1"><linux-def:name var_ref="t:var:1" var_check="at least one" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="t:obj:2" version="1"><linux-def:name var_ref="t:var:2" var_check="at least one" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="t:obj:51" version="1"><linux-def:name var_ref="t:var:51" var_check="at least one" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="t:obj:52" version="1"><linux-def:name var_ref="t:var:52" var_check="at least one" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="t:obj:61" version="1"><linux-def:name var_ref="t:var:61" var_check="at least one" /></linux-def:dpkginfo_object>
+    <linux-def:dpkginfo_object id="t:obj:62" version="1"><linux-def:name var_ref="t:var:62" var_check="at least one" /></linux-def:dpkginfo_object>
+  </objects>
+  <states>
+    <linux-def:dpkginfo_state id="t:ste:1" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">3.0.13-0ubuntu3.4</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="t:ste:2" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">1.7.17-1ubuntu0.1~esm2</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="t:ste:51" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">1:15.4-1ubuntu1.2</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="t:ste:52" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">16.1-1ubuntu1.1</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="t:ste:61" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">14.3-1ubuntu1.1</linux-def:evr></linux-def:dpkginfo_state>
+    <linux-def:dpkginfo_state id="t:ste:62" version="1"><linux-def:evr datatype="debian_evr_string" operation="less than">14.3-1ubuntu1.1cross1</linux-def:evr></linux-def:dpkginfo_state>
+    <unix-def:uname_state id="t:ste:30" version="1"><unix-def:os_release operation="pattern match">6\.8\.0\-\d+(\-generic|\-generic\-64k)</unix-def:os_release></unix-def:uname_state>
+    <ind-def:variable_state id="t:ste:31" version="1"><ind-def:value datatype="debian_evr_string" operation="less than">0:6.8.0-35</ind-def:value></ind-def:variable_state>
+    <unix-def:uname_state id="t:ste:32" version="1"><unix-def:os_release operation="pattern match">6\.8\.0\-\d+(\-raspi)</unix-def:os_release></unix-def:uname_state>
+    <ind-def:variable_state id="t:ste:33" version="1"><ind-def:value datatype="debian_evr_string" operation="less than">0:6.8.0-1005</ind-def:value></ind-def:variable_state>
+  </states>
+  <variables>
+    <constant_variable id="t:var:1" version="1" datatype="string"><value>exampletls</value><value>libexampletls3t64</value></constant_variable>
+    <constant_variable id="t:var:2" version="1" datatype="string"><value>libexamplejson1</value></constant_variable>
+    <constant_variable id="t:var:51" version="1" datatype="string"><value>exampledb-a</value></constant_variable>
+    <constant_variable id="t:var:52" version="1" datatype="string"><value>exampledb-b</value></constant_variable>
+    <constant_variable id="t:var:61" version="1" datatype="string"><value>examplecc</value><value>examplecc-x86-64</value></constant_variable>
+    <constant_variable id="t:var:62" version="1" datatype="string"><value>examplecc-x86-64</value><value>examplecc-cross-base</value></constant_variable>
+  </variables>
+</oval_definitions>

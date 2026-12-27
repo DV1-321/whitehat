@@ -8,5 +8,6 @@ Copyright The Go Authors, under the BSD 3-Clause license.
 
 This project does not include or redistribute osquery or any threat data.
 Each installation downloads osquery from its official release page and
-downloads threat data (CISA KEV, FIRST EPSS, OSV.dev, Microsoft MSRC) from
+downloads threat data (CISA KEV, FIRST EPSS, OSV.dev, Canonical's Ubuntu
+security notices, Microsoft MSRC and the others listed there) from
 the publishers, under the publishers' own terms. See docs/SOURCES.md.

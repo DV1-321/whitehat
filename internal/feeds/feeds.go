@@ -256,8 +256,8 @@ func (s *Store) fetchOne(ctx context.Context, src Source, url, ua string, meta *
 
 // UpdateOptions choose what to download.
 type UpdateOptions struct {
-	Sources       []string // kev, epss, osv, msrc, ssvc, feodo, drop, drop6, release
-	OSVEcosystems []string // Debian, Ubuntu, Go
+	Sources       []string // kev, epss, osv, usn, msrc, ssvc, feodo, drop, drop6, release
+	OSVEcosystems []string // Debian, Go
 	MSRCMonths    int
 	Log           io.Writer
 	UserAgent     string
@@ -276,7 +276,8 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 		return err
 	}
 	var missing []string
-	run := func(src Source) {
+	// fetch reports whether there is a copy now, a new one or the one before.
+	fetch := func(src Source) bool {
 		fmt.Fprintf(opt.Log, "  %-22s ", src.Key)
 		changed, err := s.Fetch(ctx, src, opt.UserAgent)
 		switch {
@@ -285,13 +286,19 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				fmt.Fprintf(opt.Log, "FAILED, keeping the previous copy: %v\n", short(err))
 			} else {
 				fmt.Fprintf(opt.Log, "FAILED, no copy available: %v\n", short(err))
-				missing = append(missing, src.Key)
+				return false
 			}
 		case changed:
 			m, _ := s.ReadMeta(src.File)
 			fmt.Fprintf(opt.Log, "updated (%s, sha256 %s)\n", humanBytes(m.Bytes), m.SHA256[:12])
 		default:
 			fmt.Fprintf(opt.Log, "unchanged\n")
+		}
+		return true
+	}
+	run := func(src Source) {
+		if !fetch(src) {
+			missing = append(missing, src.Key)
 		}
 	}
 	for _, name := range opt.Sources {
@@ -302,6 +309,10 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 			run(EPSSSource())
 		case "osv":
 			for _, eco := range opt.OSVEcosystems {
+				if eco == "Ubuntu" { // asked for by name before 0.3.81
+					fmt.Fprintf(opt.Log, "  %-22s not needed any more: Ubuntu's own notices (usn) are downloaded by themselves\n", "osv/Ubuntu")
+					continue
+				}
 				src, err := OSVSource(eco)
 				if err != nil {
 					fmt.Fprintf(opt.Log, "  %-22s %v\n", "osv/"+eco, err)
@@ -310,6 +321,19 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				}
 				run(src)
 			}
+		case "usn":
+			// A release Canonical stops publishing is no failure of the rest.
+			have := 0
+			for _, u := range ubuntuReleases {
+				if fetch(USNSource(u.name)) {
+					have++
+				}
+			}
+			if have == 0 {
+				missing = append(missing, "usn (Ubuntu's notices)")
+				continue
+			}
+			s.dropOSVUbuntu(opt.Log)
 		case "ssvc":
 			// Validation reads the whole archive; keep what it read, so the
 			// index is not made from a second pass.
@@ -346,13 +370,26 @@ func (s *Store) Update(ctx context.Context, opt UpdateOptions) error {
 				fmt.Fprintf(opt.Log, "checked\n")
 			}
 		default:
-			return fmt.Errorf("unknown source %q (use kev, epss, osv, msrc, ssvc, feodo, drop, drop6, release)", name)
+			return fmt.Errorf("unknown source %q (use kev, epss, osv, usn, msrc, ssvc, feodo, drop, drop6, release)", name)
 		}
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("no usable copy of: %s", strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+// dropOSVUbuntu removes the archive of Ubuntu advisories that older versions
+// downloaded when asked to, close to 1 GB: nothing reads it since Ubuntu's own
+// notices are here.
+func (s *Store) dropOSVUbuntu(log io.Writer) {
+	const old = "osv/Ubuntu-all.zip"
+	if st, err := os.Lstat(s.path(old)); err == nil && st.Mode().IsRegular() && os.Remove(s.path(old)) == nil {
+		fmt.Fprintf(log, "  %-22s removed (%s): Ubuntu's own notices replace it\n", "osv/Ubuntu", humanBytes(st.Size()))
+	}
+	if !fileThere(s.path(old)) {
+		os.Remove(s.path(old) + ".meta.json")
+	}
 }
 
 // newsUnasked is how long a source that cannot be asked "did you change" is

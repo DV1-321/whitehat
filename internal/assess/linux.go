@@ -14,24 +14,21 @@ import (
 	"whitehat/internal/snapshot"
 )
 
-// ecosystem returns the OSV ecosystem name (Debian:13, Ubuntu:24.04:LTS) and
-// archive (Debian, Ubuntu) for a Linux host.
-func ecosystem(s *snapshot.Snapshot) (eco, archive string) {
+// distro says which distribution's advisories a Linux host is compared with:
+// the OSV ecosystem name (Debian:13), or "Ubuntu:24.04", whose advisories are
+// Ubuntu's own notices (ubuntu.go). "" is neither.
+func distro(s *snapshot.Snapshot) string {
 	o := s.First("os_version")
 	switch strings.ToLower(o["platform"]) {
 	case "debian":
 		if o["major"] != "" && o["major"] != "0" {
-			return "Debian:" + o["major"], "Debian"
+			return "Debian:" + o["major"]
 		}
 	case "ubuntu":
 		minor, _ := strconv.Atoi(o["minor"])
-		e := fmt.Sprintf("Ubuntu:%s.%02d", o["major"], minor)
-		if strings.Contains(o["version"], "LTS") {
-			e += ":LTS"
-		}
-		return e, "Ubuntu"
+		return fmt.Sprintf("Ubuntu:%s.%02d", o["major"], minor)
 	}
-	return "", ""
+	return ""
 }
 
 type pkgVuln struct {
@@ -51,21 +48,98 @@ type pkgVuln struct {
 // Debian's, so comparing them with Debian's fixed versions would mislead.
 var proxmoxBuildRe = regexp.MustCompile(`(?i)(pve|pmx|proxmox)\d*`)
 
-// packageVulns matches installed Debian/Ubuntu packages against OSV
-// advisories downloaded beforehand. Matching happens here, on this machine;
-// the package list is never sent anywhere.
+// pkgMatches collects, by package, what the advisories say about one host.
+type pkgMatches struct {
+	r     *run
+	host  string
+	eco   string
+	feed  string // the threat data they are from: osv/Debian, usn/noble
+	byPkg map[string]*pkgVuln
+	low   int // minor issues the distribution does not plan to fix
+}
+
+// add notes that the installed version ver of a package is affected by an
+// advisory. fixed is the version that has the fix, or "".
+func (m *pkgMatches) add(name, ver, fixed, urgency, id, summary string, cves []string) {
+	if urgency == "unimportant" || urgency == "negligible" {
+		m.low++
+		return
+	}
+	pv := m.byPkg[name]
+	if pv == nil {
+		pv = &pkgVuln{name: name, version: ver}
+		m.byPkg[name] = pv
+	}
+	pv.records = append(pv.records, id)
+	if fixed == "" {
+		pv.unfixed = append(pv.unfixed, cves...)
+	} else if pv.fixed == "" || debver.Compare(fixed, pv.fixed) > 0 {
+		pv.fixed = fixed
+	}
+	pv.cves = append(pv.cves, cves...)
+	for _, c := range cves {
+		if _, ok := m.r.in.Feeds.KEV.Get(c); ok {
+			pv.kev = append(pv.kev, c)
+			if fixed == "" {
+				pv.kevUnfixed = append(pv.kevUnfixed, c)
+			} else if pv.kevFixed == "" || debver.Compare(fixed, pv.kevFixed) > 0 {
+				pv.kevFixed = fixed
+			}
+		}
+		if sc, ok := m.r.in.Feeds.EPSS.Get(c); ok && sc.Score > pv.maxEPSS {
+			pv.maxEPSS = sc.Score
+		}
+		n := m.r.note(c)
+		n.addHost(m.host)
+		n.OSV = appendOSV(n.OSV, OSVRef{ID: id, Summary: firstN(summary, 200), Ecosystem: m.eco, Package: name, Fixed: fixed, Urgency: urgency, Feed: m.feed})
+	}
+}
+
+// line is the package on one line of a finding.
+func (pv *pkgVuln) line() string {
+	s := fmt.Sprintf("%s %s → %s", pv.name, pv.version, pv.fixed)
+	if len(pv.cves) > 0 { // some of Ubuntu's notices name no CVE
+		s += " (" + listLimit(pv.cves, 4) + ")"
+	}
+	return s
+}
+
+// list is the packages in the order of their names, each with its lists
+// sorted and without repeats.
+func (m *pkgMatches) list() []*pkgVuln {
+	out := make([]*pkgVuln, 0, len(m.byPkg))
+	for _, pv := range m.byPkg {
+		pv.cves, pv.kev, pv.unfixed = uniq(sortedCopy(pv.cves)), uniq(sortedCopy(pv.kev)), uniq(sortedCopy(pv.unfixed))
+		pv.kevUnfixed = uniq(sortedCopy(pv.kevUnfixed))
+		out = append(out, pv)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out
+}
+
+// packageVulns matches installed Debian/Ubuntu packages against advisories
+// downloaded beforehand. Matching happens here, on this machine; the package
+// list is never sent anywhere.
 func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	if !s.Has("deb_packages") || len(s.Rows("deb_packages")) == 0 {
 		return
 	}
-	eco, archive := ecosystem(s)
-	if eco == "" {
+	eco := distro(s)
+	switch {
+	case eco == "":
 		r.check(h.Name, "package advisories", "skip", "not a Debian or Ubuntu system")
-		return
+	case strings.HasPrefix(eco, "Ubuntu:"):
+		r.ubuntuPackages(h, s, v, eco)
+	default:
+		r.debianPackages(h, s, v, eco)
 	}
+}
+
+func (r *run) debianPackages(h charter.Host, s *snapshot.Snapshot, v *HostView, eco string) {
+	const archive = "Debian"
 	if _, ok := r.in.Feeds.OSVZips[archive]; !ok {
 		r.check(h.Name, "package advisories", "skip", "OSV "+archive+" data not downloaded")
-		r.cover(fmt.Sprintf("Package advisories for %s were not checked: run `whitehat feeds update -osv-ecosystems %s`.", h.Name, archive))
+		r.cover(fmt.Sprintf("Package advisories for %s were not checked: run `whitehat feeds update`.", h.Name))
 		return
 	}
 	installed := map[string]string{}
@@ -95,8 +169,7 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 		r.check(h.Name, "package advisories", "skip", err.Error())
 		return
 	}
-	byPkg := map[string]*pkgVuln{}
-	low := 0
+	m := &pkgMatches{r: r, host: h.Name, eco: eco, feed: "osv/" + archive, byPkg: map[string]*pkgVuln{}}
 	have := make([]string, 0, len(installed)) // in a fixed order, so a finding reads the same from run to run
 	for name := range installed {
 		have = append(have, name)
@@ -105,90 +178,14 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	for _, rec := range recs {
 		for _, name := range have {
 			ver := installed[name]
-			affected, fixed, urgency := rec.Match(eco, name, ver, debver.Compare)
-			if !affected {
-				continue
-			}
-			if urgency == "unimportant" || urgency == "negligible" {
-				low++
-				continue
-			}
-			pv := byPkg[name]
-			if pv == nil {
-				pv = &pkgVuln{name: name, version: ver}
-				byPkg[name] = pv
-			}
-			pv.records = append(pv.records, rec.ID)
-			cves := rec.CVEs()
-			if fixed == "" {
-				pv.unfixed = append(pv.unfixed, cves...)
-			} else if pv.fixed == "" || debver.Compare(fixed, pv.fixed) > 0 {
-				pv.fixed = fixed
-			}
-			pv.cves = append(pv.cves, cves...)
-			for _, c := range cves {
-				if _, ok := r.in.Feeds.KEV.Get(c); ok {
-					pv.kev = append(pv.kev, c)
-					if fixed == "" {
-						pv.kevUnfixed = append(pv.kevUnfixed, c)
-					} else if pv.kevFixed == "" || debver.Compare(fixed, pv.kevFixed) > 0 {
-						pv.kevFixed = fixed
-					}
-				}
-				if sc, ok := r.in.Feeds.EPSS.Get(c); ok && sc.Score > pv.maxEPSS {
-					pv.maxEPSS = sc.Score
-				}
-				n := r.note(c)
-				n.addHost(h.Name)
-				n.OSV = appendOSV(n.OSV, OSVRef{ID: rec.ID, Summary: firstN(rec.Summary, 200), Ecosystem: eco, Package: name, Fixed: fixed, Urgency: urgency})
+			if affected, fixed, urgency := rec.Match(eco, name, ver, debver.Compare); affected {
+				m.add(name, ver, fixed, urgency, rec.ID, rec.Summary, rec.CVEs())
 			}
 		}
 	}
-	names := make([]string, 0, len(byPkg))
-	for n := range byPkg {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	pkgEv := r.snapEv(s, "deb_packages")
-	var fixable, epssHigh []*pkgVuln
-	for _, n := range names {
-		pv := byPkg[n]
-		pv.cves, pv.kev, pv.unfixed = uniq(sortedCopy(pv.cves)), uniq(sortedCopy(pv.kev)), uniq(sortedCopy(pv.unfixed))
-		pv.kevUnfixed = uniq(sortedCopy(pv.kevUnfixed))
-		if pv.fixed != "" {
-			v.VulnFixable++
-		} else {
-			v.VulnUnfixed++
-		}
-		switch {
-		case len(pv.kev) > 0:
-			v.VulnKEV++
-			r.kevPackageFinding(h, pv, eco, pkgEv)
-		case pv.fixed != "" && pv.maxEPSS >= r.in.Charter.Rules.EPSSThreshold:
-			epssHigh = append(epssHigh, pv)
-		case pv.fixed != "":
-			fixable = append(fixable, pv)
-		}
-	}
-	v.VulnLow = low
-	if len(epssHigh) > 0 {
-		r.pkgGroupFinding(h, eco, pkgEv, epssHigh, "epss",
-			"high",
-			fmt.Sprintf("%s on %s %s fixes for vulnerabilities likely to be exploited soon", plural(len(epssHigh), "package", "packages"), h.Name, map[bool]string{true: "has", false: "have"}[len(epssHigh) == 1]),
-			fmt.Sprintf("These packages have security fixes available, and at least one of their vulnerabilities has an EPSS score of %.2f or more (a %.0f%% or higher estimated chance of exploitation in the next 30 days).", r.in.Charter.Rules.EPSSThreshold, r.in.Charter.Rules.EPSSThreshold*100))
-	}
-	if len(fixable) > 0 {
-		r.pkgGroupFinding(h, eco, pkgEv, fixable, "fixable",
-			"medium",
-			fmt.Sprintf("%s on %s %s security fixes available", plural(len(fixable), "package", "packages"), h.Name, map[bool]string{true: "has", false: "have"}[len(fixable) == 1]),
-			"These packages have published fixes for known vulnerabilities. None of them is on the known-exploited list or above the EPSS threshold.")
-	}
-	note := fmt.Sprintf("%d packages checked against %d OSV advisories for %s: %d with fixes available, %d with no fix yet, %d minor issues the distribution does not plan to fix", len(installed), len(recs), eco, v.VulnFixable, v.VulnUnfixed, low)
-	status := "pass"
-	if v.VulnKEV+len(epssHigh)+len(fixable) > 0 {
-		status = "fail"
-	}
-	r.check(h.Name, "package advisories", status, note)
+	status := r.packageFindings(h, s, v, m)
+	r.check(h.Name, "package advisories", status, fmt.Sprintf("%d packages checked against %d OSV advisories for %s: %d with fixes available, %d with no fix yet, %d minor issues the distribution does not plan to fix",
+		len(installed), len(recs), eco, v.VulnFixable, v.VulnUnfixed, m.low))
 	if v.ProxmoxVersion != "" {
 		left := ""
 		if len(pveBuilt) > 0 {
@@ -198,6 +195,45 @@ func (r *run) packageVulns(h charter.Host, s *snapshot.Snapshot, v *HostView) {
 	}
 }
 
+// packageFindings counts what was matched and raises the findings. It returns
+// the status of the check.
+func (r *run) packageFindings(h charter.Host, s *snapshot.Snapshot, v *HostView, m *pkgMatches) string {
+	pkgEv := r.snapEv(s, "deb_packages")
+	var fixable, epssHigh []*pkgVuln
+	for _, pv := range m.list() {
+		if pv.fixed != "" {
+			v.VulnFixable++
+		} else {
+			v.VulnUnfixed++
+		}
+		switch {
+		case len(pv.kev) > 0:
+			v.VulnKEV++
+			r.kevPackageFinding(h, pv, m, pkgEv)
+		case pv.fixed != "" && pv.maxEPSS >= r.in.Charter.Rules.EPSSThreshold:
+			epssHigh = append(epssHigh, pv)
+		case pv.fixed != "":
+			fixable = append(fixable, pv)
+		}
+	}
+	v.VulnLow = m.low
+	if len(epssHigh) > 0 {
+		r.pkgGroupFinding(h, m, pkgEv, epssHigh, "epss",
+			"high",
+			fmt.Sprintf("%s on %s %s fixes for vulnerabilities likely to be exploited soon", plural(len(epssHigh), "package", "packages"), h.Name, map[bool]string{true: "has", false: "have"}[len(epssHigh) == 1]),
+			fmt.Sprintf("These packages have security fixes available, and at least one of their vulnerabilities has an EPSS score of %.2f or more (a %.0f%% or higher estimated chance of exploitation in the next 30 days).", r.in.Charter.Rules.EPSSThreshold, r.in.Charter.Rules.EPSSThreshold*100))
+	}
+	if len(fixable) > 0 {
+		r.pkgGroupFinding(h, m, pkgEv, fixable, "fixable",
+			"medium",
+			fmt.Sprintf("%s on %s %s security fixes available", plural(len(fixable), "package", "packages"), h.Name, map[bool]string{true: "has", false: "have"}[len(fixable) == 1]),
+			"These packages have published fixes for known vulnerabilities. None of them is on the known-exploited list or above the EPSS threshold.")
+	}
+	if v.VulnKEV+len(epssHigh)+len(fixable) > 0 {
+		return "fail"
+	}
+	return "pass"
+}
 func appendOSV(list []OSVRef, o OSVRef) []OSVRef {
 	for _, x := range list {
 		if x.ID == o.ID && x.Package == o.Package {
@@ -213,15 +249,17 @@ func sortedCopy(in []string) []string {
 	return out
 }
 
-func (r *run) osvEv(eco, id, pkg string) string {
-	archive := strings.SplitN(eco, ":", 2)[0]
-	return r.feedEv("osv/"+archive, "osv:"+id, fmt.Sprintf("%s advisory %s covering %s (%s)", archive, id, pkg, eco))
+// ev records one advisory as evidence: osv:DEBIAN-CVE-…, usn:USN-….
+func (m *pkgMatches) ev(id, pkg string) string {
+	kind, _, _ := strings.Cut(m.feed, "/")
+	dist, _, _ := strings.Cut(m.eco, ":")
+	return m.r.feedEv(m.feed, kind+":"+id, fmt.Sprintf("%s advisory %s covering %s (%s)", dist, id, pkg, m.eco))
 }
 
-func (r *run) kevPackageFinding(h charter.Host, pv *pkgVuln, eco, pkgEv string) {
+func (r *run) kevPackageFinding(h charter.Host, pv *pkgVuln, m *pkgMatches, pkgEv string) {
 	ev := []string{pkgEv}
 	for _, id := range pv.records {
-		ev = append(ev, r.osvEv(eco, id, pv.name))
+		ev = append(ev, m.ev(id, pv.name))
 	}
 	for _, c := range pv.kev {
 		if id, ok := r.kevEv(c); ok {
@@ -257,16 +295,16 @@ func (r *run) kevPackageFinding(h charter.Host, pv *pkgVuln, eco, pkgEv string) 
 	})
 }
 
-func (r *run) pkgGroupFinding(h charter.Host, eco, pkgEv string, list []*pkgVuln, kind, sev, title, intro string) {
+func (r *run) pkgGroupFinding(h charter.Host, m *pkgMatches, pkgEv string, list []*pkgVuln, kind, sev, title, intro string) {
 	ev := []string{pkgEv}
 	var lines, cves []string
 	facts := map[string]string{}
 	for _, pv := range list {
-		lines = append(lines, fmt.Sprintf("%s %s → %s (%s)", pv.name, pv.version, pv.fixed, listLimit(pv.cves, 4)))
+		lines = append(lines, pv.line())
 		cves = append(cves, pv.cves...)
 		facts["pkg_"+pv.name] = pv.version + " -> " + pv.fixed
 		for _, id := range pv.records {
-			ev = append(ev, r.osvEv(eco, id, pv.name))
+			ev = append(ev, m.ev(id, pv.name))
 		}
 		if kind == "epss" {
 			for _, c := range pv.cves {

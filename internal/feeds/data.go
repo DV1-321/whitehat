@@ -227,7 +227,7 @@ func (r *OSVRecord) CVEs() []string {
 // Match evaluates whether version of name in ecosystem is affected, following
 // the OSV schema's evaluation rules for ECOSYSTEM ranges. It returns the
 // smallest fixed version above the installed one when there is one, and the
-// Debian urgency or Ubuntu priority when the record carries it.
+// Debian urgency when the record carries it.
 func (r *OSVRecord) Match(ecosystem, name, version string, cmp func(a, b string) int) (affected bool, fixed string, urgency string) {
 	for _, a := range r.Affected {
 		if a.Package.Ecosystem != ecosystem || a.Package.Name != name {
@@ -316,8 +316,11 @@ type Data struct {
 	Products *Products  // the CVE records about installed programs; nil when not indexed
 	MSRC     []*MSRCDoc // newest first
 	OSVZips  map[string]string
+	USNFiles map[string]string // Ubuntu's notices: release (noble) -> file
 	Metas    map[string]Meta
 	Problems []string
+
+	usn map[string][]USN // what UbuntuNotices read
 }
 
 // LoadOptions limit what is read.
@@ -331,7 +334,7 @@ func (s *Store) Load(opt LoadOptions) *Data {
 	if opt.MSRCMonths <= 0 {
 		opt.MSRCMonths = 6
 	}
-	d := &Data{OSVZips: map[string]string{}, Metas: map[string]Meta{}}
+	d := &Data{OSVZips: map[string]string{}, USNFiles: map[string]string{}, Metas: map[string]Meta{}}
 	if metas, err := s.AllMeta(); err == nil {
 		for _, m := range metas {
 			d.Metas[m.Source] = m
@@ -383,10 +386,15 @@ func (s *Store) Load(opt LoadOptions) *Data {
 		}
 		f.Close()
 	}
-	for _, eco := range []string{"Debian", "Ubuntu", "Go"} {
+	for _, eco := range []string{"Debian", "Go"} {
 		src, _ := OSVSource(eco)
 		if _, err := os.Stat(s.path(src.File)); err == nil {
 			d.OSVZips[eco] = s.path(src.File)
+		}
+	}
+	for _, u := range ubuntuReleases {
+		if p := s.path(USNSource(u.name).File); fileThere(p) {
+			d.USNFiles[u.name] = p
 		}
 	}
 	for i, id := range s.msrcDocs() {
@@ -401,6 +409,11 @@ func (s *Store) Load(opt LoadOptions) *Data {
 		d.MSRC = append(d.MSRC, doc)
 	}
 	return d
+}
+
+func fileThere(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // OSVRecords streams an ecosystem archive and keeps the records for which

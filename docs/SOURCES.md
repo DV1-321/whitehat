@@ -11,7 +11,7 @@ report lists them.
 | CISA KEV | Vulnerabilities known to be exploited in the wild | https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json, with CISA's own mirror https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json as fallback | CC0 1.0 per CISA's kev-data repository | Raising severity, the watch list, knowledge notes |
 | FIRST EPSS | Daily probability that each CVE is exploited in the next 30 days | https://epss.empiricalsecurity.com/epss_scores-current.csv.gz | Published free and openly by FIRST; FIRST's site terms apply. Credit FIRST EPSS when publishing scores; check the terms before redistributing. | Ranking fixable vulnerabilities (threshold in the charter) |
 | OSV.dev, Debian | Debian security tracker data converted to OSV by OSV.dev | https://storage.googleapis.com/osv-vulnerabilities/Debian/all.zip | OSV.dev does not state a license for this conversion. Treat as local-use only. | Version-exact matching of installed Debian / Proxmox packages |
-| OSV.dev, Ubuntu (optional) | Canonical's Ubuntu security notices in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Ubuntu/all.zip | CC-BY-SA 4.0 (Canonical) | Ubuntu hosts |
+| Ubuntu security notices (USN) | What Canonical fixed in each Ubuntu release, and the package version that has the fix: one OVAL file for each release, about 10 MB for all ten | https://security-metadata.canonical.com/oval/com.ubuntu.`<release>`.usn.oval.xml.bz2 (`noble` for 24.04) | CC-BY-SA 4.0 (Canonical) | Installed packages and the running kernel of Ubuntu hosts (see "Ubuntu") |
 | OSV.dev, Go | The Go vulnerability database and GitHub advisories for Go modules, in OSV form | https://storage.googleapis.com/osv-vulnerabilities/Go/all.zip | CC-BY 4.0 | Go modules and Go standard libraries found inside programs (docs/AGENT.md, "How programs were built") |
 | Microsoft MSRC | Monthly security releases in CVRF form, including fixed build numbers | https://api.msrc.microsoft.com/cvrf/v3.0/updates and `/cvrf/v3.0/cvrf/<yyyy-Mmm>` | Microsoft terms of use; public API, no key needed. Local use only. | Windows build vs. fixed build; .NET Framework updates vs. installed updates; exploited flags |
 | CISA Vulnrichment (SSVC) | CISA's own decision points for each CVE it has looked at: is it being exploited, does a public proof of concept exist, can an attack be automated, how much does an attacker gain | https://codeload.github.com/cisagov/vulnrichment/tar.gz/refs/heads/develop (the whole repository as one archive, about 115 MB) | CC0 1.0 per CISA's vulnrichment repository | The order to fix in: "a public exploit exists" and "an attack can be automated"; knowledge notes; installed Windows programs against the versions a record names |
@@ -23,10 +23,37 @@ nothing about which CVEs your hosts have. whitehat reads it once and keeps
 two indexes: 7 MB of three words per CVE (`ssvc/index.csv`; only the words
 SSVC defines are kept), and the records about the programs in the list below
 (`ssvc/products.jsonl`, about 2 MB). Leave it out with
-`-sources kev,epss,osv,msrc,feodo,drop,drop6,release`.
+`-sources kev,epss,osv,usn,msrc,feodo,drop,drop6,release`.
+
+## Ubuntu
+
+Canonical names these files as the way to find the patches a computer is
+missing (https://documentation.ubuntu.com/security/security-updates/oval/).
+whitehat fetches those of all ten releases it knows, 14.04 to 26.10, so the
+download says nothing about which release your hosts run; a file that did not
+change is not sent again. The comparison is done on your machine.
+
+- **Only what Ubuntu has fixed.** A weakness that Canonical knows of but has
+  not fixed yet is not in a notice. The report says so.
+- **Ubuntu Pro.** For some programs Canonical gives the fixed version only to
+  computers with Ubuntu Pro, which is free for personal use on up to five
+  computers (https://ubuntu.com/pro). On a computer without it these are a
+  finding of their own, because the normal updates do not bring them. whitehat
+  sees that a computer has Pro by a package version, or a waiting update, that
+  comes from it.
+- **The kernel.** The running kernel is compared, not only the installed one.
+  When a fixed kernel is installed and waits for a restart, the finding about
+  the restart covers it. A container, or Linux inside Windows, runs a kernel
+  that is not its own and is not judged by it.
+- **One package from two sources.** A compiler and its cross build both make
+  some packages, and a notice then gives two fixed versions for one name. The
+  lower decides.
+
+Until 0.3.80 whitehat used OSV.dev's copy of the same notices, which is close
+to 1 GB and was downloaded only on request. It is not used any more: the next
+download removes it, and `-osv-ecosystems Ubuntu` is accepted and does nothing.
 
 ## Installed programs
-
 The same records say which product and which versions a weakness is in.
 whitehat compares them with the programs installed on a Windows host, on
 your machine; the list of programs is sent nowhere. Two limits are kept on
@@ -171,7 +198,7 @@ The terms, as plain facts: Feodo Tracker's list is CC0. Spamhaus's DROP lists
 are free of charge; Spamhaus asks that they be fetched automatically no more
 often than once an hour (whitehat fetches them once a day), and its terms
 forbid using the Spamhaus name in marketing. Neither list ships with whitehat.
-Leave them out with `-sources kev,epss,osv,msrc,ssvc,release`.
+Leave them out with `-sources kev,epss,osv,usn,msrc,ssvc,release`.
 
 ## How often
 
@@ -217,7 +244,7 @@ the version from the newest release's list of hashes instead
 (`https://github.com/DV1-321/whitehat/releases/latest/download/SHA256SUMS.txt`),
 which GitHub does not limit that way. When
 a newer one exists, the live overview shows "Update available" with a link to
-its release page. Leave it out with `-sources kev,epss,osv,msrc,ssvc,feodo,drop,drop6`.
+its release page. Leave it out with `-sources kev,epss,osv,usn,msrc,ssvc,feodo,drop,drop6`.
 
 Nothing in that reply is trusted beyond the number. What may be installed is
 decided by the signature of the release's owner over its list of hashes, which

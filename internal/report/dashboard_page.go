@@ -447,7 +447,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 {{end}}</div>
 {{end}}{{end}}{{with .Feeds}}<form class="card feeds tech" id="feeds" method="post"><strong>Threat data is updated every {{.Every}}</strong> while this page is running.{{if .Last}} {{.Last}}{{end}}
 <div class="every">Update every: {{range .Choices}}<button formaction="/feeds-every/{{.Minutes}}#feeds"{{if .Current}} disabled{{end}}>{{.Label}}</button> {{end}}</div>
-<span class="muted">It downloads CISA KEV, EPSS, OSV and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
+<span class="muted">It downloads CISA KEV, EPSS, OSV, Ubuntu and Microsoft release data, and only what has changed since the last check. It uses the internet and sends nothing about your hosts.</span></form>{{end}}
 <p class="muted easy">The buttons run whitehat on this computer. Windows asks you before anything is changed.</p>
 <p class="muted tech">The buttons run whitehat on this computer, as you. Fix protections, Emergency stop and Reconnect change this computer only if the charter allows it; Start with this computer, Update now and Self-repair change whitehat itself here. Windows asks you before each of them. Trim logs removes old dated files from the environment folder. Check this computer again reads this computer and changes nothing on it; no button reads another computer unless the charter lets whitehat reach it. The page is served only to this computer.</p></section>{{end}}
 

@@ -133,7 +133,7 @@ Usage:
   whitehat collect-android [-env dir] [-host name] [-list]    read an Android phone on a USB cable (adb; you approve it on the phone)
   whitehat collect-k8s -host name [-list]                     read the Kubernetes cluster this runs in; the command of the pod that deploy/k8s-collector sets up (GET requests only)
   whitehat mcp      -env dir [-data dir]                      answer an AI client's questions about this environment over a pipe (Model Context Protocol): read-only tools, nothing that changes anything (charter: mcp)
-  whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, MSRC, SSVC)
+  whitehat feeds    update|status [-data dir]                 fetch or show threat data (KEV, EPSS, OSV, USN, MSRC, SSVC)
   whitehat assess   [-env dir] [-data dir] [-model name] [-pdf] write the model, knowledge notes and report
   whitehat report   -period daily|weekly|monthly [-env dir] [-pdf]  write a digest: what is open, new and resolved
   whitehat dashboard [-env dir] [-open]                       write the one-page overview (reports/dashboard.html) and open it
@@ -604,13 +604,13 @@ func cmdCollect(ctx context.Context, args []string) error {
 
 func cmdFeeds(ctx context.Context, args []string) error {
 	if len(args) == 0 || (args[0] != "update" && args[0] != "status") {
-		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,msrc,ssvc,feodo,drop,drop6,release]")
+		return fmt.Errorf("usage: whitehat feeds update|status [-data dir] [-sources kev,epss,osv,usn,msrc,ssvc,feodo,drop,drop6,release]")
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("feeds "+sub, flag.ExitOnError)
 	data := fs.String("data", defaultData(), "folder for downloaded threat data (env WHITEHAT_DATA)")
-	sources := fs.String("sources", "kev,epss,osv,msrc,ssvc,feodo,drop,drop6,release", "which sources to update; feodo, drop and drop6 are public lists of known attacker addresses, downloaded whole (nothing about this computer is sent); release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
-	osvEco := fs.String("osv-ecosystems", "Debian,Go", "OSV ecosystems to download (Debian, Ubuntu, Go)")
+	sources := fs.String("sources", "kev,epss,osv,usn,msrc,ssvc,feodo,drop,drop6,release", "which sources to update; usn is Ubuntu's own security notices, a small file for each release; feodo, drop and drop6 are public lists of known attacker addresses, downloaded whole (nothing about this computer is sent); release is whitehat's own list of published versions, so the overview can say when a newer one exists (nothing is downloaded or installed)")
+	osvEco := fs.String("osv-ecosystems", "Debian,Go", "OSV ecosystems to download (Debian, Go)")
 	months := fs.Int("msrc-months", 6, "how many months of Microsoft security releases to keep")
 	parse(fs, args[1:])
 	st := feeds.NewStore(*data)

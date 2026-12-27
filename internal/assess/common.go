@@ -21,6 +21,7 @@ var staleAfter = map[string]time.Duration{
 	"kev":  72 * time.Hour,
 	"epss": 72 * time.Hour,
 	"osv":  7 * 24 * time.Hour,
+	"usn":  7 * 24 * time.Hour,
 	"msrc": 35 * 24 * time.Hour,
 	// The lists of known attacker addresses: Feodo Tracker changes within
 	// hours, the DROP lists within days.
@@ -36,9 +37,13 @@ func (r *run) feedStatus() {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	ubuntu := r.ubuntuFeeds()
 	for _, k := range keys {
 		m := r.in.Feeds.Metas[k]
 		kind := strings.SplitN(k, "/", 2)[0]
+		if kind == "usn" && !ubuntu[k] {
+			continue
+		}
 		fs := FeedStatus{Source: k, FetchedAt: m.FetchedAt, SHA256: m.SHA256, License: m.License, URL: m.URL}
 		// Monthly Microsoft documents describe the past and are meant to be old;
 		// only the release list can go stale.

@@ -73,9 +73,11 @@ type MSRCRef struct {
 	Exploited                  bool
 }
 
-// OSVRef is a CVE's appearance in an OSV advisory.
+// OSVRef is a CVE's appearance in a distribution's advisory (OSV for Debian,
+// Ubuntu's own notices).
 type OSVRef struct {
 	ID, Summary, Ecosystem, Package, Fixed, Urgency string
+	Feed                                            string // the threat data it is from: osv/Debian, usn/noble
 }
 
 // noteIDRe is the shape of an identifier that may get a knowledge note. The

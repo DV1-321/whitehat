@@ -456,7 +456,7 @@ func noteMarkdown(res *assess.Result, n *assess.CVENote) string {
 			use = use || f.Source == "msrc/"+m.Month
 		}
 		for _, o := range n.OSV {
-			use = use || f.Source == "osv/"+strings.SplitN(o.Ecosystem, ":", 2)[0]
+			use = use || f.Source == o.Feed
 		}
 		if use {
 			w("  - source: %s\n    url: %s\n    retrieved: %s\n    sha256: %s\n    license: %q\n", f.Source, f.URL, f.FetchedAt.UTC().Format(time.RFC3339), f.SHA256, f.License)
@@ -513,7 +513,7 @@ func noteMarkdown(res *assess.Result, n *assess.CVENote) string {
 		w("\n")
 	}
 	if len(n.OSV) > 0 {
-		w("## Distribution advisories (OSV)\n\n")
+		w("## Distribution advisories\n\n")
 		for _, o := range n.OSV {
 			fixed := "no fixed version yet"
 			if o.Fixed != "" {
