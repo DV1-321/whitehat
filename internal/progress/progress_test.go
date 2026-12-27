@@ -69,6 +69,9 @@ func TestPercentBounds(t *testing.T) {
 	if p := n.Percent(); p != 95 {
 		t.Errorf("near the end, never full before it ends: %d", p)
 	}
+	if !n.AtWork(now) || !n.AtWork(now.Add(Quiet-time.Minute)) || n.AtWork(now.Add(Quiet)) {
+		t.Error("at work for as long as the longest change may take, and no longer")
+	}
 	if !n.Running(now) || n.Stopped(now) || !n.Stopped(now.Add(Stale)) {
 		t.Error("running and stopped")
 	}

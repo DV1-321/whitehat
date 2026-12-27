@@ -134,6 +134,7 @@ type passkeyView struct {
 	IDs                   string // the registered credential ids, space separated
 	HasPass               bool
 	AddAction, PassAction string
+	Here, Before          string // the page's address, and the one it had to leave; "": none
 }
 
 func (s *Server) passkeyView(st *auth.State, title, msg string) passkeyView {
@@ -142,7 +143,11 @@ func (s *Server) passkeyView(st *auth.State, title, msg string) passkeyView {
 		ids = append(ids, p.ID)
 	}
 	user := sha256.Sum256([]byte("whitehat owner " + s.Env))
-	return passkeyView{Title: title, Msg: msg, Challenge: s.challenge(), RP: auth.RPID(s.origin()),
+	before := ""
+	if s.Left != 0 {
+		before = "localhost:" + strconv.Itoa(s.Left)
+	}
+	return passkeyView{Title: title, Msg: msg, Here: s.Host, Before: before, Challenge: s.challenge(), RP: auth.RPID(s.origin()),
 		User: base64.RawURLEncoding.EncodeToString(user[:16]), IDs: strings.Join(ids, " "), HasPass: st.HasPassphrase(),
 		AddAction: "/settings/passkey/add#signin", PassAction: "/settings/passphrase#signin"}
 }
@@ -204,8 +209,8 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if r.Method == http.MethodGet && path == "/live" {
 		// The page's own question, not the person: it keeps the sign-in alive
-		// only while a fix runs, which is being watched.
-		if !st.Decided() || st.Required() && !s.signedInAs(r, s.fixing()) {
+		// only while a fix is at work, which is being watched.
+		if !st.Decided() || st.Required() && !s.signedInAs(r, s.atWork()) {
 			http.Error(w, "sign in", http.StatusUnauthorized)
 			return true
 		}

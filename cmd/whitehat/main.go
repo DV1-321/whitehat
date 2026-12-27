@@ -1459,14 +1459,14 @@ func cmdUI(ctx context.Context, args []string) error {
 	// The page is addressed as "localhost": a passkey is bound to a name,
 	// and browsers accept that one and no IP address. Some browsers try
 	// localhost over IPv6 first, so that side listens too when it can.
-	ln, ln6, err := listenSteady(envAbs, *port)
+	ln, ln6, left, err := listenSteady(envAbs, *port)
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	tcp := ln.Addr().(*net.TCPAddr)
-	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: secret, Host: fmt.Sprintf("localhost:%d", tcp.Port), Stop: stop}
+	s := &ui.Server{Env: envAbs, Data: dataAbs, Exe: exe, Token: secret, Host: fmt.Sprintf("localhost:%d", tcp.Port), Left: left, Stop: stop}
 	s.PoolBundle = func(id *pool.Identity) (*pool.Bundle, []pool.Kept, error) {
 		c, err := charter.Load(filepath.Join(envAbs, "CHARTER.md"))
 		if err != nil {
@@ -1537,6 +1537,9 @@ func cmdUI(ctx context.Context, args []string) error {
 	go s.AutoPool(ctx)
 	addr := "http://" + s.Host + "/?t=" + s.Token
 	fmt.Fprintf(os.Stderr, "whitehat ui: serving %s to this computer only.\n  %s\nPress Ctrl+C, or \"Stop this page\", to end it.\n", envAbs, addr)
+	if left != 0 {
+		fmt.Fprintf(os.Stderr, "The page has a new address: another program has the one it used before, localhost:%d. Do not type your passphrase there.\n", left)
+	}
 	if !*noOpen {
 		if err := openInBrowser(addr); err != nil {
 			fmt.Fprintln(os.Stderr, err)

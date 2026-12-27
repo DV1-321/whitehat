@@ -40,11 +40,17 @@ your account's lock screen.
 - The page is addressed as `http://localhost:<port>`. A passkey is bound to
   that name, to the page's own address and to a fresh random value each
   time, so an answer cannot be used twice or by another page.
+- The page keeps its port from one start to the next, so the browser still
+  offers the passphrase it saved. When another program has taken that port,
+  the page starts on a new one, and the sign-in page says so and names the
+  old address: whoever holds it now, which can be another account of this
+  computer, would get what you type there.
 - The welcome, sign-in and Settings pages load one small fixed script, which
   asks the browser for the passkey and nothing else. The overview page loads
   another, which keeps the bar of a running fix up to date and closes the
   page's drawers; its questions do not keep a sign-in alive unless a fix is
-  running.
+  at work. A fix that broke off without saying so counts as at work for an
+  hour.
 - Both cookies are marked `Secure`. Chrome, Edge and Firefox accept that for
   `http://localhost`. Safari may not; it is not tested.
 - `signin.json` in the environment folder holds the hash and the public keys.

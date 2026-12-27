@@ -27,6 +27,11 @@ const Name = "progress.json"
 // is generous.
 const Stale = 3 * time.Hour
 
+// Quiet is how long a fix at work may go without news. The longest change
+// whitehat makes is stopped after 50 minutes, so one that was not heard from
+// for longer has most likely ended without saying so.
+const Quiet = time.Hour
+
 // Shown is how long the page shows how a fix ended, unless closed earlier.
 const Shown = 30 * time.Minute
 
@@ -117,6 +122,12 @@ func Clear(env string) error {
 // Running reports whether the fix has not ended and was heard from lately.
 func (n Note) Running(now time.Time) bool {
 	return n.Ended.IsZero() && now.Sub(n.Updated) < Stale
+}
+
+// AtWork is Running for what should not go on for hours because a fix broke
+// off without a word: keeping an open page signed in.
+func (n Note) AtWork(now time.Time) bool {
+	return n.Ended.IsZero() && now.Sub(n.Updated) < Quiet
 }
 
 // Stopped reports whether the fix went quiet without ending.

@@ -108,6 +108,30 @@ func TestLive(t *testing.T) {
 	if code, _, _ := ask(s, jar, "GET", "/live", nil); code != http.StatusUnauthorized {
 		t.Errorf("after 40 minutes of questions only: %d", code)
 	}
+	// While a fix is at work they do keep it, for the page is being watched.
+	// A fix that broke off without a word does so for an hour and no longer.
+	if code, _, _ := ask(s, jar, "POST", "/signin/passphrase", url.Values{"pass": {"correct horse"}}); code != http.StatusSeeOther {
+		t.Fatalf("signing in again: %d", code)
+	}
+	n.Started, n.Since, n.Updated, n.Ended, n.Outcome = now, now, now, time.Time{}, ""
+	if err := progress.Save(s.Env, n); err != nil {
+		t.Fatal(err)
+	}
+	began := now
+	for now.Sub(began) < 55*time.Minute {
+		now = now.Add(5 * time.Minute)
+		live()
+	}
+	lasted := time.Duration(0)
+	for lasted == 0 && now.Sub(began) < 4*time.Hour {
+		now = now.Add(5 * time.Minute)
+		if code, _, _ := ask(s, jar, "GET", "/live", nil); code == http.StatusUnauthorized {
+			lasted = now.Sub(began)
+		}
+	}
+	if lasted < progress.Quiet || lasted > progress.Quiet+sessionIdle+5*time.Minute {
+		t.Errorf("a fix that went silent kept the page signed in for %v", lasted)
+	}
 	// Without the page's cookies there is nothing to ask at all.
 	if code, _, _ := ask(s, map[string]string{}, "GET", "/live", nil); code == 200 {
 		t.Error("/live answered a stranger")

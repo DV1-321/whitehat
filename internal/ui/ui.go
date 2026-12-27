@@ -92,10 +92,13 @@ type Server struct {
 	Exe       string // this program
 	Token     string
 	Host      string // the listening address, e.g. 127.0.0.1:49152
-	Run       func(ctx context.Context, args []string) (string, error)
-	Elevate   func(args []string) error // start this program elevated; nil: the real thing
-	Stop      func()
-	Now       func() time.Time
+	// Left is the port the page had before, when another program has it now;
+	// 0: the page is where it was. The sign-in page then says so.
+	Left    int
+	Run     func(ctx context.Context, args []string) (string, error)
+	Elevate func(args []string) error // start this program elevated; nil: the real thing
+	Stop    func()
+	Now     func() time.Time
 	// Zone is the time the page's times are said in; nil: this computer's.
 	Zone *time.Location
 	// Suggest asks a local model which buttons fit a typed request; nil: the

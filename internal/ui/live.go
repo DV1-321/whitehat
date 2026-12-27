@@ -204,9 +204,11 @@ func (s *Server) live(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// fixing reports whether a fix runs now: the page is then being watched, and
-// its questions keep the sign-in alive as its reloads did.
-func (s *Server) fixing() bool {
+// atWork reports whether a fix is at work now: the page is then being
+// watched, and its questions keep the sign-in alive as its reloads did. A fix
+// that broke off without saying so does that for an hour, not for the three
+// after which the page calls it stopped.
+func (s *Server) atWork() bool {
 	n, ok := progress.Load(s.Env)
-	return ok && n.Running(s.now())
+	return ok && n.AtWork(s.now())
 }

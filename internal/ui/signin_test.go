@@ -107,6 +107,15 @@ func TestWelcomeAndPassphrase(t *testing.T) {
 			t.Errorf("%s without sign-in: %d, ran %d", p, code, ran)
 		}
 	}
+	// A page that had to leave its port says so where the passphrase is asked.
+	if _, page, _ := ask(s, other, "GET", "/signin", nil); strings.Contains(page, "new address") {
+		t.Error("the page did not move, and says it did")
+	}
+	s.Left = 50123
+	if _, page, _ := ask(s, other, "GET", "/signin", nil); !strings.Contains(page, "This page has a new address: "+host) || !strings.Contains(page, "localhost:50123") {
+		t.Error("the page moved and does not say so")
+	}
+	s.Left = 0
 	if _, page, _ := ask(s, other, "GET", "/signin", nil); !strings.Contains(page, "With your passphrase") {
 		t.Error("the sign-in page after a refused button")
 	}

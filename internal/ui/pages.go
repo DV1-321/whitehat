@@ -145,6 +145,7 @@ var signinTmpl = template.Must(template.New("signin").Parse(pageHead + `<main cl
 <div class="brand">Tenkai<span>Security</span></div>
 <h1>Sign in</h1>
 {{if .Msg}}<div class="card msg failed">{{.Msg}}</div>{{end}}
+{{if .Before}}<div class="card msg"><b>This page has a new address: {{.Here}}</b><p>Another program is using the old one, {{.Before}}. If a tab or a bookmark still opens {{.Before}}, close it, and never type your passphrase there.</p></div>{{end}}
 {{if .IDs}}<div class="card"><h3>With your passkey</h3>
 <form method="post" action="/signin/passkey" data-passkey="get" data-challenge="{{.Challenge}}" data-rp="{{.RP}}" data-ids="{{.IDs}}">` + passkeyFields + `
 <button>Use a passkey</button><span class="pkmsg" role="status"></span></form></div>{{end}}
