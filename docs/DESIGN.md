@@ -235,7 +235,8 @@ Collecting, assessing and reporting change nothing. The paths that do:
 * **Fix this, Fix all, undo, recheck.** A finding that has a built-in fix
   offers it (`whitehat fix`, or the button). "Fix all" runs the one-press
   fixes in turn and adds no permission. Each change is logged in
-  `remediation-log.jsonl`; `-undo` puts back what can be put back. A fix ends
+  `remediation-log.jsonl`; Undo puts back what can be put back, and whitehat
+  does not make that fix again by itself until somebody asks for it. A fix ends
   with `whitehat recheck`: the same read-only collection, then an
   assessment, so a finding leaves the list because the new inventory no
   longer shows the problem, not because a fix ran.

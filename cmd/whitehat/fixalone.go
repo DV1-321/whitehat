@@ -37,8 +37,8 @@ import (
 //     host over the person's SSH access (only with remote_fixes: alone), in
 //     the round.
 //
-// Every fix is logged as made alone, so the overview lists it and "whitehat
-// fix -undo -key" reverses it, and one phone message says how many were made.
+// Every fix is logged as made alone, so the page lists it with Undo beside it,
+// and one phone message says how many were made.
 // A fix is tried at most agent.MaxTries times for one finding (tries.go).
 
 // alonePlans picks, from everything one press would fix, what this part may

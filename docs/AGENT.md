@@ -317,7 +317,9 @@ Every fix whitehat makes is followed for 30 days. The overview says, for each:
 - held: a later inventory no longer shows the problem;
 - ran, part left: an update that covers only part of a finding (winget, for
   the programs it names) ran, and a later inventory still has that finding
-  for what the update could not change; the finding says what is left;
+  for what the update could not change; the finding says what is left. The
+  same goes for a blocked address while the finding about the contact before
+  the block is still there;
 - did not hold: a later inventory still has a finding that names the fix.
 
 A fix you undo is no longer followed.

@@ -30,8 +30,8 @@ import (
 //     so the press is enough there;
 //   - each shows what it would do and waits for a second press (AsksFirst), so
 //     "Fix all" and a run alone never do one;
-//   - each is logged as a targeted fix is, and "whitehat fix -undo -key"
-//     reverses it; each is also written to the evidence record.
+//   - each is logged as a targeted fix is, and Undo reverses it (undo.go);
+//     each is also written to the evidence record.
 
 // Native is one such fix.
 type Native struct {

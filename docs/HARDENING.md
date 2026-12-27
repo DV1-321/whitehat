@@ -391,13 +391,15 @@ the computer.
   within 24 hours, the card says so. Something is switching it off: you, a
   program you installed, or an intruder. whitehat keeps switching it on; the
   question of who is yours.
-- **Undoing.** `whitehat remediate -env <dir> -undo uac-on` (or `uac-prompt`)
-  puts User Account Control back as it was. `-undo firewall-on` and
-  `-undo firewall-inbound` put Windows Firewall back as the log says it was,
-  for the network types that fix changed and no others; when the log does
-  not say which, nothing is changed. whitehat does not switch an antivirus
-  off; do that in Windows Security if you meant it. Answer "I expect this"
-  on the finding, or it is switched on again within the hour.
+- **Undoing.** Press Undo on the Activity page, or run `whitehat remediate
+  -env <dir> -undo uac-on` (or `uac-prompt`): User Account Control is back as
+  it was. `firewall-on` and `firewall-inbound` put Windows Firewall back as the
+  log says it was, for the network types that fix changed and no others; when
+  the log does not say which, nothing is changed. What you took back is not
+  switched on again by itself (see "Taking a fix back"). whitehat does not
+  switch an antivirus off; do that in Windows Security if you meant it, and
+  answer "I expect this" on the finding, or it is switched on again within the
+  hour.
 - **Stopping.** Choose **Fix what I press Fix this on** under Settings, or set
   the rule back to `auto_actions | approve` yourself. The task then
   refuses to act at its next run. `whitehat tasks -remove` removes the task,
@@ -852,7 +854,7 @@ window does the fixes that run as you.
 | `self_update \| alone` or `follow` | `off` | Works whatever `auto_actions` says, because it touches whitehat's own program only (0.3.64 still asked for `auto_actions \| safe`, and refuses a charter without it). whitehat installs its own newer releases by itself, tries each out, and puts the version before it back when it does not work. `follow` waits until another host of this charter has run the release for two hours without trouble. See "whitehat updates itself" below. |
 | `finding_fixes \| alone` | `off` | whitehat applies by itself what "Fix all" applies at one press: the built-in fix of each open finding of medium severity or worse, the most severe first, where that fix can be undone or installs an update. What changes this computer runs in the hourly task with administrator rights; what runs as you, or on another host over your SSH access (only with `remote_fixes \| alone`), runs in the round. Needs `auto_actions \| safe`. Each fix is logged as made alone, listed on the overview, counted in one phone message, and tried at most three times (at once, six hours later, a day later); after that the finding is on the round's list as urgent. Each finding it tried says, on the overview, what the fix answered the last time. It never applies a fix that removes something for good, a model's pick, or anything for a finding you expect. What it widens: a finding is built from an inventory. Whoever can write a host's inventory can have whitehat apply, on that host, a built-in fix that host's findings name: switch a service off, install an update. It cannot word a command: the fix and its target are checked against the compiled-in list. |
 | `auto_answers \| alike` | `off` | A finding you answered "I expect this" three times in a row, each confirmed with administrator rights at this computer, is set aside when it shows something more, as "Always expect this here" would. The overview and the round's list name each one, and "I do not expect this" ends it. Never a critical finding, a warning sign, a finding about someone acting on the host, or one more severe than at your last answer. What it widens: something new inside a kind of finding you have always accepted is not put to you as a question. It is still listed. |
-| `containment \| auto` | `off` | What `allowed` allows (a person blocks one address), and: the live watch blocks by itself an address this computer is talking with when a list of known attacker addresses names it. One address, never one inside the home network or one the charter names; undone like any block (see "Known attacker addresses"). |
+| `containment \| auto` | `off` | What `allowed` allows (a person blocks one address), and: the live watch blocks by itself an address this computer is talking with when a list of known attacker addresses names it. One address, never one inside the home network or one the charter names, nor one you unblocked. Undo is on the Activity page (see "Known attacker addresses"). |
 | `live_drill \| weekly` | `off` | whitehat's hourly task with administrator rights tests its alarms once a week: the antivirus test file, a switched-off test account it adds and removes, and a test phone message. It removes what it made (see "The weekly alarm test"). |
 | `unused_ports \| close` | `off` | With `auto_actions \| safe`, whitehat blocks by itself the incoming connections to a port nothing connected to for 30 days, one firewall rule each, undone from the finding (see "Closing what nobody uses"). |
 | `model_fixes \| approve` | `off` | For a finding with no built-in fix, a local model may point at one of the built-in fixes. It writes no command, and its pick runs only after you have read it and approved it. |
@@ -870,7 +872,7 @@ runs from a folder any user can write to.
   wrong or forged finding that names something else (the antivirus service,
   say) gets "left alone".
 - It only disables. Nothing is deleted or uninstalled. The earlier setting is
-  logged, and `whitehat fix -undo -key <finding>` puts it back.
+  logged, and Undo puts it back (see "Taking a fix back").
 - A finding that comes from the event log (a service installed last week) can
   outlive the thing it reports. The fix then says the service is gone and
   changes nothing; the finding clears when the event is older than the window.
@@ -893,6 +895,27 @@ the one fix that downloads an installer itself, so it is narrow:
   signature of the OpenJS Foundation, Node.js's maker, on it.
 - Then Windows' own installer installs it over the one that is there. Nothing
   is removed. Like every update it cannot be undone.
+
+**Taking a fix back.** The Activity page has Undo beside each change whitehat
+made by itself, and lists under "Take a fix back" every change it can reverse.
+In a window, `whitehat fix -env <dir> -undo -list` names them and `-undo -id
+<name>` takes one back.
+
+- Undo goes by whitehat's own log. What takes administrator rights on this
+  computer goes by the log only administrators can change, so a program running
+  as you cannot have whitehat "undo" something it never did.
+- **It stays taken back.** Acting alone, Fix all and the live watch leave out
+  what you took back, until a person asks for that very fix again: Fix this on
+  the finding, or Fix protections. The finding stays on the list and says that
+  its fix was taken back; "I expect this" takes it off the list.
+- **Two computers that look after each other** (`remote_fixes | alone`): before
+  whitehat fixes something on the other computer by itself, it asks the
+  whitehat there what was taken back on it, and leaves that alone. A whitehat
+  of release 0.3.80 or earlier does not know the question; there the fix may be
+  made again.
+- An installed update cannot be taken back, and neither can a protection whose
+  switch is in Windows Security only.
+
 **After a fix on this computer, whitehat reads it again.** A finding is
 written from the last collection, so one you just fixed would stay on the list
 for up to a day. `whitehat fix` and `whitehat remediate -apply` therefore end
@@ -1706,8 +1729,10 @@ matched here. Two parts of whitehat look for them:
   watch also blocks that one address at this computer's firewall for 7 days
   (see "Blocking one address"): IPv4 only, never an address inside the home
   network or one the charter names, only while the watch runs as
-  administrator and the seal is intact, and each address once while the watch
-  runs. With `allowed` or `off` it only tells you.
+  administrator and the seal is intact. The block is listed on the Activity
+  page with Undo and the day it ends; an address you took back is not blocked
+  again until you press Fix this on its finding, which blocks it for good. With
+  `allowed` or `off` the watch only tells you.
 
   An address in a DROP range that connected **to** a service of this
   computer is another matter. When a computer offers something on the
@@ -1886,8 +1911,8 @@ safe`, the hourly task closes such ports by itself: before each one it reads
 the record again, and a port somebody used since the last assessment stays
 open. It acts only on a record in the machine-wide folder that only
 administrators could have written, logs every port it closes as made alone,
-lists it under "What whitehat did by itself" with the command that undoes it,
-sends one phone message, and Undo on the finding reverses it as before. It
+lists it under "What whitehat did by itself" with Undo beside it,
+sends one phone message, and leaves open a port you opened again. It
 never closes by itself the ports people use to reach a computer from another
 one (SSH 22, Remote Desktop 3389, VNC 5900, Windows remote management 5985 and
 5986), since that could leave a computer without a screen out of reach; those
@@ -2047,8 +2072,12 @@ forged. IPv4 only, on every system: an IPv6 address is refused.
   firewall is changed, and the firewall is read back afterwards.
 - `-undo <address>` or `-undo-all` takes the block off. `-status` compares the
   record with the firewall and changes nothing.
-- `-for 24h` notes when a block is meant to end; `whitehat contain -expire`
-  takes off the ones that are due.
+- `-for 24h` ends a block by itself: the hourly task takes it off when its time
+  is up, and so does `whitehat contain -expire`. When that is, is kept where
+  only administrators can write, so a program running as you cannot bring it
+  forward. Blocking the address again without `-for` makes the block last.
+- Each block is in whitehat's log of changes, so Undo on the Activity page takes
+  it off as well.
 
 What it does on each system:
 
