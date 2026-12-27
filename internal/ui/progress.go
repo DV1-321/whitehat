@@ -40,6 +40,9 @@ func (s *Server) background(f func()) {
 // fixRunning reports, with what to say, whether a fix is still under way.
 func (s *Server) fixRunning() (string, bool) {
 	if n, ok := progress.Load(s.Env); ok && n.Running(s.now()) {
+		if n.Undoing() {
+			return "whitehat is still taking a fix back (" + n.Title + "). Wait for it to finish; the bar at the top shows how far it is.", true
+		}
 		return "A fix is still running (" + n.Title + "). Wait for it to finish; the bar at the top shows how far it is.", true
 	}
 	return "", false
@@ -93,6 +96,9 @@ func (s *Server) start(at runAt, host, title, key string, minutes int, args []st
 		n.Doing, n.Act = "", approveText()
 	case atAsYou:
 		n.Steps, n.Doing = []string{progress.Fix}, "Fixing on "+host+"."
+	}
+	if n.Undoing() && n.Doing != "" {
+		n.Doing = "Taking it back on " + host + "."
 	}
 	if err := progress.Save(s.Env, n); err != nil {
 		if !local {
@@ -244,6 +250,9 @@ func (s *Server) settle(key, out string, err error) {
 			n.Outcome, n.Result = progress.Failed, "This did not work: "+sentence(err.Error())
 		default:
 			n.Outcome, n.Result = progress.Unchecked, "The fix ran. The details say what it did."
+			if n.Undoing() {
+				n.Result = "It ran. The details say what it did."
+			}
 		}
 	}
 	progress.Save(s.Env, n)
@@ -274,7 +283,7 @@ func (s *Server) gone(key string) {
 		progress.Save(s.Env, n)
 		return
 	}
-	n.Outcome, n.Result = progress.Failed, "The fix stopped before it finished: its window was closed, or it broke off. The details say how far it got."
+	n.Outcome, n.Result = progress.Failed, "This stopped before it finished: its window was closed, or it broke off. The details say how far it got."
 	progress.Save(s.Env, n)
 }
 
@@ -284,7 +293,7 @@ func (s *Server) closeProgress(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	if n, ok := progress.Load(s.Env); ok && n.Running(now) && !waitedLong(n, now) {
 		res := &report.ActionResult{Title: "Close the progress bar", Failed: true,
-			Output: "The fix is still running. The bar closes by itself 30 minutes after it ends, or press Close then."}
+			Output: "This is still running. The bar closes by itself 30 minutes after it ends, or press Close then."}
 		s.page(w, res, nil)
 		return
 	}
@@ -319,6 +328,11 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 			v.Head, v.Class = "Fixed", "good"
 		case progress.Part:
 			v.Head, v.Class = "Done, but the problem is still there", "warn"
+			if n.Undoing() {
+				v.Head = "Only part was taken back"
+			}
+		case progress.Undone:
+			v.Head, v.Class = "Taken back", "good"
 		case progress.Unchecked:
 			v.Head, v.Class = "Done", "good"
 		case progress.Refused:
@@ -332,7 +346,7 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 		return v
 	case n.Stopped(now):
 		v.Head, v.Class, v.CanClose, v.Act = "This stopped without finishing", "bad", true, ""
-		v.Result = "whitehat heard nothing from the fix for " + ago(now.Sub(n.Updated)) + ". The details say how far it got."
+		v.Result = "whitehat heard nothing from it for " + ago(now.Sub(n.Updated)) + ". The details say how far it got."
 		return v
 	}
 	v.Running, v.Class = true, "note"
@@ -340,8 +354,12 @@ func progressView(n progress.Note, now time.Time) *report.Progress {
 	if n.Key == fix.AllKey {
 		v.Head = "Fixing everything whitehat can, on " + n.Host
 	}
-	words := map[string]string{progress.Approve: "Waiting for you", progress.Fix: "Fixing", progress.Check: "Checking that it worked"}[step]
-	v.Line = fmt.Sprintf("Step %d of %d: %s.", n.Step+1, len(n.Steps), words)
+	words := map[string]string{progress.Approve: "Waiting for you", progress.Fix: "Fixing", progress.Check: "Checking that it worked"}
+	if n.Undoing() {
+		v.Head = "Taking a fix back on " + n.Host
+		words[progress.Fix], words[progress.Check] = "Taking it back", "Looking at how it is now"
+	}
+	v.Line = fmt.Sprintf("Step %d of %d: %s.", n.Step+1, len(n.Steps), words[step])
 	v.Doing = n.Doing
 	if n.Parts > 1 && step == progress.Fix {
 		v.Doing = fmt.Sprintf("%s (%d of %d)", n.Doing, n.Part+1, n.Parts)

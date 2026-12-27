@@ -341,6 +341,7 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			local = fix.LocalHost(env, ch, now)
 		}
 		tried := func(f assess.Finding) string { return triedWords(tries, f, triesAlone(ch, local, f)) }
+		took := loadTaken(env, local)
 		for i := range v.First {
 			v.First[i].Waiting = Waiting(env, byKey[v.First[i].Key], now)
 			v.First[i].Tried = tried(byKey[v.First[i].Key])
@@ -354,7 +355,9 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 			for j := range v.Hosts[i].Findings {
 				d := &v.Hosts[i].Findings[j]
 				d.Waiting = Waiting(env, byKey[d.Key], now)
-				d.Tried = tried(byKey[d.Key])
+				if d.TookBack = took.words(byKey[d.Key]); d.TookBack == "" {
+					d.Tried = tried(byKey[d.Key]) // it does not try again what was taken back
+				}
 				if f, ok := byKey[d.Key]; ok && remote != nil && remote.Fix != nil && d.Fixable && d.Waiting == "" {
 					d.PhoneFix = remote.Fix(f)
 				}
@@ -383,7 +386,11 @@ func dashboardHTML(env string, now time.Time, live *Live, remote *Remote) ([]byt
 	v.Agent = agentView(env, now)
 	v.Cases, v.ClosedCases = casesView(env, now)
 	if c, err := charter.Load(filepath.Join(env, "CHARTER.md")); err == nil {
-		v.Follow = followView(Followups(env, fix.LocalHost(env, c, now), now))
+		local := fix.LocalHost(env, c, now)
+		follow := Followups(env, local, now)
+		v.Follow = followView(follow)
+		v.Take, v.TakeAway = takeView(env, local, follow)
+		v.Alone.markTaken(env, local, v.Take)
 	}
 	v.FormAction = "'none'"
 	if remote != nil && remote.Token != nil {
@@ -587,6 +594,9 @@ type dashFinding struct {
 	// Tried says what whitehat's own tries to fix it by itself came to, and
 	// what the fix answered (see triedWords); "" when it has not tried.
 	Tried string
+	// TookBack says that the owner took whitehat's fix of it back, and what
+	// that means; "" when nobody did (see takenBack).
+	TookBack string
 }
 
 type dashHost struct {
@@ -649,6 +659,9 @@ type dashView struct {
 	// stands (follow.go).
 	Agent  *dashAgent
 	Follow []dashFollow
+	// Take is what there is to take back from here, TakeAway what only another
+	// computer, or a hand, can (takeback.go).
+	Take, TakeAway []dashTake
 	// Cases are the open case files; ClosedCases is how many closed ones are kept.
 	Cases       []dashCase
 	ClosedCases int

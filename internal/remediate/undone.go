@@ -75,8 +75,9 @@ func LoadUndone(dir string) Undone {
 }
 
 // At says when the owner took back that fix on that host, for showing it.
-func (u Undone) At(where, kind, target string) (time.Time, bool) {
-	return takenBack(u.all, true, where, kind, target)
+// here: the host is the computer the log is on.
+func (u Undone) At(here bool, where, kind, target string) (time.Time, bool) {
+	return takenBack(u.all, here, where, kind, target)
 }
 
 // Leaves says when the owner took back that fix on that host, for a run that

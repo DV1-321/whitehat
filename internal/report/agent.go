@@ -126,8 +126,12 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 	qs, more := brief.Questions(open, decided, past, 0)
 	s.Questions = len(qs) + more
 	s.Inquiries = inquiryNotes(env, open, decided, now)
+	// A fix the owner took back is not whitehat's to make again, and not a
+	// thing it reminds them of: the finding stays on the page and says so.
+	took := loadTaken(env, local)
+	taken := func(f assess.Finding) bool { _, all, _ := took.of(f.Host, f.Fixes); return all }
 	for _, f := range open {
-		if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] {
+		if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] && !taken(f) {
 			s.Fixable++
 		}
 	}
@@ -143,7 +147,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		// kept right by the run that keeps the protections waits for the owner.
 		leaves := map[string]bool{}
 		for _, f := range open {
-			if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] && !tries.Stuck(f.Host, f.Key) {
+			if len(f.Fixes) > 0 && sevOrder[f.Severity] <= sevOrder["medium"] && !tries.Stuck(f.Host, f.Key) && !taken(f) {
 				leaves[agent.TryID(f.Host, f.Key)] = true // one it gave up on has its own item
 			}
 		}
@@ -156,7 +160,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 			for _, p := range b.Alone(c) {
 				delete(leaves, agent.TryID(p.Host.Name, p.Finding.Key))
 				switch {
-				case tries.Stuck(p.Host.Name, p.Finding.Key):
+				case tries.Stuck(p.Host.Name, p.Finding.Key), took.plan(p):
 				case tries.Due(p.Host.Name, p.Finding.Key, now):
 					s.Fixable++
 				default:
@@ -166,7 +170,7 @@ func AgentState(env string, now time.Time) (agent.State, error) {
 		}
 		s.Waiting = len(leaves)
 		for _, f := range open {
-			if tries.Stuck(f.Host, f.Key) {
+			if tries.Stuck(f.Host, f.Key) && !taken(f) {
 				s.Stuck = append(s.Stuck, agent.Follow{Host: f.Host, Title: f.Title, Key: f.Key})
 			}
 		}

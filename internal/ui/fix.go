@@ -16,6 +16,7 @@ import (
 	"whitehat/internal/fix"
 	"whitehat/internal/investigate"
 	"whitehat/internal/isolate"
+	"whitehat/internal/progress"
 	"whitehat/internal/recheck"
 	"whitehat/internal/remediate"
 	"whitehat/internal/report"
@@ -72,7 +73,7 @@ func (s *Server) elevateWait(args []string) (func(), error) {
 	return isolate.ElevateWait(s.Exe, args)
 }
 
-// fixPress handles the four kinds of press. It reports false for an address
+// fixPress handles the kinds of press that carry a name behind a slash. It reports false for an address
 // that is none of them.
 func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResult) bool {
 	verb, rest, _ := strings.Cut(id, "/")
@@ -105,6 +106,26 @@ func (s *Server) fixPress(ctx context.Context, id string, res *report.ActionResu
 			// this computer Windows' own prompt is the question that is left.
 			s.start(runAtFor(p), p.Host.Name, p.Finding.Title, rest, p.Minutes(), []string{"fix", "-env", s.Env, "-key", rest, "-yes"}, res)
 		}
+		return true
+
+	case "undo":
+		// Taking back a fix whitehat made: one press, and on this computer
+		// Windows' own prompt. rest names the fix by its place in the log.
+		if !fix.ValidMade(rest) {
+			return false
+		}
+		res.Title = "Take a fix back"
+		p, err := fix.ForMade(s.Env, rest, s.localHost())
+		if err != nil {
+			res.Output, res.Refused = sentence(err.Error()), true
+			return true
+		}
+		res.Title = "Take back: " + p.Finding.Title
+		if p.Blocked != "" {
+			res.Output, res.Refused = sentence(p.Blocked), true
+			return true
+		}
+		s.start(runAtFor(p), p.Host.Name, p.Finding.Title, progress.UndoKey(rest), p.Minutes(), []string{"fix", "-env", s.Env, "-undo", "-id", rest}, res)
 		return true
 
 	case "fix-all":

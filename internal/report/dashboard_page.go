@@ -168,6 +168,8 @@ form:not(:invalid) button:focus:not(:focus-visible)::after{content:" \00b7  work
 .result h2{margin:0 0 8px}
 .feeds{margin-top:12px;scroll-margin-top:16px}.feeds .every{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .feeds button{padding:5px 14px}
+.takes{list-style:none;padding:0}.takes li{border-top:1px solid var(--line);padding:12px 2px}
+.takes li{overflow:hidden}.log li{clear:right}.undo{float:right;margin:0 0 6px 14px}.undo button{padding:5px 16px}
 .fixit{margin:10px 0 2px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .fixit input{font:inherit;padding:6px 12px;min-width:200px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .brief{margin-top:14px;border-left:5px solid var(--note)}
@@ -320,6 +322,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="tech"><p class="muted"><b>Once a fixed version is out</b></p><p class="text">{{.Todo}}</p></div>
 {{else if gt (len .Todo) 420}}<input class="more" type="checkbox" id="n{{ref .Key}}" aria-label="Show all of the steps"><p class="text clamp">{{cmds .Todo}}</p><label class="morel easy" for="n{{ref .Key}}">Show all</label>
 {{else}}<p class="text">{{cmds .Todo}}</p>
+{{end}}{{if .TookBack}}<p class="text"><b>Taken back.</b> {{cmds .TookBack}}</p>
 {{end}}{{if .Tried}}<p class="muted"><b>Fixing it by itself.</b> {{cmds .Tried}}</p>
 {{end}}{{if $.Live}}<h3>Is this how you set it up?</h3>
 {{if .Decided}}<p class="muted">You marked this <b>{{if eq .Decided "expected"}}expected{{else}}not expected{{end}}</b> on {{.DecidedAt}}{{if .DecisionNote}}: &ldquo;{{.DecisionNote}}&rdquo;{{end}}. {{if .StillOpen}}It is open all the same: {{cmds .StillOpen}}{{else}}It stays open.{{end}}</p>
@@ -385,13 +388,23 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <p class="tech">On this computer whitehat changes nothing by itself: the charter here does not say <code>auto_actions: safe</code>.</p>{{end}}
 {{if .Hosts}}<p class="easy">Your other computers:</p><p class="tech">Other computers. Each has its own whitehat, which acts only on that computer and under the copy of the charter kept there. This is its own record, read from the inventory it sent:</p>
 <ul>{{range .Hosts}}<li><b>{{.Host}}</b>: {{if .Silent}}<b>{{cmds .Last}}</b>{{else}}{{cmds .Last}}{{end}}</li>{{end}}</ul>{{end}}
-{{if .Acts}}<ul class="log">{{range .Acts}}<li><span class="muted">{{.At}}{{if .Host}} · {{.Host}}{{end}}{{if .Over}}<span class="tech"> · from this computer, over SSH</span>{{end}}</span> <b>{{.Title}}</b>: {{if .Failed}}<span class="pill bad">not fixed</span>{{else if .Update}}<span class="pill good">updated</span>{{else if .Fix}}<span class="pill good">fixed</span>{{else}}<span class="pill good">switched back on</span>{{end}}{{if .Again}} <span class="pill warn">again within a day</span>{{end}}
+{{if .Acts}}<ul class="log">{{range .Acts}}<li>{{if and .UndoID $.Live}}<form class="undo" method="post" action="/run/undo/{{.UndoID}}#activity"><button aria-label="Undo: {{.Title}}">Undo</button></form>{{end}}<span class="muted">{{.At}}{{if .Host}} · {{.Host}}{{end}}{{if .Over}}<span class="tech"> · from this computer, over SSH</span>{{end}}</span> <b>{{.Title}}</b>: {{if .Failed}}<span class="pill bad">not fixed</span>{{else if .Update}}<span class="pill good">updated</span>{{else if .Fix}}<span class="pill good">fixed</span>{{else}}<span class="pill good">switched back on</span>{{end}}{{if .Again}} <span class="pill warn">again within a day</span>{{end}}{{if .Taken}} <span class="pill note">taken back {{.Taken}}</span>{{end}}
 <br><span class="muted">{{cmds .Detail}}</span>
 {{if .Again}}<br>Something keeps switching this off. If it is not you, treat it as a sign of an attack and look at the findings for this computer.{{end}}
-<span class="tech">{{if and .Fix .Undo}}<br><span class="muted">To put it back as it was, {{if .Over}}on this computer{{else}}from a window opened as administrator{{end}}: <code>{{.Undo}}</code></span>{{else if .Undo}}<br><span class="muted">To put it back as it was, {{if .Remote}}on {{.Host}}, {{end}}from a window opened as administrator: <code>{{.Undo}}</code></span>{{else if .Keep}}<br><span class="muted">{{.Keep}}</span>{{else if .Fix}}{{else if .Update}}{{if not .Failed}}<br><span class="muted">whitehat takes no update out again; the program's own uninstaller or Windows' update history does.</span>{{end}}{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</span></li>
+<span class="tech">{{if .Taken}}{{else if and .Fix .Undo}}<br><span class="muted">To put it back as it was, {{if .Over}}on this computer{{else}}from a window opened as administrator{{end}}: <code>{{.Undo}}</code></span>{{else if .Undo}}<br><span class="muted">To put it back as it was, {{if .Remote}}on {{.Host}}, {{end}}from a window opened as administrator: <code>{{.Undo}}</code></span>{{else if .Keep}}<br><span class="muted">{{.Keep}}</span>{{else if .Fix}}{{else if .Update}}{{if not .Failed}}<br><span class="muted">whitehat takes no update out again; the program's own uninstaller or Windows' update history does.</span>{{end}}{{else if not .Failed}}<br><span class="muted">whitehat will not switch this off again. If you meant it off, switch it off in Windows Security and answer &ldquo;I expect this&rdquo; on its finding; then whitehat leaves it.</span>{{end}}</span></li>
 {{end}}</ul>
 <p class="muted"><span class="easy">The newest changes of the last 30 days. Developer mode lists them all.</span><span class="tech">The last 30 days, newest first. Every change is also in whitehat's log of changes on the computer it was made on.</span></p>
 {{else}}<p class="muted">It has changed nothing by itself in the last 30 days.</p>{{end}}</div>
+{{end}}{{if or .Take .TakeAway}}<h2>Take a fix back</h2>
+<div class="card" id="takeback"><p>Has something stopped working since whitehat changed it? Undo puts it back as it was, and whitehat leaves it that way until you ask for the fix again.</p>
+<a class="item" href="#takeback-list"><span class="t">{{if .Take}}{{len .Take}} {{if eq (len .Take) 1}}change{{else}}changes{{end}} you can undo{{else}}Changes made on your other computers{{end}}</span></a>
+<div class="drawer" id="takeback-list"><a class="shade" href="#takeback" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="Take a fix back"><div class="sheet-head"><a class="btn x" href="#takeback">Close</a>
+<h2>Take a fix back</h2></div>
+<p class="muted">Most of these protect your computer, so undo only what gets in your way. {{if .Live}}On this computer Windows asks for administrator approval first.{{else}}To undo one, open whitehat&rsquo;s page on the computer it runs on.{{end}}</p>
+<ul class="takes">{{range .Take}}<li>{{if $.Live}}<form class="undo" method="post" action="/run/undo/{{.ID}}#activity"><button aria-label="Undo: {{.Title}}">Undo</button></form>{{end}}<b>{{.Title}}</b><br><span class="muted">{{.Host}} · {{.At}} · {{if .Alone}}whitehat did this by itself{{else}}you asked for this{{end}}</span></li>
+{{end}}</ul>{{if .TakeAway}}<h3>Not from here</h3>
+<ul class="takes">{{range .TakeAway}}<li><b>{{.Title}}</b><br><span class="muted">{{.Host}} · {{.At}}</span><br><span class="muted">{{cmds .Why}}</span></li>
+{{end}}</ul>{{end}}</div></div></div>
 {{end}}{{if .Follow}}<div class="tech"><h2>Did the fixes hold?</h2>
 <div class="card"><p class="muted">Every fix whitehat made in the last 30 days that has not been undone. A fix checks itself when it is made; whether it held is said by the next inventory of that host. whitehat does not fix anything again because of this list.</p>
 <ul>{{range .Follow}}<li><span class="pill {{.Class}}">{{.Word}}</span> <b>{{.Host}}: {{.Title}}</b> <span class="muted">fixed {{.At}}{{if .Alone}}, by whitehat alone{{end}}</span><br>{{.Text}}</li>

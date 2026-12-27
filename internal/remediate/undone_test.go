@@ -77,7 +77,7 @@ func TestUndone(t *testing.T) {
 	if _, ok := LoadUndone(env).Leaves(false, "there", "control", "uac-on"); ok {
 		t.Error("an undo that names no host counts for another one")
 	}
-	if _, ok := LoadUndone(env).At("here", "control", "uac-on"); !ok {
+	if _, ok := LoadUndone(env).At(true, "here", "control", "uac-on"); !ok {
 		t.Error("an undo that names no host is not shown")
 	}
 }

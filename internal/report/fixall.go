@@ -2,6 +2,7 @@ package report
 
 import (
 	"path/filepath"
+	"slices"
 	"time"
 
 	"whitehat/internal/assess"
@@ -61,7 +62,13 @@ type dashFixAll struct {
 // one press: one alone has its own Fix this.
 func fixAllView(env string, now time.Time) *dashFixAll {
 	b, err := FixAll(env, now)
-	if err != nil || len(b.Do) < 2 {
+	if err != nil {
+		return nil
+	}
+	// What was taken back on another computer the run leaves alone, once it
+	// has asked there; the button does not promise it.
+	b.Do = slices.DeleteFunc(b.Do, loadTaken(env, "").plan)
+	if len(b.Do) < 2 {
 		return nil
 	}
 	v := &dashFixAll{N: len(b.Do), Prompt: len(b.Admin()) > 0}

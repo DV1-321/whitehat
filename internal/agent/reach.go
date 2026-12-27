@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"whitehat/internal/remediate"
 	"whitehat/internal/safefile"
 )
 
@@ -62,6 +63,10 @@ type Reached struct {
 	// FixWhy is why nothing could be looked at there: "" (it could),
 	// "unreachable" or "no-admin".
 	FixWhy string `json:"fix_why,omitempty"`
+	// Taken is what the whitehat there last named as taken back on it. The
+	// page explains with it why a finding there is left alone; before whitehat
+	// makes a fix there by itself it asks again (remediate.RemoteTaken).
+	Taken []remediate.Taken `json:"taken,omitempty"`
 }
 
 // LoadReach returns the note of what was tried on each other host.

@@ -56,7 +56,11 @@ type dashAct struct {
 	// says, when there is no command to give, how it stays or comes undone.
 	Fix  bool
 	Keep string
-	at   time.Time
+	// UndoID names the fix for the page's Undo while it stands; Taken is the
+	// day it was taken back (see markTaken).
+	UndoID, Taken string
+	target        string
+	at            time.Time
 }
 
 func aloneView(env string, now time.Time) *dashAlone {
@@ -82,7 +86,7 @@ func aloneView(env string, now time.Time) *dashAlone {
 	here := map[string]bool{} // hosts whose record is in this folder
 	add := func(a remediate.Act, remote bool) {
 		d := dashAct{At: a.At.UTC().Format("2006-01-02 15:04 UTC"), Host: a.Host, Title: a.Control.Title, Detail: a.Detail,
-			Failed: !a.Fixed, Again: a.Again, Update: a.Control.Repeats, ID: a.Control.ID, Remote: remote, at: a.At}
+			Failed: !a.Fixed, Again: a.Again, Update: a.Control.Repeats, ID: a.Control.ID, Remote: remote, target: a.Target, at: a.At}
 		if a.Fixed && a.Control.Undo != "" {
 			d.Undo = "whitehat remediate -env <this folder> -undo " + a.Control.ID
 			if remote {

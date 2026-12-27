@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"whitehat/internal/agent"
 	"whitehat/internal/fix"
 	"whitehat/internal/progress"
 	"whitehat/internal/recheck"
@@ -34,9 +36,16 @@ func (t takenThere) of(ctx context.Context, host string, run remediate.Runner) [
 	if !asked {
 		// No answer, or none it understands: then nothing is known to be taken
 		// back there, and the protection counts for more.
-		answer, _ := run(ctx, remediate.RemoteTaken, "")
-		list = remediate.StillTaken(t.dir, host, remediate.ReadTaken(answer))
+		answer, err := run(ctx, remediate.RemoteTaken, "")
+		said := remediate.ReadTaken(answer)
+		list = remediate.StillTaken(t.dir, host, said)
 		t.by[host] = list
+		if err == nil && (len(said) > 0 || len(agent.LoadReach(t.dir)[host].Taken) > 0) {
+			// For the page, which then says why the finding is left alone.
+			if err := agent.NoteReach(t.dir, host, func(r *agent.Reached) { r.Taken = said }); err != nil {
+				fmt.Fprintln(os.Stderr, "whitehat: could not note what was taken back on "+host+":", err)
+			}
+		}
 	}
 	return list
 }

@@ -376,3 +376,90 @@ func TestStepTime(t *testing.T) {
 		t.Errorf("waiting for the person is not timed: %q", got)
 	}
 }
+
+// Undo takes one press and one Windows prompt on this computer, goes over SSH
+// for another, and the page follows it in words of its own.
+func TestUndoButton(t *testing.T) {
+	name := hostname.Own()
+	if name == "" {
+		t.Skip("no computer name")
+	}
+	admin := t.TempDir()
+	d, e, pr, el := remediate.OwnDir, remediate.OwnEnsure, remediate.OwnProblem, remediate.Elevated
+	defer func() { remediate.OwnDir, remediate.OwnEnsure, remediate.OwnProblem, remediate.Elevated = d, e, pr, el }()
+	remediate.OwnDir, remediate.OwnEnsure = func() string { return admin }, func(string) error { return nil }
+	remediate.OwnProblem = func(string) string { return "" }
+	env := t.TempDir()
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.WriteFile(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| "+name+" | windows | high | |\n| other | windows | high | me@other.example |\n\n"+
+		"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | none |\n| remote_fixes | ssh |\n"), 0o640)
+	os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1200Z-findings.json"), []byte(`{"environment":"lab","generated_at":"2026-12-02T12:00:00Z","findings":[]}`), 0o640)
+	made := func(admin bool, host, service string) {
+		remediate.Elevated = func() bool { return admin }
+		remediate.LogFix(env, time.Now().UTC().Add(-time.Hour), "service-disable", service, host, "Auto", "fixed", "", remediate.ModeAlone, "")
+	}
+	made(true, name, "Odd Here")
+	made(true, "other", "Odd There")
+	made(false, name, "Not Proven")
+	id := func(host, service string) string {
+		return remediate.Made{Host: host, Kind: "service-disable", Target: service}.ID()
+	}
+	var elevated, ran [][]string
+	s := &Server{Env: env, Data: "D", Token: "tok", Host: host,
+		Run:     func(_ context.Context, args []string) (string, error) { ran = append(ran, args); return "done", nil },
+		Elevate: func(args []string) error { elevated = append(elevated, args); return nil },
+		Async:   func(f func()) { f() }}
+	press := func(id string) (int, string) {
+		code, page, _ := do(t, s, "POST", "/run/undo/"+id, nil)
+		return code, page
+	}
+
+	// What names no fix of the log is no button of the page.
+	for _, bad := range []string{"x", "0123456789ABCDEF", "..%2f..%2fx", "0123456789abcdef0"} {
+		if code, _ := press(bad); code != http.StatusNotFound {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	if code, page := press("0123456789abcdef"); code != http.StatusOK || !strings.Contains(page, "may have been taken back already") {
+		t.Errorf("a fix that no longer stands: %d", code)
+	}
+	if code, page := press(id(name, "Not Proven")); code != http.StatusOK || !strings.Contains(page, "only administrators can write") {
+		t.Errorf("a fix only the environment folder knows: %d", code)
+	}
+	if len(elevated)+len(ran) != 0 {
+		t.Fatalf("something was started: %v %v", elevated, ran)
+	}
+
+	code, _ := press(id(name, "Odd Here"))
+	if code != http.StatusSeeOther || len(elevated) != 1 || strings.Join(elevated[0], " ") != "fix -env "+env+" -undo -id "+id(name, "Odd Here")+" -progress" {
+		t.Fatalf("on this computer: %d %v", code, elevated)
+	}
+	_, page, _ := do(t, s, "GET", "/", nil)
+	for _, want := range []string{"Taking a fix back on " + name, "Step 1 of 3: Waiting for you.", "Disable the service Odd Here"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("waiting: page lacks %q", want)
+		}
+	}
+	// Nothing else starts meanwhile, neither a fix nor another undo.
+	if _, page := press(id("other", "Odd There")); !strings.Contains(page, "still taking a fix back") || len(ran) != 0 {
+		t.Errorf("a second one started: %v", ran)
+	}
+	tr := progress.Open(env, "", name, progress.UndoKey(id(name, "Odd Here")), nil)
+	tr.At(progress.Fix, "Taking it back on "+name+".")
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "Step 2 of 3: Taking it back.</b>") {
+		t.Error("the page does not follow the undo")
+	}
+	tr.At(progress.Check, "Reading it again.")
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "Step 3 of 3: Looking at how it is now.</b>") {
+		t.Error("the page does not follow the reading")
+	}
+	tr.End(progress.Undone, "It is as it was before whitehat changed it.")
+	if _, page, _ := do(t, s, "GET", "/", nil); !strings.Contains(page, "<h2>Taken back</h2>") || !strings.Contains(page, "as it was before whitehat changed it") {
+		t.Error("the page does not say that it was taken back")
+	}
+
+	code, _ = press(id("other", "Odd There"))
+	if code != http.StatusSeeOther || len(ran) != 1 || strings.Join(ran[0], " ") != "fix -env "+env+" -undo -id "+id("other", "Odd There")+" -progress" || len(elevated) != 1 {
+		t.Fatalf("on another host: %d %v", code, ran)
+	}
+}
