@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -127,14 +128,15 @@ func TestRemoteTaken(t *testing.T) {
 			t.Errorf("RemoteTaken contains %q", word)
 		}
 	}
-	if ThisOS() != "windows" {
-		t.Skip("runs in Windows PowerShell")
-	}
-	own(t, t.TempDir(), true, time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC))
 	const from = `Join-Path $pf 'whitehat\whitehat.exe'`
 	if strings.Count(RemoteTaken, from) != 1 {
 		t.Fatal("the test no longer finds where the program is named")
 	}
+	// Not ThisOS: the tests of this package set that to Windows everywhere.
+	if runtime.GOOS != "windows" {
+		t.Skip("runs in Windows PowerShell")
+	}
+	own(t, t.TempDir(), true, time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC))
 	ask := func(program string) []Taken {
 		t.Helper()
 		out, err := Local(context.Background(), strings.Replace(RemoteTaken, from, "'"+program+"'", 1), "")
