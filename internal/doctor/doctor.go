@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"whitehat/internal/agent"
+	"whitehat/internal/assess"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/feeds"
@@ -120,6 +121,11 @@ func Run(ctx context.Context, opt Options) []Item {
 		add("ok", "nmap (this computer)", "found at "+path, "")
 	}
 
+	var snaps map[string]*snapshot.Snapshot
+	if c != nil {
+		snaps, _, _ = snapshot.LoadLatest(filepath.Join(opt.Env, "inventory"), opt.Now)
+	}
+
 	// Threat data.
 	metas := feeds.NewStore(opt.Data).Load(feeds.LoadOptions{}).Metas
 	if len(metas) == 0 {
@@ -132,26 +138,20 @@ func Run(ctx context.Context, opt Options) []Item {
 		sort.Strings(names)
 		var old, failed []string
 		newest := time.Time{}
-		// A source that was asked and had nothing newer is as current as
-		// one that was downloaded.
-		asked := func(m feeds.Meta) time.Time {
-			if m.CheckedAt.After(m.FetchedAt) {
-				return m.CheckedAt
-			}
-			return m.FetchedAt
-		}
 		// Microsoft's data is one source in monthly parts, and only the
 		// newest months are asked for. A month that has left that window
 		// stays on disk and is never asked for again, so the parts are as
 		// current as the one asked last. The same goes for Ubuntu's notices:
-		// a release that is no longer published keeps its last copy.
+		// a release that is no longer published keeps its last copy. A release
+		// that a host runs is looked at by itself.
+		runs := assess.UbuntuFeeds(snaps)
 		msrcAt, usnAt := time.Time{}, time.Time{}
 		for _, n := range names {
-			if strings.HasPrefix(n, msrcPart) && asked(metas[n]).After(msrcAt) {
-				msrcAt = asked(metas[n])
+			if strings.HasPrefix(n, msrcPart) && metas[n].Asked().After(msrcAt) {
+				msrcAt = metas[n].Asked()
 			}
-			if strings.HasPrefix(n, usnPart) && asked(metas[n]).After(usnAt) {
-				usnAt = asked(metas[n])
+			if strings.HasPrefix(n, usnPart) && metas[n].Asked().After(usnAt) {
+				usnAt = metas[n].Asked()
 			}
 		}
 		for _, n := range names {
@@ -159,11 +159,11 @@ func Run(ctx context.Context, opt Options) []Item {
 			if m.FetchedAt.After(newest) {
 				newest = m.FetchedAt
 			}
-			at := asked(m)
+			at := m.Asked()
 			if strings.HasPrefix(n, msrcPart) {
 				at = msrcAt
 			}
-			ubuntu := strings.HasPrefix(n, usnPart)
+			ubuntu := strings.HasPrefix(n, usnPart) && !runs[n]
 			if ubuntu {
 				at = usnAt
 			}
@@ -189,7 +189,6 @@ func Run(ctx context.Context, opt Options) []Item {
 	// Each host's newest inventory: how old it is, and whether the collector
 	// and osquery that made it are out of date.
 	if c != nil {
-		snaps, _, _ := snapshot.LoadLatest(filepath.Join(opt.Env, "inventory"), opt.Now)
 		for _, h := range c.Hosts {
 			name := "host " + h.Name
 			if h.Collector == "none" {

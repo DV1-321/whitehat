@@ -907,7 +907,12 @@ In a window, `whitehat fix -env <dir> -undo -list` names them and `-undo -id
 - **It stays taken back.** Acting alone, Fix all and the live watch leave out
   what you took back, until a person asks for that very fix again: Fix this on
   the finding, or Fix protections. The finding stays on the list and says that
-  its fix was taken back; "I expect this" takes it off the list.
+  its fix was taken back; "I expect this" takes it off the list. An Undo you
+  press while the hourly run is at work counts at once: runs that change this
+  computer wait for each other, and each looks right before a change.
+- **Only what you took back.** The firewall is judged for each network type by
+  itself (Domain, Private, Public). Taken back for Private, it is still kept on
+  for the other two.
 - **Two computers that look after each other** (`remote_fixes | alone`): before
   whitehat fixes something on the other computer by itself, it asks the
   whitehat there what was taken back on it, and leaves that alone. A whitehat
@@ -2055,6 +2060,7 @@ only the first step, never the second.
 When a policy of your organization sets it, whitehat offers nothing and says to
 ask whoever manages the computer; when another antivirus is on, Controlled
 folder access is Microsoft Defender's and is not checked.
+
 ## Blocking one address
 
 `whitehat contain -env <folder> -block <address>` blocks one IPv4 address at
@@ -2075,9 +2081,11 @@ forged. IPv4 only, on every system: an IPv6 address is refused.
 - `-for 24h` ends a block by itself: the hourly task takes it off when its time
   is up, and so does `whitehat contain -expire`. When that is, is kept where
   only administrators can write, so a program running as you cannot bring it
-  forward. Blocking the address again without `-for` makes the block last.
+  forward or keep it from ending. Blocking the address again without `-for`
+  makes the block last.
 - Each block is in whitehat's log of changes, so Undo on the Activity page takes
-  it off as well.
+  it off as well. One made by a release before 0.3.81, which logged none, is
+  added to the log by the hourly task and has its Undo from then on.
 
 What it does on each system:
 

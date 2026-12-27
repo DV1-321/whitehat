@@ -39,11 +39,7 @@ func feedsAge(data string) time.Time {
 	metas, _ := feeds.NewStore(data).AllMeta()
 	at := map[string]time.Time{}
 	for _, m := range metas {
-		t := m.FetchedAt
-		if m.CheckedAt.After(t) {
-			t = m.CheckedAt
-		}
-		at[m.Source] = t
+		at[m.Source] = m.Asked()
 	}
 	oldest := at["kev"]
 	if e := at["epss"]; e.Before(oldest) {

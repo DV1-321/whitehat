@@ -121,7 +121,7 @@ func TestCatalogue(t *testing.T) {
 			t.Errorf("control %q is incomplete or repeated", c.ID)
 		}
 		seen[c.ID] = true
-		for _, cmd := range []string{c.Check, c.Fix, c.Undo} {
+		for _, cmd := range []string{c.Check, c.Fix, c.FixPart, c.Undo} {
 			// One exception, by its whole text: the read of Windows' list of
 			// installed programs, whose registry key is named "Uninstall"
 			// (see wingetOpen). It is looked at by itself below.

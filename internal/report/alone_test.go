@@ -60,7 +60,7 @@ func TestAloneOnThePage(t *testing.T) {
 	os.WriteFile(filepath.Join(env, "remediation-log.jsonl"), []byte(log), 0o640)
 	os.WriteFile(filepath.Join(env, "acting-alone.json"), []byte(`{"at":"2026-12-02T12:00:00Z","host":"here","checked":5,"fixed":1,"left":1,"failed":1}`), 0o640)
 	p = page()
-	for _, want := range []string{"Last look: 2026-12-02 12:00 UTC on here, 5 checked; 1 put right, 1 left as you said you expect it, 1 could not be checked or fixed.",
+	for _, want := range []string{"Last look: 2026-12-02 12:00 UTC on here, 5 checked; 1 put right, 1 left as you decided, 1 could not be checked or fixed.",
 		"again within a day", "Something keeps switching this off", "not fixed", "tamper protection", "was: off for &lt;b&gt;Public&lt;/b&gt;",
 		"whitehat remediate -env &lt;this folder&gt; -undo uac-on", "whitehat remediate -env &lt;this folder&gt; -undo firewall-on", `class="card alone"`} {
 		if !strings.Contains(p, want) {

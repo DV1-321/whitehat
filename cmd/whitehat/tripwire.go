@@ -184,6 +184,7 @@ func cmdContain(ctx context.Context, args []string) error {
 			}
 		}
 		fmt.Println("Changing the firewall; this can take a minute or two.")
+		defer remediate.Hold(ctx)()
 		st, err := contain.Block(ctx, *env, addr, contain.Options{Never: neverBlock(c), For: *keep}, now)
 		show(st)
 		if err != nil {
@@ -194,7 +195,7 @@ func cmdContain(ctx context.Context, args []string) error {
 		if !until.IsZero() {
 			detail = "blocked in both directions until " + until.UTC().Format("2006-01-02 15:04 UTC")
 		}
-		remediate.LogBlock(*env, now, addr.String(), thisHost(*env, now), detail, "asked", until)
+		noteBlock(*env, now, addr, thisHost(*env, now), detail, "asked", until)
 		evidence(*env, "contain", map[string]string{"action": "block", "address": addr.String(), "already": strconv.FormatBool(st.Already)}, []string{filepath.Join(*env, contain.FileName)})
 		if st.Already {
 			fmt.Printf("%s was blocked already.\n", addr)
@@ -215,9 +216,10 @@ func cmdContain(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Println("Changing the firewall; this can take a minute or two.")
+		defer remediate.Hold(ctx)()
 		st, err := contain.Undo(ctx, *env, one, nil, now)
 		for _, a := range st.Gone {
-			remediate.LogUndo(*env, now, remediate.BlockKind, a.String(), thisHost(*env, now), "undone")
+			remediate.LogUnblocked(*env, now, a.String(), thisHost(*env, now))
 		}
 		show(st)
 		if err != nil {

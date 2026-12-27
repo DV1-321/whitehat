@@ -42,6 +42,9 @@ change is not sent again. The comparison is done on your machine.
   sees that a computer has Pro by a package version, or a waiting update, that
   comes from it.
 - **The kernel.** The running kernel is compared, not only the installed one.
+  A notice about a kernel does not say whether its fix needs Ubuntu Pro.
+  whitehat goes by the day it came out: once the free updates of a release
+  have ended, a new kernel comes only with Pro.
   When a fixed kernel is installed and waits for a restart, the finding about
   the restart covers it. A container, or Linux inside Windows, runs a kernel
   that is not its own and is not judged by it.

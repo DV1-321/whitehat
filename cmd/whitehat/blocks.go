@@ -55,26 +55,42 @@ func blockAlone(ctx context.Context, env string, a netip.Addr, why string, eleva
 	}
 	now := time.Now().UTC()
 	host := fix.LocalHost(env, c, now)
-	if at, ok := remediate.LoadUndone(env).Leaves(true, host, remediate.BlockKind, a.String()); ok {
-		return "not blocked: you took the block of this address back on " + at.Local().Format("2006-01-02") + ". Fix this on its finding blocks it again"
-	}
 	// Blocks of a week ago are taken off first, so the list of blocks does
 	// not fill up with old ones.
 	endDue(ctx, env, now)
+	defer remediate.Hold(ctx)()
+	if at, ok := remediate.LoadUndone(env).Leaves(true, host, remediate.BlockKind, a.String()); ok {
+		return "not blocked: you took the block of this address back on " + at.Local().Format("2006-01-02") + ". Fix this on its finding blocks it again"
+	}
 	st, err := blockAddress(ctx, env, a, contain.Options{Never: neverBlock(c), For: autoBlockFor}, now)
 	if err != nil {
 		return "not blocked: " + strings.TrimSpace(err.Error())
 	}
 	until := blockedUntil(st, a)
-	if !st.Already {
-		detail := "it is on " + why + "; blocked in both directions"
-		if !until.IsZero() {
-			detail += " until " + until.UTC().Format("2006-01-02 15:04 UTC")
-		}
-		remediate.LogBlock(env, now, a.String(), host, detail, remediate.ModeAlone, until)
+	detail := "it is on " + why + "; blocked in both directions"
+	if !until.IsZero() {
+		detail += " until " + until.UTC().Format("2006-01-02 15:04 UTC")
 	}
+	noteBlock(env, now, a, host, detail, remediate.ModeAlone, until)
 	evidence(env, "contain", map[string]string{"action": "block", "address": a.String(), "by": "the live watch", "already": fmt.Sprint(st.Already)}, []string{filepath.Join(env, contain.FileName)})
 	return "blocked " + a.String() + " at this computer's firewall for 7 days (to undo it: Activity on whitehat's page, or whitehat contain -undo " + a.String() + ")"
+}
+
+// noteBlock logs a block that ends at until (the zero time: when somebody
+// takes it off), unless the log has it standing for at least as long: a block
+// that was made longer, and one of an earlier whitehat that logged none, are
+// news; one that is only there still is not. The watch makes its block longer
+// each time it sees the address again, which can be every hour: it says so once
+// a day.
+func noteBlock(env string, now time.Time, a netip.Addr, host, detail, mode string, until time.Time) {
+	end, stands := remediate.Blocks(env)[a.String()]
+	if mode == remediate.ModeAlone && !end.IsZero() {
+		end = end.Add(24 * time.Hour)
+	}
+	if stands && (end.IsZero() || (!until.IsZero() && !until.After(end))) {
+		return
+	}
+	remediate.LogBlock(env, now, a.String(), host, detail, mode, until)
 }
 
 // blockedUntil is when the block of a ends by itself, as the record has it
@@ -90,12 +106,33 @@ func blockedUntil(st contain.State, a netip.Addr) time.Time {
 
 // endDue takes off the blocks whose time is up and notes each. The hourly
 // task runs it, and the watch before it makes a block. It needs administrator
-// rights.
+// rights. A block of an earlier whitehat, which logged none, goes into the log
+// here: from then on it is on the page with an Undo, and what others write into
+// the record does not end it.
 func endDue(ctx context.Context, env string, now time.Time) ([]netip.Addr, error) {
-	gone, err := endBlocks(ctx, env, nil, now, func(a netip.Addr) bool { return remediate.BlockMayEnd(env, a.String(), now) })
+	defer remediate.Hold(ctx)()
+	logged := map[netip.Addr]time.Time{}
+	for s, end := range remediate.Blocks(env) {
+		if a, err := netip.ParseAddr(s); err == nil {
+			logged[a] = end
+		}
+	}
+	gone, found, err := endBlocks(ctx, env, nil, now, logged)
 	host := thisHost(env, now)
+	for _, e := range found {
+		until, words := time.Time{}, "until you take it off"
+		if e.Until != nil {
+			until = *e.Until
+			words = "until " + until.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		remediate.LogBlock(env, now, e.Address, host, "blocked since "+e.At.UTC().Format("2006-01-02 15:04 UTC")+", "+words, "asked", until)
+	}
 	for _, a := range gone {
-		remediate.LogBlockEnded(env, now, a.String(), host)
+		// A block the log does not know is not said to have ended there: the
+		// last word about its address may be that you took a block of it off.
+		if _, ok := logged[a]; ok {
+			remediate.LogBlockEnded(env, now, a.String(), host)
+		}
 		evidence(env, "contain", map[string]string{"action": "expire", "address": a.String()}, nil)
 	}
 	return gone, err

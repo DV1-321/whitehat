@@ -185,7 +185,7 @@ func lastLook(r remediate.Run, withHost bool) string {
 	for _, p := range []struct {
 		n    int
 		word string
-	}{{r.Fixed, "put right"}, {r.Left, "left as you said you expect it"}, {r.Failed, "could not be checked or fixed"}} {
+	}{{r.Fixed, "put right"}, {r.Left, "left as you decided"}, {r.Failed, "could not be checked or fixed"}} {
 		if p.n > 0 {
 			parts = append(parts, strconv.Itoa(p.n)+" "+p.word)
 		}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -304,7 +305,7 @@ func TestPlantedRecord(t *testing.T) {
 				t.Errorf("%s: undo did not refuse: %v", name, err)
 			}
 		}
-		if _, err := Expire(ctx, env, sys, t0.Add(100*time.Hour), anyBlock); !errors.Is(err, ErrRecord) {
+		if _, _, err := Expire(ctx, env, sys, t0.Add(100*time.Hour), nil); !errors.Is(err, ErrRecord) {
 			t.Errorf("%s: expire did not refuse: %v", name, err)
 		}
 		if len(sys.calls) != 0 || len(sys.rules) != 3 {
@@ -420,12 +421,14 @@ func TestUndo(t *testing.T) {
 	sys.rules[ruleName("in", d)] = Rule{ruleName("in", d), true, "Block", "Inbound", "10.0.0.9"}
 	sys.calls = nil
 
-	if _, err := Undo(ctx, env, ptr(ip("192.168.1.99")), sys, t0); err == nil || len(sys.calls) != 0 {
-		t.Fatalf("undo of an address that is not recorded: %v %v", err, sys.calls)
+	if _, err := Undo(ctx, env, ptr(ip("192.168.1.99")), sys, t0); !errors.Is(err, ErrNotBlocked) || len(sys.calls) != 0 {
+		t.Fatalf("undo of an address that is not blocked: %v %v", err, sys.calls)
 	}
-	if _, err := Undo(ctx, env, &d, sys, t0); err == nil || len(sys.calls) != 0 {
-		t.Fatalf("undo removed a rule the record does not name: %v %v", err, sys.calls)
+	sys.failLook = true
+	if _, err := Undo(ctx, env, &d, sys, t0); err == nil || errors.Is(err, ErrNotBlocked) || len(sys.calls) != 0 {
+		t.Fatalf("a firewall that could not be read was called free of the block: %v %v", err, sys.calls)
 	}
+	sys.failLook = false
 
 	// One.
 	st, err := Undo(ctx, env, &b, sys, t0)
@@ -478,7 +481,16 @@ func TestUndo(t *testing.T) {
 		t.Error("undo with nothing recorded should say so")
 	}
 
-	// Adopt takes the rule of the fixed form into the record; then undo may remove it.
+	// Asked for by its address, a block the record has lost comes off as well.
+	e := ip("10.0.0.10")
+	if err := sys.Add(ctx, e, ruleName("in", e), ruleName("out", e)); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Undo(ctx, env, &e, sys, t0); err != nil || len(st.Gone) != 1 || st.Gone[0] != e || len(sys.rules) != 3 {
+		t.Fatalf("undo of a block the record lost: %v %+v %v", err, st, sys.rules)
+	}
+
+	// Adopt takes the rule of the fixed form into the record.
 	st, err = Adopt(ctx, env, sys, t0)
 	if err != nil || len(st.Blocks) != 1 || st.Blocks[0].Address != "10.0.0.9" || st.Blocks[0].Confirmed {
 		t.Fatalf("adopt: %v %+v", err, st)
@@ -487,8 +499,6 @@ func TestUndo(t *testing.T) {
 		t.Fatalf("undo after adopt: %v %v", err, sys.rules)
 	}
 }
-
-func anyBlock(netip.Addr) bool { return true }
 
 // Asked for again, a block lasts as long as is asked now, and never shorter
 // than it was to; undoing says which addresses are free again.
@@ -532,18 +542,22 @@ func TestExpire(t *testing.T) {
 	Block(ctx, env, open, Options{Sys: sys}, t0)
 	sys.calls = nil
 
-	if gone, err := Expire(ctx, env, sys, t0.Add(59*time.Minute), anyBlock); err != nil || len(gone) != 0 || len(sys.calls) != 0 {
-		t.Fatalf("before the time: %v %v %v", gone, err, sys.calls)
+	// A log that knows none of them (an earlier whitehat made them): all that
+	// still run are said, and they end as the record has it.
+	gone, found, err := Expire(ctx, env, sys, t0.Add(59*time.Minute), nil)
+	if err != nil || len(gone) != 0 || len(found) != 3 || len(sys.calls) != 0 {
+		t.Fatalf("before the time: %v %v %v %v", gone, found, err, sys.calls)
 	}
-	// The record is where others may write; the caller has the last word.
-	if gone, err := Expire(ctx, env, sys, t0.Add(time.Hour), func(a netip.Addr) bool { return a != short }); err != nil || len(gone) != 0 || len(sys.calls) != 0 {
-		t.Fatalf("the caller said no: %v %v %v", gone, err, sys.calls)
+	// The record is where others may write; the log has the last word.
+	logged := map[netip.Addr]time.Time{short: t0.Add(2 * time.Hour), long: t0.Add(24 * time.Hour), open: {}}
+	if gone, found, err := Expire(ctx, env, sys, t0.Add(time.Hour), logged); err != nil || len(gone) != 0 || len(found) != 0 || len(sys.calls) != 0 {
+		t.Fatalf("the log said not yet: %v %v %v %v", gone, found, err, sys.calls)
 	}
-	gone, err := Expire(ctx, env, sys, t0.Add(time.Hour), anyBlock)
-	if err != nil || len(gone) != 1 || gone[0] != short || fmt.Sprint(sys.calls) != "[remove whitehat-contain-in-192-168-1-77,whitehat-contain-out-192-168-1-77]" {
-		t.Fatalf("at the time: %v %v %v", gone, err, sys.calls)
+	gone, found, err = Expire(ctx, env, sys, t0.Add(time.Hour), nil)
+	if err != nil || len(gone) != 1 || gone[0] != short || len(found) != 2 || fmt.Sprint(sys.calls) != "[remove whitehat-contain-in-192-168-1-77,whitehat-contain-out-192-168-1-77]" {
+		t.Fatalf("at the time: %v %v %v %v", gone, found, err, sys.calls)
 	}
-	gone, err = Expire(ctx, env, sys, t0.Add(1000*time.Hour), anyBlock)
+	gone, _, err = Expire(ctx, env, sys, t0.Add(1000*time.Hour), nil)
 	if err != nil || len(gone) != 1 || gone[0] != long {
 		t.Fatalf("later: %v %v", gone, err)
 	}
@@ -551,8 +565,52 @@ func TestExpire(t *testing.T) {
 	if rec := read(t, env); len(rec.Blocks) != 1 || rec.Blocks[0].Address != "192.168.1.79" || len(sys.rules) != 2 {
 		t.Fatalf("left: %+v %v", rec, sys.rules)
 	}
-	if gone, err := Expire(ctx, t.TempDir(), sys, t0, anyBlock); err != nil || gone != nil {
-		t.Fatalf("no record: %v %v", gone, err)
+	if gone, found, err := Expire(ctx, t.TempDir(), sys, t0, nil); err != nil || gone != nil || found != nil {
+		t.Fatalf("no record: %v %v %v", gone, found, err)
+	}
+}
+
+// Whoever can write in the environment folder can take a block out of the
+// record, give it no end, or write one in that never was. The log decides.
+func TestExpireGoesByTheLog(t *testing.T) {
+	env, sys := t.TempDir(), newFake()
+	lost, endless, never := ip("192.168.1.77"), ip("192.168.1.78"), ip("192.168.1.79")
+	for _, a := range []netip.Addr{lost, endless} {
+		if _, err := Block(ctx, env, a, Options{Sys: sys, For: time.Hour}, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(a netip.Addr) string {
+		return `"address":"` + a.String() + `","rule_in":"` + ruleName("in", a) + `","rule_out":"` + ruleName("out", a) + `"`
+	}
+	plant(t, env, `{"blocks":[{`+names(endless)+`,"at":"2026-12-04T12:00:00Z"},{`+names(never)+`,"at":"2026-12-04T12:00:00Z","until":"2026-12-04T13:00:00Z"}]}`)
+	logged := map[netip.Addr]time.Time{lost: t0.Add(time.Hour), endless: t0.Add(time.Hour)}
+
+	if gone, found, err := Expire(ctx, env, sys, t0.Add(59*time.Minute), logged); err != nil || len(gone)+len(found) != 0 || len(sys.rules) != 4 {
+		t.Fatalf("before the time: %v %v %v", gone, found, err)
+	}
+	sys.failLook = true
+	if gone, _, err := Expire(ctx, env, sys, t0.Add(time.Hour), logged); err == nil || len(gone) != 0 {
+		t.Fatalf("a firewall that could not be read: %v %v", gone, err)
+	}
+	sys.failLook = false
+	gone, found, err := Expire(ctx, env, sys, t0.Add(time.Hour), logged)
+	if err != nil || len(gone) != 2 || slices.Contains(gone, never) || len(found) != 0 || len(sys.rules) != 0 {
+		t.Fatalf("at the time: %v %v %v, rules left %v", gone, found, err, sys.rules)
+	}
+	if n := len(read(t, env).Blocks); n != 0 {
+		t.Errorf("%d entries left in the record", n)
+	}
+
+	// Rules the record lost, blocked again for a time: it ends then, and not never.
+	if err := sys.Add(ctx, never, ruleName("in", never), ruleName("out", never)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Block(ctx, env, never, Options{Sys: sys, For: time.Hour}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if u := read(t, env).Blocks[0].Until; u == nil || !u.Equal(t0.Add(time.Hour)) {
+		t.Errorf("found in the firewall and blocked for an hour: until %v", u)
 	}
 }
 

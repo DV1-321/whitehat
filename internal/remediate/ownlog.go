@@ -1,9 +1,11 @@
 package remediate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,6 +35,7 @@ var (
 	OwnDir     = admindir.Dir
 	OwnEnsure  = admindir.Ensure
 	OwnProblem = admindir.Problem
+	ownLock    = admindir.Lock
 	logClock   = time.Now
 )
 
@@ -41,6 +44,40 @@ var (
 const ahead = 10 * time.Minute
 
 func elevated() bool { return Elevated != nil && Elevated() }
+
+const (
+	holdName = "changes.lock"
+	holdMost = time.Minute // longer than a quick change takes
+)
+
+// Hold keeps the other runs with administrator rights from changing this
+// computer until release is called: the hourly task, the live watch, and a
+// person's Fix this or Undo may run side by side. Whoever holds it looks at
+// what was taken back, makes the change and writes it down, so that an Undo in
+// the same second is either seen or comes after. It is for quick changes; what
+// installs updates does without it. A run that cannot have it within a minute
+// goes on all the same: a protection is not left off over it.
+func Hold(ctx context.Context) (release func()) {
+	none := func() {}
+	dir := OwnDir()
+	if !elevated() || dir == "" || OwnEnsure(dir) != nil {
+		return none
+	}
+	for until := time.Now().Add(holdMost); ; {
+		release, err := ownLock(filepath.Join(dir, holdName))
+		if err == nil {
+			return release
+		}
+		if !errors.Is(err, admindir.ErrHeld) || time.Now().After(until) {
+			return none
+		}
+		select {
+		case <-ctx.Done():
+			return none
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
 
 // ownLog is the administrators-only log for the environment folder dir, or ""
 // when the system does not say where such files go.
@@ -96,51 +133,68 @@ func appendLog(dir string, e logEntry) {
 	f.Write(append(b, '\n'))
 }
 
-// readLog gives every entry about the folder dir, oldest first: those an
-// elevated run kept where only administrators can change them, and those in
-// the folder itself. An entry dated after now is left out. With ownOnly only
-// the first kind is given: what an elevated undo goes by.
-func readLog(dir string, ownOnly bool) ([]byte, error) {
-	type row struct {
-		at   time.Time
-		line string
-	}
-	var rows []row
+// logRow is one line of a log, and when it was written: never before the line
+// above it. An entry is dated with the start of the run that made it, so by
+// that date alone a fix made after an undo could seem to come before it.
+type logRow struct {
+	at   time.Time
+	line string
+}
+
+// logRows reads the lines of one log. An entry dated after now is left out.
+func logRows(b []byte) []logRow {
+	var rows []logRow
+	var last time.Time
 	limit := logClock().Add(ahead)
-	take := func(b []byte) {
-		for _, line := range strings.Split(string(b), "\n") {
-			var e struct {
-				At time.Time `json:"at"`
-			}
-			if strings.TrimSpace(line) == "" || json.Unmarshal([]byte(line), &e) != nil || e.At.After(limit) {
-				continue
-			}
-			rows = append(rows, row{e.At, line})
+	for _, line := range strings.Split(string(b), "\n") {
+		var e struct {
+			At time.Time `json:"at"`
 		}
-	}
-	found := false
-	if own := ownLog(dir); own != "" {
-		if _, err := os.Lstat(own); err == nil && OwnProblem(own) == "" {
-			if b, err := os.ReadFile(own); err == nil {
-				found = true
-				take(b)
-			}
+		if strings.TrimSpace(line) == "" || json.Unmarshal([]byte(line), &e) != nil || e.At.After(limit) {
+			continue
 		}
-	}
-	if !ownOnly {
-		if b, err := os.ReadFile(filepath.Join(dir, LogName)); err == nil {
-			found = true
-			take(b)
+		if e.At.After(last) {
+			last = e.At
 		}
+		rows = append(rows, logRow{last, line})
 	}
-	if !found {
-		return nil, os.ErrNotExist
-	}
+	return rows
+}
+
+// oldestFirst puts the lines of several logs in the order they were written.
+func oldestFirst(rows []logRow) []byte {
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at.Before(rows[j].at) })
 	var sb strings.Builder
 	for _, r := range rows {
 		sb.WriteString(r.line)
 		sb.WriteByte('\n')
 	}
-	return []byte(sb.String()), nil
+	return []byte(sb.String())
+}
+
+// readLog gives every entry about the folder dir, oldest first: those an
+// elevated run kept where only administrators can change them, and those in
+// the folder itself. With ownOnly only the first kind is given: what an
+// elevated undo goes by.
+func readLog(dir string, ownOnly bool) ([]byte, error) {
+	var rows []logRow
+	found := false
+	if own := ownLog(dir); own != "" {
+		if _, err := os.Lstat(own); err == nil && OwnProblem(own) == "" {
+			if b, err := os.ReadFile(own); err == nil {
+				found = true
+				rows = logRows(b)
+			}
+		}
+	}
+	if !ownOnly {
+		if b, err := os.ReadFile(filepath.Join(dir, LogName)); err == nil {
+			found = true
+			rows = append(rows, logRows(b)...)
+		}
+	}
+	if !found {
+		return nil, os.ErrNotExist
+	}
+	return oldestFirst(rows), nil
 }

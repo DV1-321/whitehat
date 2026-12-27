@@ -194,6 +194,10 @@ type State struct {
 // ErrRecord marks a record that was refused whole.
 var ErrRecord = errors.New("the containment record was refused")
 
+// ErrNotBlocked says that neither the record nor the firewall has a block of
+// the address: there is nothing to take off.
+var ErrNotBlocked = errors.New("it is not blocked")
+
 var (
 	tailnet   = netip.MustParsePrefix("100.64.0.0/10")
 	thisNet   = netip.MustParsePrefix("0.0.0.0/8")
@@ -520,7 +524,7 @@ func Block(ctx context.Context, env string, addr netip.Addr, opt Options, now ti
 	if l.both(addr) {
 		i := rec.find(addr)
 		if i < 0 {
-			rec.Blocks = append(rec.Blocks, entry(addr, now, 0, "found in the firewall; the record did not name it"))
+			rec.Blocks = append(rec.Blocks, entry(addr, now, opt.For, "found in the firewall; the record did not name it"))
 			i = len(rec.Blocks) - 1
 		}
 		rec.Blocks[i].Confirmed = true
@@ -701,15 +705,26 @@ func Status(ctx context.Context, env string, sys System) (State, error) {
 }
 
 // Undo takes the block off one address, or off all when addr is nil. It
-// removes only rules the record names, and the record can name only rules of
-// the fixed form. It needs no charter permission: the caller decides.
+// removes only rules of the fixed form: those the record names, and for one
+// address also those the record has lost. It needs no charter permission: the
+// caller decides.
 func Undo(ctx context.Context, env string, addr *netip.Addr, sys System, now time.Time) (State, error) {
 	rec, err := load(env)
 	if err != nil {
 		return State{Refused: err.Error()}, fmt.Errorf("%w; nothing was removed. See what the firewall has with the status, or remove the rules by hand: %s", err, manual)
 	}
 	if addr != nil && rec.find(*addr) < 0 {
-		return State{Blocks: rec.Blocks}, fmt.Errorf("no block of %s by whitehat is recorded in %s; nothing was removed. %s", *addr, env, manual)
+		if sys == nil {
+			sys = local{}
+		}
+		facts, err := sys.Look(ctx)
+		if err != nil {
+			return State{Blocks: rec.Blocks}, fmt.Errorf("could not read the firewall: %w; nothing was removed", err)
+		}
+		if l := index(facts); !l.has("in", *addr) && !l.has("out", *addr) {
+			return State{Blocks: rec.Blocks}, fmt.Errorf("no block of %s by whitehat is recorded in %s, and the firewall has none: %w. Nothing was removed. %s", *addr, env, ErrNotBlocked, manual)
+		}
+		rec.Blocks = append(rec.Blocks, entry(*addr, now, 0, "found in the firewall; the record did not name it"))
 	}
 	if len(rec.Blocks) == 0 {
 		return State{}, fmt.Errorf("no block by whitehat is recorded in %s; nothing was removed. %s", env, manual)
@@ -719,24 +734,66 @@ func Undo(ctx context.Context, env string, addr *netip.Addr, sys System, now tim
 	return st, err
 }
 
-// Expire takes off the blocks whose time is up and returns their addresses.
-// may has the last word on each: the record is in the environment folder, and
-// an end written there by somebody else must not take a block off.
-func Expire(ctx context.Context, env string, sys System, now time.Time, may func(netip.Addr) bool) ([]netip.Addr, error) {
+// Expire takes off the blocks whose time is up. logged is what whitehat's log
+// of changes says stands, and when each ends (the zero time: when somebody
+// takes it off). For a block the log knows, the log decides, also when the
+// record has lost it: the record is in the environment folder, where a
+// program running as the owner can write. A block the log does not know, one
+// of an earlier whitehat, ends as the record has it.
+//
+// gone are the addresses that were blocked and are not any more. found are
+// the blocks that are in the firewall and still run, and that the log does
+// not know: the caller logs them, so that from then on the log decides.
+func Expire(ctx context.Context, env string, sys System, now time.Time, logged map[netip.Addr]time.Time) (gone []netip.Addr, found []Entry, err error) {
 	rec, err := load(env)
 	if err != nil {
-		return nil, fmt.Errorf("%w; nothing was removed", err)
+		return nil, nil, fmt.Errorf("%w; nothing was removed", err)
 	}
-	due := func(e Entry) bool { return e.Until != nil && !now.Before(*e.Until) && may(e.addr()) }
-	some := false
+	past := func(end time.Time) bool { return !end.IsZero() && !now.Before(end) }
+	due := func(e Entry) bool {
+		if end, ok := logged[e.addr()]; ok {
+			return past(end)
+		}
+		return e.Until != nil && past(*e.Until)
+	}
+	for a, end := range logged {
+		if past(end) && a.Is4() && rec.find(a) < 0 {
+			rec.Blocks = append(rec.Blocks, entry(a, now, 0, "the record did not name it"))
+		}
+	}
+	some, unknown := false, false
 	for _, e := range rec.Blocks {
-		some = some || due(e)
+		_, ok := logged[e.addr()]
+		some, unknown = some || due(e), unknown || !ok
+	}
+	if !some && !unknown {
+		return nil, nil, nil
+	}
+	if sys == nil {
+		sys = local{}
+	}
+	facts, err := sys.Look(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not read the firewall: %w; nothing was removed", err)
+	}
+	l := index(facts)
+	for _, e := range rec.Blocks {
+		if _, ok := logged[e.addr()]; !ok && !due(e) && l.both(e.addr()) {
+			found = append(found, e)
+		}
 	}
 	if !some {
-		return nil, nil
+		return nil, found, nil
 	}
-	_, gone, err := remove(ctx, env, rec, sys, now, due)
-	return gone, err
+	_, off, err := remove(ctx, env, rec, sys, now, due)
+	for _, a := range off {
+		// An entry with no rule behind it, which the log does not know either,
+		// was no block: anybody can write one into the record.
+		if _, ok := logged[a]; ok || l.has("in", a) || l.has("out", a) {
+			gone = append(gone, a)
+		}
+	}
+	return gone, found, err
 }
 
 // remove takes off the picked entries: the rules first, then the entries

@@ -485,7 +485,7 @@ func (p *Plan) Apply(ctx context.Context, opt Options) ([]remediate.Result, erro
 			out = append(out, p.applyNative(ctx, n, s, opt))
 			continue
 		}
-		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now, Finding: p.Finding.Key}))
+		out = append(out, remediate.ApplyOne(ctx, run, s.Kind, s.Target, p.Host.Name, remediate.Options{LogDir: opt.LogDir, Mode: opt.mode(), Now: opt.Now, Finding: p.Finding.Key, Away: !p.Local}))
 	}
 	return out, nil
 }
@@ -520,7 +520,7 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 // Lines renders results as text.
 func Lines(results []remediate.Result) string {
 	var b strings.Builder
-	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong", "stuck": "needs you", "left": "left as you said", remediate.Held: "left alone on purpose"}
+	words := map[string]string{"ok": "already fine", "skip": "left alone", "fixed": "fixed", "failed": "FAILED", "error": "could not be checked", "bad": "still wrong", "stuck": "needs you", "left": "left as you decided", remediate.Held: "left alone on purpose"}
 	for _, r := range results {
 		fmt.Fprintf(&b, "[%s] %s", words[r.State], r.Title)
 		if r.Detail != "" {

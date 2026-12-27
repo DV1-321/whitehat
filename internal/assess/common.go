@@ -48,9 +48,9 @@ func (r *run) feedStatus() {
 		// Monthly Microsoft documents describe the past and are meant to be old;
 		// only the release list can go stale.
 		staleable := kind != "msrc" || k == "msrc/updates"
-		if lim, ok := staleAfter[kind]; ok && staleable && !m.FetchedAt.IsZero() && now.Sub(m.FetchedAt) > lim {
+		if lim, ok := staleAfter[kind]; ok && staleable && !m.FetchedAt.IsZero() && now.Sub(m.Asked()) > lim {
 			fs.Stale = true
-			fs.Note = fmt.Sprintf("last fetched %s ago", now.Sub(m.FetchedAt).Round(time.Hour))
+			fs.Note = fmt.Sprintf("last fetched %s ago", now.Sub(m.Asked()).Round(time.Hour))
 		}
 		if m.LastError != "" {
 			fs.Note = strings.TrimSpace(fs.Note + "; last update failed: " + firstN(m.LastError, 120))

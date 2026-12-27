@@ -447,12 +447,9 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 	}
 	if kind == "control" {
 		o := opt
-		o.Only, o.Target, o.Where = []string{target}, "", where
+		o.Only, o.Target, o.Where, o.one = []string{target}, "", where, true
 		for _, r := range Apply(ctx, run, o) {
 			if r.ID == target {
-				if r.State == "ok" {
-					appendLog(opt.LogDir, logEntry{At: opt.Now, ID: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding})
-				}
 				return r
 			}
 		}
@@ -460,12 +457,21 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 	}
 	k, _ := KindByID(kind)
 	c := Control{ID: kind, Title: fmt.Sprintf(k.Title, target), Check: k.Check, Fix: k.Fix}
+	if k.Undo != nil {
+		defer Hold(ctx)()
+	}
 	r := check(ctx, run, c, target)
+	if r.State == "bad" && opt.alone() {
+		if at, ok := LoadUndone(opt.LogDir).Leaves(!opt.Away, where, kind, target); ok {
+			r.State, r.Detail = "left", r.Detail+"; left as it is: "+TookBack(at)
+			return r
+		}
+	}
 	if r.State != "bad" {
 		if r.State == "ok" {
 			// Already as the fix would leave it: worth a line, so the page
 			// can stop showing the finding as open (see Settled).
-			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding})
+			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding, Local: !opt.Away})
 		}
 		return r
 	}
@@ -483,7 +489,7 @@ func ApplyOne(ctx context.Context, run Runner, kind, target, where string, opt O
 	} else {
 		r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
 	}
-	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Was: prior, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding})
+	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: kind, Target: target, Where: where, Was: prior, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding, Local: !opt.Away})
 	return r
 }
 
@@ -500,6 +506,7 @@ func UndoOne(ctx context.Context, run Runner, kind, target, where string, opt Op
 	if k.Undo == nil {
 		return fmt.Errorf("whitehat cannot undo this: what it removed is gone. If something still needs it, install it again from its maker")
 	}
+	defer Hold(ctx)()
 	e, ok := lastTargeted(opt.LogDir, kind, target, where)
 	if !ok {
 		return fmt.Errorf("%s does not show that whitehat made that fix on %s, so there is nothing of its own to undo", LogWords, where)
@@ -549,7 +556,7 @@ func failWords(err error) string {
 // Settled reports whether the log shows that one fix of a finding holds on
 // that host: the last entry about it, later than since, is a fix that the
 // check afterwards confirmed (or that found nothing left to do), and it was
-// not undone. since is when the host was last collected: an older entry says
+// not undone; an undo that did not work changed nothing. since is when the host was last collected: an older entry says
 // nothing, because the newer inventory speaks for itself.
 func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool) {
 	b, err := readLog(dir, false)
@@ -564,7 +571,7 @@ func Settled(dir, where, kind, target string, since time.Time) (time.Time, bool)
 	ok := false
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == tg && (e.Where == where || (e.Action == "undo" && e.Where == "")) {
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == tg && !e.failedUndo() && (e.Where == where || (e.Action == "undo" && e.Where == "")) {
 			at, ok = e.At, e.Action == "fix" && (e.Outcome == "fixed" || e.Outcome == "already") && e.At.After(since)
 		}
 	}

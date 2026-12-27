@@ -56,6 +56,12 @@ func TestParseUSN(t *testing.T) {
 	if db := by["USN-9005-1"]; db.Severity != "" || len(db.Fixes) != 2 {
 		t.Errorf("notice for two versions of a program = %+v", db)
 	}
+	// Canonical writes the day in two forms, and not in every file.
+	for id, want := range map[string]string{"USN-9001-1": "2026-10-16", "USN-9003-1": "2026-05-21", "USN-9002-1": "0001-01-01"} {
+		if got := by[id].Issued.Format("2006-01-02"); got != want {
+			t.Errorf("%s came out on %s, want %s", id, got, want)
+		}
+	}
 }
 
 func TestParseUSNRefuses(t *testing.T) {

@@ -5,15 +5,13 @@ import (
 	"whitehat/internal/remediate"
 )
 
-// Leave says which protections of this computer whitehat must not switch
-// back on alone: control ID -> why, in words. host is the charter's name of
-// the computer they are on; here says that it is the one this runs on.
+// Leave says which protections of a computer whitehat must not switch back on
+// alone, because the owner recorded that they expect them as they are:
+// control ID -> why, in words. host is the charter's name of that computer.
+// What the owner took back is not among them: that is looked up right before
+// each change (remediate.Apply).
 //
-// One reason is that the owner took whitehat's fix of it back, and nobody
-// asked for it again since (remediate.Undone). The other is that they
-// recorded that they expect it as it is.
-//
-// The second goes by the newest assessment: a finding about that host that
+// It goes by the newest assessment: a finding about that host that
 // offers a control as its fix, and whose newest decision is "expected" on the
 // evidence the finding still rests on. A decision on other evidence, or an
 // "unexpected" one, leaves nothing alone. Only the owner writes decisions,
@@ -25,17 +23,11 @@ import (
 // accepts what updates cannot change yet, such as a library still inside a
 // maker's newest build, and stopping winget for it would stop the updates of
 // every other program as well.
-func Leave(env, host string, here bool) map[string]string {
+func Leave(env, host string) map[string]string {
 	if host == "" {
 		return nil
 	}
 	out := map[string]string{}
-	undone := remediate.LoadUndone(env)
-	for _, c := range remediate.Controls {
-		if at, ok := undone.Leaves(here, host, "control", c.ID); ok {
-			out[c.ID] = tookBack(at)
-		}
-	}
 	findings, err := Latest(env)
 	if err != nil {
 		return out

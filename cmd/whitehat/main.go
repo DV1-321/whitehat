@@ -952,6 +952,9 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 			if c.Undo != "" {
 				fmt.Printf("  undo:  %s\n", c.Undo)
 			}
+			if c.FixPart != "" {
+				fmt.Printf("  part:  %s\n", c.FixPart) // when you took back only some of it
+			}
 			fmt.Println()
 		}
 		return nil
@@ -1079,7 +1082,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.
-		opt.Mode, opt.Alone, opt.Where, opt.Leave, opt.Also = remediate.ModeAlone, true, local, fix.Leave(target, local, true), also
+		opt.Mode, opt.Alone, opt.Where, opt.Leave, opt.Also = remediate.ModeAlone, true, local, fix.Leave(target, local), also
 	}
 	if *undo != "" {
 		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {
@@ -1141,7 +1144,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	}
 	fmt.Printf("\n%d ok, %d wrong, %d fixed, %d failed, %d not applicable, %d could not be checked.\n", n["ok"], n["bad"], n["fixed"], n["failed"], n["skip"], n["error"])
 	if n["left"] > 0 {
-		fmt.Printf("%d left as you said you expect it.\n", n["left"])
+		fmt.Printf("%d left as it is, as you decided.\n", n["left"])
 	}
 	if n["stuck"] > 0 {
 		fmt.Printf("%d stuck: the updater could install nothing, so it needs you.\n", n["stuck"])

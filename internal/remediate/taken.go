@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -43,31 +44,40 @@ func TakenHere() []Taken {
 		return nil
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "remediation-log*.jsonl"))
-	var out []Taken
+	var rows []logRow
 	for _, f := range files {
 		if OwnProblem(f) != "" {
 			continue
 		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		limit := logClock().Add(ahead)
-		for _, w := range lastWords(b, func(e logEntry) bool { return !e.failedUndo() && !e.At.After(limit) }) {
-			if !w.tookBack() || !w.Local {
-				continue
-			}
-			t := Taken{Kind: w.ID, Target: w.Target, At: w.At}
-			if t.Target == "" {
-				t.Kind, t.Target = "control", w.ID
-			}
-			// What whitehat does with its own code (a port, an address, the
-			// router) it does only on the computer itself: nobody asks for it.
-			if _, _, err := Describe(t.Kind, t.Target); err == nil {
-				out = append(out, t)
-			}
+		if b, err := os.ReadFile(f); err == nil {
+			rows = append(rows, logRows(b)...)
 		}
 	}
+	// It is one computer, whatever a run called it and whichever folder it was
+	// for: the last thing done to a protection counts, over all of them.
+	last := map[string]logEntry{}
+	for _, line := range strings.Split(string(oldestFirst(rows)), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.Local && (e.Action == "fix" || e.Action == "undo") && e.decides() {
+			last[logKey("", e.ID, e.Target)] = e
+		}
+	}
+	var out []Taken
+	for _, e := range last {
+		if !e.tookBack() {
+			continue
+		}
+		t := Taken{Kind: e.ID, Target: e.Target, At: e.At}
+		if t.Target == "" {
+			t.Kind, t.Target = "control", e.ID
+		}
+		// What whitehat does with its own code (a port, an address, the
+		// router) it does only on the computer itself: nobody asks for it.
+		if _, _, err := Describe(t.Kind, t.Target); err == nil {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Kind+"\x00"+out[i].Target < out[j].Kind+"\x00"+out[j].Target })
 	return out
 }
 

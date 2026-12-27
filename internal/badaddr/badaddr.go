@@ -159,10 +159,7 @@ func Load(dataDir string) (*List, error) {
 	for _, src := range []feeds.Source{feeds.FeodoSource(), feeds.DROPSource(), feeds.DROP6Source()} {
 		info := Source{Key: src.Key}
 		if m, ok := st.ReadMeta(src.File); ok {
-			info.CheckedAt = m.FetchedAt
-			if m.CheckedAt.After(info.CheckedAt) {
-				info.CheckedAt = m.CheckedAt
-			}
+			info.CheckedAt = m.Asked()
 		}
 		f, err := os.Open(filepath.Join(dataDir, filepath.FromSlash(src.File)))
 		switch {

@@ -52,6 +52,15 @@ type Meta struct {
 	Extra        map[string]string `json:"extra,omitempty"`
 }
 
+// Asked is when the source was last asked with success: one that had nothing
+// newer than the copy here is as current as one that was downloaded.
+func (m Meta) Asked() time.Time {
+	if m.CheckedAt.After(m.FetchedAt) {
+		return m.CheckedAt
+	}
+	return m.FetchedAt
+}
+
 // Source describes where a feed comes from and how to accept it.
 type Source struct {
 	Key        string   // stable name, e.g. "kev", "osv/Debian", "msrc/2026-Nov"

@@ -46,21 +46,27 @@ func TestBlockAlone(t *testing.T) {
 	blocked := map[netip.Addr]time.Time{}
 	blockAddress = func(_ context.Context, _ string, a netip.Addr, opt contain.Options, now time.Time) (contain.State, error) {
 		until, already := blocked[a]
-		if !already {
-			until = now.Add(opt.For)
+		if later := now.Add(opt.For); !already || later.After(until) {
+			until = later
 			blocked[a] = until
 		}
 		return contain.State{Already: already, Blocks: []contain.Entry{{Address: a.String(), Confirmed: true, Until: &until}}}, nil
 	}
-	endBlocks = func(_ context.Context, _ string, _ contain.System, now time.Time, may func(netip.Addr) bool) ([]netip.Addr, error) {
-		var gone []netip.Addr
+	endBlocks = func(_ context.Context, _ string, _ contain.System, now time.Time, logged map[netip.Addr]time.Time) (gone []netip.Addr, found []contain.Entry, _ error) {
 		for a, until := range blocked {
-			if !now.Before(until) && may(a) {
+			end, known := logged[a]
+			if !known {
+				end = until
+			}
+			switch {
+			case !end.IsZero() && !now.Before(end):
 				delete(blocked, a)
 				gone = append(gone, a)
+			case !known:
+				found = append(found, contain.Entry{Address: a.String(), At: now.Add(-time.Hour), Until: &until})
 			}
 		}
-		return gone, nil
+		return gone, found, nil
 	}
 	alone := func() string { return blockAlone(ctx, env, a, "a list of botnet command servers", true) }
 
@@ -83,6 +89,13 @@ func TestBlockAlone(t *testing.T) {
 	alone()
 	if acts := remediate.Alone(env, time.Time{}); len(acts) != 1 {
 		t.Errorf("a block that was there is told again: %+v", acts)
+	}
+	// Made longer, it is news: the log says when it ends, and the page too.
+	blocked[a] = time.Now().Add(time.Hour)
+	remediate.LogBlock(env, time.Now().UTC(), a.String(), home, "", remediate.ModeAlone, blocked[a])
+	alone()
+	if list := fix.ToTakeBack(env, home); len(list) != 1 || time.Until(list[0].Until) < 100*time.Hour {
+		t.Errorf("made longer, and the log has the end of before: %+v", list)
 	}
 
 	// Taken back: the watch leaves the address alone until it is blocked again.
@@ -108,5 +121,25 @@ func TestBlockAlone(t *testing.T) {
 	}
 	if s := blockAlone(ctx, env, b, "a list", true); !strings.HasPrefix(s, "blocked 11.2.3.5 ") {
 		t.Errorf("in touch again after its block ended: %s", s)
+	}
+
+	// Blocks of an earlier whitehat, which logged none: one still runs, and is
+	// on the page from now on; the time of the other is up. That it ended is
+	// not written down, because the last word about it may be the owner's.
+	c1, c2 := netip.MustParseAddr("11.2.3.6"), netip.MustParseAddr("11.2.3.7")
+	remediate.LogUndo(env, now.Add(-time.Hour), remediate.BlockKind, c2.String(), home, "undone")
+	blocked[c1], blocked[c2] = now.Add(time.Hour), now.Add(-time.Hour)
+	if gone, err := endDue(ctx, env, now.Add(time.Minute)); err != nil || len(gone) != 1 || gone[0] != c2 {
+		t.Fatalf("ended %v (%v), want only %v", gone, err, c2)
+	}
+	found := false
+	for _, x := range fix.ToTakeBack(env, home) {
+		found = found || x.Target == c1.String() && x.Plan != nil && !x.Alone && x.Until.Equal(blocked[c1])
+	}
+	if !found {
+		t.Error("a block of an earlier whitehat is not among what there is to take back")
+	}
+	if _, ok := remediate.LoadUndone(env).Leaves(true, home, remediate.BlockKind, c2.String()); !ok {
+		t.Error("a block that is not in the log ended, and what the owner took back is forgotten")
 	}
 }

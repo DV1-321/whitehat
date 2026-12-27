@@ -173,12 +173,6 @@ func (p *Plan) withoutTakenBack(u remediate.Undone) {
 	p.Steps = keep
 }
 
-// tookBack says that a fix was taken back, for the lists of what whitehat
-// leaves alone.
-func tookBack(at time.Time) string {
-	return "you took whitehat's fix of it back on " + at.Local().Format("2006-01-02")
-}
-
 // UndoLines counts what an undo said (Plan.Undo): the steps that are back as
 // they were, and why the others are not.
 func UndoLines(lines []string) (done int, why []string) {

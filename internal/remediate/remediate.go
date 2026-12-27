@@ -25,9 +25,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"whitehat/internal/feeds"
 	"whitehat/internal/wording"
@@ -45,6 +47,12 @@ type Control struct {
 	// UndoWas: Undo is given, as WHITEHAT_TARGET, what the check said before
 	// the fix (the log keeps it), so that it puts back only what was so.
 	UndoWas bool
+	// Parts are the names in the check's answer that can each be wrong and be
+	// taken back by themselves, and FixPart puts right only those it is given
+	// as WHITEHAT_TARGET: when the owner took one back and another goes wrong
+	// later, that one is still repaired.
+	Parts   []string
+	FixPart string
 	// Does says in words what the fix does, for the person who agrees to it.
 	// Empty: the title says it (see DoesText). The command itself is shown
 	// only when asked for (whitehat fix -commands).
@@ -372,9 +380,12 @@ const (
 	fwMdmKey   = `HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\`
 )
 
-// fwProfiles sets $p to the network types a firewall undo is for: the ones
-// the check named before the fix, which reach it in WHITEHAT_TARGET, and
-// only the three names Windows has.
+// fwTypes are the names Windows has for its three network types.
+var fwTypes = []string{"Domain", "Private", "Public"}
+
+// fwProfiles sets $p to the network types a firewall undo, or a fix of only
+// some of them, is for: the ones the check named, which reach it in
+// WHITEHAT_TARGET, and only the three names Windows has.
 const fwProfiles = `$p = @(($env:WHITEHAT_TARGET -replace '^[^:]*: ', '' -replace '^(off for|allowed by default on) ', '') -split ', ' | ForEach-Object { $_.Trim() } | Where-Object { @('Domain', 'Private', 'Public') -contains $_ }); ` +
 	`if (-not $p.Count) { throw 'the log does not say which network types this was for, so nothing was changed' }; `
 
@@ -390,6 +401,8 @@ var Controls = []Control{
 		Fix:      `Set-NetFirewallProfile -All -Enabled True`,
 		Undo:     fwProfiles + `Set-NetFirewallProfile -Name $p -Enabled False`,
 		UndoWas:  true,
+		Parts:    fwTypes,
+		FixPart:  fwProfiles + `Set-NetFirewallProfile -Name $p -Enabled True`,
 		Does:     "It switches Windows Firewall on for every network type (home, work and public). Undo switches it off again, only for the network types it was off for before.",
 		Safe:     true,
 		RestSkip: true,
@@ -404,6 +417,8 @@ var Controls = []Control{
 		Fix:      `Set-NetFirewallProfile -All -DefaultInboundAction Block`,
 		Undo:     fwProfiles + `Set-NetFirewallProfile -Name $p -DefaultInboundAction Allow`,
 		UndoWas:  true,
+		Parts:    fwTypes,
+		FixPart:  fwProfiles + `Set-NetFirewallProfile -Name $p -DefaultInboundAction Block`,
 		Does:     "It has Windows Firewall turn away incoming connections that no rule allows, for every network type. Programs you allowed keep working. Undo puts back \"allow by default\", only for the network types that had it before.",
 		Safe:     true,
 		RestSkip: true,
@@ -836,6 +851,42 @@ type Options struct {
 	// that what whitehat did can say how to undo it; "" for a run of the
 	// catalogue's protections.
 	Finding string
+	// one: a person's or a finding's fix of a single control (ApplyOne), for
+	// which the log also says that there was nothing left to do.
+	one bool
+}
+
+// alone reports whether nobody asked for the change.
+func (o Options) alone() bool { return o.Alone || o.Mode == ModeAlone }
+
+// beyond is which of the control's parts now names and before does not. It is
+// empty for a control without parts, and when nothing says how it was before.
+func (c Control) beyond(now, before string) []string {
+	if before == "" || c.FixPart == "" {
+		return nil
+	}
+	var out []string
+	for _, p := range c.Parts {
+		if hasWord(now, p) && !hasWord(before, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// only is what the check said, about just those parts.
+func (c Control) only(said string, parts []string) string {
+	at := len(said)
+	for _, p := range c.Parts {
+		if i := strings.Index(said, p); i >= 0 && i < at {
+			at = i
+		}
+	}
+	return said[:at] + strings.Join(parts, ", ")
+}
+
+func hasWord(s, word string) bool {
+	return slices.Contains(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), word)
 }
 
 // Down is what Apply writes into a failed update's detail when the fix says
@@ -887,6 +938,10 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 	if opt.Away {
 		opt.Target = ""
 	}
+	tookBack := func(id string) bool {
+		_, ok := LoadUndone(opt.LogDir).Leaves(!opt.Away, opt.Where, "control", id)
+		return ok
+	}
 	out := make([]Result, 0, len(Controls))
 	for _, c := range order {
 		if !c.here() || c.You != opt.User || (opt.Alone && !c.MayAlone(opt.Also)) || (opt.Pick != nil && !opt.Pick(c)) {
@@ -908,6 +963,10 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 		// is installed: an update restarts programs and may take an hour, so
 		// it runs only when named (-only, "Fix this"), or alone when ticked.
 		selected := only[c.ID] || (len(only) == 0 && !c.Manual && (opt.Alone || !c.Repeats))
+		if r.State == "ok" && selected && (opt.one || (!opt.alone() && tookBack(c.ID))) {
+			// Asked for again, and right already: from now on whitehat keeps it so.
+			appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: "already", Mode: opt.Mode, Finding: opt.Finding, Local: !opt.Away})
+		}
 		if r.State != "bad" || !selected {
 			if r.State == "bad" && c.Manual {
 				r.Detail += " (not fixed: this one must be named with -only " + c.ID + ")"
@@ -917,7 +976,6 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			out = append(out, r)
 			continue
 		}
-		was := r.Detail
 		if opt.Alone && c.Every > 0 {
 			if at := lastTry(opt.LogDir, c.ID, opt.Where); !at.IsZero() && opt.Now.Sub(at) < c.Every {
 				r.Detail += "; whitehat tried at " + at.UTC().Format("2006-01-02 15:04 UTC") + " and tries again a day after that"
@@ -932,72 +990,103 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 				continue
 			}
 		}
-		fctx := ctx
-		if c.Minutes > 0 {
-			fctx = context.WithValue(ctx, minutesKey{}, c.Minutes)
-		}
-		// A fix that waits for a restart may answer "skip" afterwards: what
-		// it installed is there, and the check has nothing to say until then.
-		said, err := run(fctx, c.Fix, opt.Target)
-		// A fix may say what it left alone on purpose; that goes with the result.
-		left, _ := strings.CutPrefix(lastLine(said), "left:")
-		if left == lastLine(said) {
-			left = ""
-		}
-		if err != nil {
-			r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
-		} else if why, stopped := strings.CutPrefix(lastLine(said), "down:"); stopped && c.Repeats {
-			// The update restarted a program and it has not come back.
-			r.State, r.Detail = "failed", was+"; "+Down+oneLine(why)
-		} else if why, cannot := strings.CutPrefix(lastLine(said), "stuck:"); cannot && c.Partial {
-			// The fix says itself that it has nothing to work with.
-			r.State, r.Detail = "stuck", was+"; "+oneLine(why)
-		} else if again := check(ctx, run, c, opt.Target); again.State == "ok" || (c.Reboot && again.State == "skip") {
-			r.State, r.Detail = "fixed", "was: "+was
-			if c.Reboot {
-				r.Detail += "; takes effect after a restart"
-			}
-		} else if c.RestSkip && again.State == "skip" {
-			// What whitehat can change is put right; the check names what
-			// is left and why whitehat cannot change it.
-			r.State, r.Detail = "fixed", "was: "+was+"; what is left: "+again.Detail
-		} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
-			rest := "what is left needs a person: "
-			if after > 0 && leftAlone(left) >= after {
-				rest = "what is left, it leaves alone on purpose: "
-			}
-			r.State, r.Detail = "fixed", "was: "+was+"; "+rest+again.Detail
-			if open := openNow(said); len(open) > 0 {
-				r.Detail += "; " + openWords(open, opt.Alone)
-			}
-		} else if n := count(again.Detail); c.Partial && again.State == "bad" && n > 0 && leftAlone(left) >= n {
-			// Everything still waiting is what the fix leaves alone on
-			// purpose (said below, with the reason): nobody is needed.
-			r.State, r.Detail = Held, again.Detail+"; nothing was installed, because all of it is left alone on purpose"
-		} else if open := openNow(said); c.Partial && again.State == "bad" && len(open) > 0 {
-			// The fix found some of what is still waiting open: that is
-			// said by name, with what to do about it.
-			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them; "+openWords(open, opt.Alone)
-			if n := count(again.Detail); n < 0 || n > len(open)+leftAlone(left) {
-				r.Detail += "; each of the others needs a person (a question it asks, a package held back)"
-			}
-		} else if c.Partial && again.State == "bad" {
-			r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
-		} else {
-			r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
-		}
-		if left != "" && err == nil {
-			r.Detail += "; left alone: " + oneLine(left)
-		}
-		if opt.Alone && r.State == "fixed" && !c.Repeats {
-			if before := lastAlone(opt.LogDir, c.ID, opt.Where, opt.Now.Add(-againWithin)); !before.IsZero() {
-				r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
-			}
-		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding})
-		out = append(out, r)
+		out = append(out, fixOne(ctx, run, c, r, opt))
 	}
 	return out
+}
+
+// fixOne makes the fix of c, which its check found wrong (r), checks it again
+// and writes down what came of it. When nobody asked, what the owner took back
+// is left as it is. That is looked up here, right before the change, and not
+// at the start of a run that may take minutes.
+func fixOne(ctx context.Context, run Runner, c Control, r Result, opt Options) Result {
+	if c.Undo != "" {
+		defer Hold(ctx)()
+	}
+	command, target := c.Fix, opt.Target
+	var keep *word // the part of it that was taken back, and stays so
+	if opt.alone() {
+		if w, ok := LoadUndone(opt.LogDir).leaves(!opt.Away, opt.Where, "control", c.ID); ok {
+			rest := c.beyond(r.Detail, w.before)
+			if len(rest) == 0 {
+				r.State, r.Detail = "left", r.Detail+"; left as it is: "+TookBack(w.At)
+				return r
+			}
+			keep, command, target = &w, c.FixPart, strings.Join(rest, ", ")
+			r.Detail = c.only(r.Detail, rest)
+		}
+	}
+	was := r.Detail
+	fctx := ctx
+	if c.Minutes > 0 {
+		fctx = context.WithValue(ctx, minutesKey{}, c.Minutes)
+	}
+	// A fix that waits for a restart may answer "skip" afterwards: what
+	// it installed is there, and the check has nothing to say until then.
+	said, err := run(fctx, command, target)
+	// A fix may say what it left alone on purpose; that goes with the result.
+	left, _ := strings.CutPrefix(lastLine(said), "left:")
+	if left == lastLine(said) {
+		left = ""
+	}
+	if err != nil {
+		r.State, r.Detail = "failed", was+"; the fix failed: "+oneLine(err.Error())
+	} else if why, stopped := strings.CutPrefix(lastLine(said), "down:"); stopped && c.Repeats {
+		// The update restarted a program and it has not come back.
+		r.State, r.Detail = "failed", was+"; "+Down+oneLine(why)
+	} else if why, cannot := strings.CutPrefix(lastLine(said), "stuck:"); cannot && c.Partial {
+		// The fix says itself that it has nothing to work with.
+		r.State, r.Detail = "stuck", was+"; "+oneLine(why)
+	} else if again := check(ctx, run, c, opt.Target); again.State == "ok" || (c.Reboot && again.State == "skip") {
+		r.State, r.Detail = "fixed", "was: "+was
+		if c.Reboot {
+			r.Detail += "; takes effect after a restart"
+		}
+	} else if c.RestSkip && again.State == "skip" {
+		// What whitehat can change is put right; the check names what
+		// is left and why whitehat cannot change it.
+		r.State, r.Detail = "fixed", "was: "+was+"; what is left: "+again.Detail
+	} else if keep != nil && again.State == "bad" && len(c.beyond(again.Detail, keep.before)) == 0 {
+		r.State, r.Detail = "fixed", "was: "+was+"; what you took back stays as it is: "+again.Detail
+	} else if before, after := count(was), count(again.Detail); c.Partial && again.State == "bad" && before > 0 && after >= 0 && after < before {
+		rest := "what is left needs a person: "
+		if after > 0 && leftAlone(left) >= after {
+			rest = "what is left, it leaves alone on purpose: "
+		}
+		r.State, r.Detail = "fixed", "was: "+was+"; "+rest+again.Detail
+		if open := openNow(said); len(open) > 0 {
+			r.Detail += "; " + openWords(open, opt.Alone)
+		}
+	} else if n := count(again.Detail); c.Partial && again.State == "bad" && n > 0 && leftAlone(left) >= n {
+		// Everything still waiting is what the fix leaves alone on
+		// purpose (said below, with the reason): nobody is needed.
+		r.State, r.Detail = Held, again.Detail+"; nothing was installed, because all of it is left alone on purpose"
+	} else if open := openNow(said); c.Partial && again.State == "bad" && len(open) > 0 {
+		// The fix found some of what is still waiting open: that is
+		// said by name, with what to do about it.
+		r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them; "+openWords(open, opt.Alone)
+		if n := count(again.Detail); n < 0 || n > len(open)+leftAlone(left) {
+			r.Detail += "; each of the others needs a person (a question it asks, a package held back)"
+		}
+	} else if c.Partial && again.State == "bad" {
+		r.State, r.Detail = "stuck", again.Detail+"; the updater ran and installed none of them, so each needs a person (a program that is open, a question it asks, a package held back)"
+	} else {
+		r.State, r.Detail = "failed", was+"; the fix ran but the check still says: "+again.Detail
+	}
+	if left != "" && err == nil {
+		r.Detail += "; left alone: " + oneLine(left)
+	}
+	if opt.Alone && r.State == "fixed" && !c.Repeats {
+		if before := lastAlone(opt.LogDir, c.ID, opt.Where, opt.Now.Add(-againWithin)); !before.IsZero() {
+			r.Detail += "; whitehat had already switched this back on at " + before.UTC().Format("2006-01-02 15:04 UTC") + ", so something keeps switching it off"
+		}
+	}
+	appendLog(opt.LogDir, logEntry{At: opt.Now, ID: c.ID, Where: opt.Where, Action: "fix", Outcome: r.State, Detail: r.Detail, Mode: opt.Mode, Finding: opt.Finding, Local: !opt.Away})
+	if keep != nil {
+		// The rest is still taken back, and since then.
+		appendLog(opt.LogDir, logEntry{At: keep.At, ID: c.ID, Where: opt.Where, Was: keep.before, Action: "undo", Outcome: "undone", Mode: keep.Mode, Local: !opt.Away})
+	}
+	return r
 }
 
 // Undo reverses one fix that the log shows whitehat made.
@@ -1009,21 +1098,23 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		if c.Undo == "" {
 			return fmt.Errorf("whitehat does not switch %q off again; change it in Windows Security if you must", c.Title)
 		}
+		defer Hold(ctx)()
 		if !lastFixed(opt.LogDir, id, opt.Where) {
 			return fmt.Errorf("%s does not show that whitehat fixed %s, so there is nothing of its own to undo", LogWords, id)
 		}
-		target := opt.Target
+		target, back := opt.Target, ""
 		if c.UndoWas {
 			if target = lastWas(opt.LogDir, id, opt.Where); target == "" {
 				return fmt.Errorf("%s does not say how %s was before whitehat fixed it, so whitehat cannot put that back; nothing was changed", LogWords, id)
 			}
+			back = target
 		}
 		_, err := run(ctx, c.Undo, target)
 		outcome := "undone"
 		if err != nil {
 			outcome = "undo failed"
 		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Action: "undo", Outcome: outcome, Mode: opt.Mode, Where: opt.Where, Local: !opt.Away})
+		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Was: back, Action: "undo", Outcome: outcome, Mode: opt.Mode, Where: opt.Where, Local: !opt.Away})
 		return err
 	}
 	return fmt.Errorf("unknown control %q", id)
@@ -1042,14 +1133,9 @@ func lastWas(dir, id, where string) string {
 		if json.Unmarshal([]byte(line), &e) != nil || e.ID != id || e.Target != "" || e.Where != where || !e.changed() {
 			continue
 		}
-		was = ""
-		if e.Action == "fix" && e.Outcome == "fixed" {
-			if v, ok := strings.CutPrefix(e.Detail, "was: "); ok {
-				was, _, _ = strings.Cut(v, ";")
-			}
-		}
+		was = e.was()
 	}
-	return strings.TrimSpace(was)
+	return was
 }
 
 // LogName is the record of every change, one JSON object per line.
@@ -1070,7 +1156,7 @@ type logEntry struct {
 	ID      string    `json:"control"`
 	Target  string    `json:"target,omitempty"`  // a targeted fix: the service, task or entry
 	Where   string    `json:"host,omitempty"`    // empty: the computer the log is on
-	Was     string    `json:"was,omitempty"`     // the earlier setting, for undo
+	Was     string    `json:"was,omitempty"`     // the earlier setting, for undo; in an undo, what is back (Control.UndoWas)
 	Command string    `json:"command,omitempty"` // a command that was not compiled in (a model's draft)
 	Undo    string    `json:"undo,omitempty"`    // what its author said reverses it
 	Action  string    `json:"action"`
@@ -1078,7 +1164,7 @@ type logEntry struct {
 	Detail  string    `json:"detail,omitempty"`
 	Mode    string    `json:"mode"`
 	Finding string    `json:"finding,omitempty"` // the finding whose fix this was
-	Local   bool      `json:"local,omitempty"`   // an undo on the computer the log is on (see taken.go)
+	Local   bool      `json:"local,omitempty"`   // made on the computer the log is on (see taken.go); not in logs before 0.3.81
 	// Until is when the change ends by itself (a block for 7 days); nil: it
 	// stands until somebody takes it back.
 	Until *time.Time `json:"until,omitempty"`
@@ -1099,7 +1185,7 @@ func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail,
 	if mode == "" {
 		mode = "asked"
 	}
-	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode, Finding: finding})
+	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode, Finding: finding, Local: true})
 }
 
 // LogUndo records that such a fix, which is always one of this computer, was
@@ -1119,7 +1205,7 @@ func LogBlock(dir string, at time.Time, addr, where, detail, mode string, until 
 	if mode == "" {
 		mode = "asked"
 	}
-	e := logEntry{At: at, ID: BlockKind, Target: addr, Where: where, Was: "unblocked", Action: "fix", Outcome: "fixed", Detail: oneLine(detail), Mode: mode}
+	e := logEntry{At: at, ID: BlockKind, Target: addr, Where: where, Was: "unblocked", Action: "fix", Outcome: "fixed", Detail: oneLine(detail), Mode: mode, Local: true}
 	if !until.IsZero() {
 		until = until.UTC()
 		e.Until = &until
@@ -1130,31 +1216,63 @@ func LogBlock(dir string, at time.Time, addr, where, detail, mode string, until 
 // LogBlockEnded records that such a block came off because its time was up:
 // nobody took it back, so whitehat may block the address again.
 func LogBlockEnded(dir string, at time.Time, addr, where string) {
-	appendLog(dir, logEntry{At: at, ID: BlockKind, Target: addr, Where: where, Action: "undo", Outcome: expired, Mode: ModeAlone, Local: true})
+	for _, h := range blockedUnder(dir, addr, where) {
+		appendLog(dir, logEntry{At: at, ID: BlockKind, Target: addr, Where: h, Action: "undo", Outcome: expired, Mode: ModeAlone, Local: true})
+	}
 }
 
-// BlockMayEnd says whether the block of addr may come off because its time is
-// up. The record of the blocks (internal/contain) is in the environment
-// folder, where a program running as the owner can write: it could bring a
-// block's end forward. The log a run with administrator rights goes by cannot
-// be changed so, and a block it knows ends no earlier than it says. A block it
-// does not know (one of an earlier whitehat) ends as the record has it.
-func BlockMayEnd(dir, addr string, now time.Time) bool {
-	b, err := readLog(dir, elevated())
-	if err != nil {
-		return true
+// LogUnblocked records that a person took the block of addr off.
+func LogUnblocked(dir string, at time.Time, addr, where string) {
+	for _, h := range blockedUnder(dir, addr, where) {
+		LogUndo(dir, at, BlockKind, addr, h, "undone")
 	}
-	var last logEntry
-	for _, line := range strings.Split(string(b), "\n") {
-		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == BlockKind && e.Target == addr && e.changed() {
-			last = e
+}
+
+// blockedUnder is under which names of this computer the log has the block of
+// addr standing: a run that could not tell which host of the charter this is
+// logs none. It is where when the log has none standing.
+func blockedUnder(dir, addr, where string) []string {
+	var out []string
+	if b, err := readLog(dir, elevated()); err == nil {
+		for _, w := range lastWords(b, logEntry.changed) {
+			if w.ID == BlockKind && w.Target == addr && w.Action == "fix" && w.Outcome == "fixed" {
+				out = append(out, w.Where)
+			}
 		}
 	}
-	if last.Action != "fix" || last.Outcome != "fixed" {
-		return true
+	if len(out) == 0 {
+		return []string{where}
 	}
-	return last.Until != nil && !now.Before(*last.Until)
+	sort.Strings(out)
+	return out
+}
+
+// Blocks gives the addresses whose block stands, as the log has it, and when
+// each ends by itself (the zero time: when somebody takes it off). The record
+// of the blocks (internal/contain) is in the environment folder, where a
+// program running as the owner can write: it could bring a block's end
+// forward, or have it never end. The log a run with administrator rights goes
+// by cannot be changed so.
+func Blocks(dir string) map[string]time.Time {
+	out := map[string]time.Time{}
+	b, err := readLog(dir, elevated())
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) != nil || e.ID != BlockKind || !e.changed() {
+			continue
+		}
+		delete(out, e.Target)
+		if e.Action == "fix" && e.Outcome == "fixed" {
+			out[e.Target] = time.Time{}
+			if e.Until != nil {
+				out[e.Target] = *e.Until
+			}
+		}
+	}
+	return out
 }
 
 // LastFix says what was there before the last fix of that kind and target on

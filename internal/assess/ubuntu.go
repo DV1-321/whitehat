@@ -66,6 +66,7 @@ func (r *run) ubuntuPackages(h charter.Host, s *snapshot.Snapshot, v *HostView, 
 	m := &pkgMatches{r: r, host: h.Name, eco: eco, feed: feed, byPkg: map[string]*pkgVuln{}}
 	onlyPro := &pkgMatches{r: r, host: h.Name, eco: eco, feed: feed, byPkg: map[string]*pkgVuln{}}
 	restart := false
+	free := ubuntuFreeUntil(version)
 	for _, n := range notices {
 		// A compiler and its cross build both make some packages, and the
 		// notice then names such a package twice. The lower version decides:
@@ -85,7 +86,11 @@ func (r *run) ubuntuPackages(h charter.Host, s *snapshot.Snapshot, v *HostView, 
 			if f.Running != nil {
 				switch kernelState(v.Kernel, kernels, f) {
 				case "old":
-					m.add(f.Kernel, bare(feeds.KernelVersion(v.Kernel)), bare(f.Fixed), n.Severity, n.ID, n.Title, n.CVEs)
+					to := m
+					if !pro && !free.IsZero() && n.Issued.After(free) {
+						to = onlyPro // see feeds.USN.Issued
+					}
+					to.add(f.Kernel, bare(feeds.KernelVersion(v.Kernel)), bare(f.Fixed), n.Severity, n.ID, n.Title, n.CVEs)
 				case "restart":
 					restart = true
 				}
@@ -125,9 +130,13 @@ func (r *run) ubuntuPackages(h charter.Host, s *snapshot.Snapshot, v *HostView, 
 // ubuntuFeeds are the files of notices that the hosts of this run are compared
 // with. whitehat downloads those of every release, and the report lists, and
 // says how old they are, only for these.
-func (r *run) ubuntuFeeds() map[string]bool {
+func (r *run) ubuntuFeeds() map[string]bool { return UbuntuFeeds(r.in.Snapshots) }
+
+// UbuntuFeeds are the files of notices (by their key) for the releases of
+// Ubuntu that these hosts run.
+func UbuntuFeeds(snaps map[string]*snapshot.Snapshot) map[string]bool {
 	out := map[string]bool{}
-	for _, s := range r.in.Snapshots {
+	for _, s := range snaps {
 		if version, ok := strings.CutPrefix(distro(s), "Ubuntu:"); ok {
 			out[feeds.USNSource(feeds.UbuntuName(version)).Key] = true
 		}

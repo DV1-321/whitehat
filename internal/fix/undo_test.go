@@ -3,7 +3,6 @@ package fix
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,20 +163,9 @@ func TestTakenBackIsLeftAlone(t *testing.T) {
 	if _, steps, _ := do(); steps != 1 {
 		t.Errorf("%d steps, want only the one nobody took back", steps)
 	}
-	if got := Leave(env, "here", true); len(got) != 1 || !strings.Contains(got["firewall-inbound"], "you took whitehat's fix of it back") {
-		t.Errorf("leave: %v", got)
-	}
-	if got := Leave(env, "there", false); len(got) != 0 {
-		t.Errorf("another host: %v", got)
-	}
-	// Also with no assessment to go by.
-	os.RemoveAll(filepath.Join(env, "reports"))
-	if got := Leave(env, "here", true); len(got) != 1 {
-		t.Errorf("without an assessment: %v", got)
-	}
 	log(now.Add(2*time.Hour), "fix", "fixed")
-	if got := Leave(env, "here", true); len(got) != 0 {
-		t.Errorf("asked for again: %v", got)
+	if _, steps, _ := do(); steps != 2 {
+		t.Errorf("asked for again: %d steps, want both", steps)
 	}
 }
 

@@ -85,6 +85,34 @@ func TestFirewallPolicyKeys(t *testing.T) {
 	}
 }
 
+// Undo, and the fix of only some network types, run in Windows PowerShell
+// with a stand-in for the command that changes the firewall: each changes just
+// the types it is given, and nothing when it is given none.
+func TestFirewallPartsRun(t *testing.T) {
+	const standIn = "function Set-NetFirewallProfile { [CmdletBinding()] param([string[]]$Name, [switch]$All, $Enabled, $DefaultInboundAction) \"set:$($All.IsPresent) $($Name -join ',') $Enabled$DefaultInboundAction\" }; "
+	on, in := control(t, "firewall-on"), control(t, "firewall-inbound")
+	for _, c := range []struct{ command, target, want string }{
+		{on.FixPart, "Public", "set:False Public True"},
+		{on.FixPart, "Domain, Public", "set:False Domain,Public True"},
+		{in.FixPart, "Private", "set:False Private Block"},
+		{on.Undo, "off for Private, Public", "set:False Private,Public False"},
+		{in.Undo, "allowed by default on Public", "set:False Public Allow"},
+		{on.FixPart, "", ""},
+		{on.FixPart, "Public'; calc", ""},
+	} {
+		out, err := Local(context.Background(), standIn+c.command, c.target)
+		if c.want == "" {
+			if err == nil || strings.Contains(out, "set:") {
+				t.Errorf("given %q it ran: %q %v", c.target, out, err)
+			}
+			continue
+		}
+		if got := lastLine(out); err != nil || got != c.want {
+			t.Errorf("given %q: %q %v, want %q", c.target, got, err, c.want)
+		}
+	}
+}
+
 // The parts that read this computer run here as they are, and only read:
 // the firewall's state in force has the three network types, and the policy
 // is a list of none to three of them.

@@ -94,7 +94,7 @@ func aloneAway(ctx context.Context, dir string, c *charter.Charter, h charter.Ho
 			return ""
 		},
 		LogDir: dir, Mode: remediate.ModeAlone, Alone: true, Away: true, Where: h.Name, Now: now,
-		Also: c.Rules.AutoAlso, Leave: fix.Leave(dir, h.Name, false),
+		Also: c.Rules.AutoAlso, Leave: fix.Leave(dir, h.Name),
 		Pick: func(c remediate.Control) bool { return (c.Minutes > 3) == updates },
 	}), ""
 }

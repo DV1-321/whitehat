@@ -148,8 +148,8 @@ var Natives = []Native{
 			if err != nil {
 				return err
 			}
-			if _, err := containUndo(ctx, env, &a, nil, now); err != nil {
-				return err
+			if _, err := containUndo(ctx, env, &a, nil, now); err != nil && !errors.Is(err, contain.ErrNotBlocked) {
+				return err // one somebody took off already is off, as was asked
 			}
 			writeEvidence(env, "contain", map[string]string{"action": "undo", "address": a.String(), "by": "Fix this, undo"}, now)
 			return nil
@@ -608,7 +608,13 @@ func nativeTitle(kind, target string) (string, bool) {
 	return fmt.Sprintf(n.Title, target), true
 }
 
-func init() { remediate.NativeTitle = nativeTitle }
+// nativeAsYou says whether a native fix runs as the person.
+func nativeAsYou(kind string) bool {
+	n, ok := NativeByID(kind)
+	return ok && n.AsYou
+}
+
+func init() { remediate.NativeTitle, remediate.NativeAsYou = nativeTitle, nativeAsYou }
 
 // neverBlock is every address the charter gives a host: whitehat never
 // blocks one of the owner's own computers.
@@ -659,6 +665,13 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 		r.State, r.Detail = "skip", why
 		return r
 	}
+	defer remediate.Hold(ctx)()
+	if opt.Mode == remediate.ModeAlone {
+		if at, ok := remediate.LoadUndone(opt.LogDir).Leaves(p.here(), p.Host.Name, s.Kind, s.Target); ok {
+			r.State, r.Detail = "left", remediate.TookBack(at)
+			return r
+		}
+	}
 	state, detail := n.Check(ctx, env, p.Charter, s.Target)
 	if state != "bad" {
 		r.State, r.Detail = state, detail
@@ -685,13 +698,14 @@ func (p *Plan) applyNative(ctx context.Context, n Native, s Step, opt Options) r
 // undoNative reverses one native step that the log shows whitehat made, and
 // says what is back.
 func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) (string, error) {
-	was, ok := remediate.LastFix(opt.LogDir, s.Kind, s.Target, p.Host.Name)
+	defer remediate.Hold(ctx)()
+	was, ok := remediate.LastFix(opt.LogDir, s.Kind, s.Target, p.madeOn())
 	if n.Left != nil {
 		// The fix's own note says exactly what is still changed, also after a
 		// fix or an undo that stopped part-way.
 		left, more := n.Left(opt.LogDir, s.Target)
 		if more && remediate.Elevated != nil && remediate.Elevated() {
-			left, more = n.Proven(left, remediate.LoggedWas(opt.LogDir, s.Kind, s.Target, p.Host.Name))
+			left, more = n.Proven(left, remediate.LoggedWas(opt.LogDir, s.Kind, s.Target, p.madeOn()))
 		}
 		if more {
 			was, ok = left, true
@@ -712,6 +726,10 @@ func (p *Plan) undoNative(ctx context.Context, n Native, s Step, opt Options) (s
 	} else if n.Undid != nil {
 		back = n.Undid(was)
 	}
-	remediate.LogUndo(opt.LogDir, opt.Now, s.Kind, s.Target, p.Host.Name, outcome)
+	if s.Kind == remediate.BlockKind && err == nil {
+		remediate.LogUnblocked(opt.LogDir, opt.Now, s.Target, p.madeOn())
+	} else {
+		remediate.LogUndo(opt.LogDir, opt.Now, s.Kind, s.Target, p.madeOn(), outcome)
+	}
 	return back, err
 }

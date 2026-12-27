@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -124,6 +125,44 @@ func TestBlockAddressForGood(t *testing.T) {
 	res, err := p.Apply(context.Background(), Options{LogDir: env, Now: now})
 	if err != nil || len(res) != 1 || res[0].State != "fixed" || !strings.Contains(res[0].Detail, "blocked only until ") || len(fw.until) != 0 {
 		t.Errorf("%v %+v, still ends: %v", err, res, fw.until)
+	}
+}
+
+// Taken off by hand, or logged by a run that could not tell which host of the
+// charter this is: Undo is done all the same, and the block is off the list.
+func TestBlockAddressUndoneElsewhere(t *testing.T) {
+	ownLog(t, true)
+	fw := &fakeFirewall{}
+	fw.install(t)
+	containUndo = func(_ context.Context, _ string, a *netip.Addr, _ contain.System, _ time.Time) (contain.State, error) {
+		return contain.State{}, fmt.Errorf("no block of %s: %w", a, contain.ErrNotBlocked)
+	}
+	env := environment(t, "| auto_actions | approve |\n| containment | auto |\n", bad("here", "11.2.3.4"))
+	remediate.LogBlock(env, now, "11.2.3.4", "", "", remediate.ModeAlone, now.Add(48*time.Hour))
+	list := ToTakeBack(env, "here")
+	if len(list) != 1 || list[0].Plan == nil {
+		t.Fatalf("to take back: %+v", list)
+	}
+	lines := list[0].Plan.Undo(context.Background(), Options{LogDir: env, Now: now.Add(time.Minute)})
+	if done, why := UndoLines(lines); done != 1 || len(why) != 0 {
+		t.Errorf("undo: %v", lines)
+	}
+	if list := ToTakeBack(env, "here"); len(list) != 0 {
+		t.Errorf("still offered: %+v", list)
+	}
+	if _, ok := remediate.LoadUndone(env).Leaves(true, "here", remediate.BlockKind, "11.2.3.4"); !ok {
+		t.Error("the watch may block it again")
+	}
+	// Whitehat by itself leaves it; Fix this blocks it again.
+	p, err := For(env, "badaddr/here/11.2.3.4", "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := p.Apply(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute), Mode: remediate.ModeAlone}); err != nil || res[0].State != "left" || len(fw.calls) != 0 {
+		t.Errorf("by itself: %v %+v %v", err, res, fw.calls)
+	}
+	if res, err := p.Apply(context.Background(), Options{LogDir: env, Now: now.Add(3 * time.Minute)}); err != nil || res[0].State != "fixed" || len(fw.calls) != 1 {
+		t.Errorf("Fix this: %v %+v %v", err, res, fw.calls)
 	}
 }
 

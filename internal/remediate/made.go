@@ -70,7 +70,7 @@ func fixes(dir string, since time.Time, parts bool) []Made {
 			continue // nothing was changed, so nothing to follow
 		}
 		tail := "\x00" + e.ID + "\x00" + e.Target
-		if e.Action == "undo" && e.Where == "" {
+		if e.Action == "undo" && e.Where == "" && !e.Local {
 			// An undo that names no host (older logs) speaks for this
 			// control wherever the log has it.
 			for k := range last {

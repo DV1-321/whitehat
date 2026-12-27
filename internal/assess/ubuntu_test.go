@@ -1,6 +1,7 @@
 package assess
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,6 +106,7 @@ func TestUbuntuPackageOfTwoSources(t *testing.T) {
 
 func TestUbuntuKernelStates(t *testing.T) {
 	old, fixed := deb("linux-image-6.8.0-31-generic", "6.8.0-31.31", "linux-signed"), deb("linux-image-6.8.0-35-generic", "6.8.0-35.35", "linux-signed")
+	unsigned := deb("linux-image-unsigned-6.8.0-31-generic", "6.8.0-31.31", "linux")
 	for name, c := range map[string]struct {
 		running string
 		pkgs    []map[string]string
@@ -114,6 +116,7 @@ func TestUbuntuKernelStates(t *testing.T) {
 		"old":                               {"6.8.0-31-generic", []map[string]string{old}, true, ""},
 		"the fixed one waits for a restart": {"6.8.0-31-generic", []map[string]string{old, fixed}, false, "wait for a restart"},
 		"fixed, the old one kept to fall back on": {"6.8.0-35-generic", []map[string]string{old, fixed}, false, ""},
+		"an unsigned one":                         {"6.8.0-31-generic", []map[string]string{unsigned}, true, ""},
 		"a container on somebody's kernel":        {"6.8.0-31-generic", []map[string]string{deb("bash", "5", "")}, false, ""},
 		"Windows' Linux":                          {"5.15.153.1-microsoft-standard-WSL2", []map[string]string{deb("bash", "5", "")}, false, ""},
 	} {
@@ -127,6 +130,45 @@ func TestUbuntuKernelStates(t *testing.T) {
 		}
 		if note := checkOf(t, r, "pvebox", "package advisories").Note; strings.Contains(note, "wait for a restart") != (c.note != "") {
 			t.Errorf("%s: %s", name, note)
+		}
+	}
+}
+
+// A notice about a kernel does not say that its fix comes only with Ubuntu Pro.
+// One that came out after the free updates of the release ended is such a one,
+// and "install the updates" would not help.
+func TestUbuntuKernelFixAfterFreeUpdates(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(testutil.Root(), "testdata", "feeds-src", "usn", "noble.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const day = `<issued date="2026-05-21"/>`
+	if strings.Count(string(b), day) != 1 {
+		t.Fatal("the test no longer finds the day of the kernel notice")
+	}
+	run := func(issued string, more ...map[string]string) *Result {
+		late := filepath.Join(t.TempDir(), "noble.xml")
+		if err := os.WriteFile(late, []byte(strings.Replace(string(b), day, issued, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pkgs := append([]map[string]string{deb("linux-image-6.8.0-31-generic", "6.8.0-31.31", "linux-signed")}, more...)
+		return runUbuntu(t, "24.04", "6.8.0-31-generic", pkgs, func(fd *feeds.Data, _ *snapshot.Snapshot) { fd.USNFiles["noble"] = late })
+	}
+	// Ubuntu 24.04 gets free updates until May 2029.
+	r := run(`<issued date="2029-08-01"/>`)
+	absent(t, r, "packages/pvebox/kev/linux")
+	if f := find(t, r, "packages/pvebox/pro"); f.Severity != "high" || !strings.Contains(f.Detail, "linux 6.8.0-31 → 6.8.0-35 (CVE-2099-0001), used in real attacks: CVE-2099-0001") {
+		t.Errorf("pro: %s\n%s", f.Severity, f.Detail)
+	}
+	// With Pro, and before that day, and when the file gives no day, the updates bring it.
+	for name, r := range map[string]*Result{
+		"with Pro":     run(`<issued date="2029-08-01"/>`, deb("other", "1.0-1ubuntu1+esm1", "")),
+		"the last day": run(`<issued date="2029-05-31"/>`),
+		"no day":       run(""),
+	} {
+		absent(t, r, "packages/pvebox/pro")
+		if f := find(t, r, "packages/pvebox/kev/linux"); !strings.Contains(f.Recommendation, "Upgrade linux to 6.8.0-35 or later") {
+			t.Errorf("%s: %s", name, f.Recommendation)
 		}
 	}
 }
@@ -168,6 +210,25 @@ func TestOnlyUsedNoticesAreListed(t *testing.T) {
 	meta(fd)
 	if r := runWith(t, fd, nil); list(r) != "" || strings.Contains(strings.Join(r.Coverage, "\n"), "usn/") {
 		t.Errorf("without one: %q", list(r))
+	}
+}
+
+// Asked today and told that nothing changed, a source is as good as one that
+// was downloaded today.
+func TestAskedTodayIsNotStale(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		fetched, checked time.Duration // how long ago
+		stale            bool
+	}{{300 * day, time.Hour, false}, {300 * day, 300 * day, true}, {time.Hour, 0, false}} {
+		r := runUbuntu(t, "24.04", "", []map[string]string{deb("a", "1", "")}, func(fd *feeds.Data, _ *snapshot.Snapshot) {
+			fd.Metas["usn/noble"] = feeds.Meta{Source: "usn/noble", FetchedAt: Now.Add(-c.fetched), CheckedAt: Now.Add(-c.checked)}
+		})
+		for _, f := range r.Feeds {
+			if f.Source == "usn/noble" && f.Stale != c.stale {
+				t.Errorf("fetched %v ago, asked %v ago: stale = %v (%s)", c.fetched, c.checked, f.Stale, f.Note)
+			}
+		}
 	}
 }
 

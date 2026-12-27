@@ -146,11 +146,11 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 
 // fineOrHeld reports whether every step found the computer fine, made it so,
 // or left what it found alone on purpose (remediate.Held, such as OpenSSH over
-// SSH). Such a fix is noted as tried, so that it waits before the next try,
+// SSH, or a fix taken back a moment ago). Such a fix is noted as tried, so that it waits before the next try,
 // but it did not fail.
 func fineOrHeld(results []remediate.Result) bool {
 	for _, r := range results {
-		if r.State != "fixed" && r.State != "ok" && r.State != remediate.Held {
+		if r.State != "fixed" && r.State != "ok" && r.State != "left" && r.State != remediate.Held {
 			return false
 		}
 	}

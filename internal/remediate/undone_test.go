@@ -165,29 +165,31 @@ func TestBlockEnds(t *testing.T) {
 	const a = "11.2.3.4"
 	taken := func() bool { _, ok := LoadUndone(env).Leaves(true, "here", BlockKind, a); return ok }
 
-	if !BlockMayEnd(env, a, now) {
-		t.Error("a block the log does not know cannot end as its record says")
+	ends := func(want time.Time) bool { at, ok := Blocks(env)[a]; return ok && at.Equal(want) }
+
+	if len(Blocks(env)) != 0 {
+		t.Error("a log that knows no block names one")
 	}
 	LogBlock(env, now.Add(-7*24*time.Hour), a, "here", "on a list", ModeAlone, now)
 	m := Fixes(env, time.Time{})
 	if len(m) != 1 || !m[0].Alone || !m[0].Proven || !m[0].Until.Equal(now) || m[0].Kind != BlockKind || m[0].Target != a {
 		t.Fatalf("a block in the log: %+v", m)
 	}
-	if BlockMayEnd(env, a, now.Add(-time.Minute)) || !BlockMayEnd(env, a, now) {
-		t.Error("it ends before its time, or not at it")
+	if !ends(now) {
+		t.Errorf("it stands and ends at its time: %v", Blocks(env))
 	}
 	// What a program running as the owner writes does not bring it forward.
 	elevatedWas := Elevated
 	Elevated = func() bool { return false }
 	LogBlock(env, now.Add(-time.Hour), a, "here", "", "asked", now.Add(-30*time.Minute))
 	Elevated = elevatedWas
-	if BlockMayEnd(env, a, now.Add(-time.Minute)) {
+	if !ends(now) {
 		t.Error("the log in the environment folder brought its end forward")
 	}
 
 	LogBlockEnded(env, now, a, "here")
-	if taken() {
-		t.Error("a block whose time was up is called taken back")
+	if taken() || len(Blocks(env)) != 0 {
+		t.Error("a block whose time was up is called taken back, or still stands")
 	}
 	if m := Fixes(env, time.Time{}); len(m) != 0 {
 		t.Errorf("it still stands: %+v", m)
@@ -197,12 +199,12 @@ func TestBlockEnds(t *testing.T) {
 	}
 
 	LogBlock(env, now.Add(time.Minute), a, "here", "", "asked", time.Time{})
-	if BlockMayEnd(env, a, now.Add(1000*time.Hour)) {
-		t.Error("a block until undone may end")
+	if !ends(time.Time{}) {
+		t.Error("a block until undone ends by itself")
 	}
 	LogUndo(env, now.Add(2*time.Minute), BlockKind, a, "here", "undone")
-	if !taken() {
-		t.Error("a block that was taken off is not called taken back")
+	if !taken() || len(Blocks(env)) != 0 {
+		t.Error("a block that was taken off is not called taken back, or still stands")
 	}
 	if got := TakenHere(); len(got) != 0 {
 		t.Errorf("an address is told to another computer: %+v", got)

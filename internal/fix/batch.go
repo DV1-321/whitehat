@@ -63,7 +63,7 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 			b.Left = append(b.Left, Left{f, strings.SplitN(p.Blocked, "\n", 2)[0]})
 		case p.allTakenBack(undone):
 			at, _ := p.TakenBack(undone)
-			b.Left = append(b.Left, Left{f, tookBack(at) + ": press Fix this on the finding to have it made again"})
+			b.Left = append(b.Left, Left{f, remediate.TookBack(at) + ": press Fix this on the finding to have it made again"})
 		case p.hasNative():
 			b.Left = append(b.Left, Left{f, p.nativeFirst()})
 		case p.AsksFirst():

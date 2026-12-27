@@ -14,7 +14,7 @@
         <reference source="CVE" ref_id="CVE-2099-7701" ref_url="https://example.invalid/CVE-2099-7701" />
         <reference source="CVE" ref_id="CVE-2099-7702" ref_url="https://example.invalid/CVE-2099-7702" />
         <description>Text that is not read.</description>
-        <advisory from="nobody"><severity>Medium</severity></advisory>
+        <advisory from="nobody"><severity>Medium</severity><issued date="2026-10-16T15:11:14.250000+00:00"/></advisory>
       </metadata>
       <criteria>
         <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />
@@ -36,7 +36,7 @@
       <metadata>
         <title>USN-9003-1 -- Linux kernel vulnerabilities</title>
         <reference source="CVE" ref_id="CVE-2099-0001" ref_url="https://example.invalid/CVE-2099-0001" />
-        <advisory from="nobody"><severity>High</severity></advisory>
+        <advisory from="nobody"><severity>High</severity><issued date="2026-05-21"/></advisory>
       </metadata>
       <criteria>
         <extend_definition applicability_check="true" definition_ref="t:def:100" comment="Ubuntu 24.04 LTS (noble) is installed" />

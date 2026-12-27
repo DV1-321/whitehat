@@ -3,15 +3,90 @@ package doctor
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"whitehat/internal/feeds"
 	"whitehat/internal/health"
+	"whitehat/internal/snapshot"
 	"whitehat/internal/testutil"
 )
+
+// Ubuntu's notices come in a file for each release. One that is not published
+// any more fails every day, and that is no matter, unless a host runs it.
+func TestDoctorAndUbuntuNotices(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	env, data := t.TempDir(), t.TempDir()
+	write := func(path string, b []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(env, "CHARTER.md"), []byte("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality |\n|---|---|---|\n| ubox | linux | high |\n\n## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n"))
+	inventory := func(version string) {
+		t.Helper()
+		row := map[string]string{"name": "Ubuntu", "version": version + " LTS", "major": version[:2], "minor": strings.TrimPrefix(version[3:], "0"), "platform": "ubuntu"}
+		s := &snapshot.Snapshot{Schema: snapshot.Schema, Host: "ubox", Platform: "linux", CollectedAt: now.Add(-time.Hour), Tables: map[string]snapshot.Table{"os_version": {Rows: []map[string]string{row}}}}
+		dir := filepath.Join(env, "inventory")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Save(filepath.Join(dir, "ubox-20261130T110000Z.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := func(release string, asked time.Time, failed bool) {
+		t.Helper()
+		src := feeds.USNSource(release)
+		m := feeds.Meta{Source: src.Key, URL: src.URLs[0], FetchedAt: asked, CheckedAt: asked}
+		if failed {
+			m.LastError, m.LastErrorAt = "404 Not Found", &now
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(data, filepath.FromSlash(src.File)), []byte("x"))
+		write(filepath.Join(data, filepath.FromSlash(src.File+".meta.json")), b)
+	}
+	threat := func() Item {
+		t.Helper()
+		for _, it := range Run(context.Background(), Options{Env: env, Data: data, Version: "9.9.9", Now: now,
+			Osquery: func(context.Context) (string, string, error) { return "", "", errors.New("absent") },
+			Nmap:    func() (string, error) { return "", errors.New("absent") },
+			Problem: func(string) string { return "" },
+			Tasks:   func(context.Context) ([]health.Task, error) { return nil, nil }}) {
+			if it.Name == "threat data" {
+				return it
+			}
+		}
+		t.Fatal("nothing about threat data")
+		return Item{}
+	}
+	source("noble", now, false)
+	source("trusty", now.Add(-60*24*time.Hour), true)
+	inventory("24.04")
+	if it := threat(); it.Status != "ok" {
+		t.Errorf("a release no host runs: %+v", it)
+	}
+	inventory("14.04")
+	if it := threat(); it.Status != "warn" || !strings.Contains(it.Note, "usn/trusty (60 days)") {
+		t.Errorf("old notices of the release a host runs: %+v", it)
+	}
+	source("trusty", now.Add(-24*time.Hour), true)
+	if it := threat(); it.Status != "warn" || !strings.Contains(it.Note, "failed for: usn/trusty") {
+		t.Errorf("a failed download of the release a host runs: %+v", it)
+	}
+}
 
 func TestDoctor(t *testing.T) {
 	env := filepath.Join(testutil.Root(), "testdata", "env")

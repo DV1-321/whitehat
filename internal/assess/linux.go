@@ -466,7 +466,7 @@ func orDash(s string) string {
 	return s
 }
 
-var kernelPkgRe = regexp.MustCompile(`^(?:proxmox-kernel|pve-kernel|linux-image)-(\d+\.\d+[^\s]*?)(?:-signed|-unsigned)?$`)
+var kernelPkgRe = regexp.MustCompile(`^(?:proxmox-kernel|pve-kernel|linux-image(?:-unsigned)?)-(\d+\.\d+[^\s]*?)(?:-signed|-unsigned)?$`)
 
 // kernelReboot spots a newer kernel installed than the one running: its
 // fixes do nothing until the host reboots.

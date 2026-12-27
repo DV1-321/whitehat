@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Ubuntu's own security notices (USN): what Canonical fixed in one Ubuntu
@@ -66,8 +67,12 @@ type USN struct {
 	ID       string // USN-6663-3
 	Title    string // "OpenSSL vulnerabilities"
 	Severity string // Canonical's word, in lower case; "" when it gives none
-	CVEs     []string
-	Fixes    []USNFix
+	// Issued is the day it came out; the zero time when the file does not say.
+	// A notice about a kernel does not say whether the fix comes only with
+	// Ubuntu Pro. Its day does: after a release's free updates ended, all do.
+	Issued time.Time
+	CVEs   []string
+	Fixes  []USNFix
 }
 
 // USNFix is one thing a notice fixed: packages, which have the fix from the
@@ -147,7 +152,10 @@ type (
 			Source string `xml:"source,attr"`
 			ID     string `xml:"ref_id,attr"`
 		} `xml:"metadata>reference"`
-		Severity string       `xml:"metadata>advisory>severity"`
+		Severity string `xml:"metadata>advisory>severity"`
+		Issued   struct {
+			Date string `xml:"date,attr"`
+		} `xml:"metadata>advisory>issued"`
 		Criteria ovalCriteria `xml:"criteria"`
 	}
 	ovalCriteria struct {
@@ -251,6 +259,10 @@ func ParseUSN(ctx context.Context, r io.Reader, release string) ([]USN, error) {
 		u := USN{ID: m[1], Title: m[2], Severity: strings.ToLower(strings.TrimSpace(Clean(d.Severity)))}
 		if u.Severity == "none" {
 			u.Severity = ""
+		}
+		// "2025-03-21" or "2025-10-16T15:11:14Z", by the age of the file.
+		if day := d.Issued.Date; len(day) >= 10 {
+			u.Issued, _ = time.Parse("2006-01-02", day[:10])
 		}
 		for _, ref := range d.Refs {
 			if c := cveRe.FindString(ref.ID); ref.Source == "CVE" && c == ref.ID {

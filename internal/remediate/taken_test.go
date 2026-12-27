@@ -23,7 +23,7 @@ func TestTakenHere(t *testing.T) {
 		return Options{LogDir: env, Mode: "asked", Now: now.Add(time.Duration(min-60) * time.Minute), Where: where, Away: away}
 	}
 	fixed := func(min int, id, target, where string) {
-		appendLog(env, logEntry{At: opt(min, false, "").Now, ID: id, Target: target, Where: where, Was: "Auto", Action: "fix", Outcome: "fixed", Mode: ModeAlone})
+		appendLog(env, logEntry{At: opt(min, false, "").Now, ID: id, Target: target, Where: where, Was: "Auto", Action: "fix", Outcome: "fixed", Mode: ModeAlone, Local: where == "here"})
 	}
 	ctx := context.Background()
 	fixed(1, "smb1-off", "", "here")
