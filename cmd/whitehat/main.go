@@ -889,7 +889,25 @@ func cmdIsolate(ctx context.Context, args []string) (err error) {
 	if !*dry {
 		fmt.Fprint(os.Stderr, remediate.FolderWarning(ctx, remediate.Local, *env))
 	}
-	return isolate.Run(ctx, isolate.Options{Env: *env, Undo: *undo, DryRun: *dry, Now: time.Now().UTC(), Out: os.Stdout})
+	before := isolate.Load(*env)
+	err = isolate.Run(ctx, isolate.Options{Env: *env, Undo: *undo, DryRun: *dry, Now: time.Now().UTC(), Out: os.Stdout})
+	if facts := cutFacts(before, isolate.Load(*env)); facts != nil {
+		evidence(*env, "isolate", facts, nil)
+	}
+	return err
+}
+
+// cutFacts is what the evidence record says of a network cut or a reconnect a
+// person started, or nil when neither happened. A cut the live watch makes by
+// itself writes its own line first (cmdWatch).
+func cutFacts(before, after isolate.State) map[string]string {
+	switch {
+	case after.Active && (!before.Active || !before.At.Equal(after.At)):
+		return map[string]string{"action": "cut", "host": after.Computer, "by": "a person"}
+	case before.Active && !after.Active:
+		return map[string]string{"action": "reconnect", "host": before.Computer, "by": "a person"}
+	}
+	return nil
 }
 
 // cmdRemediate checks the fixed catalogue of baseline protections on this

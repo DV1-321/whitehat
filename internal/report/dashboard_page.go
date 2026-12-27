@@ -248,7 +248,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 
 {{if .Questions}}<h2>Questions for you</h2>
 <p class="muted easy">Only you know the answer to these. whitehat remembers what you say.</p>
-<p class="muted tech">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. A yes given at this computer also takes the finding out of the open ones and out of the score, for as long as it stays about the same things. The questions are whitehat's own words, not a model's.</p>
+<p class="muted tech">The models could not settle these between them, and the answer is something only you know. Your answer is remembered as your decision and shown to the model next time. A yes given at this computer, once you confirmed it (Confirm my answers), also takes the finding out of the open ones and out of the score, for as long as it stays about the same things. The questions are whitehat's own words, not a model's.</p>
 {{range .Questions}}<div class="card ask"><span class="pill {{.Class}}">{{.Severity}}</span> <span class="muted">{{.Host}}: {{.Title}}</span>
 <h3>{{cmds .Ask}}</h3>
 <p class="muted tech">{{.Why}}</p>{{if .Peers}}

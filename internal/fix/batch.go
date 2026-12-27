@@ -64,6 +64,8 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 			b.Left = append(b.Left, Left{f, p.nativeFirst()})
 		case p.AsksFirst():
 			b.Left = append(b.Left, Left{f, "its fix removes something whitehat cannot put back, so it asks first: press Fix this on the finding"})
+		case p.hasControl(func(c remediate.Control) bool { return c.Manual }):
+			b.Left = append(b.Left, Left{f, "its fix can stop a program you use, so read the finding first and then press Fix this on it"})
 		default:
 			b.Do = append(b.Do, p)
 		}
@@ -111,6 +113,19 @@ func (b *Batch) Here() []*Plan {
 // other severity waits for the owner.
 var AloneRank = map[string]int{"critical": 0, "high": 1, "medium": 2}
 
+// hasControl reports whether a step of the plan is a protection for which is says
+// yes.
+func (p *Plan) hasControl(is func(remediate.Control) bool) bool {
+	for _, s := range p.Steps {
+		for _, c := range remediate.Controls {
+			if s.Kind == "control" && c.ID == s.Target && is(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // KeptAlone reports whether every step of the plan is a protection that the
 // run alone (auto_actions; also is the charter's auto_actions_also) already
 // keeps right. That run has its own record and its own list of what to leave,
@@ -135,13 +150,15 @@ func (p *Plan) KeptAlone(also []string) bool {
 
 // Alone are the plans whitehat applies by itself under charter c when it says
 // finding_fixes: alone, the most severe first: findings of medium severity or
-// worse, not kept right by the run alone, and on another host only when the
-// charter also says remote_fixes: alone. Which task runs each, and whether a
+// worse, not kept right by the run alone, not a protection that only a press
+// sets (remediate.Control.Press), and on another host only when the charter
+// also says remote_fixes: alone. Which task runs each, and whether a
 // try is due, is for the caller.
 func (b *Batch) Alone(c *charter.Charter) []*Plan {
 	var out []*Plan
 	for _, p := range b.Do {
-		if _, ok := AloneRank[p.Finding.Severity]; !ok || p.KeptAlone(c.Rules.AutoAlso) || (!p.Local && !c.Rules.RemoteAlone()) {
+		if _, ok := AloneRank[p.Finding.Severity]; !ok || p.KeptAlone(c.Rules.AutoAlso) ||
+			p.hasControl(func(c remediate.Control) bool { return c.Press }) || (!p.Local && !c.Rules.RemoteAlone()) {
 			continue
 		}
 		out = append(out, p)

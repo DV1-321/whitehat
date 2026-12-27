@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,6 +78,36 @@ func TestAll(t *testing.T) {
 	}
 	if q := b.Do[2].Fresh(ran); len(q.Steps) != 1 {
 		t.Errorf("another host's fix was taken for the same: %+v", q.Steps)
+	}
+}
+
+// Controlled folder access is turned on by presses only. Its first step, which
+// stops nothing, may be part of "Fix all"; turning it fully on can stop a
+// program the owner uses, so that waits for Fix this on its own finding. And
+// whitehat never takes either step by itself, whatever the charter says and
+// however severe the finding is on a critical host.
+func TestControlledFolderAccessNeedsAPress(t *testing.T) {
+	cfa := func(name, control string) assess.Finding {
+		return assess.Finding{Key: "ransomware/here/" + name, Host: "here", Severity: "critical", Title: name, Fixes: []assess.Fix{{Kind: "control", Target: control}}}
+	}
+	env := environment(t, "| auto_actions | safe |\n| finding_fixes | alone |\n", cfa("cfa-off", "cfa-audit"), cfa("cfa-audit", "cfa-on"), one("here", "a", "Odd A"))
+	b, err := All(env, "here", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Do) != 2 || len(b.Left) != 1 || b.Left[0].Finding.Key != "ransomware/here/cfa-audit" || !strings.Contains(b.Left[0].Why, "press Fix this on it") {
+		t.Errorf("Fix all: %d to do, left %+v", len(b.Do), b.Left)
+	}
+	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone := b.Alone(c); len(alone) != 1 || alone[0].Finding.Key != "events/here/a" {
+		t.Errorf("by itself: %+v", alone)
+	}
+	// Fix this on the finding still turns it fully on.
+	if p, err := For(env, "ransomware/here/cfa-audit", "here"); err != nil || p.Blocked != "" || len(p.Steps) != 1 {
+		t.Errorf("Fix this: %v %+v", err, p)
 	}
 }
 

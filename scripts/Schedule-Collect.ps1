@@ -49,8 +49,8 @@ $EnvDir = (Resolve-Path $EnvDir).Path
 if ($EnvDir -match "'" -or $Whitehat -match "'") { throw 'paths with a single quote are not supported' }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'run this from an elevated PowerShell: the task needs administrator rights for a complete inventory' }
-if ((Get-Content (Join-Path $EnvDir 'CHARTER.md') -Raw) -notmatch '(?m)^\|\s*scheduled_collection\s*\|\s*daily\s*\|') {
-  Write-Warning "CHARTER.md does not say 'scheduled_collection | daily'. The task is registered, and does nothing until you add that row to the Rules table."
+if ((Get-Content (Join-Path $EnvDir 'CHARTER.md') -Raw) -notmatch '(?m)^\|\s*scheduled_collection\s*\|\s*(daily|hosts)\s*\|') {
+  Write-Warning "CHARTER.md does not say 'scheduled_collection | daily' (or 'hosts'). The task is registered, and does nothing until you add that row to the Rules table."
 }
 
 # whitehat.exe itself, never through PowerShell: PowerShell is a .NET program,

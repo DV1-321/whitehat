@@ -392,8 +392,10 @@ func Run(in Input) *Result {
 		default:
 			if s.Platform == "darwin" {
 				r.macFirewall(h, s)
+				r.check(h.Name, "platform", "skip", "missing macOS updates, installed programs with published weaknesses and the SSH server's settings are not checked on a Mac in this version")
+				break
 			}
-			r.check(h.Name, "platform", "skip", "only inventory and the firewall state are assessed for "+s.Platform+" in this version")
+			r.check(h.Name, "platform", "skip", "only the checks that fit every system are made for "+s.Platform+" in this version")
 		}
 		r.antivirusInUse(h, s, v)
 		r.sshAccess(h, s)

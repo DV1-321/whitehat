@@ -309,9 +309,9 @@ func (s *Server) protect(id string, res *report.ActionResult) {
 }
 
 // recheck starts "whitehat recheck" elevated: this computer is collected
-// again and assessed. It is the one button that collects, and it reads only
-// the computer the page runs on; every other host is still collected by its
-// owner from a terminal.
+// again and assessed. It reads only the computer the page runs on; another
+// Windows host with an ssh value is read by "Read <host> again now" (fix.go),
+// over the owner's own SSH access.
 func (s *Server) recheck(res *report.ActionResult) {
 	host := s.localHost()
 	if host == "" {

@@ -1141,8 +1141,9 @@ wait until `whitehat update` says that the update has ended.
 This is the one place where a model decides what happens next, so what it can
 decide is small.
 
-- **What it can do.** Ask for one of thirteen lookups, up to six times, then
-  give one of three verdicts with a short reason. `whitehat investigate -list`
+- **What it can do.** Ask for one of 23 lookups, of which it is offered those that
+  fit the finding, up to six times, then give one of three verdicts with a short
+  reason. `whitehat investigate -list`
   prints the lookups. Each is a compiled-in function over the inventories
   already in the environment folder, or the charter. No lookup reaches a
   host, runs a command, opens a file outside the environment or uses the
@@ -2013,7 +2014,7 @@ Desktop and the other protected folders. Windows comes with it off, because it
 can stop a program you use (an older editor, a game that saves into
 Documents). whitehat turns it on in two presses:
 
-1. Off is a finding, low. **Fix this** sets audit mode (the control
+1. Off is a finding, low (medium on a host the charter calls critical). **Fix this** sets audit mode (the control
    `cfa-audit`), which stops nothing and only notes, in Defender's log, each
    change it would have stopped. Undo turns it off again.
 2. After 14 days in audit mode without a break (by the kept inventories), a
@@ -2024,7 +2025,8 @@ Documents). whitehat turns it on in two presses:
    audit mode.
 
 Neither step is ever taken alone: no charter row lets whitehat change it by
-itself, and "Fix protections" includes only the first step, never the second.
+itself, `finding_fixes | alone` included. "Fix protections" and "Fix all" include
+only the first step, never the second.
 When a policy of your organization sets it, whitehat offers nothing and says to
 ask whoever manages the computer; when another antivirus is on, Controlled
 folder access is Microsoft Defender's and is not checked.
@@ -2163,9 +2165,10 @@ shows that the antivirus, the watch and the messages worked at that moment.
 
 ## The evidence record
 
-Every alert of the live watch, every decoy port trip, a broken seal, a cut of
-the network and every block is written as one line of
-`<folder>/evidence/chain.jsonl`. Each line names the SHA-256 of the line
+Every alert of the live watch, every decoy port trip, a broken seal, each cut of
+the network and reconnect (by the live watch or by you), every block, every port
+whitehat closes, every change to the administrators or the router's forwards,
+and every alarm test is written as one line of `<folder>/evidence/chain.jsonl`. Each line names the SHA-256 of the line
 before it, so a removed or changed line shows.
 
 - `whitehat evidence -env <folder>` says whether the record holds together.

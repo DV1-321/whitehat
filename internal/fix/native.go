@@ -101,7 +101,7 @@ var Natives = []Native{
 	{
 		ID:      "block-address",
 		Title:   "Block %s at this computer's firewall, in both directions",
-		Does:    "It adds two firewall rules of whitehat's own that stop this computer from talking to that one address, until you take them off (whitehat contain -undo, or Undo on the page). Nothing else is blocked.",
+		Does:    "It adds two firewall rules of whitehat's own that stop this computer from talking to that one address, until you take them off (whitehat contain -undo <address>). Nothing else is blocked.",
 		Valid:   ipv4Re,
 		Minutes: 5,
 		First:   "its fix changes what this computer may reach, so whitehat shows it first: press Fix this on the finding",

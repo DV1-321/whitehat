@@ -54,6 +54,9 @@ type Control struct {
 	// Manual: never applied unattended or as part of "fix everything"; a
 	// person must name it, because it can lock someone out.
 	Manual bool
+	// Press: only a person's press sets it. No rule of the charter lets
+	// whitehat do it alone, finding_fixes: alone included (fix.Batch.Alone).
+	Press bool
 	// NeedsTarget: works on the environment folder, so needs -env.
 	NeedsTarget bool
 	// Safe: whitehat may put this right alone when the charter says
@@ -435,6 +438,7 @@ var Controls = []Control{
 		Fix:   `Set-MpPreference -EnableControlledFolderAccess AuditMode`,
 		Undo:  `Set-MpPreference -EnableControlledFolderAccess Disabled`,
 		Does:  "It turns on Controlled folder access in audit mode: Microsoft Defender notes each program that changes files in your Documents, Pictures, Desktop and other protected folders without being one Windows trusts, and stops nothing. After two weeks whitehat says how many such changes there were and offers to turn the protection fully on. Undo turns it off again.",
+		Press: true,
 	},
 	{
 		ID: "cfa-on", Title: "Controlled folder access stops untrusted programs from changing your folders",
@@ -447,8 +451,9 @@ var Controls = []Control{
 		Undo: `Set-MpPreference -EnableControlledFolderAccess AuditMode`,
 		Does: "It turns Controlled folder access fully on: a program Windows does not trust can no longer change files in your protected folders, which is what ransomware does. If it stops a program you use, Windows Security says so, and you can allow that program there (Virus & threat protection, Ransomware protection, \"Allow an app through Controlled folder access\"). Undo puts it back to audit mode.",
 		// It can stop a program the person relies on, so only a press on its
-		// own finding sets it, never "Fix protections".
+		// own finding sets it, never "Fix protections" or "Fix all".
 		Manual: true,
+		Press:  true,
 	},
 	{
 		// The check asks Windows what its own last search found and uses no
