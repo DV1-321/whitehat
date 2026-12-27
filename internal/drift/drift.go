@@ -401,7 +401,8 @@ func pair(a, b []*entry) (pairs [][2]*entry, added, removed []*entry) {
 
 // differ returns the change between two matched entries, if they differ in
 // a compared value. The values shown are those read.
-func differ(table, key string, sp spec, ea, eb *entry) (Change, bool) {
+// apart names the columns only one of the two snapshots asked for: see oneAsked.
+func differ(table, key string, sp spec, ea, eb *entry, apart func(string) bool) (Change, bool) {
 	cols := map[string]bool{}
 	for c := range ea.vals {
 		cols[c] = true
@@ -411,7 +412,7 @@ func differ(table, key string, sp spec, ea, eb *entry) (Change, bool) {
 	}
 	var diff []string
 	for c := range cols {
-		if ea.value(c) != eb.value(c) {
+		if ea.value(c) != eb.value(c) && !apart(c) {
 			diff = append(diff, c)
 		}
 	}
@@ -446,6 +447,26 @@ func IDs(s *snapshot.Snapshot, table string) []string {
 	return out
 }
 
+// oneAsked returns whether only one of two queries names a column. A newer
+// whitehat may read more columns of a table than the one before. What they
+// hold is then new to whitehat and no change on the computer.
+func oneAsked(a, b string) func(column string) bool {
+	if a == b {
+		return func(string) bool { return false }
+	}
+	words := func(q string) map[string]bool {
+		out := map[string]bool{}
+		for _, w := range strings.FieldsFunc(q, func(r rune) bool {
+			return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+		}) {
+			out[w] = true
+		}
+		return out
+	}
+	wa, wb := words(a), words(b)
+	return func(c string) bool { return wa[c] != wb[c] }
+}
+
 // Compare lists the differences between prev and cur. notCompared names the
 // tables that could not be compared because one of the two snapshots lacks
 // them or failed to collect them.
@@ -478,6 +499,7 @@ func Compare(prev, cur *snapshot.Snapshot) (changes []Change, notCompared []stri
 			continue
 		}
 		sp, known := specs[t]
+		apart := oneAsked(prev.Tables[t].Query, cur.Tables[t].Query)
 		a, b := index(prev.Rows(t), sp, known, na), index(cur.Rows(t), sp, known, nb)
 		var part []Change
 		gone := func(k string, ea *entry) {
@@ -492,7 +514,7 @@ func Compare(prev, cur *snapshot.Snapshot) (changes []Change, notCompared []stri
 				gone(k, ea)
 			}
 			for _, p := range pairs {
-				if c, ok := differ(t, k, sp, p[0], p[1]); ok {
+				if c, ok := differ(t, k, sp, p[0], p[1], apart); ok {
 					part = append(part, c)
 				}
 			}

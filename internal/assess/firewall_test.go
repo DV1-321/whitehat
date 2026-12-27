@@ -2,11 +2,13 @@ package assess
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"whitehat/internal/charter"
+	"whitehat/internal/collect"
 	"whitehat/internal/snapshot"
 	"whitehat/internal/testutil"
 )
@@ -92,7 +94,7 @@ func TestLinuxFirewall(t *testing.T) {
 	// is not a firewall: every port is still open to everyone else.
 	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
 		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT", "target": "DROP", "src_ip": "203.0.113.9", "src_mask": "255.255.255.255"}})
-	}); got[id].Key == "" || !strings.Contains(got[id].Detail, "single addresses or ports") {
+	}); got[id].Key == "" || !strings.Contains(got[id].Detail, "single addresses, ports or kinds of traffic") {
 		t.Errorf("one blocked address passed as a firewall: %+v", got[id])
 	}
 	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
@@ -113,6 +115,69 @@ func TestLinuxFirewall(t *testing.T) {
 	}); len(got) != 0 {
 		t.Errorf("an unreadable nftables firewall was reported as missing: %v", got)
 	}
+}
+
+// The rows real osquery 5.24.1 gives for rules of iptables 1.8.11 (legacy),
+// one rule at a time in the INPUT chain, as the collector's query reads them.
+func TestLinuxFirewallRealRows(t *testing.T) {
+	for _, c := range []struct {
+		rule                                                                        string
+		target, protocol, srcIP, srcMask, srcPort, dstIP, dstMask, dstPort, iniface string
+		firewall                                                                    bool
+	}{
+		{"-j DROP", "DROP", "0", "0.0.0.0", "0.0.0.0", "", "0.0.0.0", "0.0.0.0", "", "all", true},
+		{"! -s 192.168.1.0/24 -j DROP", "DROP", "0", "!192.168.1.0", "255.255.255.0", "", "0.0.0.0", "0.0.0.0", "", "all", true},
+		{"-p tcp -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "65535:65535", "0.0.0.0", "0.0.0.0", "0:0", "all", true},
+		{"-p tcp -j REJECT", "REJECT", "6", "0.0.0.0", "0.0.0.0", "3:0", "0.0.0.0", "0.0.0.0", "0:0", "all", true},
+		{"-p tcp -j REJECT --reject-with tcp-reset", "REJECT", "6", "0.0.0.0", "0.0.0.0", "7:0", "0.0.0.0", "0.0.0.0", "0:0", "all", true},
+		{"-p tcp --syn -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "0:65535", "0.0.0.0", "0.0.0.0", "0:65535", "all", true},
+		{"! -i lo -j DROP", "DROP", "0", "0.0.0.0", "0.0.0.0", "", "0.0.0.0", "0.0.0.0", "", "!lo", true},
+
+		{"-s 203.0.113.9 -j DROP", "DROP", "0", "203.0.113.9", "255.255.255.255", "", "0.0.0.0", "0.0.0.0", "", "all", false},
+		{"-s 0.0.0.0/8 -j DROP", "DROP", "0", "0.0.0.0", "255.0.0.0", "", "0.0.0.0", "0.0.0.0", "", "all", false},
+		{"-d 192.0.2.5 -j DROP", "DROP", "0", "0.0.0.0", "0.0.0.0", "", "192.0.2.5", "255.255.255.255", "", "all", false},
+		{"! -d 192.0.2.5 -j DROP", "DROP", "0", "0.0.0.0", "0.0.0.0", "", "!192.0.2.5", "255.255.255.255", "", "all", false},
+		{"-p icmp -j DROP", "DROP", "1", "0.0.0.0", "0.0.0.0", "", "0.0.0.0", "0.0.0.0", "", "all", false},
+		{"-p udp -j DROP", "DROP", "17", "0.0.0.0", "0.0.0.0", "65535:65535", "0.0.0.0", "0.0.0.0", "0:0", "all", false},
+		{"! -p tcp -j DROP", "DROP", "", "0.0.0.0", "0.0.0.0", "65535:65535", "0.0.0.0", "0.0.0.0", "0:0", "all", false},
+		{"-p tcp --dport 23 -j REJECT", "REJECT", "6", "0.0.0.0", "0.0.0.0", "0:65535", "0.0.0.0", "0.0.0.0", "23:23", "all", false},
+		{"-p tcp --dport 1:1023 -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "0:65535", "0.0.0.0", "0.0.0.0", "1:1023", "all", false},
+		{"-p tcp -m multiport --dports 23 -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "257:23", "0.0.0.0", "0.0.0.0", "0:0", "all", false},
+		{"-p tcp -m multiport --dports 23,25 -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "513:23", "0.0.0.0", "0.0.0.0", "25:0", "all", false},
+		{"-p tcp -m conntrack --ctstate INVALID -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "0:0", "0.0.0.0", "0.0.0.0", "0:0", "all", false},
+	} {
+		row := map[string]string{"chain": "INPUT", "policy": "ACCEPT", "target": c.target, "protocol": c.protocol, "src_ip": c.srcIP, "src_mask": c.srcMask,
+			"src_port": c.srcPort, "dst_ip": c.dstIP, "dst_mask": c.dstMask, "dst_port": c.dstPort, "iniface": c.iniface}
+		// osquery ends each chain with a row that holds its policy only.
+		end := map[string]string{"chain": "INPUT", "policy": "ACCEPT", "target": "", "protocol": "", "src_ip": "", "src_mask": "", "src_port": "", "dst_ip": "", "dst_mask": "", "dst_port": "", "iniface": ""}
+		got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) { setRows(s, "iptables", []map[string]string{row, end}) })
+		if none := got["firewall/pvebox"].Key == ""; none != c.firewall {
+			t.Errorf("%s: taken for a firewall: %v, want %v", c.rule, none, c.firewall)
+		}
+		// An inventory of an earlier whitehat has no masks and no source port.
+		if c.rule == "-s 203.0.113.9 -j DROP" {
+			delete(row, "src_mask")
+			delete(row, "src_port")
+			delete(row, "dst_mask")
+			if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) { setRows(s, "iptables", []map[string]string{row, end}) }); got["firewall/pvebox"].Key == "" {
+				t.Error("one blocked address passed as a firewall in an inventory without masks")
+			}
+		}
+	}
+	// The check can only go by what the collector asks for: it read a mask
+	// that the query never named, and one blocked address passed.
+	for _, q := range collect.PackFor("linux") {
+		if q.Name != "iptables" {
+			continue
+		}
+		for _, col := range []string{"chain", "policy", "target", "protocol", "src_ip", "src_mask", "src_port", "dst_ip", "dst_mask", "dst_port"} {
+			if !regexp.MustCompile(`\b` + col + `\b`).MatchString(q.SQL) {
+				t.Errorf("the collector does not ask for %s", col)
+			}
+		}
+		return
+	}
+	t.Error("the collector does not read iptables")
 }
 
 func TestMacFirewall(t *testing.T) {

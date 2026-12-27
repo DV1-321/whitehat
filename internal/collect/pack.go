@@ -185,7 +185,7 @@ var Pack = []Query{
 		SQL: "SELECT name, app_name, action, protocol, local_ports, remote_addresses, profile_domain, profile_private, profile_public, service_name FROM windows_firewall_rules WHERE enabled = 1 AND direction = 'In';",
 		Why: "the active incoming rules of Windows Firewall"},
 	{Name: "iptables", Platforms: []string{linux}, Tables: []string{"iptables"},
-		SQL: "SELECT chain, policy, target, protocol, src_ip, dst_ip, dst_port, iniface FROM iptables WHERE filter_name = 'filter';",
+		SQL: "SELECT chain, policy, target, protocol, src_ip, src_mask, src_port, dst_ip, dst_mask, dst_port, iniface FROM iptables WHERE filter_name = 'filter';",
 		Why: "packet filter rules (iptables, and UFW when it uses iptables); empty on hosts that use nftables"},
 	{Name: "firewall_files", Platforms: []string{linux}, Tables: []string{"file"},
 		SQL: fileMeta("path, mtime",

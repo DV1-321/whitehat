@@ -1,6 +1,7 @@
 package assess
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 
@@ -124,13 +125,14 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 		rules++
 		// A chain that refuses what no rule lets in is a firewall, and so is
 		// a rule that refuses whatever reaches it. A rule that refuses one
-		// address or one port is not: whitehat writes such rules itself when
-		// it blocks an address, and the rest of the computer stays open.
+		// address, one port or only ping is not: whitehat writes such rules
+		// itself when it blocks an address, and the rest of the computer
+		// stays open.
 		switch {
 		case refuses(row["policy"]):
 			denies = true
 		case !refuses(row["target"]):
-		case oneAddressOrPort(row):
+		case !refusesAll(row):
 			narrow++
 		default:
 			denies = true
@@ -161,7 +163,7 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 	default:
 		detail := "No iptables rule on " + h.Name + " blocks incoming traffic, and none of the UFW, nftables or firewalld services is active. Every listening port is then reachable by any machine that can reach the host."
 		if narrow > 0 {
-			detail = "The only iptables rules on " + h.Name + " that block incoming traffic block single addresses or ports, and none of the UFW, nftables or firewalld services is active. Every other listening port is then reachable by any machine that can reach the host."
+			detail = "The only iptables rules on " + h.Name + " that block incoming traffic block single addresses, ports or kinds of traffic, and none of the UFW, nftables or firewalld services is active. Every other listening port is then reachable by any machine that can reach the host."
 		}
 		if rules == 0 {
 			detail += " One caveat: the agent cannot read nftables rules, so rules loaded by hand with nft would not show here."
@@ -181,14 +183,43 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 // refuses says whether an iptables policy or target turns traffic away.
 func refuses(v string) bool { return v == "DROP" || v == "REJECT" }
 
-// oneAddressOrPort says whether an iptables rule is for one source or one
-// port only, as osquery shows it: a source that is not "any", or a port.
-func oneAddressOrPort(row map[string]string) bool {
-	all := func(v string) bool { return v == "" || v == "0.0.0.0" || v == "::" || v == "0" }
-	if !all(row["src_ip"]) && !all(row["src_mask"]) {
-		return true
+// rejectRe is the source ports osquery shows for a REJECT rule that names TCP
+// and nothing else: see refusesAll.
+var rejectRe = regexp.MustCompile(`^[0-8]:0$`)
+
+// refusesAll says whether an iptables rule that turns traffic away does so
+// for whoever connects to whichever TCP port, as osquery shows the rule:
+//
+//   - Protocol 0 is all of them, 6 is TCP. A rule for ping or for UDP alone
+//     leaves the services that listen on TCP open.
+//   - "Any" address is 0.0.0.0 with the mask 0.0.0.0, and "all but this one"
+//     has a "!" before the address. All but one source is as good as all. All
+//     but one destination is not: that one is this computer's own address.
+//   - Every port is 0:65535. For a rule that names TCP and no port, osquery
+//     reads the next bytes of the rule as ports, which are those of what it
+//     does: 65535:65535 and 0:0 for DROP, and the kind of answer for REJECT.
+//
+// What osquery does not show is any other condition of a rule, such as "only
+// packets of no known connection": such a rule passes for one without it.
+func refusesAll(row map[string]string) bool {
+	anyone := func(v string) bool { return v == "" || v == "0.0.0.0" || v == "0" }
+	if !strings.HasPrefix(row["src_ip"], "!") && !(anyone(row["src_ip"]) && anyone(row["src_mask"])) {
+		return false
 	}
-	return !all(row["dst_port"]) || !all(row["src_port"])
+	if !anyone(row["dst_ip"]) || !anyone(row["dst_mask"]) {
+		return false
+	}
+	from, to := row["src_port"], row["dst_port"]
+	every := func(v string) bool { return v == "" || v == "0" || v == "0:65535" }
+	switch row["protocol"] {
+	case "", "0", "6":
+		if every(from) && every(to) {
+			return true
+		}
+		return row["protocol"] == "6" && to == "0:0" &&
+			(row["target"] == "DROP" && from == "65535:65535" || row["target"] == "REJECT" && rejectRe.MatchString(from))
+	}
+	return false
 }
 
 // macFirewall reports a Mac whose application firewall is off.

@@ -90,3 +90,31 @@ func TestFailedTableNotCompared(t *testing.T) {
 		t.Errorf("got %s, notCompared %v", lines(got), notCompared)
 	}
 }
+
+// A newer whitehat that reads one more column of a table has found nothing
+// changed on the computer. A change in what both read still shows.
+func TestOneMoreColumnIsNotAChange(t *testing.T) {
+	rule := func(iface string, more map[string]string) map[string]string {
+		row := map[string]string{"chain": "INPUT", "target": "DROP", "src_ip": "203.0.113.9", "policy": iface}
+		for k, v := range more {
+			row[k] = v
+		}
+		return row
+	}
+	side := func(query string, row map[string]string) *snapshot.Snapshot {
+		s := snap(nil)
+		s.Tables["iptables"] = snapshot.Table{Query: query, Rows: []map[string]string{row}}
+		return s
+	}
+	const before, after = "SELECT chain, policy, target, src_ip FROM iptables;", "SELECT chain, policy, target, src_ip, src_mask FROM iptables;"
+	mask := map[string]string{"src_mask": "255.255.255.255"}
+	if got, _ := Compare(side(before, rule("ACCEPT", nil)), side(after, rule("ACCEPT", mask))); len(got) != 0 {
+		t.Errorf("a column read for the first time: %s", lines(got))
+	}
+	if got, _ := Compare(side(before, rule("ACCEPT", nil)), side(after, rule("DROP", mask))); len(got) != 1 || strings.Contains(lines(got), "src_mask") {
+		t.Errorf("the policy changed as well: %s", lines(got))
+	}
+	if got, _ := Compare(side(after, rule("ACCEPT", mask)), side(after, rule("ACCEPT", map[string]string{"src_mask": "255.255.255.0"}))); len(got) != 1 {
+		t.Errorf("a mask that both read changed: %s", lines(got))
+	}
+}
