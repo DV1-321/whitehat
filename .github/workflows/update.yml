@@ -57,6 +57,8 @@ jobs:
           # to a minute, and whitehat keeps the list of releases it got for 50
           # minutes: asked in the first minute after the release was published,
           # it is told of the one before and stays on it (v0.3.69, Windows).
+          # Some runners are told later still (v0.3.81, Windows): the trial then
+          # asks again, as whitehat's next hour does.
           age="$(.github/bin/retry gh api "repos/$GITHUB_REPOSITORY/releases/tags/$new" --jq '(now - (.published_at | fromdateiso8601)) | floor')"
           if [ "$age" -lt 0 ]; then age=0; fi
           if [ "$age" -lt 150 ]; then

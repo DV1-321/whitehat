@@ -61,6 +61,15 @@ within() {
   echo "ok: $what"
 }
 runs() { [ "$("$program" version)" = "whitehat $1" ]; }
+# next_hour <list> says which list of releases whitehat went by, and makes it
+# an hour older. whitehat keeps a list for 50 minutes, so its next hourly run
+# asks GitHub again; a second run within the hour would only read the same list.
+# GitHub does not tell everyone of a release at the same moment (v0.3.81).
+next_hour() {
+  if ! sudo test -f "$1.meta.json"; then echo "it has no list of releases"; return; fi
+  echo "the newest release in its list is $(sudo perl -0ne 'print $1 if /(?:"tag_name":\s*"v|whitehat-)(\d+\.\d+\.\d+)/' "$1"), by $(sudo perl -0ne 'print $1 if /"url":\s*"([^"]+)"/' "$1.meta.json")"
+  sudo perl -MPOSIX -pi -e 'BEGIN { $t = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(time - 3600)) } s/("checked_at":\s*")[^"]+/$1$t/' "$1.meta.json"
+}
 watches() { grep -q "\"version\": \"$1\"" "$env/watch-status.json"; }
 
 if [ "$old" = 0.3.64 ]; then
@@ -111,8 +120,10 @@ for try in 1 2 3 4; do
     sudo launchctl kickstart system/whitehat.auto-remediation || true
   fi
   for _ in $(seq 1 60); do if runs "$new"; then break 2; fi; sleep 2; done
-  # GitHub answers a runner with "too many requests" now and then.
+  # GitHub answers a runner with "too many requests" now and then, or with the
+  # list as it was before the release.
   echo "still $old after try $try"
+  next_hour /var/lib/whitehat/update/feeds/whitehat/releases.json
 done
 runs "$new" || fail "whitehat did not update itself to $new"
 went() { "$program" update > "$work/went" 2>&1 && grep -q "from $old to $new .* went well" "$work/went"; }

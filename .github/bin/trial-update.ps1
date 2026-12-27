@@ -35,6 +35,23 @@ function Get-Published($version, $file) {
   }
   throw "$file of $version could not be fetched"
 }
+# Enter-NextHour says which list of releases whitehat went by, and makes it an
+# hour older. whitehat keeps a list for 50 minutes, so its next hourly run asks
+# GitHub again; a second run within the hour would only read the same list.
+# GitHub does not tell everyone of a release at the same moment: a runner that
+# asked 164 seconds after v0.3.81 was published still got the list without it,
+# while another one got it in the same second.
+function Enter-NextHour($list) {
+  if (-not (Test-Path "$list.meta.json")) { Write-Host 'it has no list of releases'; return }
+  $meta = [IO.File]::ReadAllText("$list.meta.json")
+  $from = [regex]::Match($meta, '"url":\s*"([^"]+)"').Groups[1].Value
+  $first = [regex]::Match([IO.File]::ReadAllText($list), '(?:"tag_name":\s*"v|whitehat-)(\d+\.\d+\.\d+)').Groups[1].Value
+  Write-Host "the newest release in its list is $first, by $from"
+  $ago = (Get-Date).ToUniversalTime().AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+  $older = [regex]::Replace($meta, '("checked_at":\s*")[^"]+', '${1}' + $ago)
+  if ($older -eq $meta) { throw 'the time of the list of releases was not found' }
+  [IO.File]::WriteAllText("$list.meta.json", $older)
+}
 function Test-Watched($version) {
   (Test-Path $status) -and ((Get-Content $status -Raw) -match ('"version": "' + [regex]::Escape($version) + '"'))
 }
@@ -64,11 +81,13 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'the charter is not valid' }
 
   Write-Step 'the hourly run brings it up to date'
-  foreach ($try in 1..4) {
+  foreach ($try in 1..8) {
     & $program remediate -apply -auto -env $dir
     if ((Get-Running) -eq $New) { break }
-    # GitHub answers a runner with "too many requests" now and then.
+    # GitHub answers a runner with "too many requests" now and then, or with
+    # the list as it was before the release.
     Write-Host "still $Old after try $try"
+    Enter-NextHour (Join-Path $env:ProgramData 'whitehat\update\feeds\whitehat\releases.json')
     Start-Sleep 60
   }
   if ((Get-Running) -ne $New) { throw "whitehat did not update itself to $New" }
