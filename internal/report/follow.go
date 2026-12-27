@@ -142,11 +142,13 @@ func Followups(env, local string, now time.Time) []Followup {
 					continue
 				}
 				for _, fx := range fd.Fixes {
-					if fx.Kind == m.Kind && fx.Target == m.Target && remediate.Ongoing(fx.Kind, fx.Target, fd.FixesPartial) {
+					if fx.Kind == m.Kind && fx.Target == m.Target && (remediate.Ongoing(fx.Kind, fx.Target, fd.FixesPartial) || contactBefore(fd, fx, m.At)) {
 						// An update offered for part of a finding (winget, for
 						// the programs it names): the finding stays for what
-						// updates cannot change yet. That says nothing against
-						// the fix, and nothing for it either.
+						// updates cannot change yet. And the finding about an
+						// attacker's address stays for the program that talked
+						// to it, 30 days after the last contact. That says
+						// nothing against the fix, and nothing for it either.
 						rest = append(rest, "\""+fd.Title+"\"")
 						continue
 					}
@@ -172,6 +174,16 @@ func Followups(env, local string, now time.Time) []Followup {
 		out = append(out, f)
 	}
 	return out
+}
+
+// contactBefore reports whether the finding is about an address this host was
+// last in touch with before at, when whitehat blocked it: the block holds.
+func contactBefore(f assess.Finding, fx assess.Fix, at time.Time) bool {
+	if fx.Kind != remediate.BlockKind {
+		return false
+	}
+	last, err := time.Parse(time.RFC3339, f.Facts["last"])
+	return err == nil && !last.After(at)
 }
 
 // dashFollow is one followed fix, as the page shows it.

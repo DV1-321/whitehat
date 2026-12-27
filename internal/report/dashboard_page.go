@@ -401,7 +401,7 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monos
 <div class="drawer" id="takeback-list"><a class="shade" href="#takeback" tabindex="-1" aria-label="Close"></a><div class="sheet" role="dialog" aria-label="Take a fix back"><div class="sheet-head"><a class="btn x" href="#takeback">Close</a>
 <h2>Take a fix back</h2></div>
 <p class="muted">Most of these protect your computer, so undo only what gets in your way. {{if .Live}}On this computer Windows asks for administrator approval first.{{else}}To undo one, open whitehat&rsquo;s page on the computer it runs on.{{end}}</p>
-<ul class="takes">{{range .Take}}<li>{{if $.Live}}<form class="undo" method="post" action="/run/undo/{{.ID}}#activity"><button aria-label="Undo: {{.Title}}">Undo</button></form>{{end}}<b>{{.Title}}</b><br><span class="muted">{{.Host}} · {{.At}} · {{if .Alone}}whitehat did this by itself{{else}}you asked for this{{end}}</span></li>
+<ul class="takes">{{range .Take}}<li>{{if $.Live}}<form class="undo" method="post" action="/run/undo/{{.ID}}#activity"><button aria-label="Undo: {{.Title}}">Undo</button></form>{{end}}<b>{{.Title}}</b><br><span class="muted">{{.Host}} · {{.At}} · {{if .Alone}}whitehat did this by itself{{else}}you asked for this{{end}}{{if .Ends}} · ends by itself on {{.Ends}}{{end}}</span></li>
 {{end}}</ul>{{if .TakeAway}}<h3>Not from here</h3>
 <ul class="takes">{{range .TakeAway}}<li><b>{{.Title}}</b><br><span class="muted">{{.Host}} · {{.At}}</span><br><span class="muted">{{cmds .Why}}</span></li>
 {{end}}</ul>{{end}}</div></div></div>

@@ -22,6 +22,8 @@ type Made struct {
 	Proven bool
 	// Part: whitehat changed only part of it (see Standing).
 	Part bool
+	// Until is when it ends by itself; the zero time: it does not.
+	Until time.Time
 }
 
 // NativeTitle names a fix whitehat makes with its own code (internal/fix,
@@ -91,6 +93,9 @@ func fixes(dir string, since time.Time, parts bool) []Made {
 			continue
 		}
 		m := Made{At: e.At, Host: e.Where, Kind: e.ID, Target: e.Target, Alone: e.Mode == ModeAlone, Key: e.Finding, Part: part}
+		if e.Until != nil {
+			m.Until = *e.Until
+		}
 		if e.Target == "" {
 			m.Kind, m.Target = "control", e.ID
 		}

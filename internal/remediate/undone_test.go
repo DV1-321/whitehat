@@ -152,3 +152,59 @@ func TestUndoAgainAfterItFailed(t *testing.T) {
 		t.Error("taken back at the second try, and not kept to")
 	}
 }
+
+// A block that ended because its time was up no longer stands, and nobody took
+// it back. When it ends is said by the log administrators can write.
+func TestBlockEnds(t *testing.T) {
+	old := NativeTitle
+	defer func() { NativeTitle = old }()
+	NativeTitle = func(kind, target string) (string, bool) { return "Block " + target, kind == BlockKind }
+	env, admin := t.TempDir(), t.TempDir()
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	own(t, admin, true, now)
+	const a = "11.2.3.4"
+	taken := func() bool { _, ok := LoadUndone(env).Leaves(true, "here", BlockKind, a); return ok }
+
+	if !BlockMayEnd(env, a, now) {
+		t.Error("a block the log does not know cannot end as its record says")
+	}
+	LogBlock(env, now.Add(-7*24*time.Hour), a, "here", "on a list", ModeAlone, now)
+	m := Fixes(env, time.Time{})
+	if len(m) != 1 || !m[0].Alone || !m[0].Proven || !m[0].Until.Equal(now) || m[0].Kind != BlockKind || m[0].Target != a {
+		t.Fatalf("a block in the log: %+v", m)
+	}
+	if BlockMayEnd(env, a, now.Add(-time.Minute)) || !BlockMayEnd(env, a, now) {
+		t.Error("it ends before its time, or not at it")
+	}
+	// What a program running as the owner writes does not bring it forward.
+	elevatedWas := Elevated
+	Elevated = func() bool { return false }
+	LogBlock(env, now.Add(-time.Hour), a, "here", "", "asked", now.Add(-30*time.Minute))
+	Elevated = elevatedWas
+	if BlockMayEnd(env, a, now.Add(-time.Minute)) {
+		t.Error("the log in the environment folder brought its end forward")
+	}
+
+	LogBlockEnded(env, now, a, "here")
+	if taken() {
+		t.Error("a block whose time was up is called taken back")
+	}
+	if m := Fixes(env, time.Time{}); len(m) != 0 {
+		t.Errorf("it still stands: %+v", m)
+	}
+	if got := TakenHere(); len(got) != 0 {
+		t.Errorf("another computer is told: %+v", got)
+	}
+
+	LogBlock(env, now.Add(time.Minute), a, "here", "", "asked", time.Time{})
+	if BlockMayEnd(env, a, now.Add(1000*time.Hour)) {
+		t.Error("a block until undone may end")
+	}
+	LogUndo(env, now.Add(2*time.Minute), BlockKind, a, "here", "undone")
+	if !taken() {
+		t.Error("a block that was taken off is not called taken back")
+	}
+	if got := TakenHere(); len(got) != 0 {
+		t.Errorf("an address is told to another computer: %+v", got)
+	}
+}

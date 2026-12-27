@@ -102,13 +102,10 @@ func aloneView(env string, now time.Time) *dashAlone {
 		if d.Fix = a.Finding; d.Fix && a.Fixed && !remote {
 			// "whitehat fix -undo" reads this folder's log and reaches another
 			// host over SSH as the fix did, so it is the command either way.
-			switch lasting := remediate.Lasting(a.Control.ID, a.Target); {
-			case lasting != "" && !fix.IsNative(a.Control.ID):
+			if lasting := remediate.Lasting(a.Control.ID, a.Target); lasting != "" && !fix.IsNative(a.Control.ID) {
 				d.Keep = strings.ToUpper(lasting[:1]) + lasting[1:] + "."
-			case a.Key != "":
-				d.Undo = "whitehat fix -env <this folder> -undo -key " + a.Key
-			default:
-				d.Keep = "To put it back as it was: whitehat fix -env <this folder> -undo -key <its finding's key>."
+			} else {
+				d.Undo = "whitehat fix -env <this folder> -undo -id " + remediate.Made{Host: a.Host, Kind: a.Control.ID, Target: a.Target}.ID()
 			}
 		}
 		v.Acts = append(v.Acts, d)

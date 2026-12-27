@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"whitehat/internal/admindir"
@@ -16,7 +15,6 @@ import (
 	"whitehat/internal/badaddr"
 	"whitehat/internal/charter"
 	"whitehat/internal/collect"
-	"whitehat/internal/contain"
 	"whitehat/internal/notify"
 	"whitehat/internal/watch"
 )
@@ -170,7 +168,13 @@ func watchBadAddresses(opt *watch.Options, env, data string, elevated bool) {
 		return watch.Listed{Words: badaddrWords(h), Botnet: h.Source == "feodo"}, true
 	}
 	opt.Block = func(ctx context.Context, a netip.Addr) string {
-		return blockAlone(ctx, env, a, elevated)
+		why := "a list of known attacker addresses"
+		if list != nil {
+			if h, ok := list.Match(a); ok {
+				why = badaddrWords(h)
+			}
+		}
+		return blockAlone(ctx, env, a, why, elevated)
 	}
 }
 
@@ -184,42 +188,4 @@ func badaddrWords(h badaddr.Hit) string {
 		}
 	}
 	return w
-}
-
-// autoBlockFor is how long a block the watch makes by itself lasts. Lists
-// change; a person can make it last longer by blocking the address again.
-const autoBlockFor = 7 * 24 * time.Hour
-
-// blockAlone blocks one address the live watch found on a list of known
-// attacker addresses, when the charter says containment: auto. It returns
-// what was done, for the record.
-func blockAlone(ctx context.Context, env string, a netip.Addr, elevated bool) string {
-	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
-	switch {
-	case err != nil:
-		return "not blocked: the charter could not be read"
-	case !c.Rules.ContainsAlone():
-		r := c.Rules.Containment
-		if r == "" {
-			r = "off"
-		}
-		return "not blocked: the charter says containment: " + r
-	case !elevated:
-		return "not blocked: the watch is not running as administrator"
-	case !a.Is4():
-		return "not blocked: whitehat blocks IPv4 addresses only"
-	}
-	if err := sealGate(env); err != nil {
-		return "not blocked: " + strings.TrimSpace(err.Error())
-	}
-	now := time.Now().UTC()
-	// Blocks of a week ago are taken off first, so the list of blocks does
-	// not fill up with old ones.
-	contain.Expire(ctx, env, nil, now)
-	st, err := contain.Block(ctx, env, a, contain.Options{Never: neverBlock(c), For: autoBlockFor}, now)
-	if err != nil {
-		return "not blocked: " + strings.TrimSpace(err.Error())
-	}
-	evidence(env, "contain", map[string]string{"action": "block", "address": a.String(), "by": "the live watch", "already": fmt.Sprint(st.Already)}, []string{filepath.Join(env, contain.FileName)})
-	return "blocked " + a.String() + " at this computer's firewall for 7 days (undo: whitehat contain -undo " + a.String() + ")"
 }

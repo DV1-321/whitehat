@@ -10,6 +10,7 @@ import (
 
 	"whitehat/internal/agent"
 	"whitehat/internal/assess"
+	"whitehat/internal/remediate"
 )
 
 // winget's run is not a fix that "did not hold" because a finding it covers
@@ -53,6 +54,27 @@ func TestFollowupsOngoing(t *testing.T) {
 	for _, n := range agent.Needs(st, true) {
 		if n.Kind == "fix-back" && strings.Contains(n.Text, "winget") {
 			t.Errorf("winget's run counted as a fix that did not hold: %+v", n)
+		}
+	}
+}
+
+// The finding about an attacker's address stays for 30 days after the last
+// contact. That is no sign that the block of the address did not hold; a
+// contact after the block is.
+func TestFollowupsBlock(t *testing.T) {
+	env := t.TempDir()
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	os.MkdirAll(filepath.Join(env, "reports"), 0o750)
+	os.MkdirAll(filepath.Join(env, "inventory"), 0o750)
+	os.WriteFile(filepath.Join(env, "inventory", "h1-20261202T103000Z.json"), []byte("{}"), 0o640)
+	remediate.LogBlock(env, now.Add(-2*time.Hour), "11.2.3.4", "h1", "", remediate.ModeAlone, time.Time{})
+	for last, want := range map[string]string{"2026-12-02T10:00:00Z": "ran", "2026-12-02T10:20:00Z": "back", "": "back"} {
+		f := assess.Finding{Key: "badaddr/h1/11.2.3.4", Host: "h1", Severity: "critical", Title: "h1 was in contact with 11.2.3.4", FixesPartial: true,
+			Fixes: []assess.Fix{{Kind: remediate.BlockKind, Target: "11.2.3.4"}}, Facts: map[string]string{"last": last}}
+		b, _ := json.Marshal(pastRun{Environment: "lab", At: now.Add(-time.Hour), Findings: []assess.Finding{f}})
+		os.WriteFile(filepath.Join(env, "reports", "2026-12-02T1100Z-findings.json"), b, 0o640)
+		if fs := Followups(env, "h1", now); len(fs) != 1 || fs[0].State != want {
+			t.Errorf("last contact %q: %+v, want %s", last, fs, want)
 		}
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whitehat/internal/remediate"
 )
 
 // A finding's fix that whitehat made by itself is shown as fixed, with the
@@ -30,9 +32,13 @@ func TestAloneFindingFixesOnThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := string(b)
+	// By the name of the fix, which also finds one whose finding is gone, or
+	// that an older log names no finding for.
+	undo := func(kind, target string) string {
+		return "whitehat fix -env &lt;this folder&gt; -undo -id " + remediate.Made{Host: "here", Kind: kind, Target: target}.ID()
+	}
 	for _, want := range []string{"Disable the service OddSvc", "Close tcp/8081 to other computers",
-		"whitehat fix -env &lt;this folder&gt; -undo -key events/here/odd", "whitehat fix -env &lt;this folder&gt; -undo -key unused/here/port-tcp-8081",
-		"-undo -key &lt;its finding&#39;s key&gt;", "Did the fixes hold?"} {
+		undo("service-disable", "OddSvc"), undo("port-close", "tcp/8081"), undo("service-disable", "OldSvc"), "Did the fixes hold?"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("page lacks %q", want)
 		}

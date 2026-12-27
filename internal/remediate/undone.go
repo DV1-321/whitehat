@@ -36,9 +36,18 @@ type word struct {
 	n int
 }
 
+// expired is the outcome of a change that ended because its time was up: it
+// no longer stands, and nobody took it back.
+const expired = "expired"
+
 // failedUndo reports an undo that did not work: what it was to take back
 // still stands.
-func (e logEntry) failedUndo() bool { return e.Action == "undo" && e.Outcome != "undone" }
+func (e logEntry) failedUndo() bool {
+	return e.Action == "undo" && e.Outcome != "undone" && e.Outcome != expired
+}
+
+// tookBack reports an undo that somebody asked for and that worked.
+func (e logEntry) tookBack() bool { return e.Action == "undo" && e.Outcome == "undone" }
 
 // changed reports whether the entry is about something that was changed. A
 // fix that found nothing left to do, and an undo that did not work, are not.
@@ -102,7 +111,7 @@ func takenBack(words map[string]word, here bool, where, kind, target string) (ti
 	if x, found := words[logKey("", id, tg)]; here && found && (!ok || x.n > w.n) {
 		w, ok = x, true
 	}
-	if !ok || w.Action != "undo" {
+	if !ok || !w.tookBack() {
 		return time.Time{}, false
 	}
 	return w.At, true

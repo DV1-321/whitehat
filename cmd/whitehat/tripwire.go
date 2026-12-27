@@ -19,6 +19,7 @@ import (
 	"whitehat/internal/decoyport"
 	"whitehat/internal/locker"
 	"whitehat/internal/notify"
+	"whitehat/internal/remediate"
 	"whitehat/internal/watch"
 	"whitehat/internal/wording"
 )
@@ -109,7 +110,7 @@ func cmdContain(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("contain", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (holds CHARTER.md; the record is kept here)")
 	block := fs.String("block", "", "block this IPv4 address at this computer's firewall, in both directions")
-	keep := fs.Duration("for", 0, "with -block: how long the block is meant to last, for example 24h (it is taken off by `whitehat contain -expire`); 0: until undone")
+	keep := fs.Duration("for", 0, "with -block: how long the block lasts, for example 24h (whitehat's hourly task takes it off then, or `whitehat contain -expire`); 0: until undone")
 	undo := fs.String("undo", "", "take the block off this address")
 	undoAll := fs.Bool("undo-all", false, "take off every block whitehat recorded")
 	expire := fs.Bool("expire", false, "take off the blocks whose time is up")
@@ -188,6 +189,12 @@ func cmdContain(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		until := blockedUntil(st, addr)
+		detail := "blocked in both directions until you take it off"
+		if !until.IsZero() {
+			detail = "blocked in both directions until " + until.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		remediate.LogBlock(*env, now, addr.String(), thisHost(*env, now), detail, "asked", until)
 		evidence(*env, "contain", map[string]string{"action": "block", "address": addr.String(), "already": strconv.FormatBool(st.Already)}, []string{filepath.Join(*env, contain.FileName)})
 		if st.Already {
 			fmt.Printf("%s was blocked already.\n", addr)
@@ -209,21 +216,23 @@ func cmdContain(ctx context.Context, args []string) error {
 		}
 		fmt.Println("Changing the firewall; this can take a minute or two.")
 		st, err := contain.Undo(ctx, *env, one, nil, now)
+		for _, a := range st.Gone {
+			remediate.LogUndo(*env, now, remediate.BlockKind, a.String(), thisHost(*env, now), "undone")
+		}
 		show(st)
 		if err != nil {
 			return err
 		}
 		evidence(*env, "contain", map[string]string{"action": "undo", "address": *undo}, []string{filepath.Join(*env, contain.FileName)})
-		fmt.Println("The block is off.")
+		fmt.Println("The block is off, and the live watch does not make it again by itself until you block the address again.")
 		return nil
 	case *expire:
 		if err := needAdmin(); err != nil {
 			return err
 		}
-		gone, err := contain.Expire(ctx, *env, nil, now)
+		gone, err := endDue(ctx, *env, now)
 		for _, a := range gone {
 			fmt.Printf("The block on %s was due and is off.\n", a)
-			evidence(*env, "contain", map[string]string{"action": "expire", "address": a.String()}, nil)
 		}
 		if err == nil && len(gone) == 0 {
 			fmt.Println("No block is due.")

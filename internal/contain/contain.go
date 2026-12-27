@@ -182,12 +182,13 @@ type Options struct {
 
 // State is what is blocked, checked against the firewall.
 type State struct {
-	Blocks      []Entry  // the record's blocks; Confirmed is what the firewall says now
-	Already     bool     // Block only: the address was blocked before the call
-	Unrecorded  []string // rules in the group that the record does not name
-	ProfilesOff []string // firewall profiles that are off: a block does nothing there
-	Refused     string   // why the record was refused, if it was
-	Notes       []string // every difference between record and firewall, in words
+	Blocks      []Entry      // the record's blocks; Confirmed is what the firewall says now
+	Already     bool         // Block only: the address was blocked before the call
+	Gone        []netip.Addr // Undo only: the addresses whose block is off now
+	Unrecorded  []string     // rules in the group that the record does not name
+	ProfilesOff []string     // firewall profiles that are off: a block does nothing there
+	Refused     string       // why the record was refused, if it was
+	Notes       []string     // every difference between record and firewall, in words
 }
 
 // ErrRecord marks a record that was refused whole.
@@ -523,6 +524,7 @@ func Block(ctx context.Context, env string, addr netip.Addr, opt Options, now ti
 			i = len(rec.Blocks) - 1
 		}
 		rec.Blocks[i].Confirmed = true
+		rec.Blocks[i].lengthen(opt.For, now)
 		if err := keepBlock(addr, rec.Blocks[i].Until); err != nil {
 			notes = append(notes, keptNote(err))
 		}
@@ -613,6 +615,20 @@ func entry(a netip.Addr, now time.Time, d time.Duration, note string) Entry {
 	return e
 }
 
+// lengthen has a block that is there already last as long as is asked for now
+// (0: until it is undone). It never makes one shorter: that is what taking it
+// off is for.
+func (e *Entry) lengthen(d time.Duration, now time.Time) {
+	if e.Until == nil {
+		return
+	}
+	if d <= 0 {
+		e.Until = nil
+	} else if until := now.Add(d); until.After(*e.Until) {
+		e.Until = &until
+	}
+}
+
 // adopt adds to the record every address the firewall has a rule of the
 // fixed form for and the record does not name.
 func adopt(rec record, l live, now time.Time, note string) record {
@@ -698,17 +714,20 @@ func Undo(ctx context.Context, env string, addr *netip.Addr, sys System, now tim
 	if len(rec.Blocks) == 0 {
 		return State{}, fmt.Errorf("no block by whitehat is recorded in %s; nothing was removed. %s", env, manual)
 	}
-	st, _, err := remove(ctx, env, rec, sys, now, func(e Entry) bool { return addr == nil || e.Address == addr.String() })
+	st, gone, err := remove(ctx, env, rec, sys, now, func(e Entry) bool { return addr == nil || e.Address == addr.String() })
+	st.Gone = gone
 	return st, err
 }
 
 // Expire takes off the blocks whose time is up and returns their addresses.
-func Expire(ctx context.Context, env string, sys System, now time.Time) ([]netip.Addr, error) {
+// may has the last word on each: the record is in the environment folder, and
+// an end written there by somebody else must not take a block off.
+func Expire(ctx context.Context, env string, sys System, now time.Time, may func(netip.Addr) bool) ([]netip.Addr, error) {
 	rec, err := load(env)
 	if err != nil {
 		return nil, fmt.Errorf("%w; nothing was removed", err)
 	}
-	due := func(e Entry) bool { return e.Until != nil && !now.Before(*e.Until) }
+	due := func(e Entry) bool { return e.Until != nil && !now.Before(*e.Until) && may(e.addr()) }
 	some := false
 	for _, e := range rec.Blocks {
 		some = some || due(e)

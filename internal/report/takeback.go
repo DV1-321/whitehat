@@ -20,6 +20,7 @@ type dashTake struct {
 	ID, Title, Host, At string
 	Alone               bool   // whitehat made it by itself; otherwise somebody asked
 	Why                 string // why it cannot be taken back from here, or ""
+	Ends                string // the day it ends by itself, or ""
 }
 
 // takeView lists the fixes there are to take back, newest first; what can
@@ -38,6 +39,9 @@ func takeView(env, local string, follow []Followup) (can, cannot []dashTake) {
 			continue
 		}
 		d := dashTake{ID: t.ID(), Title: t.Title, Host: t.Host, At: t.At.UTC().Format("2006-01-02 15:04 UTC"), Alone: t.Alone, Why: t.Why}
+		if !t.Until.IsZero() {
+			d.Ends = t.Until.UTC().Format("2006-01-02")
+		}
 		if t.Why == "" {
 			can = append(can, d)
 			continue
@@ -49,7 +53,8 @@ func takeView(env, local string, follow []Followup) (can, cannot []dashTake) {
 }
 
 // markTaken puts Undo on what whitehat did by itself and still stands, and
-// says of the rest when it was taken back.
+// says of the rest when it was taken back. What does not stand any more (a
+// block whose time was up) has nothing to undo.
 func (v *dashAlone) markTaken(env, local string, can []dashTake) {
 	if v == nil {
 		return
@@ -57,6 +62,10 @@ func (v *dashAlone) markTaken(env, local string, can []dashTake) {
 	ids := map[string]bool{}
 	for _, t := range can {
 		ids[t.ID] = true
+	}
+	stands := map[string]bool{}
+	for _, m := range remediate.Standing(env) {
+		stands[m.ID()] = true
 	}
 	undone := remediate.LoadUndone(env)
 	seen := map[string]bool{}
@@ -73,6 +82,8 @@ func (v *dashAlone) markTaken(env, local string, can []dashTake) {
 		if at, ok := undone.At(a.Host == "" || a.Host == local, a.Host, kind, target); ok && at.After(a.at) {
 			a.Taken = at.UTC().Format("2006-01-02")
 			a.Undo, a.Keep = "", ""
+		} else if a.Fix && (!stands[id] || seen[id]) {
+			a.Undo = ""
 		} else if ids[id] && !seen[id] {
 			a.UndoID = id
 		}

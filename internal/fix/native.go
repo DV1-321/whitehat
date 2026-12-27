@@ -123,9 +123,14 @@ var Natives = []Native{
 				return "bad", "whether it is blocked could not be read: " + err.Error()
 			}
 			for _, e := range st.Blocks {
-				if e.Address == a.String() && e.Confirmed {
-					return "ok", target + " is blocked already"
+				if e.Address != a.String() || !e.Confirmed {
+					continue
 				}
+				if e.Until != nil {
+					// The live watch blocks for a week; a press blocks for good.
+					return "bad", target + " is blocked only until " + e.Until.UTC().Format("2006-01-02 15:04 UTC")
+				}
+				return "ok", target + " is blocked already"
 			}
 			return "bad", target + " is not blocked"
 		},

@@ -304,7 +304,7 @@ func TestPlantedRecord(t *testing.T) {
 				t.Errorf("%s: undo did not refuse: %v", name, err)
 			}
 		}
-		if _, err := Expire(ctx, env, sys, t0.Add(100*time.Hour)); !errors.Is(err, ErrRecord) {
+		if _, err := Expire(ctx, env, sys, t0.Add(100*time.Hour), anyBlock); !errors.Is(err, ErrRecord) {
 			t.Errorf("%s: expire did not refuse: %v", name, err)
 		}
 		if len(sys.calls) != 0 || len(sys.rules) != 3 {
@@ -488,6 +488,42 @@ func TestUndo(t *testing.T) {
 	}
 }
 
+func anyBlock(netip.Addr) bool { return true }
+
+// Asked for again, a block lasts as long as is asked now, and never shorter
+// than it was to; undoing says which addresses are free again.
+func TestBlockAgainLastsLonger(t *testing.T) {
+	env, sys := t.TempDir(), newFake()
+	a := ip("203.0.113.7")
+	until := func() *time.Time { return read(t, env).Blocks[0].Until }
+	block := func(at time.Time, d time.Duration) {
+		t.Helper()
+		if _, err := Block(ctx, env, a, Options{Sys: sys, For: d}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block(t0, 24*time.Hour)
+	block(t0.Add(time.Hour), time.Hour)
+	if u := until(); u == nil || !u.Equal(t0.Add(24*time.Hour)) {
+		t.Errorf("made shorter: %v", u)
+	}
+	block(t0.Add(2*time.Hour), 24*time.Hour)
+	if u := until(); u == nil || !u.Equal(t0.Add(26*time.Hour)) {
+		t.Errorf("not made longer: %v", u)
+	}
+	block(t0.Add(3*time.Hour), 0)
+	if u := until(); u != nil {
+		t.Errorf("until undone, and it still ends: %v", u)
+	}
+	block(t0.Add(4*time.Hour), time.Hour)
+	if u := until(); u != nil {
+		t.Errorf("a block without an end was given one: %v", u)
+	}
+	if st, err := Undo(ctx, env, nil, sys, t0.Add(5*time.Hour)); err != nil || len(st.Gone) != 1 || st.Gone[0] != a {
+		t.Errorf("undo: %v %+v", err, st)
+	}
+}
+
 func TestExpire(t *testing.T) {
 	env, sys := t.TempDir(), newFake()
 	short, long, open := ip("192.168.1.77"), ip("192.168.1.78"), ip("192.168.1.79")
@@ -496,14 +532,18 @@ func TestExpire(t *testing.T) {
 	Block(ctx, env, open, Options{Sys: sys}, t0)
 	sys.calls = nil
 
-	if gone, err := Expire(ctx, env, sys, t0.Add(59*time.Minute)); err != nil || len(gone) != 0 || len(sys.calls) != 0 {
+	if gone, err := Expire(ctx, env, sys, t0.Add(59*time.Minute), anyBlock); err != nil || len(gone) != 0 || len(sys.calls) != 0 {
 		t.Fatalf("before the time: %v %v %v", gone, err, sys.calls)
 	}
-	gone, err := Expire(ctx, env, sys, t0.Add(time.Hour))
+	// The record is where others may write; the caller has the last word.
+	if gone, err := Expire(ctx, env, sys, t0.Add(time.Hour), func(a netip.Addr) bool { return a != short }); err != nil || len(gone) != 0 || len(sys.calls) != 0 {
+		t.Fatalf("the caller said no: %v %v %v", gone, err, sys.calls)
+	}
+	gone, err := Expire(ctx, env, sys, t0.Add(time.Hour), anyBlock)
 	if err != nil || len(gone) != 1 || gone[0] != short || fmt.Sprint(sys.calls) != "[remove whitehat-contain-in-192-168-1-77,whitehat-contain-out-192-168-1-77]" {
 		t.Fatalf("at the time: %v %v %v", gone, err, sys.calls)
 	}
-	gone, err = Expire(ctx, env, sys, t0.Add(1000*time.Hour))
+	gone, err = Expire(ctx, env, sys, t0.Add(1000*time.Hour), anyBlock)
 	if err != nil || len(gone) != 1 || gone[0] != long {
 		t.Fatalf("later: %v %v", gone, err)
 	}
@@ -511,7 +551,7 @@ func TestExpire(t *testing.T) {
 	if rec := read(t, env); len(rec.Blocks) != 1 || rec.Blocks[0].Address != "192.168.1.79" || len(sys.rules) != 2 {
 		t.Fatalf("left: %+v %v", rec, sys.rules)
 	}
-	if gone, err := Expire(ctx, t.TempDir(), sys, t0); err != nil || gone != nil {
+	if gone, err := Expire(ctx, t.TempDir(), sys, t0, anyBlock); err != nil || gone != nil {
 		t.Fatalf("no record: %v %v", gone, err)
 	}
 }

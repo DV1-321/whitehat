@@ -54,7 +54,7 @@ func TakenHere() []Taken {
 		}
 		limit := logClock().Add(ahead)
 		for _, w := range lastWords(b, func(e logEntry) bool { return !e.failedUndo() && !e.At.After(limit) }) {
-			if w.Action != "undo" || !w.Local {
+			if !w.tookBack() || !w.Local {
 				continue
 			}
 			t := Taken{Kind: w.ID, Target: w.Target, At: w.At}
@@ -63,7 +63,7 @@ func TakenHere() []Taken {
 			}
 			// What whitehat does with its own code (a port, an address, the
 			// router) it does only on the computer itself: nobody asks for it.
-			if _, known := fixTitle(t.Kind, t.Target); known {
+			if _, _, err := Describe(t.Kind, t.Target); err == nil {
 				out = append(out, t)
 			}
 		}
@@ -104,7 +104,7 @@ func ReadTaken(answer string) []Taken {
 		if json.Unmarshal([]byte(s), &t) != nil || t.At.IsZero() || t.At.After(limit) {
 			continue
 		}
-		if _, known := fixTitle(t.Kind, t.Target); known {
+		if _, _, err := Describe(t.Kind, t.Target); err == nil {
 			out = append(out, t)
 		}
 	}

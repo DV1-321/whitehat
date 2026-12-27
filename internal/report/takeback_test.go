@@ -169,3 +169,34 @@ func TestTakenBackFinding(t *testing.T) {
 		t.Errorf("asked for again: fixable %d", s.Fixable)
 	}
 }
+
+// An address the live watch blocked by itself is among what there is to take
+// back, with the day it ends; once it ended there is nothing to undo.
+func TestTakeBackABlock(t *testing.T) {
+	now := time.Date(2026, 12, 2, 6, 0, 0, 0, time.UTC)
+	env := takeLab(t, nil)
+	remediate.Elevated = func() bool { return true }
+	remediate.LogBlock(env, now.Add(-3*time.Hour), "11.2.3.4", home, "it is on a list", remediate.ModeAlone, now.Add(7*24*time.Hour))
+	remediate.LogBlock(env, now.Add(-3*time.Hour), "11.2.3.5", home, "it is on a list", remediate.ModeAlone, now.Add(-time.Hour))
+	remediate.LogBlockEnded(env, now.Add(-time.Hour), "11.2.3.5", home)
+	remediate.Elevated = func() bool { return false }
+	b, err := DashboardHTML(env, now, &Live{CanFix: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := string(b)
+	id := func(a string) string {
+		return remediate.Made{Host: home, Kind: remediate.BlockKind, Target: a}.ID()
+	}
+	if n := strings.Count(p, `action="/run/undo/`+id("11.2.3.4")+`#activity"`); n != 2 {
+		t.Errorf("the block that stands has %d Undo buttons, want 2", n)
+	}
+	for _, want := range []string{"Block 11.2.3.4 at this computer&#39;s firewall", "Block 11.2.3.5 at this computer&#39;s firewall", "ends by itself on 2026-12-09", "1 change you can undo"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(p, id("11.2.3.5")) || strings.Contains(p, "taken back 2026") {
+		t.Error("a block whose time was up can be undone, or is called taken back")
+	}
+}

@@ -163,14 +163,22 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 	return fixed, failed
 }
 
-// putBack makes again the address blocks and the closed ports that this
-// computer's firewall lost at a restart (Linux and macOS; Windows keeps its
-// rules): see contain.Restore. It runs in the hourly task, which also starts
+// putBack has this computer's firewall as whitehat's own changes to it say:
+// a block whose time is up comes off, and the address blocks and closed ports
+// that the firewall lost at a restart (Linux and macOS; Windows keeps its
+// rules) are made again: see contain.Restore. It runs in the hourly task, which also starts
 // three minutes after the computer does.
 func putBack(ctx context.Context, env string, now time.Time) {
 	c, err := charter.Load(filepath.Join(env, "CHARTER.md"))
 	if err != nil || !collect.Elevated() {
 		return
+	}
+	gone, err := endDue(ctx, env, now)
+	for _, a := range gone {
+		fmt.Printf("The block on %s was due and is off.\n", a)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "whitehat: taking off the blocks whose time is up:", plainError(err))
 	}
 	done, err := contain.Restore(ctx, env, contain.Options{Never: neverBlock(c)}, now)
 	for _, a := range done.Blocks {

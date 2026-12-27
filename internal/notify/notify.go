@@ -260,7 +260,7 @@ func Message(kind string, count int, label string) (title, text string, ok bool)
 	case Stuck:
 		return "whitehat: an update went wrong", "whitehat on " + on + " could not finish an update of itself, and could not put the version before it back either. Until you install whitehat there again, do not rely on it on that computer.", true
 	case FixedAlone:
-		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %s by itself, as its charter allows. The overview lists each under \"What whitehat did by itself\", and \"whitehat fix -undo -key\" reverses one that can be reversed.", on, wording.Count(count, "problem", "problems")), true
+		return "whitehat: fixed by itself", fmt.Sprintf("whitehat on %s fixed %s by itself, as its charter allows. Its page lists each under Activity, with Undo beside every one that can be taken back.", on, wording.Count(count, "problem", "problems")), true
 	case Test:
 		return "whitehat test", "This is a test from whitehat on " + on + ". Real messages hold fixed words and a count, as this one does.", true
 	case AlarmTest:

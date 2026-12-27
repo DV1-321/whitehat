@@ -1079,6 +1079,9 @@ type logEntry struct {
 	Mode    string    `json:"mode"`
 	Finding string    `json:"finding,omitempty"` // the finding whose fix this was
 	Local   bool      `json:"local,omitempty"`   // an undo on the computer the log is on (see taken.go)
+	// Until is when the change ends by itself (a block for 7 days); nil: it
+	// stands until somebody takes it back.
+	Until *time.Time `json:"until,omitempty"`
 }
 
 // LogCommand records a command that did not come from this package's
@@ -1103,6 +1106,55 @@ func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail,
 // undone; outcome is "undone" or "undo failed".
 func LogUndo(dir string, at time.Time, kind, target, where, outcome string) {
 	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: "asked", Local: true})
+}
+
+// BlockKind is the kind of fix that blocks one address at this computer's
+// firewall (internal/fix, native.go; internal/contain).
+const BlockKind = "block-address"
+
+// LogBlock records a block of one address that no finding's fix made: by the
+// live watch alone (mode ModeAlone), or by a person with "whitehat contain".
+// until is when it ends by itself; the zero time: when somebody takes it off.
+func LogBlock(dir string, at time.Time, addr, where, detail, mode string, until time.Time) {
+	if mode == "" {
+		mode = "asked"
+	}
+	e := logEntry{At: at, ID: BlockKind, Target: addr, Where: where, Was: "unblocked", Action: "fix", Outcome: "fixed", Detail: oneLine(detail), Mode: mode}
+	if !until.IsZero() {
+		until = until.UTC()
+		e.Until = &until
+	}
+	appendLog(dir, e)
+}
+
+// LogBlockEnded records that such a block came off because its time was up:
+// nobody took it back, so whitehat may block the address again.
+func LogBlockEnded(dir string, at time.Time, addr, where string) {
+	appendLog(dir, logEntry{At: at, ID: BlockKind, Target: addr, Where: where, Action: "undo", Outcome: expired, Mode: ModeAlone, Local: true})
+}
+
+// BlockMayEnd says whether the block of addr may come off because its time is
+// up. The record of the blocks (internal/contain) is in the environment
+// folder, where a program running as the owner can write: it could bring a
+// block's end forward. The log a run with administrator rights goes by cannot
+// be changed so, and a block it knows ends no earlier than it says. A block it
+// does not know (one of an earlier whitehat) ends as the record has it.
+func BlockMayEnd(dir, addr string, now time.Time) bool {
+	b, err := readLog(dir, elevated())
+	if err != nil {
+		return true
+	}
+	var last logEntry
+	for _, line := range strings.Split(string(b), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == BlockKind && e.Target == addr && e.changed() {
+			last = e
+		}
+	}
+	if last.Action != "fix" || last.Outcome != "fixed" {
+		return true
+	}
+	return last.Until != nil && !now.Before(*last.Until)
 }
 
 // LastFix says what was there before the last fix of that kind and target on

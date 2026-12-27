@@ -21,6 +21,7 @@ import (
 // fakeFirewall stands in for internal/contain.
 type fakeFirewall struct {
 	blocked map[string]bool
+	until   map[string]time.Time // those that end by themselves
 	calls   []string
 }
 
@@ -34,6 +35,7 @@ func (f *fakeFirewall) install(t *testing.T) {
 	containBlock = func(_ context.Context, _ string, a netip.Addr, opt contain.Options, _ time.Time) (contain.State, error) {
 		f.calls = append(f.calls, "block "+a.String())
 		f.blocked[a.String()] = true
+		delete(f.until, a.String())
 		return contain.State{}, nil
 	}
 	containUndo = func(_ context.Context, _ string, a *netip.Addr, _ contain.System, _ time.Time) (contain.State, error) {
@@ -44,7 +46,11 @@ func (f *fakeFirewall) install(t *testing.T) {
 	containStatus = func(context.Context, string) (contain.State, error) {
 		var st contain.State
 		for a := range f.blocked {
-			st.Blocks = append(st.Blocks, contain.Entry{Address: a, Confirmed: true})
+			e := contain.Entry{Address: a, Confirmed: true}
+			if u, ok := f.until[a]; ok {
+				e.Until = &u
+			}
+			st.Blocks = append(st.Blocks, e)
 		}
 		return st, nil
 	}
@@ -101,6 +107,23 @@ func TestBlockAddressFix(t *testing.T) {
 	}
 	if lines := p.Undo(context.Background(), Options{LogDir: env, Now: now.Add(2 * time.Minute)}); len(lines) != 1 || !strings.HasPrefix(lines[0], "[undone]") || fw.blocked["11.2.3.4"] {
 		t.Errorf("undo: %v %v", lines, fw.calls)
+	}
+}
+
+// The live watch blocks for a week. Fix this on the finding then is no "blocked
+// already": it makes the block last.
+func TestBlockAddressForGood(t *testing.T) {
+	fw := &fakeFirewall{}
+	fw.install(t)
+	fw.blocked["11.2.3.4"], fw.until = true, map[string]time.Time{"11.2.3.4": now.Add(48 * time.Hour)}
+	env := environment(t, "| auto_actions | approve |\n| containment | auto |\n", bad("here", "11.2.3.4"))
+	p, err := For(env, "badaddr/here/11.2.3.4", "here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.Apply(context.Background(), Options{LogDir: env, Now: now})
+	if err != nil || len(res) != 1 || res[0].State != "fixed" || !strings.Contains(res[0].Detail, "blocked only until ") || len(fw.until) != 0 {
+		t.Errorf("%v %+v, still ends: %v", err, res, fw.until)
 	}
 }
 
