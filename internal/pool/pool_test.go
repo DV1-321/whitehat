@@ -228,3 +228,35 @@ func TestShare(t *testing.T) {
 		t.Error("trusting oneself, a bad name or a bad key")
 	}
 }
+
+// A link planted at the name of a file of the pool folder is replaced, not
+// written through.
+func TestWritesFollowNoLink(t *testing.T) {
+	env, victim := t.TempDir(), filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(env, Dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{repoFile, heldFile, trustFile} {
+		if err := os.Symlink(victim, filepath.Join(env, Dir, name)); err != nil {
+			t.Skip("cannot make a symbolic link here:", err)
+		}
+	}
+	if err := SetRepo(env, "somewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveTrusted(env, map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Hold(env, "firewall", true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Errorf("written through a link: %q", b)
+	}
+	if Repo(env) != "somewhere" {
+		t.Errorf("remembered %q", Repo(env))
+	}
+}

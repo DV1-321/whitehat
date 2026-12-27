@@ -41,6 +41,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // File holds the random part of the link, inside the environment folder.
@@ -133,11 +135,7 @@ func Link(env string, fresh bool) (string, error) {
 		return "", err
 	}
 	s := strings.ToLower(base32.StdEncoding.EncodeToString(b))
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s+"\n"), 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, p); err != nil {
+	if err := safefile.Write(p, []byte(s+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	return s, nil
@@ -157,7 +155,7 @@ func SetServing(env, host string) error {
 		}
 		return nil
 	}
-	return os.WriteFile(p, []byte(host+"\n"), 0o600)
+	return safefile.Write(p, []byte(host+"\n"), 0o600)
 }
 
 // Serving returns the whole link of the view, if a view left a note that it

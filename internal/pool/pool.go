@@ -50,6 +50,7 @@ import (
 	"whitehat/internal/charter"
 	"whitehat/internal/decide"
 	"whitehat/internal/remediate"
+	"whitehat/internal/safefile"
 )
 
 const (
@@ -141,10 +142,10 @@ func Init(env, name string) (*Identity, error) {
 	id := &Identity{Name: name, Private: hex.EncodeToString(priv.Seed()), Public: hex.EncodeToString(pub)}
 	b, _ := json.MarshalIndent(id, "", " ")
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := safefile.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return id, os.WriteFile(filepath.Join(dir, keyFile), append(b, '\n'), 0o600)
+	return id, safefile.Write(filepath.Join(dir, keyFile), append(b, '\n'), 0o600)
 }
 
 // LoadIdentity reads this member's name and key.
@@ -182,11 +183,11 @@ func Trusted(env string) map[string]string {
 
 func saveTrusted(env string, t map[string]string) error {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := safefile.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(t, "", " ")
-	return os.WriteFile(filepath.Join(dir, trustFile), append(b, '\n'), 0o600)
+	return safefile.Write(filepath.Join(dir, trustFile), append(b, '\n'), 0o600)
 }
 
 // Trust records that bundles signed with key are name's. Only a person calls
@@ -404,11 +405,11 @@ func Hold(env, kind string, on bool) error {
 	}
 	sort.Strings(list)
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := safefile.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(list, "", " ")
-	return os.WriteFile(filepath.Join(dir, heldFile), append(b, '\n'), 0o600)
+	return safefile.Write(filepath.Join(dir, heldFile), append(b, '\n'), 0o600)
 }
 
 // Code is a key in a form short enough to read out: twenty characters in
@@ -512,7 +513,7 @@ func Prepare(shared string) error {
 		if _, err := os.Stat(path); err == nil {
 			continue
 		}
-		if err := os.WriteFile(path, []byte(text), 0o640); err != nil {
+		if err := safefile.Write(path, []byte(text), 0o640); err != nil {
 			return err
 		}
 	}
@@ -523,10 +524,10 @@ func Prepare(shared string) error {
 // be told.
 func SetRepo(env, shared string) error {
 	dir := filepath.Join(env, Dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := safefile.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, repoFile), []byte(shared+"\n"), 0o600)
+	return safefile.Write(filepath.Join(dir, repoFile), []byte(shared+"\n"), 0o600)
 }
 
 // Repo is the shared folder remembered by SetRepo, or "".
@@ -626,17 +627,17 @@ func Publish(shared string, id *Identity, b *Bundle) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := safefile.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, bundleName), raw, 0o640); err != nil {
+	if err := safefile.Write(filepath.Join(dir, bundleName), raw, 0o640); err != nil {
 		return err
 	}
 	c, _ := json.MarshalIndent(card{Name: id.Name, Key: id.Public}, "", " ")
-	if err := os.WriteFile(filepath.Join(dir, cardName), append(c, '\n'), 0o640); err != nil {
+	if err := safefile.Write(filepath.Join(dir, cardName), append(c, '\n'), 0o640); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, sigName), []byte(hex.EncodeToString(sig)+"\n"), 0o640)
+	return safefile.Write(filepath.Join(dir, sigName), []byte(hex.EncodeToString(sig)+"\n"), 0o640)
 }
 
 // Received says what happened to one member's bundle on the way in.
@@ -724,11 +725,11 @@ func receiveOne(env, shared, name, key string) (*Bundle, error) {
 		return nil, fmt.Errorf("its bundle is older than the one already kept")
 	}
 	keep := filepath.Join(env, Dir, peersDir)
-	if err := os.MkdirAll(keep, 0o700); err != nil {
+	if err := safefile.MkdirAll(keep, 0o700); err != nil {
 		return nil, err
 	}
 	kept, _ := json.MarshalIndent(b, "", " ")
-	return b, os.WriteFile(filepath.Join(keep, name+".json"), append(kept, '\n'), 0o600)
+	return b, safefile.Write(filepath.Join(keep, name+".json"), append(kept, '\n'), 0o600)
 }
 
 func peer(env, name string) *Bundle {

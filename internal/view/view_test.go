@@ -3,6 +3,8 @@ package view
 import (
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +155,31 @@ func TestHandler(t *testing.T) {
 	s.Link = ""
 	if w := do("GET", host, phone, "//"); w.Code != 404 {
 		t.Fatalf("an empty link: %d", w.Code)
+	}
+}
+
+// The link and the note of a running view are written beside a planted link,
+// never through it.
+func TestWritesFollowNoLink(t *testing.T) {
+	dir, victim := t.TempDir(), filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{File, File + ".tmp", AtFile} {
+		if err := os.Symlink(victim, filepath.Join(dir, name)); err != nil {
+			t.Skip("cannot make a symbolic link here:", err)
+		}
+	}
+	if _, err := Link(dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetServing(dir, "100.101.102.103:47700"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "untouched" {
+		t.Errorf("written through a link: %q", b)
+	}
+	if _, _, ok := Serving(dir); !ok {
+		t.Error("the note was not written")
 	}
 }
