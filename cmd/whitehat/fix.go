@@ -28,8 +28,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("fix", flag.ExitOnError)
 	env := fs.String("env", pickEnv(""), "environment folder (without -env: this folder if it holds a CHARTER.md, else \"whitehat\" in your home folder): its charter decides what is allowed, and the log is kept there")
 	key := fs.String("key", "", "the finding to fix, by its key (see -list)")
-	list := fs.Bool("list", false, "list the open findings and what whitehat could do about each")
-	undo := fs.Bool("undo", false, "with -key: reverse the built-in fixes whitehat made for that finding; with -proposal: reverse a built-in fix a model chose")
+	list := fs.Bool("list", false, "list the open findings and what whitehat could do about each; with -undo: the fixes there are to take back")
+	undo := fs.Bool("undo", false, "take a fix back, and leave it so until you ask for it again: with -id one fix whitehat made (-undo -list names them), with -key those of one finding, with -proposal one a model chose")
+	id := fs.String("id", "", "with -undo: the fix to take back, as -undo -list names it")
+	taken := fs.Bool("taken-back", false, "print the fixes of this computer that were taken back on it, for the whitehat of another computer that looks after this one; changes nothing")
 	propose := fs.Bool("propose", false, "with -key: for a finding with no built-in fix, ask the local model to pick one of whitehat's built-in fixes; nothing runs")
 	proposal := fs.String("proposal", "", "apply the built-in fix a model picked, by its ID")
 	sha := fs.String("sha", "", "with -proposal: the SHA-256 printed with what you read; with -key of the finding about the decoy list: the SHA-256 of the list as the page showed it")
@@ -67,6 +69,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 			fmt.Print("\nPress Enter to close this window.")
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}()
+	}
+	if *taken {
+		remediate.WriteTaken(os.Stdout, remediate.TakenHere())
+		return nil
 	}
 	if *env == "" {
 		return fmt.Errorf("fix needs -env: the charter there decides what whitehat may change")
@@ -125,7 +131,7 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		case p.Local:
 			err = recheckAfter(ctx, dir, dataOf(*data, dir), tr)
 		default:
-			err = recheckOtherAfter(ctx, dir, dataOf(*data, dir), p.Host.Name, tr)
+			err = recheckOtherAfter(ctx, dir, dataOf(*data, dir), "after a fix", p.Host.Name, tr)
 		}
 		finish(tr, dir, p, *noCheck, err)
 	}
@@ -140,14 +146,18 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		case p.Local:
 			steps = []string{progress.Approve, progress.Fix, progress.Check}
 		}
-		tr = progress.Open(dir, p.Finding.Title, p.Host.Name, p.Finding.Key, steps)
+		of := p.Finding.Key
+		if *undo {
+			of = progress.UndoKey(*id + *key)
+		}
+		tr = progress.Open(dir, p.Finding.Title, p.Host.Name, of, steps)
 		tr.At(progress.Fix, "Fixing on "+p.Host.Name+".")
 		opt.Step = func(i, n int, s fix.Step) { tr.Item(i, n, s.Title) }
 	}
 
 	switch {
 	case *all:
-		if *key != "" || *proposal != "" || *undo || *list || *propose {
+		if *key != "" || *id != "" || *proposal != "" || *undo || *list || *propose {
 			return fmt.Errorf("-all goes by itself: it takes no -key, -proposal, -undo, -list or -propose")
 		}
 		if *part == "admin" && !collect.Elevated() {
@@ -163,6 +173,13 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		if e := withAdmin(rest); e != rest {
 			return e
 		}
+		return nil
+
+	case *id != "" && (!*undo || *key != "" || *proposal != ""):
+		return fmt.Errorf("-id names a fix to take back: use it with -undo alone")
+
+	case *list && *undo:
+		undoList(dir, local)
 		return nil
 
 	case *list:
@@ -249,7 +266,10 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		after(p)
 		return nil
 
-	case *key == "":
+	case *key == "" && *id == "":
+		if *undo {
+			return fmt.Errorf("say which fix with -id, or which finding with -key; -undo -list names the fixes there are to take back")
+		}
 		return fmt.Errorf("say which finding with -key, or use -list")
 
 	case *propose:
@@ -269,11 +289,14 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		return nil
 	}
 
-	find := fix.For
-	if *undo {
+	find, of := fix.For, *key
+	switch {
+	case *id != "":
+		find, of = fix.ForMade, *id
+	case *undo:
 		find = fix.ForUndo
 	}
-	p, err := find(dir, *key, local)
+	p, err := find(dir, of, local)
 	if err != nil {
 		return err
 	}
@@ -333,20 +356,12 @@ func cmdFix(ctx context.Context, args []string) (err error) {
 		after(p)
 		return nil
 	}
-	if !*undo {
-		track(p)
-	}
+	track(p)
 	if err := elevated(p); err != nil {
 		return err
 	}
 	if *undo {
-		// An undo of which no step went back ends as one that did not
-		// work, so that a script sees what the lines say in words.
-		lines := p.Undo(ctx, opt)
-		for _, l := range lines {
-			fmt.Println(l)
-		}
-		return undoEnd(lines)
+		return undoRun(ctx, dir, dataOf(*data, dir), p, opt, tr, *noCheck)
 	}
 	if err := confirm(p.Describe()); err != nil {
 		return err

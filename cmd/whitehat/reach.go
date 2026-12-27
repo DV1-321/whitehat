@@ -84,9 +84,17 @@ func aloneAway(ctx context.Context, dir string, c *charter.Charter, h charter.Ho
 	case lastWord(out) != "ok":
 		return nil, "no-admin"
 	}
+	there := askThere(dir)
 	return remediate.Apply(ctx, run, remediate.Options{
+		// What was taken back at that computer, only its own whitehat knows.
+		Ask: func(id string) string {
+			if at, ok := remediate.WasTaken(there.of(ctx, h.Name, run), "control", id); ok {
+				return tookBackThere(at)
+			}
+			return ""
+		},
 		LogDir: dir, Mode: remediate.ModeAlone, Alone: true, Away: true, Where: h.Name, Now: now,
-		Also: c.Rules.AutoAlso, Leave: fix.Leave(dir, h.Name),
+		Also: c.Rules.AutoAlso, Leave: fix.Leave(dir, h.Name, false),
 		Pick: func(c remediate.Control) bool { return (c.Minutes > 3) == updates },
 	}), ""
 }

@@ -45,7 +45,17 @@ const (
 	Unchecked = "unchecked" // the change was made; checking again did not happen
 	Failed    = "failed"    // the change did not work, or the run broke off
 	Refused   = "refused"   // nothing was done: the Windows prompt was refused
+	Undone    = "undone"    // a fix was taken back
 )
+
+// undoKey starts the key of a note about taking a fix back.
+const undoKey = "undo/"
+
+// UndoKey is the key of the note about taking back the fix that id names.
+func UndoKey(id string) string { return undoKey + id }
+
+// Undoing reports whether the note is about taking a fix back.
+func (n Note) Undoing() bool { return strings.HasPrefix(n.Key, undoKey) }
 
 // Note is one fix.
 type Note struct {
@@ -288,7 +298,7 @@ func (t *Tracker) End(outcome, result string) {
 		return
 	}
 	// Only a step that ran to its end says how long such a step takes.
-	if outcome == Fixed || outcome == Part || outcome == Unchecked {
+	if outcome == Fixed || outcome == Part || outcome == Unchecked || outcome == Undone {
 		t.took()
 	}
 	t.n.Ended, t.n.Outcome, t.n.Result, t.n.Act = t.now(), outcome, result, ""
@@ -308,6 +318,9 @@ func Fail(env, result string) {
 		fmt.Fprintln(os.Stderr, "whitehat: could not note the progress:", err)
 	}
 }
+
+// Undoing reports whether the note is about taking a fix back.
+func (t *Tracker) Undoing() bool { return t != nil && t.n.Undoing() }
 
 // Ended reports whether End was called.
 func (t *Tracker) Ended() bool { return t != nil && !t.n.Ended.IsZero() }

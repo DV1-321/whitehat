@@ -27,10 +27,12 @@ import (
 // it; without it every run logs in the environment folder.
 var Elevated func() bool
 
+// The folder of that log, how it is made, and what says whether others could
+// have written a file in it. Tests put their own here.
 var (
-	ownBase    = admindir.Dir
-	ownEnsure  = admindir.Ensure
-	ownProblem = admindir.Problem
+	OwnDir     = admindir.Dir
+	OwnEnsure  = admindir.Ensure
+	OwnProblem = admindir.Problem
 	logClock   = time.Now
 )
 
@@ -43,7 +45,7 @@ func elevated() bool { return Elevated != nil && Elevated() }
 // ownLog is the administrators-only log for the environment folder dir, or ""
 // when the system does not say where such files go.
 func ownLog(dir string) string {
-	base := ownBase()
+	base := OwnDir()
 	if base == "" || dir == "" {
 		return ""
 	}
@@ -58,10 +60,10 @@ func ownLog(dir string) string {
 	}
 	if abs == base {
 		// A run without an environment folder already logs here.
-		return filepath.Join(ownBase(), LogName)
+		return filepath.Join(OwnDir(), LogName)
 	}
 	sum := sha256.Sum256([]byte(abs))
-	return filepath.Join(ownBase(), "remediation-log-"+hex.EncodeToString(sum[:8])+".jsonl")
+	return filepath.Join(OwnDir(), "remediation-log-"+hex.EncodeToString(sum[:8])+".jsonl")
 }
 
 // LogPath is the file this run writes its changes to for that folder.
@@ -78,7 +80,7 @@ func appendLog(dir string, e logEntry) {
 	}
 	path := filepath.Join(dir, LogName)
 	if own := ownLog(dir); own != "" && elevated() {
-		if ownEnsure(ownBase()) != nil {
+		if OwnEnsure(OwnDir()) != nil {
 			return
 		}
 		path = own
@@ -118,7 +120,7 @@ func readLog(dir string, ownOnly bool) ([]byte, error) {
 	}
 	found := false
 	if own := ownLog(dir); own != "" {
-		if _, err := os.Lstat(own); err == nil && ownProblem(own) == "" {
+		if _, err := os.Lstat(own); err == nil && OwnProblem(own) == "" {
 			if b, err := os.ReadFile(own); err == nil {
 				found = true
 				take(b)

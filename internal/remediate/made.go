@@ -17,6 +17,11 @@ type Made struct {
 	Title  string
 	Alone  bool   // nobody asked for it (see alone.go)
 	Key    string // the finding it was for, when the log says; "" in older logs
+	// Proven: the log only administrators can write says so too. Undoing it on
+	// this computer, which takes those rights, goes by that log alone.
+	Proven bool
+	// Part: whitehat changed only part of it (see Standing).
+	Part bool
 }
 
 // NativeTitle names a fix whitehat makes with its own code (internal/fix,
@@ -37,10 +42,18 @@ func fixTitle(kind, target string) (string, bool) {
 }
 
 // Fixes lists the fixes made after since that still stand, newest first. A
-// fix that was undone, or tried again later without success, is not one. A
-// logged name that is no longer in the catalogue is left out: the log is a
+// fix that was undone, or tried again later without success, is not one; one
+// whose undo failed is. A logged name that is no longer in the catalogue is left out: the log is a
 // file on disk, and only what whitehat can still describe is shown.
-func Fixes(dir string, since time.Time) []Made {
+func Fixes(dir string, since time.Time) []Made { return fixes(dir, since, false) }
+
+// Standing lists everything there is to take back: the fixes that still
+// stand, and those of whitehat's own code that changed only part of what they
+// were to change (two of three forwards on the router, say), which the log
+// calls failed.
+func Standing(dir string) []Made { return fixes(dir, time.Time{}, true) }
+
+func fixes(dir string, since time.Time, parts bool) []Made {
 	b, err := readLog(dir, false)
 	if err != nil {
 		return nil
@@ -51,7 +64,7 @@ func Fixes(dir string, since time.Time) []Made {
 		if json.Unmarshal([]byte(line), &e) != nil || (e.Action != "fix" && e.Action != "undo") {
 			continue
 		}
-		if e.Action == "fix" && e.Outcome == "already" {
+		if !e.changed() {
 			continue // nothing was changed, so nothing to follow
 		}
 		tail := "\x00" + e.ID + "\x00" + e.Target
@@ -66,12 +79,18 @@ func Fixes(dir string, since time.Time) []Made {
 		}
 		last[e.Where+tail] = e
 	}
+	proven := map[string]word{}
+	if own, err := readLog(dir, true); err == nil {
+		proven = lastWords(own, logEntry.changed)
+	}
 	var out []Made
 	for _, e := range last {
-		if e.Action != "fix" || e.Outcome != "fixed" || !e.At.After(since) {
+		_, listed := KindByID(e.ID)
+		part := parts && e.Outcome == "failed" && e.Was != "" && e.Target != "" && !listed
+		if e.Action != "fix" || (e.Outcome != "fixed" && !part) || !e.At.After(since) {
 			continue
 		}
-		m := Made{At: e.At, Host: e.Where, Kind: e.ID, Target: e.Target, Alone: e.Mode == ModeAlone, Key: e.Finding}
+		m := Made{At: e.At, Host: e.Where, Kind: e.ID, Target: e.Target, Alone: e.Mode == ModeAlone, Key: e.Finding, Part: part}
 		if e.Target == "" {
 			m.Kind, m.Target = "control", e.ID
 		}
@@ -80,6 +99,8 @@ func Fixes(dir string, since time.Time) []Made {
 			continue
 		}
 		m.Title = title
+		p, ok := proven[logKey(e.Where, e.ID, e.Target)]
+		m.Proven = ok && p.Action == "fix" && p.Outcome == e.Outcome
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {

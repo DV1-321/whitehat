@@ -45,6 +45,7 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 		return nil, err
 	}
 	b := &Batch{}
+	undone := remediate.LoadUndone(env)
 	for _, f := range findings {
 		if !ValidKey(f.Key) || (notOpen != nil && notOpen(f) != "") {
 			continue
@@ -60,6 +61,9 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 			b.Left = append(b.Left, Left{f, "whitehat has no fix for it: it is a question for you"})
 		case p.Blocked != "":
 			b.Left = append(b.Left, Left{f, strings.SplitN(p.Blocked, "\n", 2)[0]})
+		case p.allTakenBack(undone):
+			at, _ := p.TakenBack(undone)
+			b.Left = append(b.Left, Left{f, tookBack(at) + ": press Fix this on the finding to have it made again"})
 		case p.hasNative():
 			b.Left = append(b.Left, Left{f, p.nativeFirst()})
 		case p.AsksFirst():
@@ -67,6 +71,8 @@ func All(env, local string, notOpen func(assess.Finding) string) (*Batch, error)
 		case p.hasControl(func(c remediate.Control) bool { return c.Manual }):
 			b.Left = append(b.Left, Left{f, "its fix can stop a program you use, so read the finding first and then press Fix this on it"})
 		default:
+			// A finding with several fixes keeps those nobody took back.
+			p.withoutTakenBack(undone)
 			b.Do = append(b.Do, p)
 		}
 	}

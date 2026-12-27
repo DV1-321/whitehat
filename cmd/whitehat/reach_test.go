@@ -41,6 +41,7 @@ func TestFixAway(t *testing.T) {
 	admin, reachable := "ok", true
 	state := map[string]string{}
 	var ran, targets []string
+	taken, asked := "", 0
 	defer func(o func(string) remediate.Runner) { awayRun = o }(awayRun)
 	awayRun = func(dest string) remediate.Runner {
 		if dest != "me@pc2.example" {
@@ -53,6 +54,12 @@ func TestFixAway(t *testing.T) {
 			}
 			if command == adminProbe {
 				return admin + "\n", nil
+			}
+			if command == remediate.RemoteTaken {
+				if asked++; taken == "" {
+					return "", errors.New("flag provided but not defined: -taken-back")
+				}
+				return taken, nil
 			}
 			for _, k := range remediate.Controls {
 				switch command {
@@ -103,6 +110,22 @@ func TestFixAway(t *testing.T) {
 	fixAway(context.Background(), env, c, hosts, false, now.Add(70*time.Minute), nil)
 	if len(targets) != before {
 		t.Error("a host looked at ten minutes ago was reached again")
+	}
+
+	// Taken back at that computer: it stays so, and nothing is said about it.
+	// The other protection is put right, and the question is asked once.
+	state["firewall-on"], state["uac-on"], ran, asked = "bad:off for Public", "bad:off", nil, 0
+	taken = takenLine("control", "firewall-on")
+	hosts[1].Reach = agent.Reached{}
+	fixAway(context.Background(), env, c, hosts, false, now.Add(90*time.Minute), nil)
+	if strings.Join(ran, ",") != "uac-on" || asked != 1 {
+		t.Errorf("taken back there: ran %v, asked %d times", ran, asked)
+	}
+	state["firewall-on"], taken, ran, asked = "ok", "", nil, 0
+	hosts[1].Reach = agent.Reached{}
+	fixAway(context.Background(), env, c, hosts, false, now.Add(100*time.Minute), nil)
+	if asked != 0 {
+		t.Error("asked though there was nothing to fix")
 	}
 
 	// The updaters are the other pass, and scoop's is never run from afar.

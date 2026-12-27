@@ -236,8 +236,12 @@ func recheckNow(ctx context.Context, dir, data, why, other string, tr *progress.
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "\nReading %s again, so that the findings show how it stands now (read-only; this can take a few minutes)...\n", host)
-	tr.At(progress.Check, "Reading "+host+" again to see that it worked. This takes a few minutes.")
-	tr.Item(0, 2, "Reading "+host+" again to see that it worked. This takes a few minutes.")
+	doing := "Reading " + host + " again to see that it worked. This takes a few minutes."
+	if tr.Undoing() {
+		doing = "Reading " + host + " again, so that the page shows how it is now. This takes a few minutes."
+	}
+	tr.At(progress.Check, doing)
+	tr.Item(0, 2, doing)
 	inv := filepath.Join(dir, "inventory")
 	if err := safefile.MkdirAll(inv, 0o750); err != nil {
 		return fail(err)
@@ -356,7 +360,12 @@ var remoteRun = func(dest string) remediate.Runner { return remediate.SSHFor(des
 // cannot run is said and is not an error of the fix; it is returned so the
 // progress note can say it.
 func recheckAfter(ctx context.Context, dir, data string, tr *progress.Tracker) error {
-	err := recheckNow(ctx, dir, data, "after a fix", "", tr)
+	return recheckHere(ctx, dir, data, "after a fix", tr)
+}
+
+// recheckHere is recheckAfter with why this computer is read again.
+func recheckHere(ctx context.Context, dir, data, why string, tr *progress.Tracker) error {
+	err := recheckNow(ctx, dir, data, why, "", tr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read this computer again by itself:", err)
 		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+wording.Arg(dir)+"  (elevated)")
@@ -366,8 +375,8 @@ func recheckAfter(ctx context.Context, dir, data string, tr *progress.Tracker) e
 
 // recheckOtherAfter is the last step of a fix made on another host over SSH:
 // the same access reads that host again.
-func recheckOtherAfter(ctx context.Context, dir, data, host string, tr *progress.Tracker) error {
-	err := recheckNow(ctx, dir, data, "after a fix", host, tr)
+func recheckOtherAfter(ctx context.Context, dir, data, why, host string, tr *progress.Tracker) error {
+	err := recheckNow(ctx, dir, data, why, host, tr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\nwhitehat could not read "+host+" again by itself:", err)
 		fmt.Fprintln(os.Stderr, "The findings stay as they were until it is collected and assessed again: whitehat recheck -env "+wording.Arg(dir)+" -host "+host)

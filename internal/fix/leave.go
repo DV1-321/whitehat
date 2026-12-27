@@ -6,10 +6,14 @@ import (
 )
 
 // Leave says which protections of this computer whitehat must not switch
-// back on alone, because the owner recorded that they expect them as they
-// are: control ID -> why, in words.
+// back on alone: control ID -> why, in words. host is the charter's name of
+// the computer they are on; here says that it is the one this runs on.
 //
-// It goes by the newest assessment: a finding about the host named local that
+// One reason is that the owner took whitehat's fix of it back, and nobody
+// asked for it again since (remediate.Undone). The other is that they
+// recorded that they expect it as it is.
+//
+// The second goes by the newest assessment: a finding about that host that
 // offers a control as its fix, and whose newest decision is "expected" on the
 // evidence the finding still rests on. A decision on other evidence, or an
 // "unexpected" one, leaves nothing alone. Only the owner writes decisions,
@@ -21,15 +25,24 @@ import (
 // accepts what updates cannot change yet, such as a library still inside a
 // maker's newest build, and stopping winget for it would stop the updates of
 // every other program as well.
-func Leave(env, local string) map[string]string {
-	findings, err := Latest(env)
-	if err != nil || local == "" {
+func Leave(env, host string, here bool) map[string]string {
+	if host == "" {
 		return nil
 	}
-	ds, _ := decide.Load(env)
 	out := map[string]string{}
+	undone := remediate.LoadUndone(env)
+	for _, c := range remediate.Controls {
+		if at, ok := undone.Leaves(here, host, "control", c.ID); ok {
+			out[c.ID] = tookBack(at)
+		}
+	}
+	findings, err := Latest(env)
+	if err != nil {
+		return out
+	}
+	ds, _ := decide.Load(env)
 	for _, f := range findings {
-		if f.Host != local {
+		if f.Host != host {
 			continue
 		}
 		d := decide.Latest(ds, f.Key)
@@ -37,7 +50,7 @@ func Leave(env, local string) map[string]string {
 			continue
 		}
 		for _, fx := range f.Fixes {
-			if fx.Kind == "control" && !remediate.Ongoing(fx.Kind, fx.Target, f.FixesPartial) {
+			if fx.Kind == "control" && out[fx.Target] == "" && !remediate.Ongoing(fx.Kind, fx.Target, f.FixesPartial) {
 				out[fx.Target] = "you recorded on " + d.At.UTC().Format("2006-01-02") + " that you expect this (finding " + f.Key + ")"
 			}
 		}

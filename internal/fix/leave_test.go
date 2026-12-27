@@ -21,7 +21,7 @@ func TestLeave(t *testing.T) {
 		Fixes: []assess.Fix{{Kind: "control", Target: "defender-realtime"}}}
 	env := environment(t, "| auto_actions | safe |\n", fw("here", "Public"), fw("there", "Public"), uac, av, svc("here"))
 
-	if got := Leave(env, "here"); len(got) != 0 {
+	if got := Leave(env, "here", true); len(got) != 0 {
 		t.Errorf("nothing was decided: %v", got)
 	}
 	add := func(key, host, verdict string, ev ...string) {
@@ -37,14 +37,14 @@ func TestLeave(t *testing.T) {
 	add("antivirus/here", "here", "expected", "old")    // other evidence
 	add("events/here/service-path", "here", "expected") // offers no control
 
-	got := Leave(env, "here")
+	got := Leave(env, "here", true)
 	if len(got) != 2 || !strings.Contains(got["firewall-on"], "you recorded on 2026-12-02") || got["firewall-inbound"] == "" {
 		t.Errorf("leave: %v", got)
 	}
-	if got := Leave(env, ""); len(got) != 0 {
+	if got := Leave(env, "", true); len(got) != 0 {
 		t.Errorf("no local host: %v", got)
 	}
-	if got := Leave(t.TempDir(), "here"); len(got) != 0 {
+	if got := Leave(t.TempDir(), "here", true); len(got) != 0 {
 		t.Errorf("no assessment: %v", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestLeaveKeepsUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := Leave(env, "here")
+	got := Leave(env, "here", true)
 	if len(got) != 1 || got["firewall-on"] == "" || got["program-updates"] != "" {
 		t.Errorf("leave: %v", got)
 	}

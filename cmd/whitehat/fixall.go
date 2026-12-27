@@ -91,6 +91,7 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err
 
 	opt := fix.Options{LogDir: dir, Now: now, Run: allRun}
 	ran := map[string]bool{}
+	there := askThere(dir)
 	gone, still, done := 0, 0, 0
 	var stayed []string
 	for _, h := range fix.Hosts(plans) {
@@ -114,8 +115,16 @@ func fixAll(ctx context.Context, dir, data string, o allOptions) (admin int, err
 					warned = true
 				}
 			}
-			q := p.Fresh(ran)
-			if len(q.Steps) == 0 {
+			q, took := there.without(ctx, p, allRun)
+			if len(q.Steps) == 0 && !took.IsZero() {
+				// Fix this on the finding makes it again; one press for
+				// everything does not.
+				why := tookBackThere(took) + ": press Fix this on the finding to have it made again"
+				fmt.Println("[left] " + why)
+				tr.Log(p.Finding.Title + " (" + h + "): " + why)
+				continue
+			}
+			if q = q.Fresh(ran); len(q.Steps) == 0 {
 				// Its fix is one a finding above named too, and ran there.
 				fmt.Println("[done above] the same fix ran for another finding")
 				tr.Log(p.Finding.Title + " (" + h + "): the same fix ran for another finding above.")

@@ -92,9 +92,13 @@ func fixFindings(ctx context.Context, dir, part string, now time.Time) (d aloneD
 	changed := tries.Keep(open)
 	ran := map[string]bool{}
 	away := map[string]bool{}
+	there := askThere(dir)
 	for _, p := range alonePlans(b, c, part, collect.Elevated(), tries, now) {
-		q := p.Fresh(ran)
-		if len(q.Steps) == 0 {
+		q, took := there.without(ctx, p, allRun)
+		if q = q.Fresh(ran); len(q.Steps) == 0 {
+			if !took.IsZero() {
+				fmt.Fprintf(os.Stderr, "whitehat: %s (%s) is left as it is: %s\n", p.Finding.Title, p.Host.Name, tookBackThere(took))
+			}
 			continue
 		}
 		fmt.Fprintf(os.Stderr, "whitehat: fixing by itself, because the charter says finding_fixes: alone: %s (%s, %s)\n", p.Finding.Title, p.Host.Name, p.Finding.Severity)

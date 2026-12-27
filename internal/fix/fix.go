@@ -69,6 +69,9 @@ type Plan struct {
 	AsYou bool
 	// env is the environment folder the plan was made from.
 	env string
+	// made is the logged fix this plan takes back (ForMade); nil for a plan
+	// made from a finding.
+	made *remediate.Made
 }
 
 // Latest returns the findings of the newest assessment.
@@ -214,9 +217,15 @@ func ForUndo(env, key, local string) (*Plan, error) {
 		return nil, fmt.Errorf("no assessment has a finding %q, so whitehat does not know which of its fixes to undo", key)
 	}
 	for _, f := range findings {
-		if f.Key == key {
-			return planFor(env, c, f, local)
+		if f.Key != key {
+			continue
 		}
+		p, err := planFor(env, c, f, local)
+		if err == nil && !p.DecoyList {
+			p.Blocked = p.undoBlocked()
+			p.NoFix = len(p.Steps) == 0
+		}
+		return p, err
 	}
 	return nil, fmt.Errorf("no assessment has a finding %q", key)
 }
@@ -487,7 +496,7 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 	run := p.runner(opt)
 	var out []string
 	for _, s := range p.Steps {
-		ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: p.Host.Name}
+		ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: p.madeOn(), Away: !p.Local}
 		var err error
 		back := ""
 		if n, ok := NativeByID(s.Kind); ok {
@@ -495,7 +504,7 @@ func (p *Plan) Undo(ctx context.Context, opt Options) []string {
 		} else if s.Kind == "control" {
 			err = remediate.Undo(ctx, run, s.Target, ro)
 		} else {
-			err = remediate.UndoOne(ctx, run, s.Kind, s.Target, p.Host.Name, ro)
+			err = remediate.UndoOne(ctx, run, s.Kind, s.Target, p.madeOn(), ro)
 		}
 		if err != nil {
 			out = append(out, "[not undone] "+s.Title+": "+err.Error())

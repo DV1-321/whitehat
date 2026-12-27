@@ -406,13 +406,13 @@ func (pr *Proposal) UndoChoice(ctx context.Context, env, local string, opt Optio
 		p = &Plan{Charter: c, Host: h, Local: h.Name == local, Dest: h.SSH}
 		p.Blocked = p.blocked()
 	}
-	if p.Blocked != "" && !p.NoFix {
+	if p.Blocked != "" && !p.NoFix && !p.Local { // here it is the owner's to take back
 		return fmt.Errorf("%s", p.Blocked)
 	}
 	if p.Host.Name != pr.Host {
 		return fmt.Errorf("the proposal was made for %s, and the finding is now about %s", pr.Host, p.Host.Name)
 	}
-	ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: pr.Host}
+	ro := remediate.Options{LogDir: opt.LogDir, Mode: "asked", Now: opt.Now, Where: pr.Host, Away: !p.Local}
 	if pr.Kind == "control" {
 		return remediate.Undo(ctx, p.runner(opt), pr.Target, ro)
 	}

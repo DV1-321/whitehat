@@ -115,6 +115,7 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 	notOpen := report.NotOpen(env, findings, now)
 	read := agent.LoadTries(env)
 	tries := read.Copy()
+	undone := remediate.LoadUndone(env)
 	changed := false
 	prefix := "unused/" + local + "/port-tcp-"
 	for _, f := range findings {
@@ -128,6 +129,9 @@ func closeUnused(ctx context.Context, env string, now time.Time) (fixed, failed 
 		p, err := fix.For(env, f.Key, local)
 		if err != nil || !p.MayAlone() {
 			continue
+		}
+		if _, all := p.TakenBack(undone); all {
+			continue // the owner opened it again: it stays so
 		}
 		fmt.Fprintf(os.Stderr, "whitehat: closing port %d to other computers by itself, because the charter says unused_ports: close: nobody connected to it for 30 days\n", port)
 		results, err := p.Apply(ctx, fix.Options{LogDir: env, Now: now, Mode: remediate.ModeAlone})

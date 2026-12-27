@@ -1078,7 +1078,7 @@ func cmdRemediate(ctx context.Context, args []string) (err error) {
 	if *auto {
 		// Where is set so that the overview can tell which host a change was
 		// made on; it is always the computer this runs on.
-		opt.Mode, opt.Alone, opt.Where, opt.Leave, opt.Also = remediate.ModeAlone, true, local, fix.Leave(target, local), also
+		opt.Mode, opt.Alone, opt.Where, opt.Leave, opt.Also = remediate.ModeAlone, true, local, fix.Leave(target, local, true), also
 	}
 	if *undo != "" {
 		if err := remediate.Undo(ctx, remediate.Local, *undo, opt); err != nil {

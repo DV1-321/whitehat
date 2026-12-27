@@ -813,6 +813,9 @@ type Options struct {
 	// they are (control ID -> why, in words).
 	Alone bool
 	Leave map[string]string
+	// Ask, with Alone, is asked once a control is wrong and about to be fixed:
+	// why it is to be left as it is after all, or "".
+	Ask func(id string) string
 	// Also: with Alone, the controls marked Also that the charter names
 	// (auto_actions_also). A name that is not such a control adds nothing.
 	Also []string
@@ -890,10 +893,16 @@ func Apply(ctx context.Context, run Runner, opt Options) []Result {
 			continue
 		}
 		r := check(ctx, run, c, opt.Target)
-		if why := opt.Leave[c.ID]; opt.Alone && r.State == "bad" && why != "" {
-			r.State, r.Detail = "left", r.Detail+"; left as it is: "+why
-			out = append(out, r)
-			continue
+		if opt.Alone && r.State == "bad" {
+			why := opt.Leave[c.ID]
+			if why == "" && opt.Ask != nil {
+				why = opt.Ask(c.ID)
+			}
+			if why != "" {
+				r.State, r.Detail = "left", r.Detail+"; left as it is: "+why
+				out = append(out, r)
+				continue
+			}
 		}
 		// Asked without -only, the protections are put right, and no update
 		// is installed: an update restarts programs and may take an hour, so
@@ -1014,7 +1023,7 @@ func Undo(ctx context.Context, run Runner, id string, opt Options) error {
 		if err != nil {
 			outcome = "undo failed"
 		}
-		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Action: "undo", Outcome: outcome, Mode: opt.Mode, Where: opt.Where})
+		appendLog(opt.LogDir, logEntry{At: opt.Now, ID: id, Action: "undo", Outcome: outcome, Mode: opt.Mode, Where: opt.Where, Local: !opt.Away})
 		return err
 	}
 	return fmt.Errorf("unknown control %q", id)
@@ -1030,7 +1039,7 @@ func lastWas(dir, id, where string) string {
 	was := ""
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) != nil || e.ID != id || e.Target != "" || e.Where != where {
+		if json.Unmarshal([]byte(line), &e) != nil || e.ID != id || e.Target != "" || e.Where != where || !e.changed() {
 			continue
 		}
 		was = ""
@@ -1069,6 +1078,7 @@ type logEntry struct {
 	Detail  string    `json:"detail,omitempty"`
 	Mode    string    `json:"mode"`
 	Finding string    `json:"finding,omitempty"` // the finding whose fix this was
+	Local   bool      `json:"local,omitempty"`   // an undo on the computer the log is on (see taken.go)
 }
 
 // LogCommand records a command that did not come from this package's
@@ -1089,10 +1099,10 @@ func LogFix(dir string, at time.Time, kind, target, where, was, outcome, detail,
 	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Was: was, Action: "fix", Outcome: outcome, Detail: oneLine(detail), Mode: mode, Finding: finding})
 }
 
-// LogUndo records that such a fix was undone; outcome is "undone" or "undo
-// failed".
+// LogUndo records that such a fix, which is always one of this computer, was
+// undone; outcome is "undone" or "undo failed".
 func LogUndo(dir string, at time.Time, kind, target, where, outcome string) {
-	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: "asked"})
+	appendLog(dir, logEntry{At: at, ID: kind, Target: target, Where: where, Action: "undo", Outcome: outcome, Mode: "asked", Local: true})
 }
 
 // LastFix says what was there before the last fix of that kind and target on
@@ -1150,7 +1160,7 @@ func lastFixed(dir, id, where string) bool {
 	fixed := false
 	for _, line := range strings.Split(string(b), "\n") {
 		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == "" && e.Where == where {
+		if json.Unmarshal([]byte(line), &e) == nil && e.ID == id && e.Target == "" && e.Where == where && e.changed() {
 			fixed = e.Action == "fix" && e.Outcome == "fixed"
 		}
 	}

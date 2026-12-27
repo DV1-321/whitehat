@@ -31,6 +31,10 @@ const Limit = 20 * time.Minute
 // Shown is how long the page shows the result of a check that ended.
 const Shown = 30 * time.Minute
 
+// AfterUndo is why a host is read again once a fix was taken back: a problem
+// that shows again then is no alarm.
+const AfterUndo = "after a fix was taken back"
+
 // Status is one check: started, and later ended.
 type Status struct {
 	Started time.Time `json:"started"`
@@ -136,7 +140,7 @@ func (s Status) Tone() string {
 	switch {
 	case s.Ended.IsZero():
 		return ""
-	case s.Error != "" || len(s.New) > 0:
+	case s.Error != "" || len(s.New) > 0 && s.Why != AfterUndo:
 		return "bad"
 	case len(s.Gone) > 0:
 		return "good"

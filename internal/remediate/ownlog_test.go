@@ -11,13 +11,13 @@ import (
 // this run is elevated, until the test ends.
 func own(t *testing.T, dir string, isElevated bool, now time.Time) {
 	t.Helper()
-	b, e, p, el, c := ownBase, ownEnsure, ownProblem, Elevated, logClock
-	ownBase = func() string { return dir }
-	ownEnsure = func(string) error { return nil }
-	ownProblem = func(string) string { return "" }
+	b, e, p, el, c := OwnDir, OwnEnsure, OwnProblem, Elevated, logClock
+	OwnDir = func() string { return dir }
+	OwnEnsure = func(string) error { return nil }
+	OwnProblem = func(string) string { return "" }
 	Elevated = func() bool { return isElevated }
 	logClock = func() time.Time { return now }
-	t.Cleanup(func() { ownBase, ownEnsure, ownProblem, Elevated, logClock = b, e, p, el, c })
+	t.Cleanup(func() { OwnDir, OwnEnsure, OwnProblem, Elevated, logClock = b, e, p, el, c })
 }
 
 func TestAnElevatedRunLogsWhereOnlyAdministratorsWrite(t *testing.T) {
@@ -85,7 +85,7 @@ func TestAnUntrustedOwnLogIsNotRead(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	own(t, admin, true, now)
 	appendLog(env, logEntry{At: now, ID: "uac-on", Action: "fix", Outcome: "fixed", Mode: "asked"})
-	ownProblem = func(string) string { return "Users may change it" }
+	OwnProblem = func(string) string { return "Users may change it" }
 	if lastFixed(env, "uac-on", "") {
 		t.Fatal("a log that others could change was believed")
 	}
