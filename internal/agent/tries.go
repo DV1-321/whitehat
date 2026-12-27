@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"whitehat/internal/safefile"
+	"whitehat/internal/turn"
 )
 
 // Fixes whitehat applies by itself (charter: finding_fixes: alone) are
@@ -101,7 +102,13 @@ func (t Tries) Copy() Tries {
 // counts both tries, and one this program dropped as no longer open stays
 // dropped.
 func (t Tries) SaveOver(env string, read Tries) error {
-	now := LoadTries(env)
+	return turn.Take(filepath.Join(env, Dir, triesFile+".lock"), "the note of what it tried", func() error {
+		return t.over(LoadTries(env), read).Save(env)
+	})
+}
+
+// over is t with what is in now, the note as it is, and not in read.
+func (t Tries) over(now, read Tries) Tries {
 	out := t.Copy()
 	for id, y := range now {
 		b, wasThere := read[id]
@@ -124,7 +131,7 @@ func (t Tries) SaveOver(env string, read Tries) error {
 			}
 		}
 	}
-	return out.Save(env)
+	return out
 }
 
 // both is one note of the tries that two programs each added to b: the later

@@ -807,6 +807,7 @@ internal/confirm/        what the window that confirms your answers shows
 internal/contain/        blocks one address at this computer's firewall
 internal/debver/         Debian version comparison (matches dpkg)
 internal/decide/         the owner's decisions about findings
+internal/turn/           has whitehat's programs write a shared file one after the other
 internal/decoy/          decoy files that reveal ransomware or a wiper; on Windows also who read them, and a decoy account
 internal/decoyport/      a port nothing of yours connects to, and who did
 internal/doctor/         checks whitehat's own setup, tools and data

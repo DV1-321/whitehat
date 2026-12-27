@@ -67,7 +67,7 @@ func confirmAnswers(dir string, pause bool, fs *flag.FlagSet) (err error) {
 		return needsAdmin(n+" for your confirmation, and confirming needs administrator rights (\"Confirm my answers\" on whitehat's page asks for them too)", fs, map[string]string{"env": dir})
 	}
 	list, findings := confirmList(dir, waiting)
-	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\nThe titles come from your environment folder, which any program running as you can change; the line \"about ...\" under each is whitehat's own.\n\n")
+	fmt.Printf("These answers \"I expect this\" wait for your confirmation. Each takes its finding out of the open ones and out of the score.\nThe titles and how serious each is, in [ ], come from your environment folder, which any program running as you can change; the line \"about ...\" under each is whitehat's own.\n\n")
 	fmt.Print(list)
 	fmt.Print("\nAre these all yours? An answer you did not give means a program on this computer wrote it: then type anything else, and look at the finding it is about.\nType YES to confirm them: ")
 	line, err := consoleLine()

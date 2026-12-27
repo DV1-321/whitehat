@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,5 +67,30 @@ func TestTriesSaveOver(t *testing.T) {
 	}
 	if d := LoadTries(env)[TryID("pc1", "d")]; d.N != 2 || d.Said != "again" {
 		t.Errorf("d alone: %+v", d)
+	}
+}
+
+// Many programs that note a try at the same moment: every one is in the note.
+func TestTriesAtTheSameMoment(t *testing.T) {
+	env := t.TempDir()
+	at := time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC)
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		read := LoadTries(env)
+		wg.Add(1)
+		go func(key string) {
+			defer wg.Done()
+			mine := read.Copy()
+			mine.Tried("pc1", key, at, "said")
+			mine.Tried("pc1", "all", at, "said")
+			if err := mine.SaveOver(env, read); err != nil {
+				t.Error(err)
+			}
+		}(string(rune('a' + i)))
+	}
+	wg.Wait()
+	got := LoadTries(env)
+	if len(got) != 17 || got[TryID("pc1", "all")].N != 16 {
+		t.Errorf("%d findings, the shared one tried %d times", len(got), got[TryID("pc1", "all")].N)
 	}
 }
