@@ -7,23 +7,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"whitehat/internal/charter"
 	"whitehat/internal/collect"
 	"whitehat/internal/scan"
 	"whitehat/internal/winps"
 )
 
-// destRe is what an SSH destination in the charter may look like: user@host,
-// plain characters only. It cannot start with "-", so it can never be read as
-// an option of the ssh program.
-var destRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
-
-// ValidDest reports whether s can be used as an SSH destination.
-func ValidDest(s string) bool { return destRe.MatchString(s) }
+// ValidDest reports whether s can be used as an SSH destination: what the
+// charter takes in a host's ssh column.
+func ValidDest(s string) bool { return charter.ValidSSH(s) }
 
 // RemotePowerShell is how the far side starts Windows PowerShell: by its
 // whole path. Windows' SSH server hands the command to cmd.exe, in the

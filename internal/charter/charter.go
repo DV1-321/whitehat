@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -316,6 +317,7 @@ var (
 	validCollectors  = set("osquery", "adb", "k8s", "none")
 	validProtos      = set("tcp", "udp")
 	sshDestRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9._-]{0,253}$`)
+	sshUserRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	hostNameRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	jewelIDRe        = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	separatorCellRe  = regexp.MustCompile(`^:?-{3,}:?$`)
@@ -394,6 +396,23 @@ func set(v ...string) map[string]bool {
 		m[s] = true
 	}
 	return m
+}
+
+// ValidSSH reports whether s can be a host's ssh column: user@host, where the
+// host is a name, an IPv4 address or an IPv6 address written plainly, as ssh
+// takes it: without brackets, and without the part after a "%" that names a
+// network card. Neither half can start with "-", so the value can never be
+// read as an option of the ssh program.
+func ValidSSH(s string) bool {
+	if sshDestRe.MatchString(s) {
+		return true
+	}
+	user, host, ok := strings.Cut(s, "@")
+	if !ok || !sshUserRe.MatchString(user) {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Is6() && a.Zone() == ""
 }
 
 // Load reads and validates a charter file.
@@ -627,8 +646,8 @@ func Parse(text string) (*Charter, error) {
 			case h.OS == "kubernetes" && (h.SSH != "" || h.Address != ""):
 				bad(ln, "host %q: a cluster has no ssh or address column; the computers it runs on are hosts of their own", h.Name)
 			}
-			if h.SSH != "" && !sshDestRe.MatchString(h.SSH) {
-				bad(ln, "host %q: ssh %q must look like user@host", h.Name, h.SSH)
+			if h.SSH != "" && !ValidSSH(h.SSH) {
+				bad(ln, "host %q: ssh %q must look like user@host, where the host is a name, an IPv4 address or an IPv6 address (without brackets, and without a %% part)", h.Name, h.SSH)
 			}
 			if h.Address != "" {
 				ip := net.ParseIP(h.Address).To4()

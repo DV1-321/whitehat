@@ -181,3 +181,23 @@ func TestReachRules(t *testing.T) {
 		t.Error("an unknown value of scheduled_collection was accepted")
 	}
 }
+
+// The ssh column takes a host by name, by IPv4 and by IPv6 address, and says
+// what is wrong with one it does not take.
+func TestSSHColumn(t *testing.T) {
+	hosts := func(ssh string) error {
+		_, err := Parse("---\nenvironment: lab\nowner: Test\nversion: 1\n---\n\n## Hosts\n\n| host | os | criticality | ssh |\n|---|---|---|---|\n| pc1 | windows | high | " + ssh + " |\n\n" +
+			"## Rules\n\n| rule | value |\n|---|---|\n| read_secret_contents | never |\n| auto_actions | approve |\n")
+		return err
+	}
+	for _, good := range []string{"", "me@pc1.example", "me@192.0.2.5", "me@2001:db8::5"} {
+		if err := hosts(good); err != nil {
+			t.Errorf("%q refused: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"pc1", "2001:db8::5", "me@[2001:db8::5]", "me@fe80::5%eth0"} {
+		if err := hosts(bad); err == nil || !strings.Contains(err.Error(), "IPv6 address (without brackets, and without a % part)") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

@@ -86,7 +86,7 @@ the evidence it rests on, and the report says what was not checked.
      You register the task once yourself (scripts/Schedule-Collect.ps1). It runs the same read-only collector, holds no credentials and reaches no other host. -->
 <!-- Fixing findings (whitehat fix, and the Fix button on each finding). Read "Fixing a finding" in docs/HARDENING.md first.
      With auto_actions approve, whitehat may apply a finding's built-in, reversible fix on the computer it runs on, when you ask.
-     To let it also do that on another Windows host, add the row: | remote_fixes | ssh |  and add an "ssh" column to the Hosts table with user@address for that host.
+     To let it also do that on another Windows host, add the row: | remote_fixes | ssh |  and add an "ssh" column to the Hosts table with user@address for that host (an IPv6 address without brackets).
      It then uses your own SSH access; it stores no credential. The default is off.
      To share your decisions in general form (no host, user, address or note) with people you trust, and read theirs, add the row: | share_decisions | pool |  See docs/POOL.md; "whitehat pool preview" shows what would be shared.
      To read the overview on your phone, add the row: | remote_view | tailnet |  "whitehat view" then serves it, without any button, on this computer's Tailscale address behind a private link. See docs/VIEW.md. The default is off.

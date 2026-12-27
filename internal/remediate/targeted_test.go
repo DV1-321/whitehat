@@ -306,12 +306,12 @@ func TestPythonLine(t *testing.T) {
 }
 
 func TestSSH(t *testing.T) {
-	for _, good := range []string{"user@100.64.0.1", "a.b@host-1.lan"} {
+	for _, good := range []string{"user@100.64.0.1", "a.b@host-1.lan", "user@2001:db8::1", "user@fd7a:115c:a1e0::1", "user@::1"} {
 		if !ValidDest(good) {
 			t.Errorf("%q refused", good)
 		}
 	}
-	for _, bad := range []string{"", "host", "-oProxyCommand=calc@h", "u@h; calc", "u@h x", "u@@h", "u@-h"} {
+	for _, bad := range []string{"", "host", "-oProxyCommand=calc@h", "u@h; calc", "u@h x", "u@@h", "u@-h", "u@[2001:db8::1]", "u@fe80::1%eth0", "u@2001:db8::1 x", "u@2001:db8:::1", "u@:", "-u@::1", "u@h@::1"} {
 		if ValidDest(bad) {
 			t.Errorf("%q accepted", bad)
 		}

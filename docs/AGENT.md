@@ -104,8 +104,10 @@ computer follows once that host has.
 
 - It is `whitehat recheck -host <name>`, started by the round: over the SSH
   access of the account the round's task runs as, to the `user@host` in that
-  host's `ssh` column. The whitehat installed there does the read-only
-  collection and sends the inventory back. Nothing is written on that host.
+  host's `ssh` column. The host there is a name or an address; an IPv6
+  address is written plainly, without brackets. The whitehat installed there
+  does the read-only collection and sends the inventory back. Nothing is
+  written on that host.
 - Only a Windows host with collector `osquery` and an `ssh` value is read so.
 - whitehat stores no credential and never asks for a password. A host you
   cannot reach without typing one is not read.

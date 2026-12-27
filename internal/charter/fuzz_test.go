@@ -3,6 +3,7 @@ package charter
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -47,7 +48,7 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("log_retention_days %d", r.LogRetentionDays)
 		}
 		for _, h := range c.Hosts {
-			if !hostNameRe.MatchString(h.Name) || h.SSH != "" && !sshDestRe.MatchString(h.SSH) {
+			if !hostNameRe.MatchString(h.Name) || h.SSH != "" && (!ValidSSH(h.SSH) || strings.HasPrefix(h.SSH, "-") || strings.ContainsAny(h.SSH, " \t\r\n'\"`$;|&<>%[]()")) {
 				t.Fatalf("host %+v", h)
 			}
 		}
