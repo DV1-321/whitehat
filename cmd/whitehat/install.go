@@ -186,12 +186,6 @@ func install(ctx context.Context, w io.Writer, in *bufio.Reader, want installing
 	case name != "":
 		fmt.Fprintln(w, "  menu       entry added ("+name+")")
 	}
-	switch when, err := putNotice(dst); {
-	case err != nil:
-		fmt.Fprintf(w, "  notice     NOT set up (%v)\n", err)
-	case when != "":
-		fmt.Fprintln(w, "  notice     says how things stand "+when)
-	}
 	if d := adminDir(); d != "" {
 		safefile.WriteThrough(extrasMark(), []byte(Version+"\n"), 0o644)
 	}
@@ -209,6 +203,18 @@ func install(ctx context.Context, w io.Writer, in *bufio.Reader, want installing
 	case setup.Remove:
 		if err := removeTasks(ctx, w); err != nil {
 			fmt.Fprintln(w, "\nThat did not work:", err)
+		}
+	}
+	// The notice at sign-in is a thing of whitehat's that starts by itself,
+	// so it is there only where whitehat starts with the computer.
+	if !runs && (choice.Start == setup.Remove || before.Start != setup.StartsPowerOn && before.Start != setup.StartsSignIn) {
+		removeNotice()
+	} else {
+		switch when, err := putNotice(dst); {
+		case err != nil:
+			fmt.Fprintf(w, "  notice     NOT set up (%v)\n", err)
+		case when != "":
+			fmt.Fprintln(w, "  notice     says how things stand "+when)
 		}
 	}
 	if answer := map[setup.Do]string{setup.Add: "yes", setup.Remove: "no"}[choice.Updates]; answer != "" {

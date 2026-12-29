@@ -38,6 +38,60 @@ func TestAutostartFromTemp(t *testing.T) {
 	}
 }
 
+// A Mac whose list of startup items was not read gets no all-clear: macOS
+// keeps the list from a program without Full Disk Access, and osquery then
+// gives no rows.
+func TestAutostartUnreadOnAMac(t *testing.T) {
+	mac := func(change func(s *snapshot.Snapshot)) Check {
+		t.Helper()
+		r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+			s := latest["pvebox"]
+			s.Platform = "darwin"
+			setRows(s, "crontab", []map[string]string{{"path": "/etc/crontab", "command": "/usr/sbin/logrotate"}})
+			change(s)
+		})
+		return checkOf(t, r, "pvebox", "autostart")
+	}
+	c := mac(func(s *snapshot.Snapshot) { setRows(s, "startup_items", []map[string]string{}) })
+	if c.Status != "skip" || !strings.Contains(c.Note, "came back empty") || !strings.Contains(c.Note, "Full Disk Access") || !strings.Contains(c.Note, "The 1 entries in crontab are fine") {
+		t.Errorf("an empty list: %s (%s)", c.Status, c.Note)
+	}
+	c = mac(func(s *snapshot.Snapshot) {
+		s.Tables["startup_items"] = snapshot.Table{Error: "Error traversing BTM directory: Operation not permitted"}
+	})
+	if c.Status != "skip" || !strings.Contains(c.Note, "could not be read (Error traversing BTM directory: Operation not permitted)") {
+		t.Errorf("a refused list: %s (%s)", c.Status, c.Note)
+	}
+	// What the other lists show is still reported.
+	c = mac(func(s *snapshot.Snapshot) {
+		setRows(s, "startup_items", []map[string]string{})
+		setRows(s, "crontab", []map[string]string{{"path": "/etc/crontab", "command": "/private/tmp/agent"}})
+	})
+	if c.Status != "fail" {
+		t.Errorf("a cron job from /private/tmp beside an unread list: %s (%s)", c.Status, c.Note)
+	}
+	// A list that was read is judged as before, and so is an empty one
+	// elsewhere: a Windows computer can have none.
+	c = mac(func(s *snapshot.Snapshot) {
+		setRows(s, "startup_items", []map[string]string{{"name": "a", "path": "/Library/LaunchDaemons/a.plist", "status": "enabled"}})
+	})
+	if c.Status != "pass" || !strings.Contains(c.Note, "2 entries") {
+		t.Errorf("a list that was read: %s (%s)", c.Status, c.Note)
+	}
+	r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+		setRows(latest["winbox"], "startup_items", []map[string]string{})
+	})
+	if c := checkOf(t, r, "winbox", "autostart"); c.Status != "pass" {
+		t.Errorf("an empty list on Windows: %s (%s)", c.Status, c.Note)
+	}
+	for path, want := range map[string]bool{"/private/tmp/agent": true, "/private/var/tmp/x": true, "/Users/Shared/x.sh": true, "/var/folders/ab/cd/T/x": true,
+		"/Users/alex/Library/x": false, "/Applications/A.app/Contents/MacOS/A": false, `C:\Users\Shared Files\a.exe`: false} {
+		if runsFromTemp(path) != want {
+			t.Errorf("runsFromTemp(%q) = %v", path, !want)
+		}
+	}
+}
+
 func TestDecoyFindings(t *testing.T) {
 	r := runWithHistory(t, func(latest, previous map[string]*snapshot.Snapshot) {
 		setRows(latest["winbox"], "decoys", []map[string]string{

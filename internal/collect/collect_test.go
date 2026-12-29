@@ -90,6 +90,22 @@ func TestSSHFingerprint(t *testing.T) {
 	}
 }
 
+// What macOS says in osquery's log when it keeps the list of background items
+// from it (seen on a real Mac, osquery 5.24.1).
+func TestRefusedLine(t *testing.T) {
+	log := "W1228 10:15:00.000001 4242 options.cpp:101] Cannot set unknown flag\n" +
+		"E1228 10:15:00.123456 4242 startup_items.cpp:210] Error traversing BTM directory: filesystem error: Operation not permitted: \"/private/var/db/com.apple.backgroundtaskmanagement/\"\n"
+	if got := refusedLine(log); got != `Error traversing BTM directory: filesystem error: Operation not permitted: "/private/var/db/com.apple.backgroundtaskmanagement/"` {
+		t.Errorf("%q", got)
+	}
+	if got := refusedLine("Operation not permitted: " + strings.Repeat("x", 400)); len(got) != 300 {
+		t.Errorf("%d characters kept", len(got))
+	}
+	if got := refusedLine("W1228 10:15:00.000001 4242 x.cpp:1] nothing of note\n"); got != "" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestParseRows(t *testing.T) {
 	rows, err := parseRows([]byte(`[{"a":"1","b":null,"c":2}]`))
 	if err != nil || rows[0]["a"] != "1" || rows[0]["b"] != "" || rows[0]["c"] != "2" {

@@ -110,6 +110,17 @@ if [ "$os" = linux ] && [ ! -e /usr/bin/notify-send ] && [ ! -e /bin/notify-send
   grep -q '^Tenkai whitehat' "$work/notice" || fail "the notice says nothing"
 fi
 
+say "without a start with the computer there is no notice at sign-in"
+if [ "$os" = darwin ]; then notice=/Library/LaunchAgents/whitehat.notice.plist; else notice=/etc/xdg/autostart/whitehat-notice.desktop; fi
+(cd "$old" && sudo ./whitehat install -startup no -updates yes)
+[ ! -e "$notice" ] || fail "the notice at sign-in stayed without a start with the computer"
+(cd "$old" && sudo ./whitehat install -startup yes -updates yes)
+if [ "$os" = darwin ] || [ -d /etc/xdg/autostart ]; then
+  [ -e "$notice" ] || fail "the notice at sign-in did not come back"
+fi
+within 90 "the live watch reports in again" watches 90.0.1
+fine
+
 say "the live watch is started again when it is killed"
 pid() {
   if [ "$os" = linux ]; then

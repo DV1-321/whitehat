@@ -237,8 +237,16 @@ func TestInstallWithoutOsquery(t *testing.T) {
 func TestInstallOnAMac(t *testing.T) {
 	i := newInstallTrial(t)
 	thisOS = "darwin"
+	// With nothing of whitehat set to start by itself there is no notice at
+	// sign-in either: that would be one more thing that starts by itself.
 	out, err := i.install("-", installing{skip: true})
 	if err != nil || !strings.Contains(out, "in Applications") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Lstat(noticeAgent); err == nil || strings.Contains(out, "notice     says") {
+		t.Errorf("a notice at sign-in without whitehat starting with the computer:\n%s", out)
+	}
+	if out, err = i.install("-", installing{skip: true, said: setup.Switches{Startup: "yes"}}); err != nil || !strings.Contains(out, "notice     says how things stand") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	start := filepath.Join(filepath.Dir(i.exe), "Tenkai whitehat.command")
@@ -253,6 +261,20 @@ func TestInstallOnAMac(t *testing.T) {
 	}
 	if s := i.holds(noticeAgent); !strings.Contains(s, "<string>"+i.exe+"</string>") || !strings.Contains(s, "<string>notice</string>") || !strings.Contains(s, "Aqua") {
 		t.Errorf("the notice at sign-in: %s", s)
+	}
+	// Installed again as it is, the notice stays; with the start taken
+	// away, it goes.
+	if _, err := i.install("-", installing{skip: true}); err != nil || i.holds(noticeAgent) == "" {
+		t.Errorf("the notice after installing again: %v", err)
+	}
+	if out, err := i.install("-", installing{skip: true, said: setup.Switches{Startup: "no"}}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Lstat(noticeAgent); err == nil {
+		t.Error("the notice at sign-in stayed with -startup no")
+	}
+	if _, err := i.install("-", installing{skip: true, said: setup.Switches{Startup: "yes"}}); err != nil {
+		t.Fatal(err)
 	}
 	if err := uninstall(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)

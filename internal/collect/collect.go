@@ -324,6 +324,15 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 		t.Error = msg
 		return t
 	}
+	if q.Name == "startup_items" && len(rows) == 0 {
+		// macOS refuses the list of background items to a program without
+		// Full Disk Access. osquery then ends well with no rows, and says so
+		// only in its log: without this the list would read as empty.
+		if why := refusedLine(errb.String()); why != "" {
+			t.Error = why
+			return t
+		}
+	}
 	for col, how := range q.Redact {
 		for _, r := range rows {
 			v, ok := r[col]
@@ -409,6 +418,27 @@ func parseRows(b []byte) ([]map[string]string, error) {
 }
 
 // errorLines keeps osquery's error lines and drops its routine warnings.
+// refusedLine is the first line of osquery's log that says the system kept
+// it from reading something, without the time and place the log puts first,
+// or "".
+func refusedLine(log string) string {
+	for _, l := range strings.Split(log, "\n") {
+		if !strings.Contains(l, "not permitted") && !strings.Contains(l, "Permission denied") {
+			continue
+		}
+		l = strings.TrimSpace(l)
+		// "E1228 10:15:00.123456 12345 file.cpp:42] the words"
+		if i := strings.Index(l, "] "); i >= 0 && i < 60 {
+			l = l[i+2:]
+		}
+		if len(l) > 300 {
+			l = l[:300]
+		}
+		return l
+	}
+	return ""
+}
+
 func errorLines(s string) string {
 	var keep []string
 	for _, l := range strings.Split(s, "\n") {

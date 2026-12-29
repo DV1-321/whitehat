@@ -285,7 +285,9 @@ func bindAllows(bind, scope string) bool {
 // write to. Legitimate services are not started from such folders.
 func runsFromTemp(path string) bool {
 	p := strings.ToLower(strings.ReplaceAll(path, "\\", "/"))
-	for _, pre := range []string{"/tmp/", "/var/tmp/", "/dev/shm/"} {
+	// On a Mac /tmp and /var are links into /private, and a launch item names
+	// the real path. /var/folders holds each account's own temporary files.
+	for _, pre := range []string{"/tmp/", "/var/tmp/", "/dev/shm/", "/private/tmp/", "/private/var/tmp/", "/var/folders/", "/private/var/folders/", "/users/shared/"} {
 		if strings.HasPrefix(p, pre) {
 			return true
 		}

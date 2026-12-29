@@ -83,9 +83,30 @@ const (
 	commandNext  = `<span class="easy">another command</span>`
 )
 
+// typedLeads are the words that lead to a command the person must type
+// themselves (internal/isolate writes them where no window can ask for the
+// administrator's rights).
+var typedLeads = []string{"Run this yourself in a terminal: ", "Become root (su -) and run: "}
+
 // Commands is text as a page shows it: escaped, with each terminal command in
 // it marked for developer mode only. Nothing of the text arrives as markup.
 func Commands(text string) template.HTML {
+	// A command the person is asked to type, because whitehat could not run
+	// it for them, is the whole message: both views show it in full.
+	for _, lead := range typedLeads {
+		if i := strings.Index(text, lead); i >= 0 {
+			from := i + len(lead)
+			to := len(text)
+			if nl := strings.IndexByte(text[from:], '\n'); nl >= 0 {
+				to = from + nl
+			}
+			cmd := strings.TrimSuffix(strings.TrimRight(text[from:to], " "), ".")
+			if cmd == "" {
+				break
+			}
+			return Commands(text[:i]) + template.HTML(template.HTMLEscapeString(lead)+"<code>"+template.HTMLEscapeString(cmd)+"</code>") + Commands(text[from+len(cmd):])
+		}
+	}
 	found := commandRe.FindAllStringSubmatchIndex(text, -1)
 	if len(found) == 0 {
 		return template.HTML(template.HTMLEscapeString(text))

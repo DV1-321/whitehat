@@ -131,6 +131,7 @@ func TestLinuxFirewallRealRows(t *testing.T) {
 		{"-p tcp -j REJECT", "REJECT", "6", "0.0.0.0", "0.0.0.0", "3:0", "0.0.0.0", "0.0.0.0", "0:0", "all", true},
 		{"-p tcp -j REJECT --reject-with tcp-reset", "REJECT", "6", "0.0.0.0", "0.0.0.0", "7:0", "0.0.0.0", "0.0.0.0", "0:0", "all", true},
 		{"-p tcp --syn -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "0:65535", "0.0.0.0", "0.0.0.0", "0:65535", "all", true},
+		{"-p tcp --dport 1:65535 -j DROP", "DROP", "6", "0.0.0.0", "0.0.0.0", "0:65535", "0.0.0.0", "0.0.0.0", "1:65535", "all", true},
 		{"! -i lo -j DROP", "DROP", "0", "0.0.0.0", "0.0.0.0", "", "0.0.0.0", "0.0.0.0", "", "!lo", true},
 
 		{"-s 203.0.113.9 -j DROP", "DROP", "0", "203.0.113.9", "255.255.255.255", "", "0.0.0.0", "0.0.0.0", "", "all", false},
@@ -178,6 +179,49 @@ func TestLinuxFirewallRealRows(t *testing.T) {
 		return
 	}
 	t.Error("the collector does not read iptables")
+}
+
+// A rule that hands everything to a chain of the owner's, as real osquery
+// shows it: the firewall is where that chain refuses everything.
+func TestLinuxFirewallOwnChain(t *testing.T) {
+	rule := func(chain, policy, target, proto, src, mask, dport string) map[string]string {
+		return map[string]string{"chain": chain, "policy": policy, "target": target, "protocol": proto, "src_ip": src, "src_mask": mask,
+			"src_port": "", "dst_ip": "0.0.0.0", "dst_mask": "0.0.0.0", "dst_port": dport, "iniface": "all"}
+	}
+	end := func(chain, policy string) map[string]string {
+		return map[string]string{"chain": chain, "policy": policy, "target": "", "protocol": "", "src_ip": "", "src_mask": "", "src_port": "", "dst_ip": "", "dst_mask": "", "dst_port": "", "iniface": ""}
+	}
+	all := func(chain, policy, target string) map[string]string {
+		return rule(chain, policy, target, "0", "0.0.0.0", "0.0.0.0", "")
+	}
+	for name, c := range map[string]struct {
+		rows     []map[string]string
+		firewall bool
+	}{
+		"-A INPUT -j BLOCK, -A BLOCK -j DROP": {[]map[string]string{
+			rule("INPUT", "ACCEPT", "ACCEPT", "6", "0.0.0.0", "0.0.0.0", "22:22"), all("INPUT", "ACCEPT", "BLOCK"), end("INPUT", "ACCEPT"),
+			all("BLOCK", "", "DROP"), end("BLOCK", "")}, true},
+		"through two chains": {[]map[string]string{
+			all("INPUT", "ACCEPT", "ONE"), end("INPUT", "ACCEPT"), all("ONE", "", "TWO"), end("ONE", ""), all("TWO", "", "REJECT"), end("TWO", "")}, true},
+		"the chain blocks one address": {[]map[string]string{
+			all("INPUT", "ACCEPT", "BLOCK"), end("INPUT", "ACCEPT"),
+			rule("BLOCK", "", "DROP", "0", "203.0.113.9", "255.255.255.255", ""), end("BLOCK", "")}, false},
+		"only one address is handed on": {[]map[string]string{
+			rule("INPUT", "ACCEPT", "BLOCK", "0", "203.0.113.9", "255.255.255.255", ""), end("INPUT", "ACCEPT"), all("BLOCK", "", "DROP"), end("BLOCK", "")}, false},
+		"only one port is handed on": {[]map[string]string{
+			rule("INPUT", "ACCEPT", "BLOCK", "6", "0.0.0.0", "0.0.0.0", "23:23"), end("INPUT", "ACCEPT"), all("BLOCK", "", "DROP"), end("BLOCK", "")}, false},
+		"a chain nothing leads to": {[]map[string]string{
+			end("INPUT", "ACCEPT"), all("BLOCK", "", "DROP"), end("BLOCK", "")}, false},
+		"chains that lead to each other": {[]map[string]string{
+			all("INPUT", "ACCEPT", "ONE"), end("INPUT", "ACCEPT"), all("ONE", "", "TWO"), end("ONE", ""), all("TWO", "", "ONE"), end("TWO", "")}, false},
+		"a chain that is not there": {[]map[string]string{
+			all("INPUT", "ACCEPT", "GONE"), end("INPUT", "ACCEPT")}, false},
+	} {
+		got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) { setRows(s, "iptables", c.rows) })
+		if none := got["firewall/pvebox"].Key == ""; none != c.firewall {
+			t.Errorf("%s: taken for a firewall: %v, want %v", name, none, c.firewall)
+		}
+	}
 }
 
 func TestMacFirewall(t *testing.T) {

@@ -115,29 +115,30 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 	}
 	var denies, ufw bool
 	rules, narrow := 0, 0
+	chains := map[string][]map[string]string{}
 	for _, row := range s.Rows("iptables") {
 		if strings.HasPrefix(row["chain"], "ufw-") {
 			ufw = true
 		}
+		chains[row["chain"]] = append(chains[row["chain"]], row)
 		if row["chain"] != "INPUT" {
 			continue
 		}
 		rules++
 		// A chain that refuses what no rule lets in is a firewall, and so is
-		// a rule that refuses whatever reaches it. A rule that refuses one
+		// a rule that refuses whatever reaches it, in INPUT or in a chain of
+		// the owner's that INPUT hands everything to. A rule that refuses one
 		// address, one port or only ping is not: whitehat writes such rules
 		// itself when it blocks an address, and the rest of the computer
 		// stays open.
 		switch {
 		case refuses(row["policy"]):
 			denies = true
-		case !refuses(row["target"]):
-		case !refusesAll(row):
+		case refuses(row["target"]) && !refusesAll(row):
 			narrow++
-		default:
-			denies = true
 		}
 	}
+	denies = denies || refusesIn(chains, "INPUT", map[string]bool{})
 	var managers []string
 	for _, u := range s.Rows("services") {
 		for _, name := range []string{"ufw", "nftables", "firewalld"} {
@@ -200,8 +201,38 @@ var rejectRe = regexp.MustCompile(`^[0-8]:0$`)
 //     does: 65535:65535 and 0:0 for DROP, and the kind of answer for REJECT.
 //
 // What osquery does not show is any other condition of a rule, such as "only
-// packets of no known connection": such a rule passes for one without it.
-func refusesAll(row map[string]string) bool {
+// packets of no known connection": such a rule passes for one without it. For
+// the same reason the rules before it are not asked whether they let
+// everything in already: "accept what belongs to an open connection", which
+// nearly every firewall starts with, reads here as "accept everything".
+func refusesAll(row map[string]string) bool { return forAll(row, true) }
+
+// refusesIn says whether a chain has a rule that refuses whatever reaches it,
+// or hands all of it to another chain that has one. The owner's own chains
+// are followed; seen keeps a chain that leads back to itself from going round.
+func refusesIn(chains map[string][]map[string]string, name string, seen map[string]bool) bool {
+	if seen[name] {
+		return false
+	}
+	seen[name] = true
+	for _, row := range chains[name] {
+		t := row["target"]
+		switch {
+		case refuses(t):
+			if refusesAll(row) {
+				return true
+			}
+		case t != "" && len(chains[t]) > 0 && forAll(row, false) && refusesIn(chains, t, seen):
+			return true
+		}
+	}
+	return false
+}
+
+// forAll says whether a rule is for whoever connects to whichever TCP port.
+// leftover is whether the rule turns traffic away, so that the ports osquery
+// shows for one that names TCP and no port are known (see refusesAll).
+func forAll(row map[string]string, leftover bool) bool {
 	anyone := func(v string) bool { return v == "" || v == "0.0.0.0" || v == "0" }
 	if !strings.HasPrefix(row["src_ip"], "!") && !(anyone(row["src_ip"]) && anyone(row["src_mask"])) {
 		return false
@@ -210,13 +241,14 @@ func refusesAll(row map[string]string) bool {
 		return false
 	}
 	from, to := row["src_port"], row["dst_port"]
-	every := func(v string) bool { return v == "" || v == "0" || v == "0:65535" }
+	// Port 0 is no port a program listens on, so 1:65535 is every port too.
+	every := func(v string) bool { return v == "" || v == "0" || v == "0:65535" || v == "1:65535" }
 	switch row["protocol"] {
 	case "", "0", "6":
 		if every(from) && every(to) {
 			return true
 		}
-		return row["protocol"] == "6" && to == "0:0" &&
+		return leftover && row["protocol"] == "6" && to == "0:0" &&
 			(row["target"] == "DROP" && from == "65535:65535" || row["target"] == "REJECT" && rejectRe.MatchString(from))
 	}
 	return false

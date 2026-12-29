@@ -67,9 +67,13 @@ func cmdTasks(ctx context.Context, args []string) error {
 			return err
 		}
 		if *remove {
-			err = removeTasks(ctx, os.Stdout)
-		} else {
-			err = registerTasks(ctx, os.Stdout, *env, *model, *asker, time.Now().UTC())
+			if err = removeTasks(ctx, os.Stdout); err == nil && thisOS != "windows" {
+				removeNotice() // it starts by itself too
+			}
+		} else if err = registerTasks(ctx, os.Stdout, *env, *model, *asker, time.Now().UTC()); err == nil && thisOS != "windows" {
+			if _, nerr := putNotice(installPath()); nerr != nil {
+				fmt.Fprintln(os.Stderr, "whitehat: the notice at sign-in was not put in place:", nerr)
+			}
 		}
 		if *pause {
 			if err != nil {

@@ -28,8 +28,9 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 	var fixes []Fix
 	partial := false // an entry here that no built-in fix speaks for
 	total := 0
+	unread := startupUnread(s)
 	for _, t := range autostartTables {
-		if !s.Has(t.table) {
+		if !s.Has(t.table) || t.table == "startup_items" && unread != "" {
 			continue
 		}
 		seen = append(seen, t.table)
@@ -59,11 +60,20 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 			ev = append(ev, r.snapEv(s, t.table))
 		}
 	}
+	if odd = uniq(odd); len(odd) == 0 && unread != "" {
+		rest := ""
+		if len(seen) > 0 {
+			rest = fmt.Sprintf(" The %d entries in %s are fine.", total, strings.Join(seen, ", "))
+		}
+		r.check(h.Name, "autostart", "skip", "the list of startup items "+unread+", so nothing can be said about what starts by itself on this Mac."+rest+
+			" macOS most likely keeps the list from the program whitehat was started from: give that program Full Disk Access (System Settings, Privacy & Security), then collect again")
+		return
+	}
 	if len(seen) == 0 {
 		r.check(h.Name, "autostart", "skip", "this snapshot has no list of startup items or scheduled tasks; collect again with this version")
 		return
 	}
-	if odd = uniq(odd); len(odd) == 0 {
+	if len(odd) == 0 {
 		r.check(h.Name, "autostart", "pass", fmt.Sprintf("%d entries in %s; none runs from a temporary or shared folder", total, strings.Join(seen, ", ")))
 		return
 	}
@@ -81,6 +91,27 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 		FixesPartial:   partial && len(fixes) > 0,
 		Substance:      odd,
 	})
+}
+
+// startupUnread says in what way a Mac's list of startup items was not read,
+// or "". macOS keeps its list of background items from a program without
+// Full Disk Access; osquery then gives no rows and no error, only a line in
+// its log, which the collector keeps as the table's error. A Mac's list is
+// never empty (Apple's own items are in it), so an empty one from an earlier
+// collector was not read either. "0 entries, none from a temporary folder"
+// would be an all-clear about a list nobody saw.
+func startupUnread(s *snapshot.Snapshot) string {
+	t, ok := s.Tables["startup_items"]
+	switch {
+	case !ok || s.Platform != "darwin":
+		return ""
+	case t.Error != "":
+		why, _, _ := strings.Cut(t.Error, "\n")
+		return "could not be read (" + why + ")"
+	case len(t.Rows) == 0:
+		return "came back empty, which a Mac's never is"
+	}
+	return ""
 }
 
 // sortedUniq returns the different lines of list, sorted.

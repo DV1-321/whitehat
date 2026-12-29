@@ -29,6 +29,10 @@ func TestCommands(t *testing.T) {
 		`press "Confirm my answers", or run "whitehat decisions -confirm". Then`: "press &#34;Confirm my answers&#34;, or run " + code("whitehat decisions -confirm") + first + ". Then",
 		"Start it with a model:\n    whitehat ui -env <folder> -model <name>":    "Start it with a model:\n    " + code("whitehat ui -env &lt;folder&gt; -model &lt;name&gt;") + first,
 		"or run: sudo whitehat tasks -register":                                  "or run: " + code("sudo whitehat tasks -register") + first,
+		// A command the person must type is shown in full in both views, also
+		// where the program's folder reads like a command.
+		"sudo: a terminal is required to read the password. Run this yourself in a terminal: sudo /Users/pat/whitehat-0.3.82-darwin-arm64/whitehat recheck -env '/Users/pat/my env' -data /Users/pat/wh/data.": "sudo: a terminal is required to read the password. Run this yourself in a terminal: <code>sudo /Users/pat/whitehat-0.3.82-darwin-arm64/whitehat recheck -env &#39;/Users/pat/my env&#39; -data /Users/pat/wh/data</code>.",
+		"There is no sudo here. Become root (su -) and run: /opt/whitehat/whitehat fix -env /home/pat/wh -yes\nThen run: whitehat tasks":                                                                       "There is no sudo here. Become root (su -) and run: <code>/opt/whitehat/whitehat fix -env /home/pat/wh -yes</code>\nThen run: " + code("whitehat tasks") + first,
 		// whitehat doing something is not a command.
 		"whitehat reports a new one. whitehat fix is not a thing whitehat can watch here.": "whitehat reports a new one. whitehat fix is not a thing whitehat can watch here.",
 		"fixed by whitehat alone, and whitehat checks nothing on them":                     "fixed by whitehat alone, and whitehat checks nothing on them",
