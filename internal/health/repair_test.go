@@ -1,6 +1,7 @@
 package health
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -24,12 +25,36 @@ func TestRepairs(t *testing.T) {
 		}
 		return out
 	}
+	hp, ha := NoWindow(ps(want, "agent -popup"))
 	fine := []Task{
-		task(RoundTask, "powershell.exe", ps(want, "agent -popup"), "Limited"),
+		task(RoundTask, hp, ha, "Limited"),
 		task(WatchTask, want, `watch -popup -env "`+env+`"`, "Highest"),
 	}
 	if got := plan(fine, true); len(got) != 0 {
 		t.Fatalf("fine tasks: %+v", got)
+	}
+
+	// A task that starts PowerShell itself opens a window each time: it gets
+	// the command that opens none, unless its owner switched it off or it is
+	// not whitehat's own.
+	if runtime.GOOS == "windows" {
+		old := task(RoundTask, "powershell.exe", ps(want, "agent -popup"), "Limited")
+		if r, ok := plan([]Task{old}, false)[RoundTask]; !ok || !consoleHost(r.Program) || r.Arguments != "--headless powershell.exe "+old.Arguments || !strings.Contains(r.Why, "window") {
+			t.Errorf("a task that opens a window: %+v", r)
+		}
+		off, other := old, old
+		off.State = "Disabled"
+		other.Arguments = strings.TrimSuffix(old.Arguments, `"`) + `; calc.exe"`
+		if got := plan([]Task{off}, true); len(got) != 0 {
+			t.Errorf("a task the owner switched off: %+v", got)
+		}
+		if got := plan([]Task{other}, true); len(got) != 0 {
+			t.Errorf("a task with another command in it: %+v", got)
+		}
+		if !(Task{Program: hp, Arguments: ha}).Own(want, env) || (Task{Program: `C:\Users\pat\conhost.exe`, Arguments: ha}).Own(want, env) ||
+			(Task{Program: hp, Arguments: strings.Replace(ha, "powershell.exe", `C:\Users\pat\powershell.exe`, 1)}).Own(want, env) {
+			t.Error("the command without a window is whitehat's own only through Windows' console host and PowerShell by its name")
+		}
 	}
 
 	disabled := task(AloneTask, gone, `remediate -apply -auto -env "`+env+`"`, "Highest")
@@ -41,7 +66,7 @@ func TestRepairs(t *testing.T) {
 		disabled,
 	}
 	user := plan(broken, false)
-	if r, ok := user[RoundTask]; !ok || r.Program != "powershell.exe" || r.Arguments != ps(want, "agent -popup") || !strings.Contains(r.Why, "not there") {
+	if r, ok := user[RoundTask]; !ok || r.Program != hp || r.Arguments != ha || !strings.Contains(r.Why, "not there") {
 		t.Errorf("round: %+v", user)
 	}
 	if len(user) != 1 {

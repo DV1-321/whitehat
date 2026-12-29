@@ -76,7 +76,7 @@ if ($RunOnce) {
 
 $self = $PSCommandPath
 $ps = "& '$self' -EnvDir '$EnvDir' -Repo '$Repo' -Whitehat '$Whitehat' -RunOnce"
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$ps`""
+$action = New-ScheduledTaskAction -Execute (Join-Path ([Environment]::SystemDirectory) 'conhost.exe') -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$ps`""
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName $name -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Force | Out-Null
 Write-Host "registered: $name (daily at $At; shares only while the charter says share_decisions: pool)"

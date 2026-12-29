@@ -53,10 +53,12 @@ func TestRetask(t *testing.T) {
 	installedCopy = func() string { return want }
 
 	// Without administrator rights: only the task that runs without them, and
-	// never the one whose command is not whitehat's own.
+	// never the one whose command is not whitehat's own. It starts PowerShell
+	// so that no window opens.
+	hp, ha := health.NoWindow(ps + `& '` + want + `' agent -popup -env '` + env + `'"`)
 	steps := retask(ctx, env, tasks, problems, false, false, now)
 	if len(steps) != 1 || !steps[0].OK || len(sets) != 1 || sets[0].name != round.Name ||
-		sets[0].program != "powershell.exe" || sets[0].arguments != ps+`& '`+want+`' agent -popup -env '`+env+`'"` {
+		sets[0].program != hp || sets[0].arguments != ha {
 		t.Fatalf("as you: steps %v, set %v", steps, sets)
 	}
 	// With them, the other one; the round's is not tried again within six hours.
@@ -93,8 +95,8 @@ func TestRetaskOnBattery(t *testing.T) {
 		return nil
 	}
 	ps := `-NoProfile -NonInteractive -WindowStyle Hidden -Command "`
-	round := health.Task{Name: health.RoundTask, State: "Ready", Level: "Limited", Program: "powershell.exe",
-		Arguments: ps + `& '` + want + `' agent -popup -env '` + env + `'"`, Battery: true}
+	hp, ha := health.NoWindow(ps + `& '` + want + `' agent -popup -env '` + env + `'"`)
+	round := health.Task{Name: health.RoundTask, State: "Ready", Level: "Limited", Program: hp, Arguments: ha, Battery: true}
 	edited := health.Task{Name: "whitehat weekly report", State: "Ready", Level: "Limited", Program: "powershell.exe",
 		Arguments: ps + `& '` + want + `' report -period weekly -env '` + env + `' -pdf; calc.exe"`, Battery: true}
 	tasks := []health.Task{round, edited}

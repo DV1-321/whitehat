@@ -104,14 +104,28 @@ func repair(p *part, now time.Time) {
 		return out
 	}
 
+	// The tasks of the person's session start PowerShell so that no window
+	// opens (health.NoWindow).
+	hidden := func(name, ps string) health.Task {
+		program, arguments := health.NoWindow(ps)
+		return task(name, program, arguments, "Limited")
+	}
 	fine := []health.Task{
-		task(health.RoundTask, "powershell.exe", round(want), "Limited"),
-		task(health.NewsTask, "powershell.exe", news(want), "Limited"),
+		hidden(health.RoundTask, round(want)),
+		hidden(health.NewsTask, news(want)),
 		task(health.WatchTask, want, watchArgs, "Highest"),
 		task(health.AloneTask, want, aloneArgs, "Highest"),
 	}
 	if len(plan(fine, true)) != 0 {
 		p.miss("it would have changed tasks with nothing wrong")
+	}
+
+	// A task registered by an older whitehat starts PowerShell itself, and a
+	// blank window comes and goes each time: it is given the new command.
+	if now := hidden(health.RoundTask, round(want)); now.Program != "powershell.exe" {
+		if r, ok := plan([]health.Task{task(health.RoundTask, "powershell.exe", round(want), "Limited")}, false)[health.RoundTask]; !ok || r.Program != now.Program || r.Arguments != now.Arguments {
+			p.miss("it did not give a task that opens a window each time it starts the command that opens none")
+		}
 	}
 
 	broken := []health.Task{
@@ -126,7 +140,7 @@ func repair(p *part, now time.Time) {
 	}
 	broken[3].State = "Disabled"
 	user, admin := plan(broken, false), plan(broken, true)
-	if r, ok := user[health.RoundTask]; !ok || r.Program != "powershell.exe" || r.Arguments != round(want) {
+	if r, ok := user[health.RoundTask]; !ok || r.Program != fine[0].Program || r.Arguments != fine[0].Arguments {
 		p.miss("it did not give a task whose program is gone the installed whitehat again")
 	}
 	if _, ok := user[health.WatchTask]; ok {

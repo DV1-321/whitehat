@@ -110,10 +110,16 @@ if ("$EnvDir$Whitehat" -match '[''"\r\n\u2018-\u201E]') { throw "The folder or t
 # One argument of such a command line: in double quotes, a trailing backslash
 # doubled so that it does not escape the closing quote.
 function Format-Arg([string]$s) { '"' + ($s -replace '(\\+)$', '$1$1') + '"' }
+# The tasks that run in your session start PowerShell through Windows' own
+# console host with --headless. Started by the task itself, PowerShell opens a
+# console window before its -WindowStyle Hidden takes it away again, and a
+# blank window comes and goes each time a task starts. Windows' folder is
+# asked of Windows, not of the environment.
+$conhost = Join-Path ([Environment]::SystemDirectory) 'conhost.exe'
 
 if ($UserUpdates) {
   $ps = "& '$Whitehat' remediate -apply -auto -user -env '$EnvDir'"
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
   $hourly = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(40) -RepetitionInterval (New-TimeSpan -Hours 1)
   # Interactive and Limited: only while you are signed in, and never with
@@ -146,7 +152,7 @@ function Get-WatchStatus([DateTime]$since) {
 function Add-ReportTask($name, $trigger, $commands, $only = '') {
   $ps = ($commands | ForEach-Object { "& '$Whitehat' $_ -env '$EnvDir' -pdf" }) -join '; '
   if ($only) { $ps = "if ($only) { $ps }" }
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   # On battery too: a laptop that is unplugged for the day would otherwise
   # miss its reports until it is plugged in again.
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -174,7 +180,7 @@ if ($AutoRemediate) {
 if ($Agent) {
   $ps = "& '$Whitehat' agent -popup -env '$EnvDir'"
   if ($Model) { $ps += " -model '$Model'" }
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   # On battery too, like the live watch: Windows' default holds the round back
   # for as long as a laptop is unplugged, which can be all day, away from home.
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -187,7 +193,7 @@ if ($Agent) {
   # it, so it comes back by itself when it stops, and no window opens in between.
   $ps = "& '$Whitehat' agent -news -every 5m -popup -env '$EnvDir'"
   if ($Model) { $ps += " -model '$Model'" }
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
+  $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command `"$ps`""
   $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   $often = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
   # And at once when you sign in: it shows whitehat's shield by the clock.

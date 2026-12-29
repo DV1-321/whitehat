@@ -6,6 +6,9 @@ func TestReform(t *testing.T) {
 	const want, env = `C:\Program Files\whitehat\whitehat.exe`, `C:\envs\home`
 	const old = `C:\old\whitehat.exe`
 	ps := `-NoProfile -NonInteractive -WindowStyle Hidden -Command "`
+	// On Windows a task of the person's session starts PowerShell through the
+	// console host, so that no window opens; elsewhere by its name, as before.
+	hp, hidden := NoWindow("")
 	cases := []struct {
 		name    string
 		task    Task
@@ -15,10 +18,13 @@ func TestReform(t *testing.T) {
 	}{
 		{"round on another copy", Task{Name: RoundTask, Level: "Limited", Program: "powershell.exe",
 			Arguments: ps + `& '` + old + `' agent -popup -env '` + env + `' -model 'mistral'"`},
-			"powershell.exe", ps + `& '` + want + `' agent -popup -env '` + env + `' -model 'mistral'"`, true},
+			hp, hidden + ps + `& '` + want + `' agent -popup -env '` + env + `' -model 'mistral'"`, true},
+		{"round without a window, on another copy", Task{Name: RoundTask, Level: "Limited", Program: `C:\Windows\System32\conhost.exe`,
+			Arguments: "--headless powershell.exe " + ps + `& '` + old + `' agent -popup -env '` + env + `'"`},
+			hp, hidden + ps + `& '` + want + `' agent -popup -env '` + env + `'"`, true},
 		{"daily report, two commands", Task{Name: "whitehat daily report", Level: "Limited", Program: "powershell.exe",
 			Arguments: ps + `& '` + old + `' assess -popup -env '` + env + `' -pdf; & '` + old + `' report -period daily -env '` + env + `' -pdf"`},
-			"powershell.exe", ps + `& '` + want + `' assess -popup -env '` + env + `' -pdf; & '` + want + `' report -period daily -env '` + env + `' -pdf"`, true},
+			hp, hidden + ps + `& '` + want + `' assess -popup -env '` + env + `' -pdf; & '` + want + `' report -period daily -env '` + env + `' -pdf"`, true},
 		{"acting alone, direct", Task{Name: AloneTask, Level: "Highest", Program: old,
 			Arguments: `remediate -apply -auto -env "` + env + `"`},
 			want, `remediate -apply -auto -env "` + env + `"`, true},

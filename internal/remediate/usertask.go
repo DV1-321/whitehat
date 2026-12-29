@@ -23,13 +23,13 @@ const taskQuotes = "'\"\r\n\u2018\u2019\u201a\u201b\u201c\u201d\u201e"
 // userTask registers the task, or replaces it, for the account this runs as:
 // every hour while that account is signed in, without administrator rights,
 // running "<program> remediate -apply -auto -user -env <folder>". It changes
-// nothing else. The program comes in $exe and the folder in WHITEHAT_TARGET;
+// nothing else. PowerShell is started through Windows' console host, so that and the folder in WHITEHAT_TARGET;
 // a quote (of any kind PowerShell knows) or a line break in either is
 // refused, so neither can end the task's command.
 const userTask = `$dir = $env:WHITEHAT_TARGET; ` +
 	`if (-not $exe -or -not $dir -or $exe -match '[''"\r\n\u2018-\u201E]' -or $dir -match '[''"\r\n\u2018-\u201E]') { throw 'the program or the folder has a character that cannot be put into a task' }; ` +
 	`$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name; ` +
-	`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -Command "& ''' + $exe + ''' remediate -apply -auto -user -env ''' + $dir + '''"'); ` +
+	`$a = New-ScheduledTaskAction -Execute (Join-Path ([Environment]::SystemDirectory) 'conhost.exe') -Argument ('--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "& ''' + $exe + ''' remediate -apply -auto -user -env ''' + $dir + '''"'); ` +
 	`$t = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(40) -RepetitionInterval (New-TimeSpan -Hours 1); ` +
 	`$st = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 60) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; ` +
 	`$pr = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited; ` +

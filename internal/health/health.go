@@ -297,19 +297,45 @@ func (t Task) Own(want, env string) bool {
 	}
 	w, e := regexp.QuoteMeta(want), regexp.QuoteMeta(env)
 	quoted := regexp.QuoteMeta(trailingSlashes.ReplaceAllString(env, `$1$1`))
+	one := `& '` + w + `' ` + ownWork + ` -env '` + e + `'(?: -pdf)?` + ownModel
+	ps := `-NoProfile -NonInteractive -WindowStyle Hidden -Command "(?:` + one + `(?:; ` + one + `)*|if \(\(Get-Date\)\.Day -eq 1\) \{ ` + one + ` \})"`
 	var pattern string
 	switch program := strings.Trim(t.Program, `"`); {
 	case strings.EqualFold(program, "powershell.exe"):
-		one := `& '` + w + `' ` + ownWork + ` -env '` + e + `'(?: -pdf)?` + ownModel
-		pattern = `-NoProfile -NonInteractive -WindowStyle Hidden -Command "(?:` + one + `(?:; ` + one + `)*|if \(\(Get-Date\)\.Day -eq 1\) \{ ` + one + ` \})"`
+		pattern = ps
 	case consoleHost(program):
-		pattern = `--headless "` + w + `" watch -popup -env "` + quoted + `"` + ownHost
+		// The watch of an older release, or PowerShell started without a
+		// window (NoWindow).
+		pattern = `--headless (?:"` + w + `" watch -popup -env "` + quoted + `"` + ownHost + `|powershell\.exe ` + ps + `)`
 	case samePath(program, want):
 		pattern = `(?:remediate -apply -auto -env "` + quoted + `"|(?:collect -scheduled|watch -popup) -env "` + quoted + `"` + ownHost + `)`
 	default:
 		return false
 	}
 	return regexp.MustCompile(`(?i)^` + pattern + `$`).MatchString(t.Arguments)
+}
+
+// noWindow is what comes before PowerShell's own arguments in a task that
+// starts PowerShell through Windows' console host.
+const noWindow = "--headless powershell.exe "
+
+// NoWindow is how a task that runs in the person's session starts PowerShell
+// with the arguments ps: through Windows' own console host with --headless.
+// Started by the task itself, PowerShell opens a console window before its
+// -WindowStyle Hidden takes it away again, and the person sees a blank window
+// come and go each time the task starts. Where Windows' folder is not known
+// (not on Windows), PowerShell is named as before.
+func NoWindow(ps string) (program, arguments string) {
+	if sys := winps.System32(); sys != "" {
+		return sys + `\conhost.exe`, noWindow + ps
+	}
+	return "powershell.exe", ps
+}
+
+// opensWindow reports whether the task starts PowerShell itself in the
+// person's session (see NoWindow).
+func (t Task) opensWindow() bool {
+	return !strings.EqualFold(t.Level, "Highest") && strings.EqualFold(strings.Trim(t.Program, `"`), "powershell.exe")
 }
 
 // ownExe is the program a PowerShell command of whitehat's scripts starts;
@@ -337,7 +363,7 @@ func (t Task) Reform(want, env string) (program, arguments string, ok bool) {
 	_, how := t.start()
 	switch high := strings.EqualFold(t.Level, "Highest"); {
 	case how == viaPowerShell && !high:
-		program, arguments = "powershell.exe", ownExe.ReplaceAllLiteralString(t.Arguments, "& '"+want+"' ")
+		program, arguments = NoWindow(strings.TrimPrefix(ownExe.ReplaceAllLiteralString(t.Arguments, "& '"+want+"' "), noWindow))
 	case how == viaPowerShell:
 		// With administrator rights the task starts whitehat itself, as the
 		// scripts of this release register it: by the task's fixed name.
@@ -709,8 +735,8 @@ type Repair struct {
 // Repairs lists the tasks that self-repair registers again for the installed
 // program want and the folder env: those of whitehat's own that start another
 // copy of whitehat, a copy that is gone, or whitehat with administrator rights
-// through PowerShell. Each gets the command whitehat's own scripts would give
-// it (Reform). Without administrator rights (elevated false) only the tasks
+// through PowerShell, and those that start PowerShell in a way that opens a
+// window. Each gets the command whitehat's own scripts would give it (Reform). Without administrator rights (elevated false) only the tasks
 // that run without them are listed. A task the owner disabled, and one whose
 // command is not whitehat's own with only the program differing, are left for
 // the owner.
@@ -729,10 +755,14 @@ func Repairs(tasks []Task, problems []Problem, want, env string, elevated bool) 
 	var out []Repair
 	for _, t := range tasks {
 		because, ok := why[t.Name]
+		if !ok && t.opensWindow() && !strings.EqualFold(t.State, "Disabled") && t.Own(want, env) {
+			because, ok = "it opened a window each time it started", true
+		}
 		if !ok || !elevated && strings.EqualFold(t.Level, "Highest") {
 			continue
 		}
-		if program, arguments, own := t.Reform(want, env); own {
+		program, arguments, own := t.Reform(want, env)
+		if own && (program != strings.Trim(t.Program, `"`) || arguments != t.Arguments) {
 			out = append(out, Repair{Task: t.Name, Why: because, Program: program, Arguments: arguments})
 		}
 	}
