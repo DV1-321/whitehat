@@ -86,8 +86,16 @@ var installedCopy = func() string {
 }
 
 // retaskKey and batteryKey are the names the last try for a task is noted
-// under.
-func retaskKey(task string) string  { return task + " (registered again)" }
+// under. A try without administrator rights is noted apart from one with
+// them: Windows refuses the first for a task that an administrator
+// registered, and that must not keep the hourly task, which has the rights,
+// from doing it within the hour.
+func retaskKey(task string, elevated bool) string {
+	if elevated {
+		return task + " (registered again, as administrator)"
+	}
+	return task + " (registered again)"
+}
 func batteryKey(task string) string { return task + " (on battery)" }
 
 // onBattery is why a task is set to run on battery.
@@ -96,8 +104,9 @@ const onBattery = "Windows held it back while this computer ran on battery"
 // retask registers again those of whitehat's own tasks that it can put right
 // (see above), and returns a step for each. Without administrator rights only
 // the commands of the tasks that run without them are touched; the hourly
-// task, which has them, does the others and the settings for battery. The
-// same task is not tried again within six hours.
+// task, which has them, does the others and the settings for battery, and
+// those the round was refused. The same task is not tried again with the same
+// rights within six hours.
 func retask(ctx context.Context, dir string, tasks []health.Task, problems []health.Problem, elevated, dry bool, now time.Time) []agent.Step {
 	want := installedCopy()
 	if want == "" || thisOS != "windows" {
@@ -116,7 +125,7 @@ func retask(ctx context.Context, dir string, tasks []health.Task, problems []hea
 		if r, ok := repairs[t.Name]; ok {
 			step := agent.Step{ID: "retask", Why: r.Why, Note: t.Name}
 			what := fmt.Sprintf("register its own task %q again for the installed whitehat", t.Name)
-			if s, done := retaskOne(dir, retaskKey(t.Name), what, step, dry, now, func() error {
+			if s, done := retaskOne(dir, retaskKey(t.Name, elevated), what, step, dry, now, func() error {
 				return setTask(ctx, r.Task, r.Program, r.Arguments)
 			}); done {
 				steps = append(steps, s)

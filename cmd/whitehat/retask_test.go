@@ -61,10 +61,17 @@ func TestRetask(t *testing.T) {
 		sets[0].program != hp || sets[0].arguments != ha {
 		t.Fatalf("as you: steps %v, set %v", steps, sets)
 	}
-	// With them, the other one; the round's is not tried again within six hours.
+	// Not again within six hours without them.
 	sets = nil
+	if steps = retask(ctx, env, tasks, problems, false, false, now.Add(30*time.Minute)); len(steps) != 0 || len(sets) != 0 {
+		t.Fatalf("as you, again too soon: steps %v, set %v", steps, sets)
+	}
+	// With them, the other one, and the round's too while it is still wrong:
+	// a try without the rights, which Windows refuses for a task an
+	// administrator registered, does not keep the hourly task from it.
 	steps = retask(ctx, env, tasks, problems, true, false, now.Add(time.Hour))
-	if len(steps) != 1 || len(sets) != 1 || sets[0].name != alone.Name || sets[0].program != want || sets[0].arguments != alone.Arguments {
+	if len(steps) != 2 || len(sets) != 2 || sets[0].name != round.Name || sets[0].program != hp ||
+		sets[1].name != alone.Name || sets[1].program != want || sets[1].arguments != alone.Arguments {
 		t.Fatalf("elevated: steps %v, set %v", steps, sets)
 	}
 	// A failure is said, and tried again only after six hours.
