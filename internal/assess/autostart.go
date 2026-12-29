@@ -13,6 +13,7 @@ import (
 // the column that names the entry and the one that holds the program.
 var autostartTables = []struct{ table, name, program, label string }{
 	{"startup_items", "name", "path", "startup item"},
+	{"launch_items", "label", "program", "launch item"},
 	{"scheduled_tasks", "path", "action", "scheduled task"},
 	{"crontab", "path", "command", "cron job"},
 }
@@ -38,7 +39,7 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 		total += len(rows)
 		hit := false
 		for _, row := range rows {
-			if row["enabled"] == "0" || strings.EqualFold(row["status"], "disabled") {
+			if row["enabled"] == "0" || strings.EqualFold(row["status"], "disabled") || launchOff(row) {
 				continue
 			}
 			if runsFromTemp(row[t.program]) {
@@ -61,11 +62,12 @@ func (r *run) autostart(h charter.Host, s *snapshot.Snapshot) {
 		}
 	}
 	if odd = uniq(odd); len(odd) == 0 && unread != "" {
-		rest := ""
+		so, rest := ", so nothing can be said about what starts by itself on this Mac.", ""
 		if len(seen) > 0 {
+			so = ", so the items that open at sign-in were not checked."
 			rest = fmt.Sprintf(" The %d entries in %s are fine.", total, strings.Join(seen, ", "))
 		}
-		r.check(h.Name, "autostart", "skip", "the list of startup items "+unread+", so nothing can be said about what starts by itself on this Mac."+rest+
+		r.check(h.Name, "autostart", "skip", "the list of startup items "+unread+so+rest+
 			" macOS most likely keeps the list from the program whitehat was started from: give that program Full Disk Access (System Settings, Privacy & Security), then collect again")
 		return
 	}
@@ -113,6 +115,15 @@ func startupUnread(s *snapshot.Snapshot) string {
 	}
 	return ""
 }
+
+// launchOff reports whether a Mac's launch item is switched off in its own
+// file (osquery gives the Disabled key as 1 or true).
+func launchOff(row map[string]string) bool {
+	return row["disabled"] == "1" || strings.EqualFold(row["disabled"], "true")
+}
+
+// LaunchOff is launchOff, for the look-back and the live watch.
+func LaunchOff(row map[string]string) bool { return launchOff(row) }
 
 // sortedUniq returns the different lines of list, sorted.
 func sortedUniq(list []string) []string {

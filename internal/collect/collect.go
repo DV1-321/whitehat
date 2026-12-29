@@ -346,6 +346,8 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 				r[col] = ProgramOnly(v)
 			case "script-only":
 				r[col] = ScriptOnly(v)
+			case "launch-program":
+				r[col] = LaunchProgram(v)
 			default:
 				delete(r, col)
 			}
@@ -354,6 +356,37 @@ func runQuery(ctx context.Context, bin string, prefix, flags, env []string, q Qu
 	}
 	t.Rows = rows
 	return t
+}
+
+// interpreters run a script: what such a launch item starts is the script.
+var interpreters = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "csh": true, "tcsh": true, "env": true,
+	"python": true, "python2": true, "python3": true, "perl": true, "ruby": true, "osascript": true, "node": true, "php": true, "open": true}
+
+// LaunchProgram is what a Mac's launch item starts, from the item's Program
+// and, after a tab, its ProgramArguments as osquery gives them (joined by
+// spaces). The program is Program, or the first argument. Where that is a
+// shell or another interpreter, the first file it is handed is what runs, and
+// that path is kept in its place. Every other argument is dropped: a command
+// line can hold a password.
+func LaunchProgram(v string) string {
+	prog, args, _ := strings.Cut(v, "\t")
+	prog = strings.TrimSpace(prog)
+	words := strings.Fields(args)
+	if len(words) > 0 {
+		if prog == "" {
+			prog = words[0]
+		}
+		words = words[1:] // the program's own name
+	}
+	base := prog[strings.LastIndexByte(prog, '/')+1:]
+	if interpreters[base] || interpreters[strings.TrimRight(base, "0123456789.")] {
+		for _, w := range words {
+			if strings.HasPrefix(w, "/") || strings.HasPrefix(w, "~/") {
+				return w
+			}
+		}
+	}
+	return prog
 }
 
 var programExt = regexp.MustCompile(`(?i)^(.*?\.(?:exe|com|bat|cmd|ps1|vbs|js|wsf|dll|msi|scr|sh|py|pl))(?:["\s]|$)`)

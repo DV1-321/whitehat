@@ -161,6 +161,11 @@ func (r *run) linuxFirewall(h charter.Host, s *snapshot.Snapshot) {
 		r.check(h.Name, "firewall", "pass", note)
 	case len(managers) > 0:
 		r.check(h.Name, "firewall", "skip", "the "+strings.Join(managers, " and ")+" service is active, but its rules cannot be read on this host (it uses nftables); check with: sudo nft list ruleset")
+	case rules == 0 && nftLoaded(s):
+		// No rule of the older kind at all, and the kernel has nftables
+		// loaded: rules set by hand with nft, or by a program that uses it,
+		// would not show, on a server and in a container alike.
+		r.check(h.Name, "firewall", "skip", "not checked: nftables is loaded on this host and no iptables rule is there, so a firewall set with nft cannot be read; check with: sudo nft list ruleset")
 	default:
 		detail := "No iptables rule on " + h.Name + " blocks incoming traffic, and none of the UFW, nftables or firewalld services is active. Every listening port is then reachable by any machine that can reach the host."
 		if narrow > 0 {
@@ -279,4 +284,15 @@ func (r *run) macFirewall(h charter.Host, s *snapshot.Snapshot) {
 		}
 		r.check(h.Name, "firewall", "pass", note)
 	}
+}
+
+// nftLoaded reports whether the kernel of a Linux host has nftables loaded
+// (the module nf_tables), which is where rules set with nft live.
+func nftLoaded(s *snapshot.Snapshot) bool {
+	for _, m := range s.Rows("kernel_modules") {
+		if m["name"] == "nf_tables" {
+			return true
+		}
+	}
+	return false
 }

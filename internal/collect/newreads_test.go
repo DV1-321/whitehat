@@ -58,3 +58,34 @@ func TestLiveReadsAccountsAndConnections(t *testing.T) {
 		}
 	}
 }
+
+// What a Mac's launch item starts: the program, or the script a shell is
+// handed, and never the other arguments.
+func TestLaunchProgram(t *testing.T) {
+	for in, want := range map[string]string{
+		"/opt/tool/agent\t":                                       "/opt/tool/agent",
+		"/opt/tool/agent\tagent --token s3cret":                   "/opt/tool/agent",
+		"\t/Library/Tool/helper --key abc /etc/x":                 "/Library/Tool/helper",
+		"\t/bin/sh /private/tmp/run.sh --password hunter2":        "/private/tmp/run.sh",
+		"/bin/bash\tbash -c /Users/Shared/x.sh":                   "/Users/Shared/x.sh",
+		"\t/usr/bin/python3 -m http.server":                       "/usr/bin/python3",
+		"\t/usr/bin/env python3.12 /var/folders/ab/T/p.py secret": "/var/folders/ab/T/p.py",
+		"\t/usr/local/bin/python3.12 ~/Library/job.py":            "~/Library/job.py",
+		"\t/usr/bin/osascript -e tell":                            "/usr/bin/osascript",
+		"\t":                                                      "",
+		"":                                                        "",
+	} {
+		if got := LaunchProgram(in); got != want {
+			t.Errorf("LaunchProgram(%q) = %q, want %q", in, got, want)
+		}
+	}
+	found := false
+	for _, q := range PackFor(darwin) {
+		if q.Name == "launch_items" {
+			found = q.Redact["program"] == "launch-program" && strings.Contains(q.SQL, "NOT LIKE '/System/%'") && !strings.Contains(q.SQL, "SELECT *")
+		}
+	}
+	if !found || slices.Contains(Allowlist(windows), "launchd") || slices.Contains(Allowlist(linux), "launchd") || !slices.Contains(Allowlist(darwin), "launchd") {
+		t.Error("launch items are read on a Mac only, without Apple's own, and cut down to the program")
+	}
+}

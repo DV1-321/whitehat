@@ -70,6 +70,29 @@ func TestAutostartUnreadOnAMac(t *testing.T) {
 	if c.Status != "fail" {
 		t.Errorf("a cron job from /private/tmp beside an unread list: %s (%s)", c.Status, c.Note)
 	}
+	// The launch items say what the agents and daemons start, also where the
+	// list of startup items was kept from whitehat.
+	c = mac(func(s *snapshot.Snapshot) {
+		setRows(s, "startup_items", []map[string]string{})
+		setRows(s, "launch_items", []map[string]string{
+			{"label": "com.example.updater", "path": "/Library/LaunchDaemons/com.example.updater.plist", "program": "/Library/Example/updater", "disabled": "0"},
+			{"label": "com.example.off", "path": "/Library/LaunchAgents/com.example.off.plist", "program": "/private/tmp/off", "disabled": "1"}})
+	})
+	if c.Status != "skip" || !strings.Contains(c.Note, "the items that open at sign-in were not checked") || !strings.Contains(c.Note, "launch_items") {
+		t.Errorf("launch items beside an unread list: %s (%s)", c.Status, c.Note)
+	}
+	r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+		s := latest["pvebox"]
+		s.Platform = "darwin"
+		setRows(s, "startup_items", []map[string]string{})
+		setRows(s, "launch_items", []map[string]string{{"label": "com.apple.helper", "path": "/Users/pat/Library/LaunchAgents/com.apple.helper.plist", "program": "/Users/Shared/.h/run.sh", "disabled": ""}})
+	})
+	if c := checkOf(t, r, "pvebox", "autostart"); c.Status != "fail" {
+		t.Errorf("a launch agent that runs a script from /Users/Shared: %s (%s)", c.Status, c.Note)
+	}
+	if f := find(t, r, "autostart/pvebox/temp"); !strings.Contains(f.Detail, "launch item com.apple.helper runs /Users/Shared/.h/run.sh") {
+		t.Errorf("the finding does not name the launch item: %s", f.Detail)
+	}
 	// A list that was read is judged as before, and so is an empty one
 	// elsewhere: a Windows computer can have none.
 	c = mac(func(s *snapshot.Snapshot) {
@@ -78,7 +101,7 @@ func TestAutostartUnreadOnAMac(t *testing.T) {
 	if c.Status != "pass" || !strings.Contains(c.Note, "2 entries") {
 		t.Errorf("a list that was read: %s (%s)", c.Status, c.Note)
 	}
-	r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+	r = runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
 		setRows(latest["winbox"], "startup_items", []map[string]string{})
 	})
 	if c := checkOf(t, r, "winbox", "autostart"); c.Status != "pass" {

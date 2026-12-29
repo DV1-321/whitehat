@@ -312,6 +312,42 @@ func TestWhitehatOwnJobs(t *testing.T) {
 	}
 }
 
+// A Mac's launch items count like the other programs that start by
+// themselves: a new one is a small sign, whitehat's own are not, and the
+// first reading of the list is no news.
+func TestLaunchItems(t *testing.T) {
+	const live = "/Library/LaunchDaemons/whitehat.live-watch.plist"
+	item := func(path, program, disabled string) map[string]string {
+		return map[string]string{"label": strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".plist"), "path": path, "program": program, "disabled": disabled}
+	}
+	state := func(items ...map[string]string) map[string]rows {
+		return with(func(t map[string]rows) {
+			t["launch_items"] = items
+			t[SelfTable] = rows{{"kind": "task", "task": "whitehat live watch", "own": "1"}}
+		})
+	}
+	old := item("/Library/LaunchDaemons/com.example.old.plist", "/Library/Example/old", "0")
+	for name, c := range map[string]struct {
+		before, after map[string]rows
+		want          string
+	}{
+		"the list is read for the first time":   {with(func(map[string]rows) {}), state(old), ""},
+		"nothing new":                           {state(old), state(old), ""},
+		"a new agent":                           {state(old), state(old, item("/Users/pat/Library/LaunchAgents/com.example.new.plist", "/Users/pat/.local/new", "")), "new-autostart"},
+		"a new one that is switched off":        {state(old), state(old, item("/Library/LaunchAgents/com.example.off.plist", "/opt/x/off", "1")), ""},
+		"an old one that starts something else": {state(old), state(item("/Library/LaunchDaemons/com.example.old.plist", "/Users/Shared/other", "0")), "autostart"},
+		"whitehat's own job":                    {state(old), state(old, item(live, "/opt/whitehat/whitehat", "0")), ""},
+		"whitehat's notice":                     {state(old), state(old, item("/Library/LaunchAgents/whitehat.notice.plist", "/opt/whitehat/whitehat", "")), ""},
+		"a notice that starts something else":   {state(old), state(old, item("/Library/LaunchAgents/whitehat.notice.plist", "/opt/other/whitehat", "")), "new-autostart"},
+		"its name in a person's folder":         {state(old), state(old, item("/Users/pat/Library/LaunchAgents/whitehat.live-watch.plist", "/opt/whitehat/whitehat", "")), "new-autostart"},
+	} {
+		got := kindsOf(analyze(day0.AddDate(0, 0, 2), nil, snap(0, c.before), snap(1, c.after)))
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 // A job of whitehat's own that was changed shows in the look-back, once, and
 // not a run that failed or a task that only should be registered again.
 func TestWhitehatJobChanged(t *testing.T) {

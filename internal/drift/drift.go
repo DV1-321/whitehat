@@ -153,6 +153,7 @@ var specs = map[string]spec{
 	"homebrew_packages": {key: []string{"name"}},
 	"sip_config":        {key: []string{"config_flag"}},
 	"startup_items":     {key: []string{"name", "source", "username"}, stable: map[string]func(*norm, string) string{"path": (*norm).path}, id: []string{"path"}},
+	"launch_items":      {key: []string{"path"}, ignore: []string{"run_at_load"}, stable: map[string]func(*norm, string) string{"program": (*norm).path}, id: []string{"program"}},
 	"scheduled_tasks": {key: []string{"path"}, ignore: []string{"name"}, rawID: true,
 		stable: map[string]func(*norm, string) string{"path": func(_ *norm, v string) string { return taskPath(v) }, "action": (*norm).path}, id: []string{"action"}},
 	"crontab": {key: []string{"path", "command"}},

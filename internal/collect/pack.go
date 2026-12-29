@@ -16,7 +16,7 @@ type Query struct {
 	SQL       string            `json:"sql"`
 	Platforms []string          `json:"platforms"`
 	Tables    []string          `json:"tables"`
-	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint", "program-only" or "drop"
+	Redact    map[string]string `json:"redact,omitempty"` // column -> "ssh-fingerprint", "program-only", "launch-program" or "drop"
 	Why       string            `json:"why"`
 	// Post names a fixed cut applied to the answer before it is kept
 	// (decoyevents.go); empty for all but the decoy event queries.
@@ -297,6 +297,10 @@ var Pack = []Query{
 	{Name: "startup_items", Platforms: []string{windows, darwin}, Tables: []string{"startup_items"},
 		SQL: "SELECT name, path, type, source, status, username FROM startup_items;",
 		Why: "programs that start at boot or sign-in (Run keys, Startup folders, login items); arguments are not read"},
+	{Name: "launch_items", Platforms: []string{darwin}, Tables: []string{"launchd"},
+		SQL:    "SELECT label, path, COALESCE(program, '') || char(9) || COALESCE(program_arguments, '') AS program, run_at_load, disabled, username FROM launchd WHERE path NOT LIKE '/System/%';",
+		Redact: map[string]string{"program": "launch-program"},
+		Why:    "the launch agents and daemons of a Mac that are not Apple's own, and the program or script each one starts; arguments are dropped. The list of startup items names only the agent's file"},
 	{Name: "scheduled_tasks", Platforms: []string{windows}, Tables: []string{"scheduled_tasks"},
 		SQL:    "SELECT name, path, action, enabled, hidden FROM scheduled_tasks;",
 		Redact: map[string]string{"action": "program-only"},

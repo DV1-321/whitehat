@@ -35,7 +35,7 @@ import (
 const SeenSnapshots = 2
 
 // seenTables are the tables whose things are remembered.
-var seenTables = []string{"listening_ports", "firewall_rules", "scheduled_tasks", "startup_items"}
+var seenTables = []string{"listening_ports", "firewall_rules", "scheduled_tasks", "startup_items", "launch_items"}
 
 // Sightings remembers in which snapshots of one computer, all taken with the
 // same rights, each thing (by its drift.Change ID) was present. Snapshots are
@@ -257,6 +257,8 @@ func (p *pass) autostart(c drift.Change) {
 		return // switched off
 	case c.Table == "startup_items" && strings.EqualFold(c.Row["status"], "disabled"):
 		return
+	case c.Table == "launch_items" && (c.Row["disabled"] == "1" || strings.EqualFold(c.Row["disabled"], "true")):
+		return
 	case c.Table == "startup_items" && strings.HasSuffix(strings.ToLower(c.Row["source"]), `\runnotification`):
 		return // Windows' note that it told the user; it launches nothing
 	}
@@ -274,6 +276,8 @@ func (p *pass) autostart(c drift.Change) {
 	case c.Table == "scheduled_tasks" && ownTask(p.cur, c.Row):
 		return
 	case c.Table == "startup_items" && c.Row["source"] == "/Library/LaunchDaemons/"+c.Row["name"] && ownJob(p.cur, c.Row["name"]):
+		return
+	case c.Table == "launch_items" && ownLaunchItem(p.cur, c.Row):
 		return
 	case c.Kind == "changed" && windowsTaskFlip(c) && p.seen.FromStart(c.Table, c.ID):
 		return
@@ -335,6 +339,16 @@ func ownTask(snap *snapshot.Snapshot, row map[string]string) bool {
 func ownJob(snap *snapshot.Snapshot, file string) bool {
 	name := startup.Named(file)
 	return name != "" && markedOwn(snap, name)
+}
+
+// ownLaunchItem reports whether a Mac's launch item is whitehat's own: one of
+// its jobs, in the folder only root writes and marked as its own (ownJob), or
+// its notice at sign-in, which starts the installed whitehat.
+func ownLaunchItem(snap *snapshot.Snapshot, row map[string]string) bool {
+	if file, ok := strings.CutPrefix(row["path"], "/Library/LaunchDaemons/"); ok && !strings.Contains(file, "/") {
+		return ownJob(snap, file)
+	}
+	return row["path"] == "/Library/LaunchAgents/whitehat.notice.plist" && row["program"] == "/opt/whitehat/whitehat"
 }
 
 // markedOwn reports whether whitehat's table in a snapshot marks the task

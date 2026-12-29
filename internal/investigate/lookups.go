@@ -121,7 +121,7 @@ var Lookups = []Lookup{
 		}},
 	{ID: "autostart", about: "host", Arg: "part of a name or folder", Text: "matching programs that start by themselves: startup entries, scheduled tasks, cron jobs", valid: wordRe,
 		run: func(c *Case, arg string) string {
-			return c.search([]string{"startup_items", "scheduled_tasks", "crontab"}, has(arg))
+			return c.search([]string{"startup_items", "launch_items", "scheduled_tasks", "crontab"}, has(arg))
 		}},
 	{ID: "firewall-rule", about: "listeners", Arg: "a port number, or part of a rule's or program's name", Text: "enabled incoming firewall rules for that port or name", valid: regexp.MustCompile(portRe.String() + "|" + wordRe.String()),
 		run: func(c *Case, arg string) string {

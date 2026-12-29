@@ -79,7 +79,7 @@ var protectionTables = map[string]bool{
 
 // autostartProgram names, for each table of programs that start by
 // themselves, the column that holds the program.
-var autostartProgram = map[string]string{"startup_items": "path", "scheduled_tasks": "action", "crontab": "command"}
+var autostartProgram = map[string]string{"startup_items": "path", "launch_items": "program", "scheduled_tasks": "action", "crontab": "command"}
 
 // Sign is one sign of a live-watch alert.
 type Sign struct {

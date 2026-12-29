@@ -115,6 +115,28 @@ func TestLinuxFirewall(t *testing.T) {
 	}); len(got) != 0 {
 		t.Errorf("an unreadable nftables firewall was reported as missing: %v", got)
 	}
+	// nftables loaded in the kernel and no rule of the older kind, as in a
+	// container whose rules were set with nft: not checked, and said so.
+	nft := func(s *snapshot.Snapshot) {
+		setRows(s, "kernel_modules", []map[string]string{{"name": "nf_tables", "status": "Live"}})
+	}
+	r := runWithHistory(t, func(latest, _ map[string]*snapshot.Snapshot) {
+		setRows(latest["pvebox"], "iptables", nil)
+		nft(latest["pvebox"])
+	})
+	if c := checkOf(t, r, "pvebox", "firewall"); c.Status != "skip" || !strings.Contains(c.Note, "not checked") {
+		t.Errorf("nftables loaded and no iptables rule: %s (%s)", c.Status, c.Note)
+	}
+	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) { setRows(s, "iptables", nil); nft(s) }); len(got) != 0 {
+		t.Errorf("a firewall that cannot be read was reported as missing: %v", got)
+	}
+	// With rules of the older kind that let everything in, it is still said.
+	if got := firewallFindings(t, "pvebox", func(s *snapshot.Snapshot) {
+		setRows(s, "iptables", []map[string]string{{"chain": "INPUT", "policy": "ACCEPT"}})
+		nft(s)
+	}); got[id].Key == "" {
+		t.Error("an open iptables policy beside a loaded nftables should be reported")
+	}
 }
 
 // The rows real osquery 5.24.1 gives for rules of iptables 1.8.11 (legacy),

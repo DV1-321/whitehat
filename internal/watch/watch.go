@@ -449,13 +449,21 @@ func (w *Watcher) Check(s *snapshot.Snapshot, now time.Time) Result {
 		add("temp-listener", limit(v))
 	}
 
-	if v := fresh("temp-autostart", "startup_items", "startup items", func(r map[string]string) string {
+	// Each list is compared with its own state at the start; the sign is one.
+	starts := fresh("temp-autostart", "startup_items", "startup items", func(r map[string]string) string {
 		if !assess.RunsFromTemp(r["path"]) || strings.EqualFold(r["status"], "disabled") {
 			return ""
 		}
 		return r["name"] + " runs " + r["path"]
-	}); len(v) > 0 {
-		add("temp-autostart", limit(v))
+	})
+	starts = append(starts, fresh("temp-launch-item", "launch_items", "launch items", func(r map[string]string) string {
+		if !assess.RunsFromTemp(r["program"]) || assess.LaunchOff(r) {
+			return ""
+		}
+		return r["label"] + " runs " + r["program"]
+	})...)
+	if len(starts) > 0 {
+		add("temp-autostart", limit(starts))
 	}
 	// Decoys already touched when the watch started are the assessment's to
 	// report; the watch warns about the ones touched while it runs.

@@ -172,6 +172,31 @@ func TestDecoyAndAutostartSigns(t *testing.T) {
 	}
 }
 
+// A Mac's launch items are compared with their own state at the start, apart
+// from the startup items: what was there then is no sign, and one that starts
+// from a temporary folder later is one sign with the startup items'.
+func TestLaunchItemSigns(t *testing.T) {
+	state := func(launch ...map[string]string) *snapshot.Snapshot {
+		return snap(map[string]snapshot.Table{
+			"startup_items": {Rows: rows{{"name": "old", "path": "/private/tmp/old.plist", "status": "enabled"}}},
+			"launch_items":  {Rows: launch},
+		})
+	}
+	first := map[string]string{"label": "com.example.first", "program": "/Users/Shared/first", "disabled": "0"}
+	w := &Watcher{}
+	if r := w.Check(state(first), t0); r.Level != 0 {
+		t.Fatalf("at the start: %+v", r)
+	}
+	if r := w.Check(state(first, map[string]string{"label": "com.example.off", "program": "/private/tmp/off", "disabled": "1"},
+		map[string]string{"label": "com.example.fine", "program": "/Library/Example/fine"}), t0.Add(time.Minute)); r.Level != 0 {
+		t.Fatalf("what was there at the start, one switched off and one in a normal folder: %+v", r)
+	}
+	r := w.Check(state(first, map[string]string{"label": "com.example.new", "program": "/private/tmp/run.sh"}), t0.Add(2*time.Minute))
+	if keys(r) != "temp-autostart" || !strings.Contains(r.Signs[0].Detail, "com.example.new runs /private/tmp/run.sh") || strings.Contains(r.Signs[0].Detail, "first") || strings.Contains(r.Signs[0].Detail, "old") {
+		t.Fatalf("a new launch item from a temporary folder: %+v", r)
+	}
+}
+
 func TestRun(t *testing.T) {
 	attack := snap(map[string]snapshot.Table{
 		"live_system":   {Rows: rows{{"eventid": "104", "n": "1"}}},
