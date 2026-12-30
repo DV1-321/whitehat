@@ -260,6 +260,58 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 	}
 }
 
+// whitehat was taken off the computer: no button of the page can work any
+// more, so it ends, once nothing is under way on it.
+func TestPageEndsWithWhitehat(t *testing.T) {
+	o := newOpenPage(t, "good", 300*time.Millisecond, 10*time.Second)
+	o.busy.Store(true)
+	if err := os.Remove(o.exe); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := o.get(); got != "old" {
+		t.Fatalf("a running command was cut off: %q", got)
+	}
+	o.busy.Store(false)
+	select {
+	case handed := <-o.done:
+		if handed || o.err != nil || o.starts.Load() != 0 {
+			t.Errorf("handed %v, %v, %d starts", handed, o.err, o.starts.Load())
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("it goes on without the program")
+	}
+}
+
+// A file that comes back is an update that was slow, and no removal.
+func TestProgramThatComesBack(t *testing.T) {
+	o := newOpenPage(t, "good", 300*time.Millisecond, 10*time.Second)
+	o.end()
+	<-o.done
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := os.Remove(o.exe); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	renew, gone := renewed(ctx, func() bool {
+		if asked {
+			return true
+		}
+		// Three looks found no file, and something is under way.
+		asked = true
+		o.install("a newer one")
+		return false
+	})
+	select {
+	case <-renew:
+	case <-gone:
+		t.Error("taken for a removal")
+	case <-time.After(20 * time.Second):
+		t.Error("the new file was not seen")
+	}
+}
+
 // A page has let go of its addresses when it says that it ended, also one that
 // had only just begun: the next page opens there at once.
 func TestPageLeavesItsAddresses(t *testing.T) {
@@ -296,11 +348,13 @@ func TestOnlyAnInstalledCopyRenews(t *testing.T) {
 	mayRenew = func(string) string { return "other accounts can change it" }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ch := renewed(ctx, func() bool { return true })
+	renew, gone := renewed(ctx, func() bool { return true })
 	o.install("a newer one")
 	select {
-	case <-ch:
+	case <-renew:
 		t.Error("a file that others can change would be started")
+	case <-gone:
+		t.Error("the file is there")
 	case <-time.After(300 * time.Millisecond):
 	}
 	if _, err := startSuccessor([]string{"ui"}, "x"); err == nil || o.starts.Load() != 0 {

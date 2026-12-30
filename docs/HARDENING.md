@@ -1137,6 +1137,10 @@ What it keeps to:
   clock opened, goes on without one. When the new version does not take the
   page over, the old one goes on until whitehat is opened again, and says so
   in its window.
+- **A page ends with whitehat.** When whitehat is taken off the computer, a
+  page that is still open closes too: the removal closes it on Windows, and on
+  Linux and macOS it ends by itself within a minute, once nothing is under way
+  on it.
 
 Your phone gets a message when whitehat installed an update by itself, took
 one back, could not take it back, or refused one that is not signed

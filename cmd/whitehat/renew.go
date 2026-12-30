@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"whitehat/internal/collect"
@@ -29,6 +30,10 @@ import (
 // Only an installed copy does this: one that only administrators can replace,
 // which is the same trust as starting it from the Start menu. The secret goes
 // through a pipe, never over a command line or a file.
+//
+// When whitehat is taken off the computer, a page that is still open ends too:
+// every button on it starts the program, which is not there any more. On
+// Windows the removal closes it before that.
 
 // takeOverFlag marks a page that takes over from the one that started it.
 const takeOverFlag = "-take-over"
@@ -36,7 +41,8 @@ const takeOverFlag = "-take-over"
 // What these ask of the computer; a test puts its own here.
 var (
 	// renewEvery is how often a page looks. The file must be the same at two
-	// looks in a row: one that is still being written is not started.
+	// looks in a row: one that is still being written is not started. It must
+	// be missing at three to count as taken away.
 	renewEvery = 10 * time.Second
 	// renewSettle is how long the new program has to show that it starts.
 	renewSettle = 2 * time.Second
@@ -52,18 +58,19 @@ var (
 	renewCmd = func(exe string, args []string) *exec.Cmd { return exec.Command(exe, args...) }
 )
 
-// renewed gets a value each time the program file was replaced and idle says
-// that nothing is under way. Each new file counts once.
-func renewed(ctx context.Context, idle func() bool) <-chan struct{} {
-	ch := make(chan struct{})
+// renewed watches the program file. renew gets a value each time it was
+// replaced and idle says that nothing is under way; each new file counts once.
+// gone is closed when the file was taken away and nothing is under way.
+func renewed(ctx context.Context, idle func() bool) (renew, gone <-chan struct{}) {
+	ch, end := make(chan struct{}), make(chan struct{})
 	exe, err := ownFile()
 	if err != nil || startedFrom.stamp == "" || startedFrom.path != exe || mayRenew(exe) != "" {
-		return ch
+		return ch, end
 	}
 	go func() {
 		t := time.NewTicker(renewEvery)
 		defer t.Stop()
-		last, done := "", startedFrom.stamp
+		last, done, missing := "", startedFrom.stamp, 0
 		for {
 			select {
 			case <-ctx.Done():
@@ -71,6 +78,12 @@ func renewed(ctx context.Context, idle func() bool) <-chan struct{} {
 			case <-t.C:
 			}
 			now := fileStamp(exe)
+			if now != "" {
+				missing = 0
+			} else if missing++; missing >= 3 && idle() {
+				close(end)
+				return
+			}
 			if settled := now != "" && now == last; !settled || now == done || !idle() {
 				last = now
 				continue
@@ -83,7 +96,7 @@ func renewed(ctx context.Context, idle func() bool) <-chan struct{} {
 			}
 		}
 	}()
-	return ch
+	return ch, end
 }
 
 // successor is the installed program, started to take a page over.
@@ -200,17 +213,23 @@ type page struct {
 // no update is still being tried out.
 func (p page) free() bool { return p.idle() && !loadUpdate().busy() }
 
-// serve serves the page on lns until ctx ends, or hands it over to the
-// installed program when an update replaced this one; handed says that the
-// new program has the page now.
+// serve serves the page on lns until ctx ends or whitehat is taken off this
+// computer, or hands it over to the installed program when an update replaced
+// this one; handed says that the new program has the page now.
 func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err error) {
-	renew := renewed(ctx, p.free)
+	renew, gone := renewed(ctx, p.free)
 	for {
 		srv := p.server()
 		ended := make(chan error, 1)
-		go func() { ended <- srv.Serve(lns[0]) }()
-		for _, ln := range lns[1:] {
-			go srv.Serve(ln)
+		var serving sync.WaitGroup
+		serving.Add(len(lns))
+		for i, ln := range lns {
+			go func() {
+				defer serving.Done()
+				if err := srv.Serve(ln); i == 0 {
+					ended <- err
+				}
+			}()
 		}
 		addr := lns[0].Addr().String()
 		shut := func() {
@@ -219,10 +238,9 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 			if srv.Shutdown(stop) != nil {
 				srv.Close()
 			}
-			// It knows only the listeners it has begun to serve.
-			for _, ln := range lns {
-				ln.Close()
-			}
+			// It knows only the listeners it has begun to serve. Each Serve
+			// has closed its own when it returns.
+			serving.Wait()
 		}
 		for open := true; open; {
 			select {
@@ -232,6 +250,10 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 			case err := <-ended:
 				srv.Close()
 				return false, err
+			case <-gone:
+				shut()
+				fmt.Fprintln(os.Stderr, "whitehat: it was removed from this computer, so this page ends.")
+				return false, nil
 			case <-renew:
 			}
 			next, err := startSuccessor(p.args, p.secret)

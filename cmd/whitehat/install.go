@@ -498,6 +498,6 @@ func uninstall(ctx context.Context, w io.Writer) error {
 		}
 	}
 	os.Remove(filepath.Dir(dst)) // only when nothing else is in it
-	fmt.Fprintln(w, "whitehat was removed from this computer. Your environment folders and the downloaded threat data were left alone.")
+	fmt.Fprintln(w, "whitehat was removed from this computer. A page of it that is still open closes by itself within a minute. Your environment folders and the downloaded threat data were left alone.")
 	return nil
 }
