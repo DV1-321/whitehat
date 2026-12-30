@@ -1,6 +1,7 @@
 package assess
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -883,8 +884,8 @@ func TestRoleSaysServer(t *testing.T) {
 // runs the tests of a file in order) and makes sure they produced a finding
 // for every check that is built, so that ruled looked at each of them.
 func TestHardeningFindingsNameARule(t *testing.T) {
-	if len(hardSeen) == 0 {
-		t.Skip("run alone: it needs the tests before it")
+	if flag.Lookup("test.run").Value.String() != "" || flag.Lookup("test.shuffle").Value.String() != "off" {
+		t.Skip("it needs every test before it, in their order")
 	}
 	for id, rule := range hardRules {
 		newHere := map[string]bool{"S2": true, "S3": true, "S4": true, "F4": true, "D1": true, "D2": true, "D3": true, "U2": true, "U3": true}[id]
