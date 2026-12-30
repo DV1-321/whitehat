@@ -39,8 +39,11 @@ var (
 	sayEvery = 2 * time.Second
 )
 
-// pageSocket is where the open page of the environment dir answers, or "" when
-// this account has no folder for it that is only its own.
+// pageSocket is where this program's open page for the environment dir answers,
+// or "" when this account has no folder for it that is only its own. Another
+// copy of whitehat, such as one that was tried from its download, answers
+// elsewhere: an update does not reach its page, so the shield of the installed
+// whitehat must not lead there.
 func pageSocket(dir string) string {
 	if elevated() {
 		return ""
@@ -49,11 +52,16 @@ func pageSocket(dir string) string {
 	if err != nil {
 		return ""
 	}
+	exe, err := ownFile()
+	if err != nil {
+		return ""
+	}
 	if dir, err = filepath.Abs(dir); err != nil {
 		return ""
 	}
+	of := exe + "\n" + dir
 	if runtime.GOOS == "windows" {
-		dir = strings.ToLower(dir)
+		of = strings.ToLower(of)
 	}
 	home := filepath.Join(cache, "whitehat")
 	if runtime.GOOS != "windows" {
@@ -65,12 +73,12 @@ func pageSocket(dir string) string {
 			return ""
 		}
 	}
-	sum := sha256.Sum256([]byte(dir))
+	sum := sha256.Sum256([]byte(of))
 	return filepath.Join(home, "page-"+hex.EncodeToString(sum[:8])+".sock")
 }
 
-// alreadyOpen is the address of the page that is open for the environment dir, or
-// "" when there is none. With a port given, only a page on that port counts.
+// alreadyOpen is the address of the page that is open for the environment dir,
+// or "" when there is none. With a port given, only a page on that port counts.
 func alreadyOpen(dir string, port int) string {
 	path := pageSocket(dir)
 	if path == "" {

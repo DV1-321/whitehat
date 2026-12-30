@@ -17,3 +17,7 @@ func Console(c *exec.Cmd) {
 	}
 	c.SysProcAttr.CreationFlags |= createNoWindow
 }
+
+// Apart is for Linux: on Windows a program with windows of its own, such as a
+// browser, does not end with whitehat's console.
+func Apart(*exec.Cmd) {}

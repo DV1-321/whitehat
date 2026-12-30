@@ -193,6 +193,16 @@ type page struct {
 	idle   func() bool // nothing is under way on the page
 	args   []string    // of the program that takes over (successorArgs)
 	secret string
+	// stale is called when an update put a newer program here that did not
+	// take the page over, so that whitehat, started again, does not show this
+	// page but opens one of the new version (openpage.go). Nil: nobody asks.
+	stale func()
+}
+
+func (p page) outlived() {
+	if p.stale != nil {
+		p.stale()
+	}
 }
 
 // serve serves the page on lns until ctx ends, or hands it over to the
@@ -228,6 +238,7 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 			}
 			next, err := startSuccessor(p.args, p.secret)
 			if err != nil {
+				p.outlived()
 				fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version does not take this page over: %v. Close this window and open whitehat from the Start menu to use it.\n", err)
 				continue
 			}
@@ -252,6 +263,7 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 				fmt.Fprintln(os.Stderr, "whitehat: it was updated. The new version goes on with this page.")
 				return true, <-next.done
 			}
+			p.outlived()
 			fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version did not take this page over: %v. The page goes on with the version it had.\n", err)
 			open = false
 		}

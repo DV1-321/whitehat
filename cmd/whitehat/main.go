@@ -42,6 +42,7 @@ import (
 	"whitehat/internal/feeds"
 	"whitehat/internal/fix"
 	"whitehat/internal/health"
+	"whitehat/internal/hidden"
 	"whitehat/internal/hostname"
 	"whitehat/internal/hunt"
 	"whitehat/internal/isolate"
@@ -840,6 +841,7 @@ func openInBrowser(target string) error {
 		cmd = exec.Command("/usr/bin/open", target)
 	default:
 		cmd = exec.Command("xdg-open", target)
+		hidden.Apart(cmd)
 	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("could not open the page; open it yourself: %s (%w)", target, err)
@@ -1449,7 +1451,7 @@ func cmdUI(ctx context.Context, args []string) error {
 	}
 	if !*taking && !*noOpen {
 		if addr := alreadyOpen(envAbs, *port); addr != "" {
-			fmt.Fprintf(os.Stderr, "whitehat ui: the page for %s is open already, so your browser shows it again.\n  %s\n", envAbs, addr)
+			fmt.Fprintf(os.Stderr, "whitehat ui: the page for %s is open already, so your browser shows it again.\n  %s\nTo start it anew, for example with another model, press \"Stop this page\" on it first.\n", envAbs, addr)
 			return showPage(addr)
 		}
 	}
@@ -1546,10 +1548,12 @@ func cmdUI(ctx context.Context, args []string) error {
 	if left != 0 {
 		fmt.Fprintf(os.Stderr, "The page has a new address: another program has the one it used before, localhost:%d. Do not type your passphrase there.\n", left)
 	}
+	answering, quiet := context.WithCancel(ctx)
+	defer quiet()
 	said := make(chan struct{})
 	go func() {
 		defer close(said)
-		sayWhere(ctx, envAbs, addr)
+		sayWhere(answering, envAbs, addr)
 	}()
 	defer func() {
 		stop()
@@ -1584,7 +1588,7 @@ func cmdUI(ctx context.Context, args []string) error {
 		// cannot hold them for ever. No limit on the answer: a fix can take long.
 		return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	}
-	_, err = page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret}.serve(ctx, both(ln, ln6))
+	_, err = page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret, quiet}.serve(ctx, both(ln, ln6))
 	return err
 }
 

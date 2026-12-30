@@ -258,7 +258,7 @@ Press Ctrl+C to end it.
 		ln, err := net.Listen("tcp4", host)
 		return []net.Listener{ln}, err
 	}
-	handed, err := page{again, s.HTTP, idle, successorArgs("view", args), ""}.serve(ctx, []net.Listener{ln})
+	handed, err := page{again, s.HTTP, idle, successorArgs("view", args), "", nil}.serve(ctx, []net.Listener{ln})
 	if noted && !handed { // the note is the new program's now
 		view.SetServing(envAbs, "")
 	}

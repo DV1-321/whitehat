@@ -157,6 +157,18 @@ func TestOpenPageIsTheRightOne(t *testing.T) {
 	if a := alreadyOpen(other, 0); a != "" {
 		t.Errorf("another environment: %q", a)
 	}
+	// The installed whitehat does not lead to the page of a copy that was
+	// tried from its download, nor the other way round.
+	was := selfExe
+	defer func() { selfExe = was }()
+	selfExe = func() (string, error) { return filepath.Join(other, "whitehat"), nil }
+	if a := alreadyOpen(env, 0); a != "" {
+		t.Errorf("another copy of whitehat: %q", a)
+	}
+	selfExe = was
+	if a := alreadyOpen(env, 0); a != addr {
+		t.Errorf("the same copy again: %q", a)
+	}
 	if runtime.GOOS == "windows" {
 		if a := alreadyOpen(strings.ToUpper(env), 0); a != addr {
 			t.Errorf("the same folder in capitals: %q", a)

@@ -55,6 +55,7 @@ type openPage struct {
 	addr   string
 	busy   atomic.Bool
 	starts atomic.Int32 // how often the new program was started
+	stale  atomic.Int32 // how often the page was said to be one left behind
 	end    context.CancelFunc
 	done   chan bool // what serve returned for handed
 	err    error
@@ -105,6 +106,7 @@ func newOpenPage(t *testing.T, how string, settle, wait time.Duration) *openPage
 		},
 		idle: func() bool { return !o.busy.Load() },
 		args: successorArgs("ui", nil), secret: "s3cret",
+		stale: func() { o.stale.Add(1) },
 	}
 	served := make(chan struct{})
 	go func() {
@@ -168,6 +170,9 @@ func TestPageRenewsItself(t *testing.T) {
 	if got := o.get(); !strings.HasPrefix(got, "new s3cret ") || o.starts.Load() != 1 {
 		t.Errorf("after the update: %q, %d starts", got, o.starts.Load())
 	}
+	if o.stale.Load() != 0 {
+		t.Error("a page that was handed over is said to be left behind")
+	}
 }
 
 // A button pressed while the new program gets ready is finished here first.
@@ -207,6 +212,10 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 			}
 			if got != "old" || o.starts.Load() != 1 {
 				t.Errorf("%q after %d starts", got, o.starts.Load())
+			}
+			// Whitehat, started again, is not to show this one any more.
+			if o.stale.Load() != 1 {
+				t.Errorf("said to be left behind %d times", o.stale.Load())
 			}
 			o.install("one more, longer")
 			for end := time.Now().Add(10 * time.Second); o.starts.Load() == 1 && time.Now().Before(end); {
