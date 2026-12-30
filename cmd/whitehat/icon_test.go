@@ -17,8 +17,10 @@ import (
 )
 
 // The first click starts the page, later ones open the same page again, and
-// once it ended the next click starts another.
+// once it ended the next click starts another. A page that was opened another
+// way is shown and no second one started.
 func TestPageOpener(t *testing.T) {
+	ownCache(t)
 	var mu sync.Mutex
 	var browsed []string
 	var running *io.PipeWriter
@@ -68,6 +70,21 @@ func TestPageOpener(t *testing.T) {
 	p.open()
 	if len(browsed) != 0 || p.addr != "" {
 		t.Errorf("opened %v", browsed)
+	}
+
+	dir, addr := t.TempDir(), testAddr("4712", "cd")
+	defer answering(dir, addr)()
+	until(t, dir, addr)
+	p = &pageOpener{dir: dir,
+		start: func([]string) (io.ReadCloser, func() error, error) {
+			t.Error("a second page was started")
+			return nil, nil, io.EOF
+		},
+		browse: func(addr string) error { browsed = append(browsed, addr); return nil },
+	}
+	p.open()
+	if len(browsed) != 1 || browsed[0] != addr {
+		t.Errorf("opened %v, want the page at %s", browsed, addr)
 	}
 }
 

@@ -93,6 +93,7 @@ who want to know how it works; this part is all you need.
    Press a problem to open it; where whitehat can fix it, it has a **Fix this**
    button. **Fix all** on the Dashboard does everything whitehat can fix by
    itself, one after the other, with one Windows prompt, and then looks again.
+   If you close the page, double-click the shield again and it comes back.
 
 **Mac or Linux**
 

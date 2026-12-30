@@ -17,6 +17,11 @@ import (
 // tests' own first: a test that takes the hourly job through its turn must
 // never write the computer's real ones.
 func TestMain(m *testing.M) {
+	// A page that a test opens downloads the threat data with its own program,
+	// which is this one: that must not run the tests once more.
+	if len(os.Args) > 1 && os.Args[1] == "feeds" {
+		os.Exit(0)
+	}
 	for _, name := range []string{"SUDO_USER", "PKEXEC_UID", "WHITEHAT_ENV", "WHITEHAT_DATA"} {
 		os.Unsetenv(name)
 	}

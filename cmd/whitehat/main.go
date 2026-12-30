@@ -1447,6 +1447,12 @@ func cmdUI(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !*taking && !*noOpen {
+		if addr := alreadyOpen(envAbs, *port); addr != "" {
+			fmt.Fprintf(os.Stderr, "whitehat ui: the page for %s is open already, so your browser shows it again.\n  %s\n", envAbs, addr)
+			return showPage(addr)
+		}
+	}
 	if !*taking {
 		tok := make([]byte, 16)
 		if _, err := rand.Read(tok); err != nil {
@@ -1540,8 +1546,20 @@ func cmdUI(ctx context.Context, args []string) error {
 	if left != 0 {
 		fmt.Fprintf(os.Stderr, "The page has a new address: another program has the one it used before, localhost:%d. Do not type your passphrase there.\n", left)
 	}
+	said := make(chan struct{})
+	go func() {
+		defer close(said)
+		sayWhere(ctx, envAbs, addr)
+	}()
+	defer func() {
+		stop()
+		select {
+		case <-said:
+		case <-time.After(time.Second):
+		}
+	}()
 	if !*noOpen {
-		if err := openInBrowser(addr); err != nil {
+		if err := showPage(addr); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

@@ -110,7 +110,8 @@ func saveSeen(dir string, g glance.Glance) {
 
 // pageOpener opens the page from the icon: the first click starts it, without
 // a window, and later clicks open the same page again for as long as it runs,
-// so that one page serves them all. The page asks for its own sign-in.
+// so that one page serves them all, also when it was opened another way (see
+// openpage.go). The page asks for its own sign-in.
 type pageOpener struct {
 	dir, model string
 	mu         sync.Mutex
@@ -140,6 +141,13 @@ func (p *pageOpener) open() {
 			}
 			return
 		}
+	}
+	// The person may have opened it from the shield or the menu.
+	if a := alreadyOpen(p.dir, 0); a != "" {
+		if err := browse(a); err != nil {
+			fmt.Fprintln(os.Stderr, "whitehat:", err)
+		}
+		return
 	}
 	args := []string{"ui", "-env", p.dir, "-no-open"}
 	if p.model != "" {
