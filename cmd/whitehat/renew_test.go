@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"whitehat/internal/safefile"
 )
 
 // TestSuccessor is no test of its own: the tests below start this program
@@ -124,10 +126,11 @@ func newOpenPage(t *testing.T, how string, settle, wait time.Duration) *openPage
 	return o
 }
 
-// install puts another file where the program is, as an update does.
+// install puts another file where the program is, in one step, as an update
+// does: a page that looks meanwhile never sees half a file.
 func (o *openPage) install(content string) {
 	o.t.Helper()
-	if err := os.WriteFile(o.exe, []byte(content), 0o600); err != nil {
+	if err := safefile.Write(o.exe, []byte(content), 0o600); err != nil {
 		o.t.Fatal(err)
 	}
 }
@@ -204,10 +207,11 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			time.Sleep(2 * time.Second)
-			// The page answers again once the new program has been given up
-			// on. A busy computer takes longer over that than a quiet one.
+			// The page is said to be left behind and answers again once the
+			// new program has been given up on. A busy computer takes longer
+			// over that than a quiet one.
 			got := o.get()
-			for end := time.Now().Add(20 * time.Second); got != "old" && time.Now().Before(end); got = o.get() {
+			for end := time.Now().Add(20 * time.Second); (got != "old" || o.stale.Load() == 0) && time.Now().Before(end); got = o.get() {
 				time.Sleep(100 * time.Millisecond)
 			}
 			if got != "old" || o.starts.Load() != 1 {
