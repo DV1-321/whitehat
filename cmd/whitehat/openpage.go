@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -113,19 +114,21 @@ func sayWhere(ctx context.Context, dir, addr string) {
 		return
 	}
 	ln, err := net.Listen("unix", path)
-	for ; err != nil; ln, err = net.Listen("unix", path) {
+	for tries := 0; err != nil; ln, err = net.Listen("unix", path) {
+		tries++
 		if alreadyOpen(dir, 0) != "" {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(sayEvery):
-			}
+			tries = 0
+		} else if tries > 5 {
+			return // this computer has no such sockets
+		} else if gone := os.Remove(path); tries == 1 && (gone == nil || errors.Is(gone, os.ErrNotExist)) {
+			// Left by a page that was ended before it could tidy up, or by
+			// one that tidied up at this very moment.
 			continue
 		}
-		// Left by a page that was ended before it could tidy up. Where there
-		// is nothing to take away, this computer has no such sockets.
-		if os.Remove(path) != nil {
+		select {
+		case <-ctx.Done():
 			return
+		case <-time.After(sayEvery):
 		}
 	}
 	defer ln.Close()

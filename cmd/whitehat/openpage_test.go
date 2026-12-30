@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,6 +212,34 @@ func TestNextPageAnswers(t *testing.T) {
 	}
 	defer answering(env, first)()
 	until(t, env, first)
+}
+
+// The first page can end at any moment while the next one looks whether it is
+// still there, also between finding its socket and asking it.
+func TestNextPageAnswersWheneverTheFirstEnds(t *testing.T) {
+	ownCache(t)
+	folder := cacheDir
+	var looks atomic.Int32 // until the first page ends
+	var endFirst func()
+	cacheDir = func() (string, error) {
+		if looks.Add(-1) == 0 {
+			endFirst()
+		}
+		return folder()
+	}
+	first, second := testAddr("4711", "ab"), testAddr("4712", "cd")
+	for at := int32(1); at <= 5; at++ {
+		env := t.TempDir()
+		endFirst = answering(env, first)
+		until(t, env, first)
+		looks.Store(at)
+		endSecond := answering(env, second)
+		for end := time.Now().Add(20 * time.Second); looks.Load() > 0 && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		until(t, env, second)
+		endSecond()
+	}
 }
 
 // What answers with anything but the address of a page here is not shown.
