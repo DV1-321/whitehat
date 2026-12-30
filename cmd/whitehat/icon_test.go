@@ -59,17 +59,25 @@ func TestPageOpener(t *testing.T) {
 	running.Close()
 	<-p.ended
 
-	// A page that ends before it says where it is opens nothing.
+	// A page that ends before it says where it is opens nothing, and the
+	// person hears why.
 	browsed = nil
-	p = &pageOpener{dir: "folder",
-		start: func([]string) (io.ReadCloser, func() error, error) {
-			return io.NopCloser(strings.NewReader("whitehat: there is no charter in folder\nhttp://localhost:1/?t=short\n")), func() error { return nil }, nil
-		},
-		browse: func(addr string) error { browsed = append(browsed, addr); return nil },
-	}
-	p.open()
-	if len(browsed) != 0 || p.addr != "" {
-		t.Errorf("opened %v", browsed)
+	for says, want := range map[string]string{
+		"http://localhost:1/?t=short\nwhitehat: there is no charter in folder\n\n": "there is no charter in folder",
+		"": "it ended at once and did not say why",
+	} {
+		told := ""
+		p = &pageOpener{dir: "folder",
+			start: func([]string) (io.ReadCloser, func() error, error) {
+				return io.NopCloser(strings.NewReader(says)), func() error { return nil }, nil
+			},
+			browse: func(addr string) error { browsed = append(browsed, addr); return nil },
+			tell:   func(why string) { told += why },
+		}
+		p.open()
+		if len(browsed) != 0 || p.addr != "" || told != want {
+			t.Errorf("opened %v, told %q", browsed, told)
+		}
 	}
 
 	dir, addr := t.TempDir(), testAddr("4712", "cd")
@@ -85,6 +93,28 @@ func TestPageOpener(t *testing.T) {
 	p.open()
 	if len(browsed) != 1 || browsed[0] != addr {
 		t.Errorf("opened %v, want the page at %s", browsed, addr)
+	}
+
+	// Somebody clicks again while the browser is on its way: one tab.
+	browsed = nil
+	coming, clicked := make(chan struct{}), make(chan struct{})
+	p.browse = func(addr string) error {
+		browsed = append(browsed, addr)
+		close(coming)
+		<-clicked
+		return nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.open()
+	}()
+	<-coming
+	p.open()
+	close(clicked)
+	<-done
+	if len(browsed) != 1 {
+		t.Errorf("two clicks opened %v", browsed)
 	}
 }
 

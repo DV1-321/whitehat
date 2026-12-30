@@ -16,23 +16,33 @@ import (
 func TestIdle(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	s := &Server{Env: t.TempDir(), Data: "D", Token: "tok", Host: host, Now: func() time.Time { return now }}
-	during := true
-	s.Run = func(context.Context, []string) (string, error) { during = s.Idle(); return "", nil }
-	if !s.Idle() {
+	during, unasked := true, true
+	s.Run = func(context.Context, []string) (string, error) {
+		during, unasked = s.Idle(), s.Unasked()
+		return "", nil
+	}
+	if !s.Idle() || !s.Unasked() {
 		t.Fatal("a page at rest is not idle")
 	}
-	if do(t, s, "POST", "/run/assess", nil); during || !s.Idle() {
-		t.Errorf("idle during a command: %v, after it: %v", during, s.Idle())
+	if do(t, s, "POST", "/run/assess", nil); during || unasked || !s.Idle() {
+		t.Errorf("idle during a command: %v, nobody asked for it: %v, idle after it: %v", during, unasked, s.Idle())
+	}
+	// Its own work holds it up too, but nobody would miss it.
+	if s.updateFeeds(context.Background()); during || !unasked || !s.Idle() {
+		t.Errorf("idle while it fetches the threat data: %v, nobody asked for it: %v, idle after it: %v", during, unasked, s.Idle())
+	}
+	if do(t, s, "POST", "/run/assess", nil); during || unasked {
+		t.Errorf("after that, idle during a command: %v, nobody asked for it: %v", during, unasked)
 	}
 	s.open.Add(1)
-	if s.Idle() {
+	if s.Idle() || s.Unasked() {
 		t.Error("idle while a request is answered")
 	}
 	s.open.Add(-1)
 	if err := progress.Save(s.Env, progress.Note{Title: "x", Host: "pc", Steps: []string{progress.Fix}, Started: now, Updated: now, Doing: "Fixing."}); err != nil {
 		t.Fatal(err)
 	}
-	if s.Idle() {
+	if s.Idle() || s.Unasked() {
 		t.Error("idle while a fix runs in a window of its own")
 	}
 }

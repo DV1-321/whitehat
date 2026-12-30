@@ -3,6 +3,7 @@
 package main
 
 import (
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -17,7 +18,7 @@ var (
 	wtsEnumerate = wtsapi.NewProc("WTSEnumerateSessionsW")
 	wtsSend      = wtsapi.NewProc("WTSSendMessageW")
 	wtsFree      = wtsapi.NewProc("WTSFreeMemory")
-	sessionOf    = syscall.NewLazyDLL("kernel32.dll").NewProc("ProcessIdToSessionId")
+	sessionOf    = kernel32.NewProc("ProcessIdToSessionId")
 )
 
 // wtsSession is Windows' WTS_SESSION_INFOW.
@@ -71,6 +72,21 @@ func boxFor(id uint32, title, text string, seconds int) bool {
 		uintptr(unsafe.Pointer(&m[0])), uintptr(2*(len(m)-1)),
 		okWarning, uintptr(seconds), uintptr(unsafe.Pointer(&answer)), 0)
 	return ok != 0
+}
+
+// showBox shows a message box to the person at this program's own session and
+// waits until it is closed. The text is shown as it is, whatever is in it.
+func showBox(title, text string) {
+	const okWarning, foreground = 0x30, 0x10000
+	t, err := syscall.UTF16PtrFromString(title)
+	if err != nil {
+		return
+	}
+	m, err := syscall.UTF16PtrFromString(strings.ReplaceAll(text, "\x00", ""))
+	if err != nil {
+		return
+	}
+	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), okWarning|foreground)
 }
 
 // boxForAll shows a message box to everyone who is signed in.

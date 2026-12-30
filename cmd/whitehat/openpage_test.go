@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"whitehat/internal/health"
+	"whitehat/internal/safefile"
 )
 
 // ownCache gives the test a cache folder of its own, as an account without
@@ -38,13 +39,45 @@ func ownCache(t *testing.T) string {
 	return top
 }
 
+// ownProgram gives the test a program file of its own, which cannot be run: a
+// page does some work by itself, and would start this whole test program for
+// it. replace puts another file there, as an update does.
+func ownProgram(t *testing.T) (replace func()) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "whitehat")
+	put := func(what string) {
+		t.Helper()
+		if err := safefile.Write(exe, []byte(what), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("old")
+	oExe, oFrom := selfExe, startedFrom
+	selfExe = func() (string, error) { return exe, nil }
+	startedFrom.path, startedFrom.stamp = exe, fileStamp(exe)
+	t.Cleanup(func() { selfExe, startedFrom = oExe, oFrom })
+	return func() {
+		t.Helper()
+		put("a newer one")
+	}
+}
+
 // answering starts sayWhere and returns what ends it.
 func answering(dir, addr string) (end func()) {
+	return answeringOr(dir, addr, func() bool { return false })
+}
+
+// answeringOr is answering for a page that may be asked to end.
+func answeringOr(dir, addr string, leave func() bool) (end func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sayWhere(ctx, dir, addr)
+		sayWhere(ctx, dir, addr, leave)
 	}()
 	return func() {
 		cancel()
@@ -73,6 +106,7 @@ func testAddr(port, key string) string {
 // second one starts. Once that page has ended there is none to show.
 func TestSecondStartShowsTheOpenPage(t *testing.T) {
 	ownCache(t)
+	ownProgram(t)
 	env := filepath.Join(t.TempDir(), "env")
 	if _, err := writeStarter(env); err != nil {
 		t.Fatal(err)
@@ -137,6 +171,105 @@ func TestSecondStartShowsTheOpenPage(t *testing.T) {
 	}
 	if a := alreadyOpen(env, 0); a != "" {
 		t.Errorf("the page ended, yet %q is said to be open", a)
+	}
+}
+
+// A page of a program that was replaced ends when whitehat is opened again, so
+// that the new one can have its address. One with something under way stays and
+// is shown, and so is every page whose program is still there. Only the person
+// who opens whitehat ends a page: another page that looks does not.
+func TestOldPageMakesWay(t *testing.T) {
+	ownCache(t)
+	replace := ownProgram(t)
+	was := leaveTime
+	t.Cleanup(func() { leaveTime = was })
+	addr := testAddr("4711", "ab")
+	var asked atomic.Int32
+	page := func(leave func() bool) (env string) {
+		t.Helper()
+		env = t.TempDir()
+		t.Cleanup(answeringOr(env, addr, func() bool { asked.Add(1); return leave() }))
+		until(t, env, addr)
+		return env
+	}
+	yes, no := func() bool { return true }, func() bool { return false }
+
+	env := page(yes)
+	if a := pageToShow(env, 0); a != addr || asked.Load() != 0 {
+		t.Errorf("a page of today: %q, asked to end %d times", a, asked.Load())
+	}
+	replace()
+	if a := alreadyOpen(env, 0); a != addr || asked.Load() != 0 {
+		t.Errorf("an old page, only looked at: %q, asked to end %d times", a, asked.Load())
+	}
+	if a := pageToShow(env, 0); a != "" || asked.Load() != 1 {
+		t.Errorf("an old page: %q, asked to end %d times", a, asked.Load())
+	}
+	if a := pageToShow(page(no), 0); a != addr || asked.Load() != 2 {
+		t.Errorf("an old page with something under way: %q, asked to end %d times", a, asked.Load())
+	}
+	// On another port it is as old.
+	if a := pageToShow(page(yes), 4712); a != "" || asked.Load() != 3 {
+		t.Errorf("another port: %q, asked to end %d times", a, asked.Load())
+	}
+	// One that cannot even end is not waited for, and not shown.
+	stuck := make(chan struct{})
+	defer close(stuck)
+	leaveTime = 100 * time.Millisecond
+	if a := pageToShow(page(func() bool { <-stuck; return true }), 0); a != "" {
+		t.Errorf("a page that is stuck: %q", a)
+	}
+}
+
+// The whole of it: an update came, the page was not handed over, and whitehat
+// is opened again. The old page ends, and the new one has its address.
+func TestOpenedAgainAfterAnUpdate(t *testing.T) {
+	ownCache(t)
+	replace := ownProgram(t)
+	env := filepath.Join(t.TempDir(), "env")
+	if _, err := writeStarter(env); err != nil {
+		t.Fatal(err)
+	}
+	oTasks, oShow := listTasks, showPage
+	t.Cleanup(func() { listTasks, showPage = oTasks, oShow })
+	listTasks = func(context.Context) ([]health.Task, error) { return nil, errors.New("not in this test") }
+	shown := make(chan string, 1)
+	showPage = func(addr string) error { shown <- addr; return nil }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- cmdUI(ctx, []string{"-env", env, "-data", t.TempDir(), "-no-open"}) }()
+	old := ""
+	for end := time.Now().Add(30 * time.Second); old == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		old = alreadyOpen(env, 0)
+	}
+	if old == "" {
+		t.Fatal("the first page does not say where it is")
+	}
+	replace()
+	go func() { second <- cmdUI(ctx, []string{"-env", env, "-data", t.TempDir()}) }()
+	defer func() {
+		cancel()
+		<-second
+	}()
+	address, _, _ := strings.Cut(old, "?")
+	select {
+	case now := <-shown:
+		if !strings.HasPrefix(now, address) || now == old {
+			t.Errorf("shown %q; the old page was %q", now, old)
+		}
+	case err := <-second:
+		t.Fatal("no page was opened:", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("no page was shown")
+	}
+	select {
+	case err := <-first:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the old page goes on")
 	}
 }
 

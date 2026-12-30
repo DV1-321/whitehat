@@ -132,6 +132,9 @@ type Server struct {
 	autoNote string     // what the last assessment the page started by itself did
 
 	busy sync.Mutex
+	// itself says that what holds busy is the page's own work, which nobody
+	// pressed a button for.
+	itself atomic.Bool
 	// begin is held from the look whether a fix runs to the note that one
 	// has begun, so that two presses at once cannot both begin one.
 	begin sync.Mutex
@@ -417,11 +420,22 @@ const policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; 
 
 // Idle reports whether nothing is under way on this page, so that the program
 // behind it can be replaced: no request, no command and no fix.
-func (s *Server) Idle() bool {
-	if s.open.Load() > 0 || !s.busy.TryLock() {
+func (s *Server) Idle() bool { return s.atRest(false) }
+
+// Unasked is Idle for a page that ends for good: what it does by itself, such
+// as fetching the threat data, does not count, because the next page does it
+// again.
+func (s *Server) Unasked() bool { return s.atRest(true) }
+
+func (s *Server) atRest(butItself bool) bool {
+	if s.open.Load() > 0 {
 		return false
 	}
-	s.busy.Unlock()
+	if s.busy.TryLock() {
+		s.busy.Unlock()
+	} else if !butItself || !s.itself.Load() {
+		return false
+	}
 	_, fixing := s.fixRunning()
 	return !fixing
 }

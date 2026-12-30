@@ -57,7 +57,7 @@ type openPage struct {
 	addr   string
 	busy   atomic.Bool
 	starts atomic.Int32 // how often the new program was started
-	stale  atomic.Int32 // how often the page was said to be one left behind
+	passed atomic.Int32 // how often the page was said to have passed to the new program
 	end    context.CancelFunc
 	done   chan bool // what serve returned for handed
 	err    error
@@ -108,7 +108,7 @@ func newOpenPage(t *testing.T, how string, settle, wait time.Duration) *openPage
 		},
 		idle: func() bool { return !o.busy.Load() },
 		args: successorArgs("ui", nil), secret: "s3cret",
-		stale: func() { o.stale.Add(1) },
+		passed: func() { o.passed.Add(1) },
 	}
 	served := make(chan struct{})
 	go func() {
@@ -173,8 +173,37 @@ func TestPageRenewsItself(t *testing.T) {
 	if got := o.get(); !strings.HasPrefix(got, "new s3cret ") || o.starts.Load() != 1 {
 		t.Errorf("after the update: %q, %d starts", got, o.starts.Load())
 	}
-	if o.stale.Load() != 0 {
-		t.Error("a page that was handed over is said to be left behind")
+	if o.passed.Load() != 1 {
+		t.Errorf("said to be handed over %d times", o.passed.Load())
+	}
+}
+
+// On Linux and macOS the new program goes on in the terminal of the old one,
+// which stays until it ends. The old one says at once that the page has passed
+// on: it is not to answer for it any more, nor go on with work of its own.
+func TestPagePassesInTheSameTerminal(t *testing.T) {
+	o := newOpenPage(t, "good", 300*time.Millisecond, 10*time.Second)
+	ownWindow = func(*exec.Cmd) bool { return false }
+	o.install("a newer one")
+	for end := time.Now().Add(20 * time.Second); o.passed.Load() == 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := o.get(); !strings.HasPrefix(got, "new s3cret ") || o.passed.Load() != 1 {
+		t.Fatalf("after the update: %q, said to be handed over %d times", got, o.passed.Load())
+	}
+	select {
+	case <-o.done:
+		t.Fatal("the terminal would close on the new program")
+	case <-time.After(300 * time.Millisecond):
+	}
+	http.Get("http://" + o.addr + "/end")
+	select {
+	case handed := <-o.done:
+		if !handed || o.err != nil {
+			t.Errorf("handed %v, %v", handed, o.err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("it stays after the new program ended")
 	}
 }
 
@@ -207,19 +236,14 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			time.Sleep(2 * time.Second)
-			// The page is said to be left behind and answers again once the
-			// new program has been given up on. A busy computer takes longer
-			// over that than a quiet one.
+			// The page answers again once the new program has been given up
+			// on. A busy computer takes longer over that than a quiet one.
 			got := o.get()
-			for end := time.Now().Add(20 * time.Second); (got != "old" || o.stale.Load() == 0) && time.Now().Before(end); got = o.get() {
+			for end := time.Now().Add(20 * time.Second); got != "old" && time.Now().Before(end); got = o.get() {
 				time.Sleep(100 * time.Millisecond)
 			}
-			if got != "old" || o.starts.Load() != 1 {
-				t.Errorf("%q after %d starts", got, o.starts.Load())
-			}
-			// Whitehat, started again, is not to show this one any more.
-			if o.stale.Load() != 1 {
-				t.Errorf("said to be left behind %d times", o.stale.Load())
+			if got != "old" || o.starts.Load() != 1 || o.passed.Load() != 0 {
+				t.Errorf("%q after %d starts, said to be handed over %d times", got, o.starts.Load(), o.passed.Load())
 			}
 			o.install("one more, longer")
 			for end := time.Now().Add(10 * time.Second); o.starts.Load() == 1 && time.Now().Before(end); {
@@ -233,6 +257,34 @@ func TestPageStaysWhenTheNewOneFails(t *testing.T) {
 				t.Errorf("handed %v, %v", handed, o.err)
 			}
 		})
+	}
+}
+
+// A page has let go of its addresses when it says that it ended, also one that
+// had only just begun: the next page opens there at once.
+func TestPageLeavesItsAddresses(t *testing.T) {
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	p := page{server: func() *http.Server { return &http.Server{} }, idle: func() bool { return true }}
+	for i := 0; i < 50; i++ {
+		var lns []net.Listener
+		for j := 0; j < 2; j++ {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lns = append(lns, ln)
+		}
+		if handed, err := p.serve(ended, lns); handed || err != nil {
+			t.Fatalf("handed %v, %v", handed, err)
+		}
+		for _, was := range lns {
+			ln, err := net.Listen("tcp4", was.Addr().String())
+			if err != nil {
+				t.Fatalf("try %d: %v", i, err)
+			}
+			ln.Close()
+		}
 	}
 }
 

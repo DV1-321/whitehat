@@ -197,7 +197,23 @@ For scripts: a command ends with 0 when it did its work, 1 when it could not,
 found something that is not well.
 `
 
+// fromIcon reports whether a person started this program with an icon: they
+// are at its window, and that closes when the program ends. A test puts its
+// own here.
+var fromIcon = func() bool { return atTerminal() && closesWindow() }
+
+// meant is the command line args as the person meant it. A double-click on the
+// program in its folder names no command. It is a wish to open whitehat, and
+// the list of commands would be gone with its window at once.
+func meant(args []string) []string {
+	if len(args) == 1 && thisOS == "windows" && fromIcon() {
+		return append(args, "ui")
+	}
+	return args
+}
+
 func main() {
+	os.Args = meant(os.Args)
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, firstWords, Version)
 		os.Exit(2)
@@ -346,6 +362,26 @@ func main() {
 	if window {
 		fmt.Print("\nPress Enter to close this window.")
 		consoleLine()
+		os.Exit(code)
+	}
+	leave(code)
+}
+
+// leave ends this program with code. A page that did not open from its icon
+// says why in a window that closes with this program, so that window stays
+// until Enter, or for ten minutes when nobody is there.
+func leave(code int) {
+	if code != 0 && len(os.Args) > 1 && os.Args[1] == "ui" && fromIcon() {
+		fmt.Fprint(os.Stderr, "\nPress Enter to close this window.")
+		read := make(chan struct{})
+		go func() {
+			consoleLine()
+			close(read)
+		}()
+		select {
+		case <-read:
+		case <-time.After(10 * time.Minute):
+		}
 	}
 	os.Exit(code)
 }
@@ -1445,12 +1481,12 @@ func cmdUI(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	exe, err := os.Executable()
+	exe, err := selfExe()
 	if err != nil {
 		return err
 	}
 	if !*taking && !*noOpen {
-		if addr := alreadyOpen(envAbs, *port); addr != "" {
+		if addr := pageToShow(envAbs, *port); addr != "" {
 			fmt.Fprintf(os.Stderr, "whitehat ui: the page for %s is open already, so your browser shows it again.\n  %s\nTo start it anew, for example with another model, press \"Stop this page\" on it first.\n", envAbs, addr)
 			return showPage(addr)
 		}
@@ -1539,33 +1575,19 @@ func cmdUI(ctx context.Context, args []string) error {
 			return userTaskState(ctx, envAbs)
 		}
 	}
-	go s.SelfWatch(ctx)
-	go s.AutoFeeds(ctx)
-	go s.AutoAssess(ctx)
-	go s.AutoPool(ctx)
+	// What the page does by itself ends once an update handed it to the new
+	// program, which does the same: on Linux and macOS this one stays as long
+	// as that one runs (see renew.go).
+	here, handOver := context.WithCancel(ctx)
+	defer handOver()
+	go s.SelfWatch(here)
+	go s.AutoFeeds(here)
+	go s.AutoAssess(here)
+	go s.AutoPool(here)
 	addr := "http://" + s.Host + "/?t=" + s.Token
 	fmt.Fprintf(os.Stderr, "whitehat ui: serving %s to this computer only.\n  %s\nPress Ctrl+C, or \"Stop this page\", to end it.\n", envAbs, addr)
 	if left != 0 {
 		fmt.Fprintf(os.Stderr, "The page has a new address: another program has the one it used before, localhost:%d. Do not type your passphrase there.\n", left)
-	}
-	answering, quiet := context.WithCancel(ctx)
-	defer quiet()
-	said := make(chan struct{})
-	go func() {
-		defer close(said)
-		sayWhere(answering, envAbs, addr)
-	}()
-	defer func() {
-		stop()
-		select {
-		case <-said:
-		case <-time.After(time.Second):
-		}
-	}()
-	if !*noOpen {
-		if err := showPage(addr); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
 	}
 	// An update replaces the program of a page that is open: the new one then
 	// takes the page over (see renew.go).
@@ -1588,7 +1610,43 @@ func cmdUI(ctx context.Context, args []string) error {
 		// cannot hold them for ever. No limit on the answer: a fix can take long.
 		return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	}
-	_, err = page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret, quiet}.serve(ctx, both(ln, ln6))
+	// The page says where it is, and an old one ends when whitehat is opened
+	// again (see openpage.go), unless the new program has just taken it over.
+	ended := make(chan bool, 2) // false: the new program has the page
+	p := page{again, server, s.Idle, successorArgs("ui", args, "-port", fmt.Sprint(tcp.Port), "-no-open"), secret, func() {
+		handOver()
+		ended <- false
+	}}
+	end := func() bool {
+		// An open tab asks now and then how things stand; that is over soon.
+		for tries := 0; !s.Unasked(); tries++ {
+			if tries == 10 {
+				return false
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		stop()
+		return <-ended
+	}
+	said := make(chan struct{})
+	go func() {
+		defer close(said)
+		sayWhere(here, envAbs, addr, end)
+	}()
+	defer func() {
+		stop()
+		select {
+		case <-said:
+		case <-time.After(time.Second):
+		}
+	}()
+	if !*noOpen {
+		if err := showPage(addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+	_, err = p.serve(ctx, both(ln, ln6))
+	ended <- true
 	return err
 }
 
@@ -1600,6 +1658,9 @@ func cmdUI(ctx context.Context, args []string) error {
 func listenLocal(port int) (net.Listener, net.Listener, error) {
 	for try := 0; ; try++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if port != 0 && addrInUse(err) {
+			return nil, nil, portTaken(port)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1613,9 +1674,13 @@ func listenLocal(port int) (net.Listener, net.Listener, error) {
 		}
 		ln.Close()
 		if port != 0 || try >= 4 {
-			return nil, nil, fmt.Errorf("another program on this computer already uses port %d; start the page with another -port", got)
+			return nil, nil, portTaken(got)
 		}
 	}
+}
+
+func portTaken(port int) error {
+	return fmt.Errorf("another program on this computer already uses port %d. If that is another page of whitehat, press \"Stop this page\" on it, or close its window, and open whitehat again. To use another port: whitehat ui -port <number>", port)
 }
 
 // addrInUse reports whether a listen failed because another program holds
@@ -2306,10 +2371,15 @@ func runtimeOS() string { return runtime.GOOS }
 // a word was dropped without a word: "whitehat fix -all yes" ran as if "yes"
 // had been understood, and a flag typed after it was not read at all.
 func parse(fs *flag.FlagSet, args []string) {
-	fs.Parse(args)
-	if fs.NArg() == 0 {
+	fs.Init(fs.Name(), flag.ContinueOnError) // it has said what is wrong when it returns
+	switch err := fs.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		os.Exit(0)
+	case err != nil:
+		leave(2)
+	case fs.NArg() == 0:
 		return
 	}
 	fmt.Fprintf(os.Stderr, "whitehat %s: %q is not something this command takes, and nothing was done. Every setting starts with a dash; \"whitehat %s -h\" lists them.\n", fs.Name(), fs.Arg(0), fs.Name())
-	os.Exit(2)
+	leave(2)
 }

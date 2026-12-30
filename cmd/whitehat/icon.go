@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"whitehat/internal/hidden"
 	"whitehat/internal/safefile"
 	"whitehat/internal/tray"
+	"whitehat/internal/wording"
 )
 
 // cmdIcon is "whitehat icon": whitehat's shield by the clock on Windows, until
@@ -111,7 +113,8 @@ func saveSeen(dir string, g glance.Glance) {
 // pageOpener opens the page from the icon: the first click starts it, without
 // a window, and later clicks open the same page again for as long as it runs,
 // so that one page serves them all, also when it was opened another way (see
-// openpage.go). The page asks for its own sign-in.
+// openpage.go). The page asks for its own sign-in. What goes wrong is said in
+// a message box: nobody sees what this program or the page writes.
 type pageOpener struct {
 	dir, model string
 	mu         sync.Mutex
@@ -119,34 +122,43 @@ type pageOpener struct {
 	ended      chan struct{} // closed when the page's program ended
 	start      func(args []string) (io.ReadCloser, func() error, error)
 	browse     func(addr string) error
+	tell       func(why string)
 }
 
 // pageAddrRe is the line "whitehat ui" prints its address on.
 var pageAddrRe = regexp.MustCompile(`^\s*(http://localhost:[0-9]{1,5}/\?t=[0-9a-f]{32})\s*$`)
 
 func (p *pageOpener) open() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	browse := p.browse
-	if browse == nil {
-		browse = openInBrowser
+	if !p.mu.TryLock() {
+		return // a click before this one is opening it
 	}
-	if p.addr != "" {
+	defer p.mu.Unlock()
+	tell := p.tell
+	if tell == nil {
+		tell = pageTrouble
+	}
+	browse := func(addr string) {
+		open := p.browse
+		if open == nil {
+			open = openInBrowser
+		}
+		if err := open(addr); err != nil {
+			tell(err.Error())
+		}
+	}
+	// The page this icon opened, or one from the shield or the menu.
+	addr := pageToShow(p.dir, 0)
+	if addr == "" && p.addr != "" {
+		// Nobody answers: it has ended, or this computer has no such sockets.
 		select {
 		case <-p.ended:
 			p.addr = ""
-		default:
-			if err := browse(p.addr); err != nil {
-				fmt.Fprintln(os.Stderr, "whitehat:", err)
-			}
-			return
+		case <-time.After(sayEvery):
+			addr = p.addr
 		}
 	}
-	// The person may have opened it from the shield or the menu.
-	if a := alreadyOpen(p.dir, 0); a != "" {
-		if err := browse(a); err != nil {
-			fmt.Fprintln(os.Stderr, "whitehat:", err)
-		}
+	if addr != "" {
+		browse(addr)
 		return
 	}
 	args := []string{"ui", "-env", p.dir, "-no-open"}
@@ -159,11 +171,12 @@ func (p *pageOpener) open() {
 	}
 	out, wait, err := start(args)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "whitehat: the page did not start:", err)
+		tell(err.Error())
 		return
 	}
 	found := make(chan string, 1)
 	ended := make(chan struct{})
+	last := "" // what it said last; read once ended is closed
 	go func() {
 		defer close(ended)
 		sc := bufio.NewScanner(out)
@@ -173,6 +186,9 @@ func (p *pageOpener) open() {
 				found <- m[1]
 				said = true
 			}
+			if l := strings.TrimSpace(sc.Text()); l != "" {
+				last = l
+			}
 		}
 		io.Copy(io.Discard, out) // what it says after a line too long to read
 		wait()
@@ -180,14 +196,21 @@ func (p *pageOpener) open() {
 	select {
 	case a := <-found:
 		p.addr, p.ended = a, ended
-		if err := browse(a); err != nil {
-			fmt.Fprintln(os.Stderr, "whitehat:", err)
-		}
+		browse(a)
 	case <-ended:
-		fmt.Fprintln(os.Stderr, "whitehat: the page ended before it said where it is")
+		if last == "" {
+			last = "it ended at once and did not say why"
+		}
+		tell(strings.TrimPrefix(last, "whitehat: "))
 	case <-time.After(time.Minute):
-		fmt.Fprintln(os.Stderr, "whitehat: the page did not say within a minute where it is")
+		tell("it did not answer within a minute")
 	}
+}
+
+// pageTrouble tells the person who clicked the icon why no page opened.
+func pageTrouble(why string) {
+	fmt.Fprintln(os.Stderr, "whitehat: the page did not open:", why)
+	showBox("Tenkai whitehat", "The page of whitehat did not open: "+wording.Cut(why, 600)+"\n\nClick the shield again. If that does not help, open a PowerShell window and run: whitehat doctor")
 }
 
 // startPage starts this whitehat with args, without a window of its own, and

@@ -82,6 +82,8 @@ func (s *Server) autoOnce(ctx context.Context, tried time.Time) time.Time {
 		return tried
 	}
 	defer s.busy.Unlock()
+	s.itself.Store(true)
+	defer s.itself.Store(false)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	_, err := s.exec(ctx, s.assessArgs())

@@ -282,7 +282,10 @@ in code (`internal/ui`):
   your account's own cache folder (`whitehat/page-….sock`), which only your
   account and administrators can open. A page with administrator rights, or
   root's, neither answers there nor asks. The page of another copy of whitehat
-  is not shown, nor one that an update left behind.
+  is not shown. A page whose program was replaced since it started, by an
+  update or by hand, ends when whitehat is opened again and leaves its address
+  to the new one. While a command or a fix that you started is under way on
+  it, it stays and is shown.
 - A button runs this same program with an argument list compiled in. Nothing
   typed into a browser reaches a command line.
 - No button scans a host. "Check this computer again" collects from the computer the page runs on, and a fix ends by reading again the host it changed (see "Fixing a finding"). The page runs one small fixed script of its own, which asks the page's own server how a running fix stands and lets Esc close a drawer of the page; its content policy lets it load and reach nothing else.
@@ -1130,8 +1133,10 @@ What it keeps to:
   page with a sign-in asks for it again. On Windows the new version has a
   window of its own and the old window closes. Only a copy in a folder that
   only administrators can change does this, and it never gets more rights
-  than the page had. When the new version does not take the page over, the old
-  one goes on and says so in its window.
+  than the page had. A page without a window, such as one the shield by the
+  clock opened, goes on without one. When the new version does not take the
+  page over, the old one goes on until whitehat is opened again, and says so
+  in its window.
 
 Your phone gets a message when whitehat installed an update by itself, took
 one back, could not take it back, or refused one that is not signed

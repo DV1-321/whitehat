@@ -193,24 +193,18 @@ type page struct {
 	idle   func() bool // nothing is under way on the page
 	args   []string    // of the program that takes over (successorArgs)
 	secret string
-	// stale is called when an update put a newer program here that did not
-	// take the page over, so that whitehat, started again, does not show this
-	// page but opens one of the new version (openpage.go). Nil: nobody asks.
-	stale func()
+	passed func() // called once the new program has the page; nil: nobody asks
 }
 
-func (p page) outlived() {
-	if p.stale != nil {
-		p.stale()
-	}
-}
+// free reports whether the page can end now: nothing is under way on it, and
+// no update is still being tried out.
+func (p page) free() bool { return p.idle() && !loadUpdate().busy() }
 
 // serve serves the page on lns until ctx ends, or hands it over to the
 // installed program when an update replaced this one; handed says that the
 // new program has the page now.
 func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err error) {
-	idle := func() bool { return p.idle() && !loadUpdate().busy() }
-	renew := renewed(ctx, idle)
+	renew := renewed(ctx, p.free)
 	for {
 		srv := p.server()
 		ended := make(chan error, 1)
@@ -225,6 +219,10 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 			if srv.Shutdown(stop) != nil {
 				srv.Close()
 			}
+			// It knows only the listeners it has begun to serve.
+			for _, ln := range lns {
+				ln.Close()
+			}
 		}
 		for open := true; open; {
 			select {
@@ -238,13 +236,12 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 			}
 			next, err := startSuccessor(p.args, p.secret)
 			if err != nil {
-				p.outlived()
-				fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version does not take this page over: %v. Close this window and open whitehat from the Start menu to use it.\n", err)
+				fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version does not take this page over: %v. To use it, open whitehat again; this page then ends.\n", err)
 				continue
 			}
 			// Somebody may have pressed a button meanwhile: that is finished
 			// here first. The new program waits.
-			for ctx.Err() == nil && !idle() {
+			for ctx.Err() == nil && !p.free() {
 				select {
 				case <-ctx.Done():
 				case <-time.After(200 * time.Millisecond):
@@ -256,6 +253,9 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 				return false, nil
 			}
 			if err = next.open(addr); err == nil {
+				if p.passed != nil {
+					p.passed()
+				}
 				if next.own {
 					fmt.Fprintln(os.Stderr, "whitehat: it was updated. The page goes on in the window of the new version; this one ends.")
 					return true, nil
@@ -263,8 +263,7 @@ func (p page) serve(ctx context.Context, lns []net.Listener) (handed bool, err e
 				fmt.Fprintln(os.Stderr, "whitehat: it was updated. The new version goes on with this page.")
 				return true, <-next.done
 			}
-			p.outlived()
-			fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version did not take this page over: %v. The page goes on with the version it had.\n", err)
+			fmt.Fprintf(os.Stderr, "whitehat: it was updated, but the new version did not take this page over: %v. The page goes on with the version it had until whitehat is opened again.\n", err)
 			open = false
 		}
 		if lns, err = p.listen(); err != nil {

@@ -109,9 +109,11 @@ func (s *Server) feedsView() *report.FeedsAuto {
 // button to finish, so two whitehat commands never write at the same time.
 func (s *Server) updateFeeds(ctx context.Context) {
 	s.busy.Lock()
+	s.itself.Store(true)
 	run, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	out, err := s.exec(run, []string{"feeds", "update", "-data", s.Data})
 	cancel()
+	s.itself.Store(false)
 	s.busy.Unlock()
 	at := s.now()
 	note := "Last check " + at.Format("2006-01-02 15:04 UTC") + ": "
