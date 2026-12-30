@@ -24,11 +24,11 @@ import (
 // when that program is whitehat itself.
 //
 // So a page that is open tells its address, with its key, to whoever connects
-// to a local socket in the account's own cache folder. No other account can
-// put a file there or connect to one, and a program of the same account can
-// read the key on the page's window as it is. With administrator rights, and
-// as root, a page neither answers nor asks: the folder is the account's, which
-// could lead it elsewhere with a link.
+// to a local socket in the account's own cache folder. Of the other accounts
+// only administrators can put a file there or connect to one, and a program of
+// the same account can read the key on the page's window as it is. With
+// administrator rights, and as root, a page neither answers nor asks: the
+// folder is the account's, which could lead it elsewhere with a link.
 
 // What these ask of the computer; a test puts its own here.
 var (

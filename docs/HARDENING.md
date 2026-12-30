@@ -279,9 +279,9 @@ in code (`internal/ui`):
   another website open in the same browser cannot press one.
 - Started again while the page is open, whitehat shows that page instead of a
   second one. The page tells its address, with the token, on a local socket in
-  your account's own cache folder (`whitehat/page-….sock`), which no other
-  account can open. A page with administrator rights, or root's, neither
-  answers there nor asks.
+  your account's own cache folder (`whitehat/page-….sock`), which only your
+  account and administrators can open. A page with administrator rights, or
+  root's, neither answers there nor asks.
 - A button runs this same program with an argument list compiled in. Nothing
   typed into a browser reaches a command line.
 - No button scans a host. "Check this computer again" collects from the computer the page runs on, and a fix ends by reading again the host it changed (see "Fixing a finding"). The page runs one small fixed script of its own, which asks the page's own server how a running fix stands and lets Esc close a drawer of the page; its content policy lets it load and reach nothing else.
